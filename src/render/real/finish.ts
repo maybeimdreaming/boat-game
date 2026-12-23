@@ -53,6 +53,8 @@ export function yachtFinish(glow: THREE.Vector3[], teak: THREE.Texture): THREE.M
     // Gelcoat mirrors a moving sea, so the horizon in it wavers.
     .replace('#include <clearcoat_normal_fragment_maps>', `#include <clearcoat_normal_fragment_maps>
       if (kind == 11) { vec2 g = vec2(vWat.x + vWat.z, vWat.y * 3.2); float w0 = texture2D(uNoise, g * 0.085 + uT * vec2(0.013, 0.021)).r - 0.5, w1 = texture2D(uNoise, g * 0.21 - uT * vec2(0.017, 0.03)).r - 0.5; clearcoatNormal = normalize(clearcoatNormal + (viewMatrix * vec4(0.0, w0 * 0.24 + w1 * 0.13, 0.0, 0.0)).xyz); }`);
+    // The hull's own smooth normal, not one from screen derivatives, which turn grainy far from the origin; and no water light on the furniture.
+    q.fragmentShader = q.fragmentShader.replace('vec3 wn = normalize(cross(dFdx(vWat), dFdy(vWat)));', 'vec3 wn = inverseTransformDirection(normal, viewMatrix);').replace('float up = max(vWat.y, 0.0),', 'float up = max(vWat.y, 0.0) + (kind == 11 ? 0.0 : 2.0),');
     q.fragmentShader = q.fragmentShader.replace('#include <lights_physical_fragment>', THREE.ShaderChunk.lights_physical_fragment.replace('material.clearcoat = clearcoat;', 'material.clearcoat = clearcoat * vM.z;')); };
   m.customProgramCacheKey = () => 'yacht-finish'; return m;
 }
