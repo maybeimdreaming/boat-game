@@ -16,7 +16,7 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 - [x] **Title screen:** "Sock Boy's Boat Adventure".
 - [x] **Story intro** after "Set sail": Sock Boy is broke, owns a very good boat, and hopes to find the lost artifact. What the artifact is stays unexplained.
 - [ ] **Start screen.** The FSD visualization page, before the world, where you choose from a few different boat types.
-- [ ] **Player character creation** (simple). The default option for the character's head is a sock.
+- [x] **Player character creation** (simple). The default option for the character's head is a sock.
 
 ## 3. Looks
 

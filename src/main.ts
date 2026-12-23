@@ -16,6 +16,8 @@ import { screenAt, sunAt, waterAt } from './render/view.ts';
 import type { CamMode, View } from './render/view.ts';
 import { ChartMap } from './ui/map.ts';
 import { FREE_CHARGE, FREE_MEND, Purse, START_CASH, TOW, chargeCost, repairCost, stationAt, stations } from './sim/stations.ts';
+import { drawCharacter, fresh } from './ui/character.ts';
+import { readLook } from './sim/look.ts';
 import { tellStory } from './ui/story.ts';
 import { Police } from './sim/police.ts';
 import { knit } from './ui/knit.ts';
@@ -74,7 +76,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const home = world.meta.places.find((p) => p.n === (q.get('from') ?? store.get('last') ?? 'Sausalito') && p.mode === 'dock') ?? world.meta.places[0]; sim.startAtBerth(findBerths(world, home.x, home.y, 450, 1)[0]);
   const touch = phone, vizC = $<HTMLCanvasElement>('viz'), mapC = $<HTMLCanvasElement>('map'), stage = $('stage'), map = new ChartMap(mapC, sim), miniC = $<HTMLCanvasElement>('mini'), mini = new ChartMap(miniC, sim, true);
   let real: RealView | null = null, simple: SimpleView | null = null, Simple: Awaited<ReturnType<typeof simpleCode>> | null = null, viz!: View, camMode: CamMode = 'chase';
-  if (land) try { real = await land.make(sim); } catch (e) { console.error(e); } if (!real) Simple = await simpleCode();
+  if (land) try { real = await land.make(sim); real.dress(readLook(store.get('me'))); } catch (e) { console.error(e); } if (!real) Simple = await simpleCode();
   const alerts = new Alerts($('alert'), $('glow')), trips = new Trips(sim, store.get, store.set);
   type Mode = 'reality' | 'map' | 'calm'; let mode: Mode = 'reality', back: Mode = 'reality';
   let paused = false, rate = clamp(Number(q.get('rate')) || 1, 1, 20), hour = startHour(), dark = false, evN = 0, arrivedAt: { name: string; t: number } | null = null, legLen = 1;
@@ -86,7 +88,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   // The clock runs with the simulation, faster than life so a day goes by as you play. Speeding time up stops helping it past 4x, or the sky would flicker.
   const DAYS = [['24', '24 min'], ['60', '1 hour'], ['1440', 'Real time'], ['0', 'Stopped']] as const; type DayLen = (typeof DAYS)[number][0]; let dayLen: DayLen = DAYS.find(([k]) => k === (q.get('day') ?? store.get('day')))?.[0] ?? '24';
   let hourT = sim.t, painted = hour, kept = hour; const daySpeed = () => (dayLen === '0' ? 0 : 1440 / Number(dayLen)), realTime = () => dayLen === '1440';
-  const passTime = () => { const d = sim.t - hourT; hourT = sim.t; if (d <= 0 || d > 60) return; hour = (hour + (d / 3600) * daySpeed() * (realTime() ? 1 : Math.min(1, 4 / rate))) % 24; viz.setHour(hour); if (Math.abs(hour - painted) > 0.04) paint(); if (Math.abs(hour - kept) > 0.25) { kept = hour; store.set('hour', hour.toFixed(2)); } };
+  const passTime = () => { const d = sim.t - hourT; hourT = sim.t; if (posing || d <= 0 || d > 60) return; hour = (hour + (d / 3600) * daySpeed() * (realTime() ? 1 : Math.min(1, 4 / rate))) % 24; viz.setHour(hour); if (Math.abs(hour - painted) > 0.04) paint(); if (Math.abs(hour - kept) > 0.25) { kept = hour; store.set('hour', hour.toFixed(2)); } };
   const clockAt = (s = 0) => { const h = (((hour + s / 3600) % 24) + 24) % 24; return `${((Math.floor(h) + 11) % 12) + 1}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
   const paint = (instant = false) => {
     painted = hour; const up = sunAt(hour)[1], light = up > 0.1, bright = light && ((viz !== real && mode === 'reality') || (mode === 'map' && !map.sat)); dark = up < 0.08; root.dataset.theme = bright ? 'day' : 'night'; root.dataset.view = viz === real ? 'real' : 'simple'; root.dataset.sky = light ? 'day' : 'night'; map.theme(light ? 'day' : 'night'); mini.theme(bright ? 'day' : 'night'); viz.setHour(hour, instant); $('bskyi').setAttribute('href', light ? '#i-sun' : '#i-moon');
@@ -95,7 +97,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const TIMES = [['Dawn', 6.05], ['Day', 13.5], ['Sunset', 18.35], ['Night', 22]] as const;
   const CAMS = [['chase', 'Chase'], ['helm', 'Helm'], ['orbit', 'Cinematic'], ['top', 'Overhead']] as const, setCam = (m: CamMode) => { camMode = m; viz.setCam(m); };
   const setView = async (k: 'real' | 'simple') => {
-    if (k === 'real' && !real) { alerts.show('Loading Reality View', '', 'plain', 20_000); try { land = await scenery(); real = await land.make(sim); alerts.clear(); } catch (e) { console.error(e); alerts.show('Reality View unavailable', 'It didn\u2019t load. Try again later.'); } if (!real) return; showFlags(); }
+    if (k === 'real' && !real) { alerts.show('Loading Reality View', '', 'plain', 20_000); try { land = await scenery(); real = await land.make(sim); real.dress(readLook(store.get('me'))); alerts.clear(); } catch (e) { console.error(e); alerts.show('Reality View unavailable', 'It didn\u2019t load. Try again later.'); } if (!real) return; showFlags(); }
     if (k === 'simple' && !simple) { Simple ??= await simpleCode(); simple = new Simple(renderer(), sim, touch); }
     viz = k === 'real' ? real! : simple!; store.set('view', k); $('tags').replaceChildren(); tagEl.clear(); viz.setCam(camMode); paint(true); fit(); panel.redraw();
   };
@@ -145,7 +147,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     pick = { g, x: g.x, y: g.y, until: performance.now() + 7000 }; viz.pin = [g.x, g.y]; const b = $('pick').firstElementChild!; b.children[0].textContent = g.mode === 'dock' ? 'Dock here' : g.mode === 'anchor' ? 'Anchor here' : 'Go here'; b.children[1].textContent = near(far(g.x, g.y)); $('pick').hidden = false;
   };
   const takeBerth = (s: Berth) => { const g = sim.resolve(s.x, s.y, ap.goal && Math.hypot(ap.goal.x - s.x, ap.goal.y - s.y) < 500 ? ap.goal.name : '', 'dock', 30); if (setGoal(g) && !ap.engaged) engage(); };
-  const tap = (px: number, py: number) => {
+  const tap = (px: number, py: number) => { if (posing) return;
     if (!$('search').hidden) { closeSearch(); return; } const w = stage.clientWidth, h = stage.clientHeight; if (mode !== 'reality') return; 
     let s: Berth | null = null, best = touch ? 46 : 34; for (const b of viz.spots) { const q = screenAt(viz.cam, b.x, b.y, 2, w, h); if (q) { const d = Math.hypot(q[0] - px, q[1] - 14 - py); /* the arrow stands above its berth */ if (d < best) { best = d; s = b; } } } if (s) { takeBerth(s); return; }
     const p = waterAt(viz.cam, px, py, w, h); if (!p || pick) hidePick(); else offer(p[0], p[1]);
@@ -201,7 +203,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     { icon: 'hull', name: 'Boat', draw: (p) => {
       p.head('Condition'); const set = p.state(big.el, state()); big.set(sim.body); live = () => { big.set(sim.body); set(state()); };
       p.head('Damage'); p.seg([['1', 'Realistic'], ['0.5', 'Forgiving'], ['0', 'Off']] as const, () => String(sim.harm) as '0' | '0.5' | '1', (v) => { sim.harm = Number(v); store.set('harm', v); p.redraw(); }); p.note(sim.harm === 0 ? 'Nothing breaks and the battery never quite runs out.' : `${sim.harm < 1 ? 'Knocks hurt half as much. ' : ''}Hard hits damage the side they land on, and a side stove in lets water aboard. A trip ends if she sinks, runs out of charge, is stuck hard aground, loses her motors, or hits a person or a whale.`);
-      p.button('Charging and repairs', () => panel.open('Dock'));
+      p.button('Charging and repairs', () => panel.open('Dock')); p.button('Change your character', () => void editMe());
       p.head('Speed limits'); p.toggle('Harbor patrol', 'Speeding by hand near shore gets a warning, then a ticket. Run and be caught, and the trip is over', () => !!sim.police, (v) => { law.clear(); sim.police = v ? law : null; store.set('police', v ? '1' : '0'); });
     } },
     { icon: 'bolt', name: 'Dock', draw: (p) => {
@@ -261,7 +263,14 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   vizC.onpointerdown = down; vizC.onpointermove = move; vizC.onpointerup = vizC.onpointercancel = up;
   vizC.addEventListener('wheel', (e) => { e.preventDefault(); if (mode === 'reality') viz.zoom = clamp(viz.zoom * Math.exp(e.deltaY * 0.001), 0.5, 5); }, { passive: false });
 
-  const fit = () => { const r = stage.getBoundingClientRect(), D = Math.min(devicePixelRatio, 2); if (r.width > 1 && r.height > 1) viz.resize(r.width, r.height); if (mode === 'map') { const portrait = innerWidth < innerHeight && innerWidth <= 700; map.pad = clamp(r.bottom - (portrait ? $('corner') : $('trip')).getBoundingClientRect().top + 8, 0, r.height * 0.6); map.resize(r.width, r.height, D); } const c = miniC.parentElement!.getBoundingClientRect(); mini.resize(c.width, c.height, D); };
+  // ---- the character editor: the skipper steps out onto the swim platform to be looked at ----
+  const me = readLook(store.get('me')); let posing = false, simpleBefore = false, wasPaused = false; const aimMe = () => { if (!posing || !real) return; const s = stage.getBoundingClientRect(), m = $('me').getBoundingClientRect(), tall = m.width > s.width * 0.8; real.portrait(true, tall ? 0 : -(s.right - m.left) / 2 / s.width, tall ? -(s.bottom - m.top) / 2 / s.height : 0.01); };
+  const editMe = async () => { if (posing) return; panel.close(); closeSearch(); simpleBefore = viz !== real; if (simpleBefore) await setView('real'); if (!real) return; if (mode !== 'reality') setMode('reality'); wasPaused = paused; if (!sim.moored) setPause(true); posing = true; document.body.classList.add('posing'); $('me').hidden = false; viz.zoom = 1; if (sunAt(hour)[1] < 0.25) viz.setHour(16, true); aimMe(); drawCharacter($('mebody'), me, (l) => { chime.tap(); real!.dress(l); store.set('me', JSON.stringify(l)); }); $('medone').focus({ preventScroll: true }); };
+  const doneMe = () => { if (!posing) return; posing = false; $('me').hidden = true; document.body.classList.remove('posing'); real!.portrait(false); viz.zoom = 1; viz.setHour(hour, true); if (!wasPaused) setPause(false); if (simpleBefore) void setView('simple'); fit(); };
+  $('tme').onclick = () => void editMe(); $('medone').onclick = doneMe; $('mereset').onclick = () => { Object.assign(me, fresh()); real?.dress(me); store.set('me', JSON.stringify(me)); chime.tap(); drawCharacter($('mebody'), me, (l) => { chime.tap(); real!.dress(l); store.set('me', JSON.stringify(l)); }); };
+  $('me').addEventListener('keydown', (e) => { if (e.key === 'Escape') doneMe(); e.stopPropagation(); });
+
+  const fit = () => { const r = stage.getBoundingClientRect(), D = Math.min(devicePixelRatio, 2); if (r.width > 1 && r.height > 1) viz.resize(r.width, r.height); aimMe(); if (mode === 'map') { const portrait = innerWidth < innerHeight && innerWidth <= 700; map.pad = clamp(r.bottom - (portrait ? $('corner') : $('trip')).getBoundingClientRect().top + 8, 0, r.height * 0.6); map.resize(r.width, r.height, D); } const c = miniC.parentElement!.getBoundingClientRect(); mini.resize(c.width, c.height, D); };
   const ro = new ResizeObserver(fit); ro.observe(stage); ro.observe(miniC.parentElement!); showFlags(); map.setPhoto((land?.photo.image as CanvasImageSource | undefined) ?? null, flag('sat')); $('sat').hidden = !land; $('sat').classList.toggle('on', map.sat); void setView(real ? 'real' : 'simple'); setCam(CAMS.find((c) => c[0] === q.get('cam'))?.[0] ?? 'chase'); if (q.get('mode') === 'map' || q.get('mode') === 'calm') setMode(q.get('mode') as Mode);
 
   // ---- when a trip is over ----

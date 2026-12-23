@@ -1,10 +1,12 @@
 // The realistic view: brings sky, sea, shore, vessels and the self-driving overlays together and films them.
+import { SEATS } from './yacht.ts';
 import { Moorings } from './moor.ts';
 import * as THREE from 'three';
 import { BOAT, clamp, wrap } from '../../sim/world.ts';
 import type { World } from '../../sim/world.ts';
 import { waveHeight } from '../../sim/physics.ts';
 import { KN } from '../../sim/autopilot.ts';
+import type { Look } from '../../sim/look.ts';
 import type { Sim } from '../../sim/sim.ts';
 import { label } from '../../sim/traffic.ts';
 import type { Vessel } from '../../sim/traffic.ts';
@@ -63,6 +65,7 @@ export class Prep {
   photo(t: THREE.Texture, low: boolean) { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = Math.min(low ? 4 : 16, this.r.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; this.r.initTexture(t); }
 }
 
+const PLATFORM = 0.46;
 export class RealView implements View {
   readonly cam = new THREE.PerspectiveCamera(48, 1, 0.8, 26_000); readonly scene: THREE.Scene; readonly atmo: Atmosphere; zoom = 1; tags: Tag[] = []; scale: number; spots: View['spots'] = []; pin: View['pin'] = null; show = { labels: true, sensing: true }; turn: { x: number; y: number; h: number; d: number } | null = null;
   private r: THREE.WebGLRenderer; private sim: Sim; private land: Land; private ocean: Ocean; private wakes: Wakes; private wn: 768 | 384; private post: Post; private yacht: Yacht; private prep: Prep; private splash = new Splash(); private back = new THREE.Vector2(); private near = new Ribbon(190, 4, true); private far = new Ribbon(190, 3, false); private decals = new Decals(320); private spray = new Drops(2400); private lidar = new Dots(1400, true); private beam = beacon(); private sign = turnSign(); private glow = 0; private helmT = 0; private wasSp = 0; readonly moor: Moorings;
@@ -84,22 +87,31 @@ export class RealView implements View {
   async ready(w: number, h: number): Promise<void> { await Promise.race([this.prep.compile(), new Promise((ok) => setTimeout(ok, 6000))]); this.prep.touch(); const b = this.sim.boat; if (w > 1 && h > 1) this.resize(w, h); this.render({ x: b.x, y: b.y, h: b.h, z: b.heave, pitch: b.pitch, roll: b.roll }, 0, 0, 0); this.first = true; await this.prep.settled(); }
   setHour(h: number, instant = false) { this.atmo.setHour(h, instant || this.first); }
   private shake = 0;
+  /** Changes what the skipper looks like. */
+  dress(l: Look) { this.yacht.skipper.dress(l); }
   jolt(x: number, y: number, k: number) {
     this.shake = Math.max(this.shake, k); const b = this.sim.boat; for (let n = Math.floor(30 + k * 330); n > 0 && this.drops.length < 2350; n--) { const a = Math.random() * 6.283, v = (0.6 + Math.random() * 3.4) * (0.4 + k), fine = Math.random() < 0.8; this.drops.push([x + Math.cos(a) * 0.5, 0.15, y + Math.sin(a) * 0.5, Math.cos(a) * v + b.vx * 0.5, (1.4 + Math.random() * 5.5) * (0.35 + k * 0.9), Math.sin(a) * v + b.vy * 0.5, 0, 0.6 + Math.random() * 0.9, Math.random(), Math.random(), fine ? 0.05 + Math.random() * 0.1 : 0.4 + Math.random() * 0.9]); }
   }
+  /** Brings the skipper out onto the swim platform for a close look, `x`, `y` being how far off centre to stand as a share of the picture. */
+  portrait(on: boolean, x = 0, y = 0) {
+    const s = this.yacht.skipper, w = this.size[0], h = this.size[1]; if (on !== this.posing) { this.posing = on; this.orbit = on ? 0.35 : 0; this.tilt = 0; this.first = true; this.touch = this.clock; } if (!on) { s.seat(...SEATS[0]); s.mesh.rotation.y = 0; this.resize(w, h); return; }
+    s.mesh.position.set(0, PLATFORM, 6.72); this.cam.setViewOffset(w, h, -x * w, -y * h, w, h);
+  }
+  private posing = false;
   setCam(m: CamMode) { if (m === this.mode) return; this.mode = m; this.orbit = this.tilt = 0; this.zoom = 1; this.blend = 0; }
   resize(w: number, h: number) { this.size = [w, h]; this.r.setPixelRatio(this.scale); this.r.setSize(w, h, false); const W = Math.floor(w * this.scale), H = Math.floor(h * this.scale); this.post.resize(W, H); this.ocean.resize(W * 0.5, H * 0.5); this.cam.aspect = w / h; this.cam.fov = w < h ? 60 : 48; this.cam.setViewOffset(w, h, 0, w < h ? h * 0.16 : h < 520 ? h * 0.15 : Math.min(h * 0.07, 70), w, h); /* keeps the boat clear of the bottom cards */ this.r.shadowMap.needsUpdate = true; }
   drag(dx: number, dy: number) { this.orbit = wrap(this.orbit - dx * 0.005); this.tilt = clamp(this.tilt + dy * 0.004, -0.25, 1.15); this.touch = this.clock; }
 
   private camera(p: Pose, dt: number) {
-    const { sim } = this, b = sim.boat, sp = Math.hypot(b.vx, b.vy), ap = sim.ap, idle = this.clock - this.touch > 6, k = 1 - Math.exp(-dt * 0.9); if (idle && this.mode !== 'orbit') { this.orbit *= 1 - k; this.tilt *= 1 - k; }
+    const { sim } = this, b = sim.boat, sp = Math.hypot(b.vx, b.vy), ap = sim.ap, idle = this.clock - this.touch > 6, k = 1 - Math.exp(-dt * 0.9); if (idle && this.mode !== 'orbit' && !this.posing) { this.orbit *= 1 - k; this.tilt *= 1 - k; }
     const dockCam = ap.phase === 'align' || ap.phase === 'dock', close = dockCam || ['align', 'dock', 'undock', 'anchor-approach', 'anchor-set'].includes(ap.phase); this.yaw = this.first ? p.h : this.yaw + wrap(p.h - this.yaw) * (1 - Math.exp(-dt * 1.7)); const to = new THREE.Vector3(), at = new THREE.Vector3(), f = (a: number, d: number, h: number) => new THREE.Vector3(p.x + Math.sin(a) * d, h, -(p.y + Math.cos(a) * d)), z = this.zoom; let rate = 2.4, roll = 0;
-    if (this.mode === 'helm') { const o = this.yacht.group, e = new THREE.Vector3(-0.1, 2.36, 0.5); to.copy(e).applyMatrix4(o.matrixWorld); const a = p.h + this.orbit, d = new THREE.Vector3(Math.sin(a), -0.13 - this.tilt * 0.6 + p.pitch * 0.45, -Math.cos(a)); at.copy(to).addScaledVector(d, 30); rate = 0; roll = -p.roll * 0.55; }
+    if (this.posing) { const o = this.yacht.group, d = (this.size[0] < this.size[1] ? 4.5 : 3.5) * clamp(z, 0.45, 1.3); o.updateMatrixWorld(); to.set(0, PLATFORM + 1.30 + this.tilt, 6.72 + d).applyMatrix4(o.matrixWorld); at.set(0, PLATFORM + 0.96 + (1 - Math.min(1, z)) * 0.75, 6.72).applyMatrix4(o.matrixWorld); this.yacht.skipper.mesh.rotation.y = Math.PI + this.orbit; rate = 0; }
+    else if (this.mode === 'helm') { const o = this.yacht.group, e = new THREE.Vector3(-0.1, 2.36, 0.5); to.copy(e).applyMatrix4(o.matrixWorld); const a = p.h + this.orbit, d = new THREE.Vector3(Math.sin(a), -0.13 - this.tilt * 0.6 + p.pitch * 0.45, -Math.cos(a)); at.copy(to).addScaledVector(d, 30); rate = 0; roll = -p.roll * 0.55; }
     else if (this.mode === 'top') { const a = this.yaw + this.orbit; to.copy(f(a, -26 * z, 88 * z * (1 - this.tilt * 0.3))); at.copy(f(a, 16 * z, 0)); }
     else { if (this.mode === 'orbit') this.orbit = wrap(this.orbit + dt * 0.055); const orb = this.mode === 'orbit', m = this.sim.moored, a = orb && m && idle ? Math.atan2(m.ox, m.oy) + Math.PI + Math.sin(this.clock * 0.06 + 0.6) * 1.05 : this.yaw + this.orbit, R = (orb ? 27 + 5 * Math.sin(this.clock * 0.07) : dockCam ? 13 : close ? 23 : 21.5 + sp * 0.42) * z, H = (orb ? 5.6 + 2.8 * Math.sin(this.clock * 0.11) : dockCam ? 38 : close ? 15 : 7.2 + sp * 0.12) * Math.pow(z, 0.9) * (1 + this.tilt * 2.6), F = (orb ? 0 : dockCam ? 1.5 : close ? 3 : 15 + sp * 1.2) * Math.max(0, Math.cos(this.orbit)); to.copy(f(a, -R * Math.cos(clamp(this.tilt, 0, 1.3)), Math.max(1.6, H))); at.copy(f(a, F, orb ? 2.2 : 2.6)); const q = sim.ap.goal?.mode === 'dock' && (ap.phase === 'align' || ap.phase === 'dock') ? sim.ap.goal.berth : null; if (q && !orb) { const kx = (q.x - p.x) * 0.42, ky = (q.y - p.y) * 0.42; at.x += kx; at.z -= ky; to.x += kx; to.z -= ky; } }
-    const g = sim.world.height(to.x, -to.z); if (this.mode !== 'helm') to.y = Math.max(to.y, (g > 0 ? g + 3 : 0) + 1.6 + waveHeight(to.x, -to.z, sim.t, sim.env().sea * sim.world.shelter(to.x, -to.z)));
+    const g = sim.world.height(to.x, -to.z); if (this.mode !== 'helm' && !this.posing) to.y = Math.max(to.y, (g > 0 ? g + 3 : 0) + 1.6 + waveHeight(to.x, -to.z, sim.t, sim.env().sea * sim.world.shelter(to.x, -to.z)));
     if (this.first || rate === 0) { this.pos.copy(to); this.look.copy(at); } else { this.blend = Math.min(1, this.blend + dt * 0.7); const q = 1 - Math.exp(-dt * rate * (0.35 + this.blend * 3)), mv = new THREE.Vector3(b.vx, 0, -b.vy).multiplyScalar(dt); this.pos.add(mv).lerp(to, q); this.look.add(mv).lerp(at, q); }
-    const inside = this.mode === 'helm'; this.cam.near = inside ? 0.12 : 0.8; this.yacht.pane.opacity = inside ? 0.05 : 0.62; this.yacht.pane.envMapIntensity = inside ? 0.1 : 1.7; this.roll += (roll - this.roll) * (1 - Math.exp(-dt * 5)); this.cam.position.copy(this.pos); this.cam.up.set(0, 1, 0); this.cam.lookAt(this.look); this.cam.rotateZ(this.roll); if (this.shake > 0.01) { this.shake *= Math.exp(-dt * 4.5); const s = this.shake, c = this.clock; this.cam.position.x += Math.sin(c * 61) * s * 0.42; this.cam.position.y = Math.max(0.6, this.cam.position.y + Math.sin(c * 73 + 1) * s * 0.34); this.cam.rotateZ(Math.sin(c * 47) * s * 0.022); } this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld();
+    const inside = this.mode === 'helm' && !this.posing; this.cam.near = inside ? 0.12 : this.posing ? 0.3 : 0.8; this.yacht.pane.opacity = inside ? 0.05 : 0.62; this.yacht.pane.envMapIntensity = inside ? 0.1 : 1.7; this.roll += (roll - this.roll) * (1 - Math.exp(-dt * 5)); this.cam.position.copy(this.pos); this.cam.up.set(0, 1, 0); this.cam.lookAt(this.look); this.cam.rotateZ(this.roll); if (this.shake > 0.01) { this.shake *= Math.exp(-dt * 4.5); const s = this.shake, c = this.clock; this.cam.position.x += Math.sin(c * 61) * s * 0.42; this.cam.position.y = Math.max(0.6, this.cam.position.y + Math.sin(c * 73 + 1) * s * 0.34); this.cam.rotateZ(Math.sin(c * 47) * s * 0.022); } this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld();
   }
 
   render(p: Pose, lead: number, dt: number, rate: number) {
@@ -138,7 +150,7 @@ export class RealView implements View {
     if (!ap.engaged && !sim.moored && !sim.anchor && (sp > 0.4 || Math.abs(b.throttle) > 0.03)) { const L = 13 + sp * 2.6; dc.put(D.Ahead, p.x + sh * (6.6 + L / 2), p.y + ch * (6.6 + L / 2), p.h, 6.4, L, ICE, 0.75); }
     const slowing = rate > 0 && dt > 0 ? clamp((this.wasSp - sp) / (dt * rate) / 0.5, 0, 1) : 0; this.wasSp = sp; this.glow += ((sp > 0.6 || ap.phase === 'dock' ? Math.max(slowing, clamp(-b.throttle * 2.4, 0, 1)) : 0) - this.glow) * (1 - Math.exp(-dt * 3)); if (this.glow > 0.02) dc.put(D.Glow, p.x - sh * 11.5, p.y - ch * 11.5, p.h, 15, 13, RED, this.glow * (0.45 + 0.4 * night));
     const tn = this.turn; this.sign.visible = !!tn && tn.d < 1100 && tn.d > 25; if (tn && this.sign.visible) { const k = clamp(tn.d / 9, 13, 62), dx = this.pos.x - tn.x, dz = this.pos.z + tn.y, u = (this.sign.material as THREE.ShaderMaterial).uniforms; this.sign.position.set(tn.x, k * 0.30 + 2.5, -tn.y); this.sign.rotation.y = Math.atan2(dx, dz); this.sign.scale.set(k, k, k); u.uA.value = clamp((1100 - tn.d) / 200, 0, 1) * clamp((tn.d - 25) / 40, 0, 1) * 0.95; u.uDir.value = Math.sign(wrap(tn.h - p.h)) || 1; }
-    this.yacht.dress(sim, p, dt); this.moor.update(sim, p, this.yacht.group, rate > 0 ? dt * Math.min(rate, 4) : 0, w, sim.charge < sim.shore.charge - 1e-4 || sim.shore.fast); if (this.mode === 'helm' && (this.helmT -= dt) < 0) { this.helmT = 0.2; this.yacht.drawHelm(sp / KN, ap.engaged, ap.status, ap.ribbon, p, sim.traffic.list, Math.max(0, w.depth(p.x, p.y))); }
+    this.yacht.dress(sim, p, dt); { const k = this.yacht.skipper; k.stance = this.posing ? 'stand' : ap.engaged || sim.moored || sim.anchor || sim.over ? 'sit' : 'steer'; k.update(dt, 0, b.rudder, this.posing ? 0 : p.roll); } this.moor.update(sim, p, this.yacht.group, rate > 0 ? dt * Math.min(rate, 4) : 0, w, sim.charge < sim.shore.charge - 1e-4 || sim.shore.fast); if (this.mode === 'helm' && (this.helmT -= dt) < 0) { this.helmT = 0.2; this.yacht.drawHelm(sp / KN, ap.engaged, ap.status, ap.ribbon, p, sim.traffic.list, Math.max(0, w.depth(p.x, p.y))); }
     const an = sim.anchor; if (an) dc.put(D.Circle, an.x, an.y, 0, (an.horiz + BOAT.length) * 2, (an.horiz + BOAT.length) * 2, BLUE, 0.6);
     dc.end();
 
