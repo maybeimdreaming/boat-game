@@ -42,6 +42,7 @@ Replaces today's Bay map with at least four big places, each based on a real one
 - [ ] **The Great Leaks.**
 - [ ] **New York's harbors.**
 - [x] **The sketchy passenger.** Somebody who now and then asks Schlooper for a ride from a dock near a police station, wherever a place has one. How it goes is in `src/sim/deckster.ts`, which is all spoilers.
+- [x] **Riders text you.** What riders say, their reviews and their tips come as text boxes by the Schlooper button. The driving display keeps to sailing news, and says it once.
 - [ ] **More easter eggs like it.** Bring ideas when we get here.
 
 ## 5. Self-driving
