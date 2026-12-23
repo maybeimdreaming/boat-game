@@ -11,6 +11,7 @@ import type { Body, FailKind, Failure, Zone } from './damage.ts';
 import { Traffic, label, rng } from './traffic.ts';
 import type { Kind, Vessel } from './traffic.ts';
 import type { Police } from './police.ts';
+import { Eyes } from './cameras.ts';
 import { Autopilot, KN, PROFILES, hullPoints } from './autopilot.ts';
 import type { Goal, Host, PlanFn } from './autopilot.ts';
 import { HAUL, anchorSpot, haul, tieSpot } from './moor.ts';
@@ -27,7 +28,7 @@ const USE = 1 / 2600; // battery fraction per second at full throttle
 const WEIGHT: Record<Kind, number> = { ferry: 190_000, ship: 60_000_000, sailboat: 5500, powerboat: 3200, kayak: 130, whale: 28_000, log: 850, moored: 6500, patrol: 5200 };
 
 export class Sim implements Host {
-  readonly world: World; readonly boat: Boat; readonly traffic: Traffic; readonly ap: Autopilot; readonly plan: PlanFn;
+  readonly world: World; readonly boat: Boat; readonly traffic: Traffic; readonly eyes = new Eyes(); readonly ap: Autopilot; readonly plan: PlanFn;
   t = 0; events: SimEvent[] = []; moored: Berth | null = null; anchor: { x: number; y: number; horiz: number; depth: number } | null = null;
   manual: Controls = idle(); charge = 1; streak = 0;
   stats = { distance: 0, selfDriven: 0, interventions: 0, collisions: 0, groundings: 0, failures: 0, minSep: Infinity, minSepKind: '' };
@@ -119,7 +120,7 @@ export class Sim implements Host {
   step() {
     const dt = DT, b = this.boat, hurt = this.body; this.t += dt;
     if ((this.tEnv -= dt) <= 0) { this.tEnv = 0.2; this.updateEnv(); } this._env.t = this.t;
-    this.traffic.step(dt, b); this.police?.step(this, dt); const pulled = this.pulledOver;
+    this.traffic.step(dt, b); this.police?.step(this, dt); this.eyes.step(this.world, b, this.traffic.list, dt); const pulled = this.pulledOver;
     const m = this.manual, active = !this.over && Math.abs(m.throttle) + Math.abs(m.rudder) + Math.abs(m.sway) > 0.05;
     if (active) { if (this.ap.engaged) this.disengage(); if (this.moored) this.castOff(); if (this.anchor) this.weighAnchor(); this.tying = null; }
     if (this.tying && !this.over) { stepBoat(b, idle(), this._env, dt); if (haul(b, this.tying, HAUL * dt)) { const to = this.tying; this.tying = null; this.secureLines(to); this.ap.setGoal(null); this.emit('arrived', `Docked at ${this.nameNear(to.x, to.y, 'dock')}`); } return; }

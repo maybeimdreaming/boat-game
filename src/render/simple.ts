@@ -80,7 +80,9 @@ export class SimpleView implements View {
     this.water.update(pose.x, pose.y, t, sea); this.terrain.update(pose.x, pose.y, this.first ? 2000 : 3); this.first = false;
     this.own.position.set(pose.x, pose.z + 0.05, -pose.y); this.own.rotation.set(pose.pitch, -pose.h, -pose.roll, 'YXZ');
 
-    for (const v of sim.traffic.list) {
+    // This view is what the driver knows, so other vessels are drawn only where a camera has them, or has just lost them.
+    for (const { id } of sim.traffic.list) { const k = sim.eyes.tracks.get(id); if (k && k.looks > 1) continue; const e = this.vessels.get(id); if (e) e.g.visible = false; }
+    for (const v of sim.eyes.list) {
       const d = Math.hypot(v.x - pose.x, v.y - pose.y), range = v.kind === 'ship' ? 5000 : v.kind === 'ferry' ? 3000 : v.kind === 'log' ? 420 : 1700; let e = this.vessels.get(v.id);
       if (d > range) { if (e) e.g.visible = false; continue; }
       const f = ap.focus?.id === v.id;

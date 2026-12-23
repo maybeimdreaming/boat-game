@@ -39,6 +39,7 @@ Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&
   - `physics.ts`: the sea, and a hull that floats on ten panels: it trims, gets up on the plane, leans into turns, slams, and is rocked by passing wakes
   - `planner.ts`: long-range route (A*), run in a web worker in the browser
   - `autopilot.ts`: local planning around traffic, path following, docking, anchoring, emergency braking
+  - `cameras.ts`: the seven cameras the self-driving sees with. Other vessels reach the autopilot only through them
   - `berths.ts`: finds places to dock or anchor from the charted piers and depths
 - `src/render/simple.ts` is the plain view. `src/render/real/` is the reality view:
   - `atmosphere.ts`: sky, clouds, sun, stars, haze and the Golden Gate fog bank, shared by every material

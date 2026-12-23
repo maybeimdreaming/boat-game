@@ -7,7 +7,8 @@ import { Path } from './planner.ts';
 import { F_MAX, INERTIA, MASS, RUDDER_K, SWAY_MAX, YAW_MAX, idle, surgeDrag, swayDrag, windForce, yawDrag } from './physics.ts';
 import type { Boat, Controls, Env } from './physics.ts';
 import { foresee, label } from './traffic.ts';
-import type { Traffic, Vessel } from './traffic.ts';
+import type { Eyes } from './cameras.ts';
+import type { Vessel } from './traffic.ts';
 import type { AnchorSpot, Berth } from './berths.ts';
 import { solidsNear } from './contact.ts';
 import type { Solid } from './contact.ts';
@@ -28,7 +29,7 @@ export const PROFILES: Record<ProfileName, { kn: number; gap: number; brake: num
 };
 export type PlanFn = (sx: number, sy: number, gx: number, gy: number) => number[] | null | Promise<number[] | null>;
 export interface Host {
-  world: World; boat: Boat; traffic: Traffic; env(): Env; plan: PlanFn;
+  world: World; boat: Boat; /** What the cameras make out. The driver has no other way to know who is about. */ eyes: Eyes; env(): Env; plan: PlanFn;
   secureLines(b: Berth): void; dropAnchor(depth: number, horiz: number): void; weighAnchor(): void; castOff(): void;
   emit(type: string, msg: string): void;
 }
@@ -249,10 +250,10 @@ export class Autopilot {
   private flee: { a: number; ahead: boolean; from: Vessel } | null = null; private fleeT = 0;
   /** A hard rule outside the network. While she waits, checks who would come too close if she stayed, and moves clear of them: bow first, or sideways and astern on the thrusters. */
   private evade(sp: number): boolean {
-    const { boat, world, traffic } = this.host; if ((this.factor > 0 && !this.boxed) || sp > (this.flee ? 6 : 4)) { this.flee = null; return false; }
+    const { boat, world, eyes } = this.host; if ((this.factor > 0 && !this.boxed) || sp > (this.flee ? 6 : 4)) { this.flee = null; return false; }
     this.fleeT -= 0.1;
     if (this.fleeT <= 0) {
-      this.fleeT = 0.5; const near = traffic.list.filter((v) => v.kind !== 'log' && Math.hypot(v.x - boat.x, v.y - boat.y) < v.len / 2 + 60 + v.spd * 45);
+      this.fleeT = 0.5; const near = eyes.list.filter((v) => v.kind !== 'log' && Math.hypot(v.x - boat.x, v.y - boat.y) < v.len / 2 + 60 + v.spd * 45);
       // Room beyond what each vessel must be given; negative means too close. Once she is moving clear, she goes a little further than strictly needed.
       const extra = this.flee ? 14 : this.stuck > 10 ? 20 : 0, room = (v: Vessel) => (v.kind === 'ship' ? 45 : v.kind === 'whale' ? 40 : v.kind === 'ferry' ? 18 : 11) + extra;
       const ways = near.map((v) => { const w = new Float64Array(160); foresee(v, 1, 40, w, 0); return w; });
@@ -319,10 +320,10 @@ export class Autopilot {
   /** The learned local planner: rolls every side-step and speed 45 s ahead, throws out those that would hit something, and lets the brain pick from the rest. */
   private think(B: Brain) {
     this.pc = this.feelPace();
-    const { boat, world, traffic } = this.host, path = this.path!, P = PROFILES[this.profile], sp = Math.hypot(boat.vx, boat.vy), cruise = this.cruiseKn * KN, D = this.decision, F = this.feats, R = this.roll, ob = this.ob, len = this.blend(sp), xy = D.xy;
+    const { boat, world, eyes } = this.host, path = this.path!, P = PROFILES[this.profile], sp = Math.hypot(boat.vx, boat.vy), cruise = this.cruiseKn * KN, D = this.decision, F = this.feats, R = this.roll, ob = this.ob, len = this.blend(sp), xy = D.xy;
     this.findRocks(); const swift = Math.max(sp, cruise);
     const reachOf = (v: Vessel, gap: number) => v.len / 2 + Math.max(1.5 * gap + v.beam / 2 + OWN_R, v.spd > 0.8 ? 40 + v.spd * 9 : 0), gapOf = (k: Vessel['kind']) => (k === 'log' ? 14 : k === 'moored' || k === 'kayak' ? 24 : k === 'whale' ? 91 : k === 'ship' ? P.gap * 3.1 : P.gap * 1.7); // wider than the hand-written rules ask for, since these predictions are close enough to be trusted
-    const obs: Vessel[] = []; for (const v of traffic.list) { const far = Math.hypot(v.x - boat.x, v.y - boat.y); if (obs.length < MAX_OBS && far < (v.kind === 'log' ? 320 : 1000) + v.len / 2 && far < reachOf(v, gapOf(v.kind)) + 175 + (swift + v.spd) * 46) obs.push(v); }
+    const obs: Vessel[] = []; for (const v of eyes.list) { const far = Math.hypot(v.x - boat.x, v.y - boat.y); if (obs.length < MAX_OBS && far < (v.kind === 'log' ? 320 : 1000) + v.len / 2 && far < reachOf(v, gapOf(v.kind)) + 175 + (swift + v.spd) * 46) obs.push(v); }
     const span = this.span, M = this.helm; this.slow = sp < 0.35 * Math.min(this.vmax(this.s), cruise) && this.factor < 1 ? this.slow + 0.25 : Math.max(0, this.slow - 0.5); const tired = clamp((this.slow - 6) / 25, 0, 1.5);
     obs.forEach((o, i) => foresee(o, DT_ROLL, N_ROLL, ob, i * N_ROLL * 4));
     let threat: Vessel | null = null, tSep = Infinity, far1 = 1, c = 0, anyClear = false; F.fill(0);
@@ -398,8 +399,8 @@ export class Autopilot {
   private localPlan() {
     if (this.brain) { this.think(this.brain); return; } this.pc = HAND_PACE;
     // Samples side-steps and speeds along the route, simulates each 45 s ahead, and keeps the cheapest.
-    const { boat, world, traffic } = this.host, path = this.path!, P = PROFILES[this.profile], sp = Math.hypot(boat.vx, boat.vy), cruise = this.cruiseKn * KN;
-    const obs = traffic.list.filter((v) => { const d = Math.hypot(v.x - boat.x, v.y - boat.y); return d < (v.kind === 'log' ? 320 : 1000) + v.len / 2; });
+    const { boat, world, eyes } = this.host, path = this.path!, P = PROFILES[this.profile], sp = Math.hypot(boat.vx, boat.vy), cruise = this.cruiseKn * KN;
+    const obs = eyes.list.filter((v) => { const d = Math.hypot(v.x - boat.x, v.y - boat.y); return d < (v.kind === 'log' ? 320 : 1000) + v.len / 2; });
     let best = Infinity, bd = 0, bf = 0, bPts: number[] = [], bV: number[] = [], threat: Vessel | null = null, tSep = Infinity;
     for (const f of FACTORS) for (const d of OFFSETS) {
       let s = this.s, v = sp, cost = (1 - f) * 9 + Math.abs(d) * 0.028 + Math.abs(d - this.lastD) * 0.02 + (f !== this.factor ? 0.5 : 0), near = 0, bow = 0, bad = false;

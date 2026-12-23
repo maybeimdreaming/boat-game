@@ -6,6 +6,7 @@ import { U } from './atmosphere.ts';
 import { Fused, S, duskFall, glowSet, halos, running, yachtFinish } from './finish.ts';
 import type { Finish } from './finish.ts';
 import { Person } from './people.ts';
+import { CAMERAS } from '../../sim/cameras.ts';
 import { SOCK_BOY } from '../../sim/look.ts';
 import type { Sim } from '../../sim/sim.ts';
 import type { Pose } from '../view.ts';
@@ -79,6 +80,8 @@ export class Yacht {
     // Sensors: a slim camera bar and lidar over the windscreen; radar and satellite domes on a raked arch.
     k.add(dark, at(box(1.7, 0.07, 0.17, 0.034), 0, topY + 0.115, -0.80, 0.12)); for (const x of [-0.76, -0.38, 0.38, 0.76]) k.add(steel, at(cyl(0.040, 0.040, 0.02, 14), x, topY + 0.115, -0.885, Math.PI / 2 + 0.12)), k.add(glass, at(new THREE.SphereGeometry(0.030, 12, 8), x, topY + 0.115, -0.890));
     k.add(dark, at(cyl(0.105, 0.15, 0.09, 28), 0, topY + 0.175, -0.74)); k.add(glass, at(cyl(0.10, 0.10, 0.085, 28), 0, topY + 0.265, -0.74)); k.add(led, at(cyl(0.103, 0.103, 0.010, 28), 0, topY + 0.226, -0.74)); k.add(pearl, at(cyl(0.085, 0.10, 0.025, 28), 0, topY + 0.32, -0.74));
+    // The rest of the cameras the self-driving sees with, in pods round the wing and on the arch.
+    for (const c of CAMERAS.slice(2)) { const x = c.x, y = c.name === 'Stern' ? topY + 0.56 : topY + 0.05, z = -c.y, s = Math.sin(c.a), f = Math.cos(c.a); k.add(dark, at(box(0.12, 0.10, 0.19, 0.042), x, y, z, 0, -c.a)); k.add(steel, at(cyl(0.041, 0.041, 0.02, 14), x + s * 0.095, y, z - f * 0.095, Math.PI / 2, 0, c.a)); k.add(glass, at(new THREE.SphereGeometry(0.032, 12, 8), x + s * 0.10, y, z - f * 0.10)); }
     const ay = topY + 0.52, az = 2.50; k.add(pearl, limb([[-0.98, topY + 0.02, az - 0.42], [-0.90, topY + 0.34, az - 0.12], [-0.70, ay, az], [0, ay + 0.045, az + 0.02], [0.70, ay, az], [0.90, topY + 0.34, az - 0.12], [0.98, topY + 0.02, az - 0.42]], [0.15, 0.13, 0.12, 0.13, 0.12, 0.13, 0.15], 0.36, 48, 14));
     for (const s of [1, -1]) k.add(pearl, at(cyl(0.15, 0.17, 0.10, 22), s * 0.60, ay + 0.095, az), at(new THREE.SphereGeometry(0.15, 22, 10, 0, 6.2832, 0, 1.571), s * 0.60, ay + 0.145, az)); k.add(dark, pair(at(cyl(0.171, 0.171, 0.012, 22), 0.60, ay + 0.052, az))); k.add(dark, at(cyl(0.075, 0.10, 0.13, 18), 0, ay + 0.12, az)); k.add(steel, at(cyl(0.007, 0.013, 1.7, 6), 0.84, topY + 1.15, az + 0.02, -0.16), at(cyl(0.007, 0.013, 1.3, 6), -0.84, topY + 0.95, az + 0.02, -0.16)); k.add(steel, at(cyl(0.013, 0.013, 0.36, 8), 0, ay + 0.32, az + 0.15)); k.add({ c: 0xffffff, r: 0.3, s: S.white }, at(new THREE.SphereGeometry(0.032, 10, 8), 0, ay + 0.51, az + 0.15), at(box(0.07, 0.04, 0.03, 0.012), 0, ay + 0.02, az - 0.13), at(box(0.10, 0.04, 0.03, 0.012), 0, D(0) - 0.055, H.z(0) + R + 0.012)); k.add(steel, pair(at(cyl(0.028, 0.055, 0.20, 14), 0.30, ay + 0.03, az - 0.20, Math.PI / 2))); // horns
     this.radar = new Fused().add(pearl, limb([[-0.62, 0, 0], [0, 0, 0], [0.62, 0, 0]], [0.055, 0.07, 0.055], 0.7, 24, 10)).add(dark, at(box(1.05, 0.03, 0.012, 0.005), 0, 0, -0.062)).build(uber); this.radar.position.set(0, ay + 0.235, az);

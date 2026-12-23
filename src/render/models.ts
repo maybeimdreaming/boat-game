@@ -1,5 +1,6 @@
 // Clean, matte models for the simple view. Convention: bow toward -Z, y up, waterline at 0, metres.
 import * as THREE from 'three';
+import { CAMERAS } from '../sim/cameras.ts';
 import type { Kind } from '../sim/traffic.ts';
 import { Kit, at, both, box, cyl, limb, lines, pair, surf } from './real/shapes.ts';
 import type { HullSpec } from './real/shapes.ts';
@@ -36,6 +37,7 @@ export function ownBoat(body: M, glass: M, deck: M, shadow = true): THREE.Group 
   const wing = (a: number, r: number, up: number): [number, number, number] => { const t = a * Math.PI * 2, c = Math.cos(t), s = Math.sin(t), z = Math.sign(s) * Math.pow(Math.abs(s), 0.43) * 2.55 * r + 1.18, x = Math.sign(c) * Math.pow(Math.abs(c), 0.43) * 1.62 * r, nose = Math.max(0, -(z - 1) / 2.2); return [x * (1 - nose * nose * 0.1), 2.80 + up - nose * nose * 0.12 - x * x * 0.026, z]; };
   k.add(body, surf(64, 14, (a, v) => (v < 0.5 ? wing(a, v * 1.88, 0.13) : wing(a, 0.94 + 0.06 * Math.sin((v - 0.5) * Math.PI * 2), 0.13 - (v - 0.5) * 0.34)))); k.add(glass, surf(12, 8, (u, v) => { const x = (v - 0.5) * 2.3, z = -0.45 + u * 3.6, n = Math.max(0, -(z - 1) / 2.2); return [x, 2.945 - n * n * 0.12 - x * x * 0.026, z]; }), ...pair(at(box(0.09, 1.35, 0.5, 0.04), 1.50, 2.1, 2.35, -0.32)));
   k.add(body, limb([[-0.95, 2.85, 2.1], [-0.86, 3.15, 2.4], [-0.62, 3.32, 2.5], [0, 3.36, 2.52], [0.62, 3.32, 2.5], [0.86, 3.15, 2.4], [0.95, 2.85, 2.1]], [0.13, 0.12, 0.11, 0.12, 0.11, 0.12, 0.13], 0.4, 30, 10), at(cyl(0.13, 0.16, 0.16, 18), 0, 3.08, -0.7), ...pair(at(new THREE.SphereGeometry(0.17, 16, 10), 0.6, 3.46, 2.5)));
+  k.add(glass, ...CAMERAS.map((c) => at(box(0.15, 0.13, 0.22, 0.05), c.x, c.z + 0.02, -c.y, 0, -c.a))); // the self-driving's cameras
   const g = k.build(false); if (shadow) g.add(contact(12.5, 4)); return g;
 }
 
