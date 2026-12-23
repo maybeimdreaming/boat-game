@@ -2,7 +2,7 @@
 // so everything agrees at any time of day.
 import * as THREE from 'three';
 import { clamp } from '../../sim/world.ts';
-import { sunAt } from '../view.ts';
+import { moonAt, sunAt } from '../view.ts';
 import { COVER_GLSL, Clouds } from './clouds.ts';
 import { noiseTexture } from './textures.ts';
 
@@ -20,11 +20,11 @@ const KEYS: [number, Key][] = [
 
 export const U = {
   uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Vector3() }, uZen: { value: new THREE.Vector3() }, uHor: { value: new THREE.Vector3() }, uHorS: { value: new THREE.Vector3() }, uAmb: { value: new THREE.Vector3() }, uCl: { value: new THREE.Vector3() }, uCd: { value: new THREE.Vector3() },
-  uHaze: { value: 0 }, uStars: { value: 0 }, uGlowK: { value: 1 }, uNight: { value: 0 }, uT: { value: 0 }, uNoise: { value: null as THREE.Texture | null }, uSkyA: { value: null as THREE.Texture | null }, uSkyB: { value: null as THREE.Texture | null }, uSkyK: { value: 0 }, uDisc: { value: 1 }, uKey: { value: new THREE.Vector3(0, 1, 0) }, uFog: { value: 1 },
+  uHaze: { value: 0 }, uStars: { value: 0 }, uGlowK: { value: 1 }, uNight: { value: 0 }, uT: { value: 0 }, uNoise: { value: null as THREE.Texture | null }, uSkyA: { value: null as THREE.Texture | null }, uSkyB: { value: null as THREE.Texture | null }, uSkyK: { value: 0 }, uDisc: { value: 1 }, uKey: { value: new THREE.Vector3(0, 1, 0) }, uFog: { value: 1 }, uMoon: { value: new THREE.Vector3(0, 1, 0) }, uTurn: { value: new THREE.Matrix3() },
 };
 
 export const SKY_GLSL = /* glsl */ `
-uniform vec3 uSun, uSunC, uZen, uHor, uHorS, uAmb, uCl, uCd, uKey; uniform float uFog, uHaze, uStars, uGlowK, uNight, uT, uDisc; uniform sampler2D uNoise, uSkyA, uSkyB; uniform float uSkyK;
+uniform vec3 uSun, uSunC, uZen, uHor, uHorS, uAmb, uCl, uCd, uKey, uMoon; uniform mat3 uTurn; uniform float uFog, uHaze, uStars, uGlowK, uNight, uT, uDisc; uniform sampler2D uNoise, uSkyA, uSkyB; uniform float uSkyK;
 ${COVER_GLSL}
 // How much sun reaches a point between the clouds.
 float sunThrough(vec3 p) { float up = smoothstep(0.10, 0.34, uKey.y); if (up < 0.01) return 1.0; vec2 q = p.xz + uKey.xz * (1400.0 / uKey.y); return 1.0 - 0.62 * up * cloudCover(q) * (1.0 - uNight); }
@@ -44,9 +44,9 @@ vec4 clouds(vec3 d, float lod) {
 vec3 skyFull(vec3 d) {
   vec3 c = skyBase(d); vec4 k = clouds(d, 0.0);
   if (uStars > 0.01 && d.y > 0.0) {
-    vec3 a = abs(d); vec2 g = (a.y > max(a.x, a.z) ? d.xz / a.y : a.x > a.z ? d.yz / a.x + 3.0 : d.xy / a.z + 7.0) * 150.0, f = fract(g) - 0.5; vec4 r = texture2D(uNoise, (floor(g) + 0.5) / 256.0);
+    vec3 e = uTurn * d, a = abs(e); vec2 g = (a.y > max(a.x, a.z) ? e.xz / a.y + step(0.0, -e.y) * 11.0 : a.x > a.z ? e.yz / a.x + 3.0 : e.xy / a.z + 7.0) * 150.0, f = fract(g) - 0.5; vec4 r = texture2D(uNoise, (floor(g) + 0.5) / 256.0);
     float on = step(0.955, r.a), tw = 0.75 + 0.25 * sin(uT * 2.0 + r.a * 900.0); c += on * vec3(0.85, 0.92, 1.0) * smoothstep(0.15, 0.0, length(f - (r.rg - 0.5) * 0.6)) * (0.12 + 1.9 * pow(fract(r.a * 57.0), 4.0)) * tw * uStars * smoothstep(0.0, 0.25, d.y);
-    vec3 mo = normalize(vec3(-0.62, 0.42, -0.50)); float md = dot(d, mo); c += vec3(0.55, 0.65, 0.85) * (pow(max(md, 0.0), 900.0) * 0.35 + pow(max(md, 0.0), 30.0) * 0.035) * uStars; c = mix(c, vec3(1.9, 1.95, 2.0) * (0.72 + 0.4 * texture2D(uNoise, d.xy * 6.0).r), smoothstep(0.99990, 0.99993, md) * uStars);
+    vec3 mo = uMoon; float md = dot(d, mo); c += vec3(0.55, 0.65, 0.85) * (pow(max(md, 0.0), 900.0) * 0.35 + pow(max(md, 0.0), 30.0) * 0.035) * uStars; c = mix(c, vec3(1.9, 1.95, 2.0) * (0.72 + 0.4 * texture2D(uNoise, d.xy * 6.0).r), smoothstep(0.99990, 0.99993, md) * uStars);
   }
   float sd = max(dot(d, uSun), 0.0); c += uSunC * (9.0 * smoothstep(0.99986, 0.99994, sd) + 0.55 * pow(sd, 2600.0) + 0.10 * pow(sd, 260.0)) * uDisc;
   return c * (1.0 - k.a) + k.rgb;
@@ -77,9 +77,10 @@ export function air<T extends THREE.Material>(m: T, key = '', patch?: (s: { vert
   m.customProgramCacheKey = () => `air-${key}`; return m;
 }
 
+const POLE = new THREE.Vector3(0, Math.sin(0.6602), -Math.cos(0.6602));
 export class Atmosphere {
   readonly dome: THREE.Mesh; readonly sun = new THREE.DirectionalLight(0xffffff, 1); readonly hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
-  exposure = 1; hour = 18.4; private to = 18.4; private pm: THREE.PMREMGenerator; private envScene = new THREE.Scene(); private env: THREE.WebGLRenderTarget | null = null; private envAt = -99; private envHour = -1; envK = 1; alt = 0; private r: THREE.WebGLRenderer; private clouds: Clouds; private fresh = true;
+  exposure = 1; hour = 18.4; private to = 18.4; private pm: THREE.PMREMGenerator; private envScene = new THREE.Scene(); private env: THREE.WebGLRenderTarget | null = null; private envAt = -99; private envHour = -1; envK = 1; alt = 0; private r: THREE.WebGLRenderer; private clouds: Clouds; private fresh = true; private turn = new THREE.Matrix4();
 
   constructor(r: THREE.WebGLRenderer, low = false) { this.r = r;
     U.uNoise.value = noiseTexture(); this.clouds = new Clouds(r, U, low);
@@ -93,16 +94,17 @@ export class Atmosphere {
   get target() { return this.to; }
 
   update(dt: number, t: number, scene: THREE.Scene) {
-    const d = this.to - this.hour; this.hour += Math.abs(d) < 0.002 ? d : d * (1 - Math.exp(-dt * 1.6)); U.uT.value = t;
+    const d = ((this.to - this.hour + 36) % 24) - 12; this.hour = (this.hour + (Math.abs(d) < 0.002 ? d : d * (1 - Math.exp(-dt * 1.6))) + 24) % 24; /* the short way round midnight */ U.uT.value = t;
     const [e, up, n] = sunAt(this.hour), alt = (Math.asin(up) * 180) / Math.PI; this.alt = alt; let i = 0; while (i < KEYS.length - 2 && alt > KEYS[i + 1][0]) i++;
     const [a0, a] = KEYS[i], [b0, b] = KEYS[i + 1]; let k = clamp((alt - a0) / (b0 - a0), 0, 1); k = k * k * (3 - 2 * k); const mix = (x: number, y: number) => x + (y - x) * k, set = (u: { value: THREE.Vector3 }, x: V3, y: V3) => u.value.set(mix(x[0], y[0]), mix(x[1], y[1]), mix(x[2], y[2]));
     U.uSun.value.set(e, up, -n).normalize(); set(U.uSunC, a.sun, b.sun); set(U.uZen, a.zen, b.zen); set(U.uHor, a.hor, b.hor); set(U.uHorS, a.horS, b.horS); set(U.uAmb, a.amb, b.amb); set(U.uCl, a.cl, b.cl); set(U.uCd, a.cd, b.cd);
     U.uHaze.value = mix(a.haze, b.haze) / 9000; U.uStars.value = mix(a.stars, b.stars); U.uGlowK.value = mix(a.glow, b.glow); U.uNight.value = clamp((4 - alt) / 7, 0, 1); U.uDisc.value = clamp((alt + 1.2) / 1.5, 0, 1); this.exposure = mix(a.exp, b.exp); this.envK = mix(a.env, b.env);
+    { const m = moonAt(this.hour); U.uMoon.value.set(m[0], m[1], -m[2]).normalize(); this.turn.makeRotationAxis(POLE, (this.hour / 24) * Math.PI * 2); U.uTurn.value.setFromMatrix4(this.turn); } // the stars wheel about the pole
     // The key light is the sun until it sets, then the moon.
-    if (alt > -5) U.uKey.value.copy(U.uSun.value).setY(Math.max(0.035, U.uSun.value.y)).normalize(); else U.uKey.value.set(-0.62, 0.42, -0.5).normalize();
+    if (alt > -5) U.uKey.value.copy(U.uSun.value).setY(Math.max(0.035, U.uSun.value.y)).normalize(); else U.uKey.value.copy(U.uMoon.value).setY(Math.max(0.12, U.uMoon.value.y)).normalize();
     const s = U.uSunC.value, m = Math.max(s.x, s.y, s.z, 1e-4); this.sun.color.setRGB(s.x / m, s.y / m, s.z / m); this.sun.intensity = m * 0.9; const am = U.uAmb.value; this.hemi.color.setRGB(am.x, am.y, am.z); this.hemi.groundColor.setRGB(mix(a.gnd[0], b.gnd[0]), mix(a.gnd[1], b.gnd[1]), mix(a.gnd[2], b.gnd[2])); this.hemi.intensity = 1.1 + 0.55 * clamp(alt / 25, 0, 1);
     const e0 = this.sun.target.position; this.clouds.update(this.r, e0.x, e0.z, this.fresh); this.fresh = false;
-    const now = performance.now(); if (Math.abs(this.hour - this.envHour) > 0.01 && now - this.envAt > 140) { const old = this.env; this.env = this.pm.fromScene(this.envScene, 0.01, 0.1, 10); scene.environment = this.env.texture; old?.dispose(); this.envAt = now; this.envHour = this.hour; }
+    const now = performance.now(); if (Math.abs(this.hour - this.envHour) > 0.018 && now - this.envAt > 140) { const old = this.env; this.env = this.pm.fromScene(this.envScene, 0.01, 0.1, 10); scene.environment = this.env.texture; old?.dispose(); this.envAt = now; this.envHour = this.hour; }
   }
 }
 

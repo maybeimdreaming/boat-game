@@ -27,6 +27,9 @@ export function sunAt(hour: number): [number, number, number] {
   return [-Math.cos(de) * Math.sin(H), up, Math.cos(la) * Math.sin(de) - Math.sin(la) * Math.cos(de) * Math.cos(H)];
 }
 
+/** Direction of the moon: full, so it rises as the sun goes down and is highest around midnight. */
+export const moonAt = (hour: number): [number, number, number] => { const [e, u, n] = sunAt(hour + 11.2); return [e, u, n]; };
+
 /** Trades resolution for smoothness on slower machines, and settles: each failed attempt to win sharpness back waits longer before the next. */
 export class Sharpness {
   scale: number; private best: number; private avg = 0.016; private n = 0; private long = 0; private wait = 900; private raised = false; private misses = 0; private from: { scale: number; avg: number } | null = null; private cap = 0.026;

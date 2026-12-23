@@ -38,6 +38,8 @@ export const chime = {
   arrive() { [523, 659, 784].forEach((f, i) => tone(f, i * 0.12, 0.6)); },
   notice() { tone(740, 0, 0.18, 0.1); tone(740, 0.2, 0.3, 0.1); },
   alert() { for (let i = 0; i < 4; i++) { tone(880, i * 0.26, 0.12, 0.1, 'square'); tone(698, i * 0.26 + 0.13, 0.12, 0.1, 'square'); } },
+  /** A few bars to set off to, plucked. */
+  shanty() { [[392, 0], [523, 0.18], [523, 0.36], [659, 0.54], [587, 0.72], [523, 0.90], [587, 1.08], [784, 1.44]].forEach(([f, t], i) => { tone(f, t, i === 7 ? 1.1 : 0.32, 0.10, 'triangle'); tone(f / 2, t, 0.3, 0.05); }); tone(131, 0, 0.5, 0.09); tone(196, 0.72, 0.5, 0.08); tone(131, 1.44, 1.1, 0.09); },
   tap() { tone(1200, 0, 0.05, 0.04); },
   /** A blow to the hull: a boom and a crunch, `k` 0..1. */
   crash(k: number) {

@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="./icon.svg" />
   <link rel="preload" href="./data/sfbay.bin" as="fetch" crossorigin />
   <link rel="preload" href="./data/sfbay.json" as="fetch" crossorigin />
-  <title>Boat Game</title>
+  <title>Sock Boy's Boat Adventure</title>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -100,7 +100,7 @@
       <div class="step"><button id="volm" aria-label="Quieter"><svg><use href="#i-left"/></svg></button><button id="bvol" aria-label="Sound on or off"><svg><use href="#i-vol"/></svg></button><button id="volp" aria-label="Louder"><svg><use href="#i-right"/></svg></button></div>
     </nav>
   </main>
-  <div id="load"><p id="lcredit">Map data: NOAA, USGS and © OpenStreetMap contributors. Not for navigation.</p><div><svg viewBox="0 0 120 40" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22h108c-7 8-15 12-26 12H24C15 34 9 29 6 22zM36 22c4-8 12-13 22-13h20l12 13"/></svg><p id="lmsg">Loading San Francisco Bay</p><i><b id="lbar"></b></i></div></div>
+  <div id="load"><p id="lcredit">Map data: NOAA, USGS and © OpenStreetMap contributors. Not for navigation.</p><div id="tbox"><h1><canvas id="knit" role="img" aria-label="Sock Boy's Boat Adventure"></canvas></h1><div id="lbox"><p id="lmsg">Loading San Francisco Bay</p><i><b id="lbar"></b></i></div><nav id="tmenu" hidden><button id="tgo">Set sail</button></nav></div></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
