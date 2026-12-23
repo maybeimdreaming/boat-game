@@ -10,9 +10,14 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test 'test/*.test.ts'",
     "map:fetch": "node tools/fetch-noaa.ts",
-    "map:bake": "node tools/bake.ts"
+    "map:bake": "node tools/bake.ts",
+    "world:fetch": "node tools/fetch-world.ts",
+    "world:bake": "node tools/bake-world.ts"
   },
-  "dependencies": { "three": "^0.188.0" },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "three": "^0.188.0"
+  },
   "devDependencies": {
     "@types/node": "^26.0.0",
     "@types/three": "^0.188.0",

@@ -4,10 +4,12 @@ import { BOAT, clamp, wrap } from '../sim/world.ts';
 import { waveHeight } from '../sim/physics.ts';
 import type { Sim } from '../sim/sim.ts';
 import type { Vessel } from '../sim/traffic.ts';
-import { DAY } from './theme.ts';
+import { DAY, NIGHT } from './theme.ts';
 import type { Theme } from './theme.ts';
-import { Water } from './water.ts';
+import { Water } from './simple-water.ts';
 import { Terrain, buildBridges, buildStructures } from './terrain.ts';
+import type { CamMode, Pose, View } from './view.ts';
+import { sunAt } from './view.ts';
 import { navaid, ownBoat, vessel } from './models.ts';
 
 const lambert = (o: THREE.MeshLambertMaterialParameters = {}) => new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, ...o });
@@ -32,17 +34,18 @@ class Strip {
   }
 }
 
-export class Viz {
+/** The clear, schematic view: muted shapes and the plan, nothing else. */
+export class SimpleView implements View {
   readonly renderer: THREE.WebGLRenderer; readonly scene = new THREE.Scene(); readonly cam = new THREE.PerspectiveCamera(46, 1, 1, 9000);
   private sim: Sim; private water: Water; private terrain: Terrain; private own: THREE.Group; private ghost: THREE.Group; private pathNear = new Strip(150, 3); private pathFar = new Strip(150, 2); private wake = new Strip(90, 1, 0.85);
   private hemi = new THREE.HemisphereLight(0xffffff, 0x9aa4ad, 1.5); private sun = new THREE.DirectionalLight(0xffffff, 2);
   private m = { body: lambert(), glass: lambert({ color: 0x22272d }), deck: lambert({ color: 0xb9aa94 }), ghost: lambert(), ghostD: lambert(), focus: lambert(), focusD: lambert(), pier: lambert(), bridge: lambert(), gate: lambert(), red: lambert({ color: 0xd33b32 }), green: lambert({ color: 0x1f9a56 }), yellow: lambert({ color: 0xe2b007 }), white: lambert({ color: 0xf2f2f2 }), mixed: lambert({ color: 0xb06a60 }), amber: lambert(), rock: lambert() };
   private ringMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }); private blueMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false });
   private vessels = new Map<number, { g: THREE.Group; v: Vessel; focus: boolean }>(); private aids: { g: THREE.Object3D; x: number; y: number; b: boolean; r: number }[] = []; private swing: THREE.Mesh; private chain: THREE.Line; private trail: number[][] = []; private th: Theme = DAY;
-  orbit = 0; tilt = 0; zoom = 1; private lastTouch = -9; private yaw = 0; private dist = 40; private hgt = 18; private ahead = 14; private first = true;
+  orbit = 0; tilt = 0; zoom = 1; private lastTouch = -9; private yaw = 0; private dist = 40; private hgt = 18; private ahead = 14; private first = true; private pr: number; private mode: CamMode = 'chase';
 
-  constructor(canvas: HTMLCanvasElement, sim: Sim, low: boolean) {
-    this.sim = sim; this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !low, powerPreference: 'high-performance' }); this.renderer.setPixelRatio(Math.min(devicePixelRatio, low ? 1.5 : 2));
+  constructor(renderer: THREE.WebGLRenderer, sim: Sim, low: boolean) {
+    this.sim = sim; this.renderer = renderer; this.pr = Math.min(devicePixelRatio, low ? 1.5 : 2);
     const w = sim.world; this.water = new Water(w); this.terrain = new Terrain(w); this.own = ownBoat(this.m.body, this.m.glass, this.m.deck); this.ghost = ownBoat(this.blueMat as never, this.blueMat as never, this.blueMat as never);
     this.sun.position.set(-0.5, 0.75, -0.35); this.scene.fog = new THREE.Fog(0xffffff, 700, 5200);
     this.scene.add(this.water.mesh, this.terrain.group, buildStructures(w, this.m.pier), buildBridges(w, this.m.bridge, this.m.gate), this.own, this.ghost, this.pathFar.mesh, this.pathNear.mesh, this.wake.mesh, this.hemi, this.sun);
@@ -58,10 +61,12 @@ export class Viz {
     m.body.color.set(t.own); m.ghost.color.set(t.ghost); m.ghostD.color.set(t.ghost).multiplyScalar(0.72); m.focus.color.set(t.focus); m.focusD.color.set(t.focus).multiplyScalar(0.7); m.pier.color.set(t.pier); m.bridge.color.set(t.bridge); m.gate.color.set(t.gate); m.amber.color.set(t.amber); m.rock.color.set(t.pier).multiplyScalar(0.7);
     this.ringMat.color.set(t.amber); this.blueMat.color.set(t.path); this.wake.mat.color.set(t.name === 'day' ? 0xffffff : 0x8fa3b2); this.hemi.intensity = t.amb; this.sun.intensity = t.sun; this.first = true;
   }
-  resize(w: number, h: number) { this.renderer.setSize(w, h, false); this.cam.aspect = w / h; this.cam.fov = w < h ? 58 : 46; this.cam.setViewOffset(w, h, 0, Math.min(h * 0.1, 90), w, h); /* keeps the boat clear of the bottom cards */ }
+  setHour(h: number) { const t = sunAt(h)[1] > 0.1 ? DAY : NIGHT; if (t !== this.th) this.theme(t); }
+  setCam(m: CamMode) { this.mode = m; this.orbit = this.tilt = 0; }
+  resize(w: number, h: number) { this.renderer.setPixelRatio(this.pr); this.renderer.setSize(w, h, false); this.cam.aspect = w / h; this.cam.fov = w < h ? 58 : 46; this.cam.setViewOffset(w, h, 0, Math.min(h * 0.1, 90), w, h); /* keeps the boat clear of the bottom cards */ }
   drag(dx: number, dy: number) { this.orbit = wrap(this.orbit - dx * 0.006); this.tilt = clamp(this.tilt + dy * 0.004, -0.35, 1.1); this.lastTouch = performance.now() / 1000; }
 
-  render(pose: { x: number; y: number; h: number }, lead: number, dt: number) {
+  render(pose: Pose, lead: number, dt: number) {
     const { sim, th } = this, b = sim.boat, ap = sim.ap, t = sim.t, env = sim.env(), sea = env.sea, H = (x: number, y: number) => waveHeight(x, y, t, sea), now = performance.now() / 1000, sp = Math.hypot(b.vx, b.vy);
     this.water.update(pose.x, pose.y, t, sea); this.terrain.update(pose.x, pose.y, this.first ? 2000 : 3); this.first = false;
     this.own.position.set(pose.x, b.heave * 0.9 + 0.05, -pose.y); this.own.rotation.set(b.pitch, -pose.h, -b.roll, 'YXZ');
@@ -93,10 +98,10 @@ export class Viz {
     const an = sim.anchor; this.swing.visible = this.chain.visible = !!an; if (an) { this.swing.position.set(an.x, 0.5, -an.y); this.swing.scale.setScalar(an.horiz + BOAT.length); const p = this.chain.geometry.attributes.position as THREE.BufferAttribute; p.setXYZ(0, pose.x + Math.sin(pose.h) * 6, 1.5, -(pose.y + Math.cos(pose.h) * 6)); p.setXYZ(1, pose.x + (an.x - pose.x) * 0.7, -0.6, -(pose.y + (an.y - pose.y) * 0.7)); p.needsUpdate = true; }
 
     // Camera: pulls back with speed, moves overhead for close-quarters work.
-    const close = ['align', 'dock', 'undock', 'anchor-approach', 'anchor-set'].includes(ap.phase) || (sim.world.structDist(pose.x, pose.y, 20) < 14 && sp < 2.5), k = 1 - Math.exp(-dt * 1.4);
-    this.dist += ((close ? 22 : 25 + sp * 0.6) - this.dist) * k; this.hgt += ((close ? 27 : 10 + sp * 0.25) - this.hgt) * k; this.ahead += ((close ? 3 : 15 + sp * 0.9) - this.ahead) * k;
+    const close = ['align', 'dock', 'undock', 'anchor-approach', 'anchor-set'].includes(ap.phase) || (sim.world.structDist(pose.x, pose.y, 20) < 14 && sp < 2.5), k = 1 - Math.exp(-dt * 1.4), top = this.mode === 'top';
+    this.dist += ((top ? 14 : close ? 22 : 25 + sp * 0.6) - this.dist) * k; this.hgt += ((top ? 95 : close ? 27 : 10 + sp * 0.25) - this.hgt) * k; this.ahead += ((top ? 8 : close ? 3 : 15 + sp * 0.9) - this.ahead) * k;
     if (now - this.lastTouch > 6) { this.orbit *= 1 - k * 0.6; this.tilt *= 1 - k * 0.6; }
     this.yaw = this.yaw + wrap(pose.h - this.yaw) * (1 - Math.exp(-dt * 2.2)); const a = this.yaw + this.orbit, R = this.dist * this.zoom, el = this.tilt, hh = Math.max(5, this.hgt * this.zoom * (1 + el * 1.6)), rr = R * Math.cos(clamp(el, 0, 1.2));
-    this.cam.position.set(pose.x - Math.sin(a) * rr, hh, -(pose.y - Math.cos(a) * rr)); const f = this.ahead * Math.max(0, Math.cos(this.orbit)); this.cam.lookAt(pose.x + Math.sin(a) * f, 1.5, -(pose.y + Math.cos(a) * f)); this.renderer.render(this.scene, this.cam);
+    this.cam.position.set(pose.x - Math.sin(a) * rr, hh, -(pose.y - Math.cos(a) * rr)); const f = this.ahead * Math.max(0, Math.cos(this.orbit)); this.cam.lookAt(pose.x + Math.sin(a) * f, 1.5, -(pose.y + Math.cos(a) * f)); this.renderer.setRenderTarget(null); this.renderer.render(this.scene, this.cam);
   }
 }

@@ -1,0 +1,108 @@
+// Sky, light and haze. One GLSL sky function colours the dome, the water's reflections and the distance haze,
+// so everything agrees at any time of day.
+import * as THREE from 'three';
+import { clamp } from '../../sim/world.ts';
+import { sunAt } from '../view.ts';
+import { noiseTexture, waveTexture } from './textures.ts';
+
+type V3 = [number, number, number];
+interface Key { zen: V3; hor: V3; horS: V3; sun: V3; amb: V3; gnd: V3; cl: V3; cd: V3; haze: number; exp: number; stars: number; glow: number; env: number }
+// Keyed by sun altitude in degrees. Linear light.
+const KEYS: [number, Key][] = [
+  [-16, { zen: [0.006, 0.010, 0.028], hor: [0.030, 0.038, 0.070], horS: [0.050, 0.050, 0.078], sun: [0.20, 0.27, 0.42], amb: [0.045, 0.062, 0.115], gnd: [0.02, 0.022, 0.03], cl: [0.050, 0.056, 0.085], cd: [0.016, 0.020, 0.036], haze: 0.75, exp: 1.75, stars: 1, glow: 0.25, env: 1.5 }],
+  [-6, { zen: [0.022, 0.040, 0.120], hor: [0.110, 0.115, 0.200], horS: [0.62, 0.25, 0.115], sun: [0.0, 0.0, 0.0], amb: [0.11, 0.13, 0.23], gnd: [0.035, 0.032, 0.045], cl: [0.30, 0.15, 0.17], cd: [0.055, 0.055, 0.095], haze: 0.8, exp: 1.5, stars: 0.45, glow: 0.6, env: 1.35 }],
+  [-1, { zen: [0.065, 0.115, 0.290], hor: [0.30, 0.255, 0.330], horS: [1.5, 0.62, 0.26], sun: [1.2, 0.42, 0.14], amb: [0.24, 0.24, 0.36], gnd: [0.07, 0.055, 0.06], cl: [1.05, 0.42, 0.26], cd: [0.17, 0.14, 0.21], haze: 0.9, exp: 1.18, stars: 0.05, glow: 1, env: 1.15 }],
+  [5, { zen: [0.100, 0.215, 0.520], hor: [0.46, 0.47, 0.55], horS: [1.75, 0.98, 0.50], sun: [5.4, 2.9, 1.35], amb: [0.36, 0.43, 0.60], gnd: [0.13, 0.10, 0.09], cl: [1.75, 1.02, 0.62], cd: [0.34, 0.31, 0.38], haze: 0.85, exp: 0.88, stars: 0, glow: 1, env: 1 }],
+  [18, { zen: [0.110, 0.260, 0.610], hor: [0.56, 0.69, 0.84], horS: [1.02, 0.95, 0.82], sun: [6.2, 4.9, 3.5], amb: [0.44, 0.55, 0.74], gnd: [0.16, 0.15, 0.13], cl: [1.55, 1.42, 1.25], cd: [0.50, 0.56, 0.66], haze: 0.6, exp: 0.76, stars: 0, glow: 0.6, env: 1 }],
+  [48, { zen: [0.075, 0.215, 0.590], hor: [0.50, 0.70, 0.93], horS: [0.62, 0.77, 0.93], sun: [6.4, 5.8, 5.0], amb: [0.46, 0.60, 0.82], gnd: [0.17, 0.17, 0.15], cl: [1.55, 1.55, 1.52], cd: [0.60, 0.67, 0.77], haze: 0.45, exp: 0.72, stars: 0, glow: 0.35, env: 1 }],
+];
+
+export const U = {
+  uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Vector3() }, uZen: { value: new THREE.Vector3() }, uHor: { value: new THREE.Vector3() }, uHorS: { value: new THREE.Vector3() }, uAmb: { value: new THREE.Vector3() }, uCl: { value: new THREE.Vector3() }, uCd: { value: new THREE.Vector3() },
+  uHaze: { value: 0 }, uStars: { value: 0 }, uGlowK: { value: 1 }, uNight: { value: 0 }, uT: { value: 0 }, uNoise: { value: null as THREE.Texture | null }, uWave: { value: null as THREE.Texture | null }, uDisc: { value: 1 }, uKey: { value: new THREE.Vector3(0, 1, 0) }, uFog: { value: 1 },
+};
+
+export const SKY_GLSL = /* glsl */ `
+uniform vec3 uSun, uSunC, uZen, uHor, uHorS, uAmb, uCl, uCd, uKey; uniform float uFog, uHaze, uStars, uGlowK, uNight, uT, uDisc; uniform sampler2D uNoise;
+vec3 skyBase(vec3 d) {
+  float h = max(d.y, 0.0), s = dot(normalize(d.xz + 1e-5), normalize(uSun.xz + 1e-5)) * 0.5 + 0.5, m = max(dot(d, uSun), 0.0);
+  vec3 c = mix(mix(uHor, uHorS, s * s * s * exp(-h * 2.2)), uZen, 1.0 - exp(-h * 3.4));
+  return c + uHorS * uGlowK * (pow(m, 6.0) * 0.16 + pow(m, 48.0) * 0.5) * exp(-h * 1.2);
+}
+// Two drifting cloud decks: xyz colour, w cover.
+vec4 clouds(vec3 d) {
+  if (d.y < 0.012) return vec4(0.0);
+  vec2 p = d.xz / (d.y + 0.16); float w = uT * 0.0009;
+  float a = texture2D(uNoise, p * 0.085 + vec2(w, w * 0.4)).r * 0.62 + texture2D(uNoise, p * 0.27 + vec2(-w * 1.4, w)).r * 0.27 + texture2D(uNoise, p * 0.9 + vec2(w * 3.0, 0.0)).g * 0.11;
+  vec2 q = normalize(uSun.xz + 1e-4) * 0.035;
+  float b = texture2D(uNoise, p * 0.085 + q + vec2(w, w * 0.4)).r;
+  float cover = smoothstep(0.50, 0.76, a), lit = clamp(0.62 + (a - b) * 1.9, 0.0, 1.0);
+  float hi = smoothstep(0.42, 0.85, texture2D(uNoise, vec2(p.x * 0.035 + w * 0.5, p.y * 0.14)).r) * 0.45;
+  float m = pow(max(dot(d, uSun), 0.0), 5.0);
+  vec3 c = mix(uCd, uCl, lit * lit * (0.55 + 0.45 * (1.0 - cover))) + uCl * m * (1.0 - cover) * 0.9;
+  float k = max(cover * 0.9, hi); c = mix(uCl * 0.8 + uCd * 0.2, c, cover / max(k, 1e-3));
+  return vec4(c, k * smoothstep(0.012, 0.13, d.y));
+}
+vec3 skyFull(vec3 d) {
+  vec3 c = skyBase(d); vec4 k = clouds(d);
+  if (uStars > 0.01 && d.y > 0.0) {
+    vec3 a = abs(d); vec2 g = (a.y > max(a.x, a.z) ? d.xz / a.y : a.x > a.z ? d.yz / a.x + 3.0 : d.xy / a.z + 7.0) * 150.0, f = fract(g) - 0.5; vec4 r = texture2D(uNoise, (floor(g) + 0.5) / 256.0);
+    float on = step(0.955, r.a), tw = 0.75 + 0.25 * sin(uT * 2.0 + r.a * 900.0); c += on * vec3(0.85, 0.92, 1.0) * smoothstep(0.15, 0.0, length(f - (r.rg - 0.5) * 0.6)) * (0.12 + 1.9 * pow(fract(r.a * 57.0), 4.0)) * tw * uStars * smoothstep(0.0, 0.25, d.y);
+    vec3 mo = normalize(vec3(-0.62, 0.42, -0.50)); float md = dot(d, mo); c += vec3(0.55, 0.65, 0.85) * (pow(max(md, 0.0), 900.0) * 0.35 + pow(max(md, 0.0), 30.0) * 0.035) * uStars; c = mix(c, vec3(1.9, 1.95, 2.0) * (0.72 + 0.4 * texture2D(uNoise, d.xy * 6.0).r), smoothstep(0.99990, 0.99993, md) * uStars);
+  }
+  c += uSunC * 9.0 * smoothstep(0.99988, 0.99994, dot(d, uSun)) * uDisc;
+  return mix(c, k.rgb, k.a);
+}
+// The summer fog bank: a low layer that pours in through the Golden Gate and thins out over the bay.
+float bank(vec3 p) { float y = -p.z, west = smoothstep(-4350.0, -6900.0, p.x) * smoothstep(500.0, -700.0, y) + smoothstep(-7200.0, -9500.0, p.x) * smoothstep(-900.0, 600.0, y); if (west < 0.01) return 0.0;
+  float n = texture2D(uNoise, p.xz / 5200.0 + uT * vec2(0.0011, 0.0002)).r * 0.65 + texture2D(uNoise, p.xz / 1500.0 + uT * vec2(0.0021, 0.0)).r * 0.35, top = 18.0 + 135.0 * n * west; return west * smoothstep(top + 28.0, top - 22.0, p.y) * smoothstep(0.22, 0.55, n + west * 0.25); }
+vec4 fogBank(vec3 ro, vec3 v, float L) {
+  if (uFog < 0.01 || min(ro.x, ro.x + v.x * L) > -4350.0) return vec4(0.0);
+  float a = 0.0, b = L; if (v.x < -1e-4) a = max(0.0, (-4350.0 - ro.x) / v.x); if (v.y > 1e-4) b = min(b, (190.0 - ro.y) / v.y); if (v.x < -1e-4) b = min(b, (-11500.0 - ro.x) / v.x); if (b <= a) return vec4(0.0);
+  float od = 0.0, st = (b - a) / 6.0; for (int i = 0; i < 6; i++) od += bank(ro + v * (a + st * (float(i) + 0.5))); od *= st * 0.0019 * uFog;
+  float s = pow(max(dot(v, uSun), 0.0), 4.0); return vec4(mix(uCd, uCl, 0.42 + 0.3 * smoothstep(-0.02, 0.2, uSun.y)) * 0.86 + uCl * s * 0.55 + vec3(1.0, 0.6, 0.3) * uNight * 0.02, 1.0 - exp(-od)); }
+vec3 air(vec3 c, vec3 p) {
+  vec3 v = p - cameraPosition; float L = length(v); v /= max(L, 1e-3); float b = 1.0 / 240.0, y = v.y * L * b;
+  float od = uHaze * L * exp(-max(cameraPosition.y, 0.0) * b) * (abs(y) > 1e-3 ? (1.0 - exp(-y)) / y : 1.0);
+  vec4 fb = fogBank(cameraPosition, v, L); c = mix(c, fb.rgb, fb.a); return mix(c, skyBase(normalize(vec3(v.x, max(v.y, 0.0) + 0.015, v.z))), 1.0 - exp(-od));
+}
+`;
+
+/** Adds the shared haze (and optionally more shader code) to a built-in material. */
+export function air<T extends THREE.Material>(m: T, key = '', patch?: (s: { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> }) => void): T {
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, U);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 wA = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nwA = instanceMatrix * wA;\n#endif\nvWp = (modelMatrix * wA).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp;\n${SKY_GLSL}`).replace('#include <fog_fragment>', 'gl_FragColor.rgb = air(gl_FragColor.rgb, vWp);');
+    patch?.(s as never);
+  };
+  m.customProgramCacheKey = () => `air-${key}`; return m;
+}
+
+export class Atmosphere {
+  readonly dome: THREE.Mesh; readonly sun = new THREE.DirectionalLight(0xffffff, 1); readonly hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
+  exposure = 1; hour = 18.4; private to = 18.4; private pm: THREE.PMREMGenerator; private envScene = new THREE.Scene(); private env: THREE.WebGLRenderTarget | null = null; private envAt = -99; private envHour = -1; envK = 1; alt = 0;
+
+  constructor(r: THREE.WebGLRenderer) {
+    const an = r.capabilities.getMaxAnisotropy(); U.uNoise.value = noiseTexture(); U.uWave.value = waveTexture(Math.min(8, an));
+    const vs = 'varying vec3 vD; void main() { vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }';
+    const mat = (body: string) => new THREE.ShaderMaterial({ uniforms: U, vertexShader: vs, fragmentShader: `varying vec3 vD; ${SKY_GLSL}\n void main() { vec3 d = normalize(vD); ${body} }`, side: THREE.BackSide, depthWrite: false, depthTest: true });
+    const g = new THREE.SphereGeometry(1, 48, 24); this.dome = new THREE.Mesh(g, mat('vec3 c = d.y < 0.0 ? skyBase(vec3(d.x, 0.0, d.z)) : skyFull(d); vec4 fb = fogBank(cameraPosition, d, 12000.0); gl_FragColor = vec4(mix(c, fb.rgb, fb.a * 0.8), 1.0);')); this.dome.frustumCulled = false; this.dome.renderOrder = 100;
+    // The reflection probe sees sky above and dark water below.
+    const e = new THREE.Mesh(g, mat('vec3 s = skyBase(d); vec4 k = clouds(d); s = mix(s, k.rgb, k.a); vec3 w = skyBase(normalize(vec3(d.x, 0.25, d.z))) * 0.22 + uAmb * vec3(0.01, 0.035, 0.05); gl_FragColor = vec4(mix(w, s, smoothstep(-0.03, 0.03, d.y)), 1.0);')); e.frustumCulled = false; this.envScene.add(e); this.pm = new THREE.PMREMGenerator(r);
+  }
+  setHour(h: number, instant = false) { this.to = h; if (instant) this.hour = h; }
+  get target() { return this.to; }
+
+  update(dt: number, t: number, scene: THREE.Scene) {
+    const d = this.to - this.hour; this.hour += Math.abs(d) < 0.002 ? d : d * (1 - Math.exp(-dt * 1.6)); U.uT.value = t;
+    const [e, up, n] = sunAt(this.hour), alt = (Math.asin(up) * 180) / Math.PI; this.alt = alt; let i = 0; while (i < KEYS.length - 2 && alt > KEYS[i + 1][0]) i++;
+    const [a0, a] = KEYS[i], [b0, b] = KEYS[i + 1]; let k = clamp((alt - a0) / (b0 - a0), 0, 1); k = k * k * (3 - 2 * k); const mix = (x: number, y: number) => x + (y - x) * k, set = (u: { value: THREE.Vector3 }, x: V3, y: V3) => u.value.set(mix(x[0], y[0]), mix(x[1], y[1]), mix(x[2], y[2]));
+    U.uSun.value.set(e, up, -n).normalize(); set(U.uSunC, a.sun, b.sun); set(U.uZen, a.zen, b.zen); set(U.uHor, a.hor, b.hor); set(U.uHorS, a.horS, b.horS); set(U.uAmb, a.amb, b.amb); set(U.uCl, a.cl, b.cl); set(U.uCd, a.cd, b.cd);
+    U.uHaze.value = mix(a.haze, b.haze) / 9000; U.uStars.value = mix(a.stars, b.stars); U.uGlowK.value = mix(a.glow, b.glow); U.uNight.value = clamp((4 - alt) / 7, 0, 1); U.uDisc.value = clamp((alt + 1.2) / 1.5, 0, 1); this.exposure = mix(a.exp, b.exp); this.envK = mix(a.env, b.env);
+    // The key light is the sun until it sets, then the moon.
+    if (alt > -5) U.uKey.value.copy(U.uSun.value).setY(Math.max(0.035, U.uSun.value.y)).normalize(); else U.uKey.value.set(-0.62, 0.42, -0.5).normalize();
+    const s = U.uSunC.value, m = Math.max(s.x, s.y, s.z, 1e-4); this.sun.color.setRGB(s.x / m, s.y / m, s.z / m); this.sun.intensity = m * 0.9; const am = U.uAmb.value; this.hemi.color.setRGB(am.x, am.y, am.z); this.hemi.groundColor.setRGB(mix(a.gnd[0], b.gnd[0]), mix(a.gnd[1], b.gnd[1]), mix(a.gnd[2], b.gnd[2])); this.hemi.intensity = 1.1 + 0.55 * clamp(alt / 25, 0, 1);
+    const now = performance.now(); if (Math.abs(this.hour - this.envHour) > 0.01 && now - this.envAt > 140) { const old = this.env; this.env = this.pm.fromScene(this.envScene, 0.01, 0.1, 10); scene.environment = this.env.texture; old?.dispose(); this.envAt = now; this.envHour = this.hour; }
+  }
+}

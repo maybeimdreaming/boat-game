@@ -17,11 +17,15 @@ A boat that drives itself across the real San Francisco Bay. Pick a destination;
 | W A S D or arrows | Throttle and rudder (this also takes over) |
 | Q, E | Side thrusters |
 | M | Map |
+| C | Change camera: chase, helm, cinematic, overhead |
+| V | Switch between the reality and simple views |
 | P, comma, period | Pause, slow time down, speed time up |
 
 Drag the view to look around; scroll or pinch to zoom. On a phone, a stick and thruster buttons appear when you have the helm.
 
-Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go`
+The sun or moon button opens the view, camera and time-of-day controls. The clock runs with the game, so the light changes as you travel.
+
+Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&cam=chase`
 
 ## How it works
 
@@ -31,17 +35,30 @@ Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go`
   - `planner.ts`: long-range route (A*), run in a web worker in the browser
   - `autopilot.ts`: local planning around traffic, path following, docking, anchoring, emergency braking
   - `berths.ts`: finds places to dock or anchor from the charted piers and depths
-- `src/render/` is the three.js view, `src/ui/` the map and sounds, `src/main.ts` the interface.
+- `src/render/simple.ts` is the plain view. `src/render/real/` is the reality view:
+  - `atmosphere.ts`: sky, clouds, sun, stars, haze and the Golden Gate fog bank, shared by every material
+  - `ocean.ts`, `wakes.ts`: the sea, moved by the same waves the hull feels, plus a small wave simulation on the GPU for wakes and foam
+  - `land.ts`: aerial photo over real elevation, buildings, trees, piers, bridges and landmarks
+  - `yacht.ts`, `vessels.ts`: the boats, built in code
+  - `overlay.ts`: the planned path, tracked vessels, berth outline and close-range sensing
+  - `post.ts`: bloom, tone curve and grading
+  - Phones get a lighter version, and resolution drops automatically if frames run slow
+- `src/ui/` is the map and sounds, `src/main.ts` the interface.
 - `test/` runs self-driving trips with no graphics and fails on any contact or grounding. `npm test` for the normal set, `SOAK=4 npm test` for many more conditions.
 
 ## Map data
 
-Everything on the map is built from public NOAA data by two scripts, and the results are committed in `public/data/`:
+Everything is built from public data, and the results are committed in `public/data/`:
 
     npm run map:fetch   # raw data into data-raw/ (not committed)
     npm run map:bake    # public/data/sfbay.json and sfbay.bin
+    npm run world:fetch # aerial photos, land cover and buildings
+    npm run world:bake  # public/data/city.bin and land.jpg (needs ImageMagick)
 
 - Depth and terrain: NOAA NCEI coastal elevation models, sampled at 10 m
 - Shoreline, piers, bridge piers, buoys, rocks, wrecks, anchorages: NOAA electronic navigational charts (ENC Direct to GIS)
+- Buildings, about 128,000 of them with their real footprints: © OpenStreetMap contributors, under the [Open Database License](https://www.openstreetmap.org/copyright). `city.bin` is derived from that database and carries the same licence
+- Aerial photo: USGS National Agriculture Imagery Program
+- Woodland: National Land Cover Database (MRLC), filled in from the aerial photo
 
-Made up rather than measured: other vessels, wind and waves. Tidal current is computed by flowing water over the real seafloor and scaling it to a typical strong tide, so its shape is plausible but it is not a tide prediction. Bridge towers stand on charted footprints; their shapes are simplified.
+Made up rather than measured: other vessels, wind, waves, weather, and building facades and window lights. Buildings with no recorded height get a typical one. Tidal current is computed by flowing water over the real seafloor and scaling it to a typical strong tide, so its shape is plausible but it is not a tide prediction. Bridge towers stand on charted footprints; their shapes are simplified.

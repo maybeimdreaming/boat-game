@@ -6,11 +6,11 @@ import type { Theme } from './theme.ts';
 const T = 64; // cells per tile side
 /** Land tiles built on demand at a level of detail that depends on distance. */
 export class Terrain {
-  readonly group = new THREE.Group(); readonly mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: false });
+  readonly group = new THREE.Group(); readonly mat: THREE.Material;
   private w: World; private has: Uint8Array; private nx: number; private ny: number; private live = new Map<number, { lod: number; mesh: THREE.Mesh }>(); private lo = new THREE.Color(); private hi = new THREE.Color();
 
-  constructor(w: World) {
-    this.w = w; this.nx = Math.floor((w.w - 1) / T); this.ny = Math.floor((w.h - 1) / T); this.has = new Uint8Array(this.nx * this.ny);
+  constructor(w: World, mat: THREE.Material = new THREE.MeshLambertMaterial({ vertexColors: true })) {
+    this.mat = mat; this.w = w; this.nx = Math.floor((w.w - 1) / T); this.ny = Math.floor((w.h - 1) / T); this.has = new Uint8Array(this.nx * this.ny);
     for (let j = 0; j < this.ny; j++) for (let i = 0; i < this.nx; i++) for (let r = 0; r <= T && !this.has[j * this.nx + i]; r++) for (let c = 0; c <= T; c++) if (w.z[(j * T + r) * w.w + i * T + c] > -8) { this.has[j * this.nx + i] = 1; break; }
   }
   theme(t: Theme) { this.lo.set(t.land2); this.hi.set(t.land); for (const v of this.live.values()) { this.group.remove(v.mesh); v.mesh.geometry.dispose(); } this.live.clear(); }
@@ -20,7 +20,7 @@ export class Terrain {
     for (let j = 0; j < this.ny; j++) for (let i = 0; i < this.nx; i++) {
       const k = j * this.nx + i; if (!this.has[k]) continue; const d = Math.hypot(i + 0.5 - ci, j + 0.5 - cj) * size, cur = this.live.get(k);
       if (d > far * 1.1) { if (cur) { this.group.remove(cur.mesh); cur.mesh.geometry.dispose(); this.live.delete(k); } continue; }
-      const lod = d < 900 ? 1 : d < 2400 ? 2 : 4; if (!cur || (cur.lod !== lod && !(cur.lod < lod && d < (cur.lod === 1 ? 1100 : 2700)))) todo.push([d, i, j, lod]);
+      const lod = d < 900 ? 1 : d < 2400 ? 2 : d < 6000 ? 4 : 8; if (!cur || (cur.lod !== lod && !(cur.lod < lod && d < (cur.lod === 1 ? 1100 : cur.lod === 2 ? 2700 : 6600)))) todo.push([d, i, j, lod]);
     }
     todo.sort((a, b) => a[0] - b[0]);
     for (const [, i, j, lod] of todo.slice(0, budget)) { const k = j * this.nx + i, old = this.live.get(k); if (old) { this.group.remove(old.mesh); old.mesh.geometry.dispose(); } const mesh = this.build(i, j, lod); this.live.set(k, { lod, mesh }); this.group.add(mesh); }
