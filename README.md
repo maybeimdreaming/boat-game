@@ -27,7 +27,7 @@ Drag the view to look around; scroll or pinch to zoom. On a phone, a stick and t
 
 Tap the water, in the view or on the map, to send the boat there. Near a harbour, white arrows mark open berths: tap one to dock there instead.
 
-The boat button on the bottom bar opens Controls: speed profile, top speed, view, camera, time of day, sound, trips and shortcuts. The clock runs with the game, so the light changes as you travel. Swipe or tap the dots on the left-hand card for trip and energy figures.
+The boat button on the bottom bar opens Controls: speed profile, top speed, view, camera, time of day, sound, trips and shortcuts. The clock runs with the game, so the light changes as you travel. Tap the dots on the left-hand card for trip and energy figures.
 
 Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&cam=chase`
 
