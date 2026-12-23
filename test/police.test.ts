@@ -18,7 +18,7 @@ test('there are places to try it', () => assert.ok(RUNS.length >= 8, String(RUNS
 /** Puts one of the patrols in open water about `r` metres off, on their rounds. */
 const post = (q: ReturnType<typeof at>, r: number): boolean => { q.sim.step(); const b = q.sim.boat, u = q.law.units[0]; for (let k = 0; k < 24; k++) { const a = b.h + Math.PI + (k % 2 ? 1 : -1) * k * 0.13, x = b.x + Math.sin(a) * r, y = b.y + Math.cos(a) * r; let ok = true; for (let s = 0; s <= r && ok; s += 12) ok = world.clearance(b.x + Math.sin(a) * s, b.y + Math.cos(a) * s) > 20; if (ok) { Object.assign(u, { x, y, h: b.h, spd: 0 }); for (const o of q.law.units.slice(1)) Object.assign(o, { x: 1e7, y: 1e7 }); return true; } } return false; };
 /** Speeds until they come, with a patrol near enough to see it. */
-const stopped = (r: [number, number, number], full = false, seed = 3): ReturnType<typeof at> | null => { for (let k = 0; k < 4; k++) { const q = trap([r[0] + k, r[1], r[2]], full, seed); if (q) return q; } return null; };
+const stopped = (r: [number, number, number], full = false, seed = 3): ReturnType<typeof at> | null => { for (let k = 0; k < 10; k++) { const q = trap([r[0] + k, r[1], r[2]], full, seed); if (q) return q; } return null; };
 const trap = (r: [number, number, number], full: boolean, seed: number) => { const q = at(r, seed); if (!post(q, 280)) return null; drive(q, full ? () => 1 : slowly(q, zoneLimit(world.clearance(r[0], r[1])) + 11), 60, () => q.law.state === 'chase'); return q.law.state === 'chase' ? q : null; };
 
 test('nobody is stopped for keeping to the limit', () => { for (const r of RUNS.slice(0, 6)) { const q = at(r); post(q, 200); drive(q, () => { const b = q.sim.boat; return slowly(q, Math.min(20, zoneLimit(world.clearance(b.x, b.y))))(); }, 90); assert.ok(!q.said.some((e) => ['speeding', 'police', 'reported'].includes(e)), q.said.join()); } });
@@ -27,9 +27,18 @@ test('the patrols go about their rounds without hitting anything', () => {
   const sim = makeSim(world, { seed: 5 }), law = new Police(); sim.police = law; sim.step(); const from = law.units.map((u) => [u.x, u.y]); assert.ok(law.units.every((u) => world.clearance(u.x, u.y) > 40)); let worst = 99; for (let i = 0; i < 30 * 600; i++) { sim.step(); if (i % 30 === 0) for (const u of law.units) worst = Math.min(worst, world.clearance(u.x, u.y)); }
   assert.ok(worst > 8, `${worst} m from the shore`); assert.ok(law.units.filter((u, i) => Math.hypot(u.x - from[i][0], u.y - from[i][1]) > 60).length >= 4, 'they get about'); assert.equal(sim.traffic.list.filter((v) => v.kind === 'patrol').length, law.units.length); law.clear(); for (let i = 0; i < 30; i++) sim.step(); assert.equal(sim.traffic.list.filter((v) => v.kind === 'patrol').length, law.units.length, 'and are not there twice');
 });
+test('every patrol minds a harbor of its own, so most docks have one near', () => {
+  const sim = makeSim(world, { density: 0, seed: 8 }), law = new Police(); sim.police = law; sim.step(); const docks = world.meta.places.filter((p) => p.mode === 'dock'), near = (u: { x: number; y: number }, r: number) => docks.filter((p) => Math.hypot(p.x - u.x, p.y - u.y) < r);
+  const minded = () => docks.filter((p) => law.units.some((u) => Math.hypot(p.x - u.x, p.y - u.y) < 2000)).length; assert.ok(law.units.filter((u) => near(u, 1700).length).length >= law.units.length - 1); assert.ok(minded() >= docks.length * 0.7, `${minded()} of ${docks.length}`);
+  for (let i = 0; i < 30 * 300; i++) sim.step(); assert.ok(minded() >= docks.length * 0.7, `${minded()} of ${docks.length} after five minutes`);
+});
+test('after a ticket they let her be for a while', () => {
+  const q = RUNS.map((r) => stopped(r)).find((v) => !!v)!; drive(q, slowly(q, 0), 150, () => q.law.state === 'leave'); assert.ok(q.said.includes('ticket')); drive(q, () => 0, 90); q.said.length = 0; const b = q.sim.boat, u = q.law.units[0]; assert.equal(q.law.state, 'off');
+  for (let s = 0; s < 120; s++) { Object.assign(u, { x: b.x + 150, y: b.y, spd: 0 }); q.law.heat = 9; drive(q, () => 0, 1); } assert.ok(!q.said.includes('police') && !q.said.includes('reported'), q.said.join());
+});
 test('stopping when told to costs a ticket and nothing worse', () => {
   let n = 0; for (const r of RUNS) { const q = stopped(r); if (!q) continue; n++; const fine = q.law.fine; drive(q, slowly(q, 0), 150, () => q.law.state === 'leave');
-    assert.ok(q.said.includes('ticket'), `${r} ${q.said.join()} gap ${q.law.gap.toFixed(0)}`); assert.equal(q.sim.over, null); assert.equal(q.sim.stats.collisions, 0, 'they came alongside without touching'); assert.ok(fine >= 50 && fine < 200, String(fine)); drive(q, () => 0, 120); assert.equal(q.law.state, 'off'); }
+    assert.ok(q.said.includes('ticket'), `${r} ${q.said.join()} gap ${q.law.gap.toFixed(0)}`); assert.equal(q.sim.over, null); assert.equal(q.sim.stats.collisions, 0, 'they came alongside without touching'); assert.ok(fine >= 25 && fine < 100, String(fine)); drive(q, () => 0, 120); assert.equal(q.law.state, 'off'); }
   assert.ok(n >= 6, `only ${n} were stopped`);
 });
 test('running ends the trip when they catch up', () => {

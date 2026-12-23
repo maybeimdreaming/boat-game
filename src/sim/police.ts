@@ -10,7 +10,7 @@ const AWAY = 1e7, TOP = 18.5, SLACK = 3, STOPPED = 3 * KN, UNITS = 12, PATCH = 1
 /** What there is to see: a little over the limit, a lot over it, or handling that puts people at risk. */
 export type Offence = 'speeding' | 'excess' | 'danger';
 /** Chance in each second that somebody right beside you takes notice and does something about it. Patrols are looking for it; other people mostly let it go. */
-const NOTICE: Record<Offence, { patrol: number; boat: number; shore: number }> = { speeding: { patrol: 0.03, boat: 0.0006, shore: 0.0004 }, excess: { patrol: 0.04, boat: 0.03, shore: 0.016 }, danger: { patrol: 0.3, boat: 0.035, shore: 0.015 } };
+const NOTICE: Record<Offence, { patrol: number; boat: number; shore: number }> = { speeding: { patrol: 0.015, boat: 0.0006, shore: 0.0004 }, excess: { patrol: 0.028, boat: 0.022, shore: 0.009 }, danger: { patrol: 0.3, boat: 0.035, shore: 0.015 } };
 /** How far off each of them can make out what you are doing, by day. */
 const SIGHT = { patrol: 1100, boat: 550, shore: 420 }, EXCESS = 6, HAIL = 2600;
 export const PATROL = 5000;
@@ -25,7 +25,7 @@ export class Police {
   private warned = false; private crumbs: [number, number][] = []; private t = 0; private lost = 0; private grab = 0; private a = 0;
 
   /** The fine for what they saw, higher for somebody they know, up to a point. */
-  get fine() { return Math.round((25 + this.worst * 3) * (1 + 0.2 * Math.min(3, this.tickets)) * this.strict / 5) * 5; }
+  get fine() { return Math.round((25 + this.worst) * (1 + 0.15 * Math.min(3, this.tickets)) * this.strict / 5) * 5; }
   /** 1 as a rule; higher means bigger fines and less patience. */ strict = 1;
   get gap() { return this.away; } private away = AWAY;
   /** Takes them all off the water. They start their rounds afresh the next time they are asked to step. */
@@ -60,9 +60,9 @@ export class Police {
       const s = Math.sin(b.h), c = Math.cos(b.h), across = (v.x - b.x) * c - (v.y - b.y) * s, side = across < 0 ? -1 : 1, off = (halted ? 15 : 10.5) * side, aft = halted ? 4 : 2, sx = b.x + c * off - s * aft, sy = b.y - s * off - c * aft, ds = Math.hypot(sx - v.x, sy - v.y), on = (sx - v.x) * s + (sy - v.y) * c;
       if (halted) this.drive(sim, sx, sy, ds < 7 || d < 17 ? 0 : Math.min(7, ds * 0.3), dt); else { const L = 14 + sp * 1.4, clear = Math.abs(across) > 7.5; this.drive(sim, sx + s * L, sy + c * L, Math.min(TOP, Math.max(0, sp + clamp(on * 0.3, -5, clear ? 5 : on > 16 ? 3 : -2.5))), dt); }
     } else this.drive(sim, ...to, Math.min(TOP, sp + 1.5 + (d - 40) / 7 + 4), dt);
-    if (halted && d < 48) { this.state = 'ticket'; this.writing = Math.min(1, this.writing + dt / 5); if (this.writing >= 1) { sim.emit('ticket', String(this.fine)); this.tickets++; this.rest = 240; this.state = 'leave'; this.t = 0; this.heat = this.worst = 0; this.warned = false; this.a = this.wayOut(sim); } return; }
+    if (halted && d < 48) { this.state = 'ticket'; this.writing = Math.min(1, this.writing + dt / 5); if (this.writing >= 1) { sim.emit('ticket', String(this.fine)); this.tickets++; this.rest = 600; this.state = 'leave'; this.t = 0; this.heat = this.worst = 0; this.warned = false; this.a = this.wayOut(sim); } return; }
     if (this.state === 'ticket' && !halted) { this.state = 'chase'; this.writing = 0; }
-    if (sp > 5.5 * KN && d < 20) { this.grab += dt; if (this.grab > 4) { if (sim.harm) sim.caught(); else { this.worst += 10; sim.emit('ticket', String(this.fine)); this.tickets++; this.rest = 240; this.state = 'leave'; this.t = 0; this.a = this.wayOut(sim); } } } else this.grab = Math.max(0, this.grab - dt);
+    if (sp > 5.5 * KN && d < 20) { this.grab += dt; if (this.grab > 4) { if (sim.harm) sim.caught(); else { this.worst += 10; sim.emit('ticket', String(this.fine)); this.tickets++; this.rest = 600; this.state = 'leave'; this.t = 0; this.a = this.wayOut(sim); } } } else this.grab = Math.max(0, this.grab - dt);
     // They give up once you are well off, or out of sight for long enough. Somebody who stopped and waited is not kept there for ever.
     this.lost = d > 1300 || (d > 260 && !this.sees(sim, v)) ? this.lost + dt : Math.max(0, this.lost - dt); if (this.lost > 16 || this.t > 240 || (halted && this.t > 130)) { this.rest = 60; sim.emit('escaped', halted && d < 700 ? 'The patrol was called away' : 'They lost sight of you'); this.state = 'leave'; this.t = 0; this.a = this.wayOut(sim); this.heat = 0; }
   }
