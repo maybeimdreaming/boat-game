@@ -17,7 +17,7 @@ const TOURS = [
 ];
 // SOAK=n repeats every tour n more times with fresh traffic, tide, wind and driving profile.
 const base = [...TOURS] as (typeof TOURS[number] & { profile?: string })[];
-for (let k = 1; k <= Number(process.env.SOAK ?? 0); k++) for (const [i, o] of base.entries()) TOURS.push({ ...o, seed: o.seed + 100 * k, tide: (i * 0.37 + k * 0.23) % 1, wind: 3 + ((i * 5 + k * 3) % 9), profile: ['Hurry', 'Chill', 'Standard', 'Hurry', 'Drift'][(i + k) % 5] } as (typeof TOURS)[number]);
+for (let k = 1; k <= Number(process.env.SOAK ?? 0); k++) for (const [i, o] of base.entries()) TOURS.push({ ...o, seed: o.seed + 100 * k, tide: (i * 0.37 + k * 0.23) % 1, wind: 3 + ((i * 5 + k * 3) % 9), profile: ['Hurry', 'Chill', 'Standard', 'Hurry', 'Sloth'][(i + k) % 5] } as (typeof TOURS)[number]);
 const run = (o: object) => new Promise<Leg[]>((ok, no) => { const w = new Worker(new URL('./tour.worker.ts', import.meta.url), { workerData: o }); w.once('message', ok); w.once('error', no); });
 
 // Bounded so the suite leaves the machine usable.

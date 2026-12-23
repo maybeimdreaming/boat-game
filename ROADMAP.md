@@ -14,7 +14,7 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 - [x] **Tie up and anchor by hand,** with a button or T, so charging does not need self-driving.
 - [x] **Trips are saved.** A reload carries on from the same spot, with the same damage, charge, bills and tickets.
 - [ ] **Self-driving subscription.** A small charge for each game day, in game money only. If it cannot be paid, self-driving switches off until it is; steering, tying up and the free slow charge always work. Wants Ride-Share first, so there is a way to earn it.
-- [ ] **Police who are really out there.** Patrols, other boats and people on shore notice speeding (rarely), a lot of speeding (more often) and dangerous driving, by how near they are and what they can see. Bystanders call it in, the nearest patrols answer, and a stop can fail. The player always pays the ticket, even when the boat was driving.
+- [x] **Police who are really out there.** Patrols, other boats and people on shore notice speeding (rarely), a lot of speeding (more often) and dangerous driving, by how near they are and what they can see. Bystanders call it in, the nearest patrols answer, and a stop can fail. The player always pays the ticket, even when the boat was driving.
 
 ## 2. The way in
 
@@ -44,5 +44,5 @@ Replaces today's Bay map with at least four big places, each based on a real one
 ## 5. Self-driving
 
 - [ ] **Cameras.** Fitted where you can see them on the boat. She steers by what they can actually see around her in the game: what is hidden, too far off or lost in fog, she does not know about.
-- [ ] **Speed limits as people treat them.** The slower profiles mostly keep to the limit, Standard goes a little over, and Hurry goes as fast as it safely can where it is.
+- [x] **Speed limits as people treat them.** The slower profiles mostly keep to the limit, Standard goes a little over, and Hurry goes as fast as it safely can where it is.
 - [ ] **More intense model learning,** trained the way FSD is trained.

@@ -1,4 +1,4 @@
-// The harbor patrol: who gets stopped, what it costs, and what running leads to.
+// The harbor patrol: who sees you, who gets stopped, what it costs, and what running leads to.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadWorld, makeSim } from './load.ts';
@@ -15,24 +15,41 @@ const drive = (q: ReturnType<typeof at>, throttle: () => number, sec: number, un
 const slowly = (q: ReturnType<typeof at>, kn: number) => () => { const b = q.sim.boat; return Math.max(-0.6, Math.min(1, (kn * KN - b.vx * Math.sin(b.h) - b.vy * Math.cos(b.h)) * 0.8)); };
 
 test('there are places to try it', () => assert.ok(RUNS.length >= 8, String(RUNS.length)));
-test('nobody is stopped for keeping to the limit', () => { for (const r of RUNS.slice(0, 6)) { const q = at(r); drive(q, () => { const b = q.sim.boat; return slowly(q, Math.min(20, zoneLimit(world.clearance(b.x, b.y))))(); }, 90); assert.ok(!q.said.includes('speeding') && !q.said.includes('police'), q.said.join()); } });
+/** Puts one of the patrols in open water about `r` metres off, on their rounds. */
+const post = (q: ReturnType<typeof at>, r: number): boolean => { q.sim.step(); const b = q.sim.boat, u = q.law.units[0]; for (let k = 0; k < 24; k++) { const a = b.h + Math.PI + (k % 2 ? 1 : -1) * k * 0.13, x = b.x + Math.sin(a) * r, y = b.y + Math.cos(a) * r; let ok = true; for (let s = 0; s <= r && ok; s += 12) ok = world.clearance(b.x + Math.sin(a) * s, b.y + Math.cos(a) * s) > 20; if (ok) { Object.assign(u, { x, y, h: b.h, spd: 0 }); for (const o of q.law.units.slice(1)) Object.assign(o, { x: 1e7, y: 1e7 }); return true; } } return false; };
+/** Speeds until they come, with a patrol near enough to see it. */
+const stopped = (r: [number, number, number], full = false, seed = 3): ReturnType<typeof at> | null => { for (let k = 0; k < 4; k++) { const q = trap([r[0] + k, r[1], r[2]], full, seed); if (q) return q; } return null; };
+const trap = (r: [number, number, number], full: boolean, seed: number) => { const q = at(r, seed); if (!post(q, 280)) return null; drive(q, full ? () => 1 : slowly(q, zoneLimit(world.clearance(r[0], r[1])) + 11), 60, () => q.law.state === 'chase'); return q.law.state === 'chase' ? q : null; };
+
+test('nobody is stopped for keeping to the limit', () => { for (const r of RUNS.slice(0, 6)) { const q = at(r); post(q, 200); drive(q, () => { const b = q.sim.boat; return slowly(q, Math.min(20, zoneLimit(world.clearance(b.x, b.y))))(); }, 90); assert.ok(!q.said.some((e) => ['speeding', 'police', 'reported'].includes(e)), q.said.join()); } });
+test('speeding with nobody about goes unseen', () => { let n = 0; for (const r of RUNS.slice(0, 6)) { const q = at(r); q.sim.step(); for (const u of q.law.units) Object.assign(u, { x: 1e7, y: 1e7 }); drive(q, () => 1, 60); if (q.said.includes('police')) n++; } assert.equal(n, 0); });
+test('the patrols go about their rounds without hitting anything', () => {
+  const sim = makeSim(world, { seed: 5 }), law = new Police(); sim.police = law; sim.step(); const from = law.units.map((u) => [u.x, u.y]); assert.ok(law.units.every((u) => world.clearance(u.x, u.y) > 40)); let worst = 99; for (let i = 0; i < 30 * 600; i++) { sim.step(); if (i % 30 === 0) for (const u of law.units) worst = Math.min(worst, world.clearance(u.x, u.y)); }
+  assert.ok(worst > 8, `${worst} m from the shore`); assert.ok(law.units.filter((u, i) => Math.hypot(u.x - from[i][0], u.y - from[i][1]) > 60).length >= 4, 'they get about'); assert.equal(sim.traffic.list.filter((v) => v.kind === 'patrol').length, law.units.length); law.clear(); for (let i = 0; i < 30; i++) sim.step(); assert.equal(sim.traffic.list.filter((v) => v.kind === 'patrol').length, law.units.length, 'and are not there twice');
+});
 test('stopping when told to costs a ticket and nothing worse', () => {
-  let n = 0; for (const r of RUNS) { const q = at(r); q.law.heat = 10; drive(q, slowly(q, zoneLimit(world.clearance(r[0], r[1])) + 9), 60, () => q.law.state === 'chase'); if (q.law.state !== 'chase') continue; n++; const fine = q.law.fine; drive(q, slowly(q, 0), 150, () => q.law.state === 'leave');
+  let n = 0; for (const r of RUNS) { const q = stopped(r); if (!q) continue; n++; const fine = q.law.fine; drive(q, slowly(q, 0), 150, () => q.law.state === 'leave');
     assert.ok(q.said.includes('ticket'), `${r} ${q.said.join()} gap ${q.law.gap.toFixed(0)}`); assert.equal(q.sim.over, null); assert.equal(q.sim.stats.collisions, 0, 'they came alongside without touching'); assert.ok(fine >= 50 && fine < 200, String(fine)); drive(q, () => 0, 120); assert.equal(q.law.state, 'off'); }
   assert.ok(n >= 6, `only ${n} were stopped`);
 });
 test('running ends the trip when they catch up', () => {
-  let caught = 0, got = 0; for (const r of RUNS) { const q = at(r); q.law.heat = 10; drive(q, () => 1, 260, (s) => !!s.over || q.said.includes('escaped')); if (!q.said.includes('police')) continue; if (q.sim.over?.kind === 'police') caught++; else got++; } assert.ok(caught >= 5 && caught > got, `caught ${caught}, got away ${got}`);
+  let caught = 0, got = 0; for (const r of RUNS) { const q = stopped(r, true); if (!q) continue; drive(q, () => 1, 260, (s) => !!s.over || q.said.includes('escaped')); if (q.sim.over?.kind === 'police') caught++; else got++; } assert.ok(caught >= 5 && caught > got, `caught ${caught}, got away ${got}`);
 });
-test('the self-driving is never stopped, and pulls over if you hand it the helm mid-chase', () => {
-  let q = at(RUNS[0]); for (const r of RUNS) { q = at(r); q.law.heat = 10; drive(q, slowly(q, zoneLimit(world.clearance(r[0], r[1])) + 9), 60, () => q.law.state === 'chase'); if (q.law.state === 'chase') break; } assert.equal(q.law.state, 'chase'); const p = world.meta.places.find((v) => v.n === 'Sausalito')!; q.sim.manual = { throttle: 0, rudder: 0, sway: 0, yaw: 0 }; q.sim.setDestination(q.sim.resolve(p.x, p.y, p.n, 'dock')); assert.ok(q.sim.engage());
-  let ticket = false; for (let i = 0; i < 180 * 30 && !ticket; i++) { q.sim.step(); ticket = q.sim.events.some((e) => e.type === 'ticket'); } assert.ok(ticket); assert.ok(q.sim.ap.engaged); const x = q.sim.boat.x, y = q.sim.boat.y; for (let i = 0; i < 60 * 30; i++) q.sim.step(); assert.ok(Math.hypot(q.sim.boat.x - x, q.sim.boat.y - y) > 100, 'she carries on afterwards'); assert.equal(q.law.heat, 0);
+test('the self-driving pulls over and gets a ticket like anyone else, then carries on', () => {
+  const q = RUNS.map((r) => stopped(r)).find((v) => !!v)!; assert.ok(q); const p = world.meta.places.find((v) => v.n === 'Sausalito')!; q.sim.manual = { throttle: 0, rudder: 0, sway: 0, yaw: 0 }; q.sim.setDestination(q.sim.resolve(p.x, p.y, p.n, 'dock')); assert.ok(q.sim.engage());
+  let ticket = false; for (let i = 0; i < 180 * 30 && !ticket; i++) { q.sim.step(); ticket = q.sim.events.some((e) => e.type === 'ticket'); } assert.ok(ticket); assert.ok(q.sim.ap.engaged); const x = q.sim.boat.x, y = q.sim.boat.y; for (let i = 0; i < 60 * 30; i++) q.sim.step(); assert.ok(Math.hypot(q.sim.boat.x - x, q.sim.boat.y - y) > 100, 'she carries on afterwards');
+});
+test('other people call it in, and the patrol that comes does not always find you', () => {
+  let called = 0, met = 0, missed = 0; for (const [i, r] of RUNS.entries()) {
+    const q = at(r, 20 + i); if (!post(q, 1500) && !post(q, 1000)) continue; const b = q.sim.boat; for (let k = 0; k < 6; k++) q.sim.traffic.list.push({ id: 900 + k, kind: 'moored', x: b.x + 60 * Math.cos(k), y: b.y + 60 * Math.sin(k), h: 0, spd: 0, vx: 0, vy: 0, len: 10, beam: 3, name: '', seg: 0, dir: 1, wait: 0, cruise: 0, off: 0, seen: false });
+    for (let s = 0; s < 400 && q.law.state === 'off'; s++) { q.law.heat = 9; q.sim.stats.collisions++; Object.assign(b, { x: r[0], y: r[1], vx: 0, vy: 0 }); drive(q, () => 0, 1); } if (q.law.state !== 'called') continue; called++; assert.ok(q.said.includes('reported')); assert.notEqual(q.law.witness, 'patrol');
+    if (i % 2) { Object.assign(b, { x: 1500, y: -1200 }); q.sim.stats.collisions = 0; } drive(q, () => 0, 260, () => q.law.state !== 'called'); if (q.said.includes('police')) met++; if (q.said.includes('missed')) missed++;
+  } assert.ok(called >= 5, `${called} called in`); assert.ok(met >= 2, `${met} found`); assert.ok(missed >= 1, `${missed} missed`);
 });
 test('the boat stays whole when the patrol leaves or is switched off nearby', () => {
   // They used to be taken off the water while still counted as making waves, which left her position as not a number.
   let left = 0, off = 0; for (const [i, r] of RUNS.entries()) {
-    const q = at(r, 3 + i); q.law.heat = 9; drive(q, () => (q.law.state === 'off' ? 1 : 0), 60, () => q.law.state !== 'off' && Math.hypot(q.law.v.vx, q.law.v.vy) > 4); if (q.law.state === 'off') continue;
-    if (i % 2) { drive(q, () => 0, 1); q.law.clear(); q.sim.police = null; off++; drive(q, () => 0.3, 5); } else { drive(q, slowly(q, 0), 150, () => q.law.state === 'leave'); q.law.v.halt = 0; const v = q.law.v; for (let k = 0; k < 30 * 100 && q.law.state === 'leave'; k++) { q.sim.boat.x = v.x + 40; q.sim.boat.y = v.y + 40; q.sim.step(); if (!Number.isFinite(q.sim.boat.x + q.sim.boat.heave)) break; } left++; }
-    assert.ok(Number.isFinite(q.sim.boat.x + q.sim.boat.y + q.sim.boat.heave), `${r} ${i % 2 ? 'switched off' : 'left'}`);
+    const q = stopped(r, true, 3 + i); if (!q) continue; if (off < left) { drive(q, () => 0, 1); q.law.clear(); q.sim.police = null; off++; drive(q, () => 0.3, 5); } else { drive(q, slowly(q, 0), 150, () => q.law.state === 'leave'); drive(q, () => 0, 100); left++; }
+    assert.ok(Number.isFinite(q.sim.boat.x + q.sim.boat.y + q.sim.boat.heave), `${r} ${left} left, ${off} switched off`);
   } assert.ok(left >= 3 && off >= 3, `${left} left, ${off} switched off`);
 });

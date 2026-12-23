@@ -21,7 +21,7 @@ test('tied up, at anchor, and when the trip was over', async () => {
   sim.caught(); const c = again(sim).sim; assert.equal(c.over?.kind, 'police'); assert.ok(c.restart()); assert.equal(c.over, null); assert.ok(c.moored); assert.ok(Math.hypot(c.boat.x - at('Berkeley Marina').x, c.boat.y - at('Berkeley Marina').y) < 520, 'back to the dock she left');
 });
 test('tickets are remembered, and leaving in the middle of a chase does not shake the patrol', async () => {
-  const sim = makeSim(world, { seed: 5 }), law = new Police(); law.tickets = 2; law.worst = 9; law.state = 'chase'; const r = again(sim, law); assert.equal(r.law.tickets, 2); assert.ok(r.law.heat >= 11); assert.equal(r.law.fine, law.fine);
+  const sim = makeSim(world, { seed: 5 }), law = new Police(); law.tickets = 2; law.worst = 9; law.state = 'chase'; const g = sim.resolve(at('Paradise Cove').x, at('Paradise Cove').y, '', 'anchor')!; sim.moored = null; Object.assign(sim.boat, { x: g.x, y: g.y }); const r = again(sim, law); assert.equal(r.law.tickets, 2); assert.equal(r.law.fine, law.fine); r.sim.police = r.law; r.sim.step(); assert.equal(r.law.state, 'chase'); assert.ok(r.law.gap < 450);
 });
 test('the tide carries on from where it was', async () => { const sim = makeSim(world, { seed: 6, tide: 0.3 }); await run(sim, 300); const r = again(sim).sim; await run(r, 1); assert.ok(Math.abs(r.env().cx - sim.env().cx) < 0.01); });
 test('anything missing, damaged or from another map is left alone', () => {

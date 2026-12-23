@@ -21,10 +21,10 @@ export type Goal =
   | { mode: 'dock'; name: string; berth: Berth; x: number; y: number }
   | { mode: 'anchor'; name: string; spot: AnchorSpot; x: number; y: number }
   | { mode: 'hold'; name: string; x: number; y: number };
-export type ProfileName = 'Drift' | 'Chill' | 'Standard' | 'Hurry';
+export type ProfileName = 'Sloth' | 'Chill' | 'Standard' | 'Hurry';
 /** Cruise speed (kn), preferred gap to other vessels (m), braking (m/s2). */
 export const PROFILES: Record<ProfileName, { kn: number; gap: number; brake: number }> = {
-  Drift: { kn: 8, gap: 70, brake: 0.35 }, Chill: { kn: 15, gap: 55, brake: 0.5 }, Standard: { kn: 21, gap: 42, brake: 0.7 }, Hurry: { kn: 27, gap: 32, brake: 0.9 },
+  Sloth: { kn: 8, gap: 70, brake: 0.35 }, Chill: { kn: 15, gap: 55, brake: 0.5 }, Standard: { kn: 21, gap: 42, brake: 0.7 }, Hurry: { kn: 27, gap: 32, brake: 0.9 },
 };
 export type PlanFn = (sx: number, sy: number, gx: number, gy: number) => number[] | null | Promise<number[] | null>;
 export interface Host {
@@ -40,6 +40,11 @@ const PACES = [1, 0.85, 0.7, 0.4, 0], NC = PACES.length * OFFSETS.length, NF = J
 export const STEPS = N_ROLL;
 /** Posted-style speed zones, by how close the nearest shore, pier or shoal is. */
 export function zoneLimit(clear: number): number { return clear < 26 ? 5 : clear < 55 ? 8 : clear < 100 ? 14 : 40; }
+/** How fast each profile will go there. The slow ones keep to the limit and Standard goes a touch over, as most people do.
+ *  Hurry looks at the water instead of the sign: as fast as still lets her stop before whatever is nearest. */
+export function paceLimit(profile: ProfileName, clear: number): number {
+  const lim = zoneLimit(clear); if (profile === 'Sloth' || profile === 'Chill') return lim; const over = lim * 1.15; return profile === 'Standard' ? over : Math.min(40, Math.max(over, Math.sqrt(2 * PROFILES.Hurry.brake * Math.max(0, clear - 12)) / KN));
+}
 
 export class Autopilot {
   engaged = false; phase: Phase = 'idle'; goal: Goal | null = null; path: Path | null = null;
@@ -133,7 +138,7 @@ export class Autopilot {
     const n = Math.ceil(this.path.length / 10) + 1, v = new Float32Array(n), w = this.host.world, brake = PROFILES[this.profile].brake;
     for (let i = 0; i < n; i++) {
       const s = Math.min(i * 10, this.path.length), [x, y] = this.path.at(s);
-      v[i] = Math.min(zoneLimit(w.clearance(x, y)) * KN, Math.sqrt(this.pc.corner / Math.max(1e-4, this.path.curvature(clamp(s, 15, Math.max(15, this.path.length - 15))))));
+      v[i] = Math.min(paceLimit(this.profile, w.clearance(x, y)) * KN, Math.sqrt(this.pc.corner / Math.max(1e-4, this.path.curvature(clamp(s, 15, Math.max(15, this.path.length - 15))))));
     }
     v[n - 1] = this.endV;
     for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * brake * Math.min(this.pc.brake, HAND_PACE.brake) * 10));
@@ -223,7 +228,7 @@ export class Autopilot {
     let gx = px + ty * d - boat.x, gy = py - tx * d - boat.y; const L = Math.hypot(gx, gy) || 1; gx /= L; gy /= L;
     let vt = Math.min(this.vmax(this.s + sp * 0.8), this.cruiseKn * KN) * this.factor;
     // The route's speeds are for the route itself. Out on a side-step she may be nearer the shore, so the limit where she is, and where she is about to be, holds too.
-    if (this.brain) { const b = PROFILES[this.profile].brake * HAND_PACE.brake; for (const t of [0, 2, 4, 6]) { const lim = zoneLimit(world.clearance(boat.x + boat.vx * t, boat.y + boat.vy * t)) * KN; vt = Math.min(vt, Math.sqrt(lim * lim + 2 * b * sp * t)); } } this.target = vt;
+    if (this.brain) { const b = PROFILES[this.profile].brake * HAND_PACE.brake; for (const t of [0, 2, 4, 6]) { const lim = paceLimit(this.profile, world.clearance(boat.x + boat.vx * t, boat.y + boat.vy * t)) * KN; vt = Math.min(vt, Math.sqrt(lim * lim + 2 * b * sp * t)); } } this.target = vt;
     const wx = gx * vt - e.cx, wy = gy * vt - e.cy, hd = Math.hypot(wx, wy) > 0.3 ? Math.atan2(wx, wy) : boat.h, err = wrap(hd - boat.h);
     if (this.brain) {
       // Waiting is only safe while nothing is bearing down on the spot: if something is, get out of its way.
