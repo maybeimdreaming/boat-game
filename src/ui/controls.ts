@@ -22,6 +22,8 @@ export class Rows {
     if (level !== undefined) { g.strokeStyle = css.getPropertyValue('--dim'); g.lineWidth = D; g.setLineDash([5 * D, 5 * D]); g.beginPath(); g.moveTo(0, Y(level)); g.lineTo(W, Y(level)); g.stroke(); g.setLineDash([]); }
     g.strokeStyle = g.fillStyle = css.getPropertyValue('--blue'); g.lineWidth = 2.4 * D; g.lineJoin = g.lineCap = 'round'; g.beginPath(); values.forEach((v, i) => (i ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v)))); g.stroke(); if (values.length) { g.beginPath(); g.arc(X(values.length - 1), Y(values[values.length - 1]), 4 * D, 0, 7); g.fill(); }
   }
+  /** A small screen with a caption under it. */
+  screen(w: number, h: number): { g: CanvasRenderingContext2D; say: (s: string) => void } { const f = el('figure', 'screen'), c = el('canvas'), t = el('figcaption'); c.width = w; c.height = h; f.append(c, t); this.body.append(f); return { g: c.getContext('2d')!, say: (s) => { if (t.textContent !== s) t.textContent = s; } }; }
   /** A picture of the boat with figures beside it. */
   state(pic: Element, rows: [string, string][]) { const d = el('div', 'state'); d.append(pic); this.body.append(d); const set = this.stats(rows); d.append(this.body.lastElementChild!); return set; }
   link(text: string, href: string) { const a = el('a', 'btn', text); a.href = href; a.target = '_blank'; a.rel = 'noopener'; this.body.append(a); }

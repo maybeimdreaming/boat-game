@@ -1,0 +1,32 @@
+// Reading other vessels out of the cameras' pictures.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { loadWorld, makeSim } from './load.ts';
+import { CAMERAS, Eyes } from '../src/sim/cameras.ts';
+import { Painter } from '../src/sim/picture.ts';
+import { read } from '../src/sim/reader.ts';
+import type { Kind, Vessel } from '../src/sim/traffic.ts';
+
+const world = loadWorld(), DIM: Partial<Record<Kind, [number, number]>> = { log: [5, 0.8], kayak: [4.5, 0.8], powerboat: [9, 3], sailboat: [11, 3.4], ship: [290, 40], ferry: [40, 11] }, DAY = { light: 1, clear: 9000 };
+const O = (() => { for (let x = -9000; x < 9000; x += 200) for (let y = -9000; y < 9000; y += 200) { let ok = world.clearance(x, y) > 200; for (let a = 0; a < 6.28 && ok; a += 0.2) for (let s = 100; s <= 1200 && ok; s += 100) ok = world.depth(x + Math.sin(a) * s, y + Math.cos(a) * s) > 1; if (ok) return { x, y, h: 0.7 }; } throw new Error('no open water'); })();
+const put = (kind: Kind, d: number, bearing: number, id = 1, h = O.h + Math.PI / 2, spd = 0): Vessel => { const a = O.h + bearing; return { id, kind, x: O.x + Math.sin(a) * d, y: O.y + Math.cos(a) * d, h, spd, vx: Math.sin(h) * spd, vy: Math.cos(h) * spd, len: DIM[kind]![0], beam: DIM[kind]![1], name: '', seg: 0, dir: 1, wait: 0, cruise: 0, off: 0, seen: false }; };
+/** Watches for `sec` seconds while everything moves as it says. */
+const watch = (list: Vessel[], sec: number, light = 1, clear = 9000) => { const e = new Eyes(); e.pictures = true; e.light = light; e.clear = clear; for (let i = 0; i < sec * 30; i++) { for (const v of list) { v.x += v.vx / 30; v.y += v.vy / 30; } e.step(world, O, list, 1 / 30); } return e; };
+
+test('an empty sea has nothing in it, by day, by night or in fog', () => { for (const [l, c] of [[1, 9000], [0, 9000], [1, 500]]) assert.equal(watch([], 6, l, c).list.length, 0, `light ${l}, clear ${c}`); });
+test('one boat at a time is found, placed and recognised', () => {
+  for (const [kind, d, b, slack] of [['powerboat', 120, 0.1, 6], ['sailboat', 300, -0.15, 25], ['kayak', 60, 0.05, 4], ['log', 70, 0, 4], ['ferry', 400, 0.6, 40], ['powerboat', 90, 2.4, 8], ['sailboat', 150, Math.PI, 15]] as const) {
+    const v = put(kind, d, b), e = watch([v], 5); assert.equal(e.list.length, 1, `${kind} at ${d}: ${e.list.length} found`); const f = e.list[0], m = Math.hypot(f.x - v.x, f.y - v.y); assert.ok(m < slack, `${kind} at ${d} m is ${m.toFixed(1)} m out`); assert.equal(f.kind, kind); assert.equal(f.spd, 0, 'lying still'); assert.ok(f.id > 10_000, 'it does not know which of the game\u2019s boats it is'); }
+});
+test('course and speed come from following it', () => { const v = put('powerboat', 260, 0.25, 1, O.h - Math.PI / 2, 7), f = watch([v], 9).list[0]; assert.ok(f); assert.ok(Math.hypot(f.vx - v.vx, f.vy - v.vy) < 1.5, `${f.vx.toFixed(1)}, ${f.vy.toFixed(1)} against ${v.vx.toFixed(1)}, ${v.vy.toFixed(1)}`); });
+test('two boats side by side are two, and one behind a ship is not seen', () => {
+  assert.equal(watch([put('powerboat', 150, -0.08, 1), put('sailboat', 170, 0.1, 2)], 5).list.length, 2); const e = watch([put('ship', 500, 0, 1), put('powerboat', 640, 0, 2)], 5); assert.equal(e.list.length, 1); assert.equal(e.list[0].kind, 'ship');
+});
+test('fog and darkness hide what they should', () => { assert.equal(watch([put('powerboat', 600, 0)], 5, 1, 9000).list.length, 1); assert.equal(watch([put('powerboat', 600, 0)], 5, 1, 120).list.length, 0); assert.equal(watch([put('powerboat', 90, 0)], 5, 1, 120).list.length, 1); assert.equal(watch([put('powerboat', 200, 0)], 5, 0).list.length, 1, 'boats carry lights'); });
+test('the reader is given nothing but the picture', () => {
+  const p = new Painter(CAMERAS), v = put('powerboat', 100, 0), pic = p.take(0, world, O, [v], DAY); assert.equal(read(pic, 0, O).length, 1); pic.px.set(p.take(0, world, O, [], DAY).px); assert.equal(read(pic, 0, O).length, 0); // paint her out, and she is gone
+});
+test('she drives a crossing by the pictures alone', async () => {
+  const sim = makeSim(world, { seed: 6, tide: 0.25, wind: 6 }), p = world.meta.places.find((q) => q.n === 'Fort Baker')!; sim.eyes.pictures = true; sim.setDestination(sim.resolve(p.x, p.y, p.n, p.mode)); assert.ok(sim.engage()); for (let i = 0; i < 30 * 1200; i++) { sim.step(); if (i % 60 === 0) await null; if (!sim.ap.engaged) break; }
+  assert.ok(sim.moored, sim.ap.status); assert.equal(sim.stats.collisions + sim.stats.groundings, 0);
+});
