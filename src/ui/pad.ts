@@ -1,0 +1,100 @@
+// Playing with a controller, using the browser's standard layout. `PadReader` turns sticks and buttons into what they mean, `Cursor` moves a ring around
+// whatever can be pressed, and `Pads` joins the two to the game.
+import type { Dir } from '../sim/cheats.ts';
+
+/** Button numbers in the standard layout, under the names on an Xbox pad. */
+export const B = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, back: 8, start: 9, r3: 11, up: 12, down: 13, left: 14, right: 15 } as const;
+/** For the About page. */
+export const LAYOUT: [string, string][] = [['Steer', 'Left stick'], ['Forward, reverse', 'RT, LT'], ['Side thrusters', 'LB, RB'], ['Look around', 'Right stick'], ['Start self-driving or take over', 'A'], ['Horn, or back', 'B'], ['Tie up or drop anchor', 'X'], ['Camera', 'Y'], ['Pause', 'Menu'], ['Controls', 'View'], ['Map', 'Press right stick'], ['Move around menus', 'D-pad, then A']];
+
+export interface PadState { axes: readonly number[]; buttons: readonly { pressed: boolean; value: number }[] }
+export interface Reading {
+  /** What the helm is being asked for, -1 to 1. */ throttle: number; rudder: number; sway: number;
+  /** The right stick, -1 to 1. */ lookX: number; lookY: number;
+  /** Buttons that have just gone down. */ hit: Set<number>;
+  /** A fresh push of the D-pad, or a flick of the right stick. */ flick: Dir | null;
+  /** The D-pad again, repeating while it is held, for menus. */ move: Dir | null;
+  /** Something moved or was pressed. */ busy: boolean;
+}
+const DEAD = 0.16, ARROWS: [number, Dir][] = [[B.up, 'up'], [B.down, 'down'], [B.left, 'left'], [B.right, 'right']];
+/** Sticks never rest at quite nothing, so the middle counts as nothing and the rest is spread out again. */
+export const soft = (v: number) => { const a = Math.abs(v || 0); return a < DEAD ? 0 : (Math.sign(v) * Math.min(1, a - DEAD)) / (1 - DEAD); };
+export class PadReader {
+  private was: Set<number> | null = null; private armed = true; private held: Dir | null = null; private next = 0;
+  /** Starts over: whatever is down now has to be let go before it counts. */
+  reset() { this.was = null; this.held = null; this.armed = false; }
+  read(p: PadState, now: number): Reading {
+    const on = (i: number) => { const b = p.buttons[i]; return !!b && (b.pressed || b.value > 0.5); }, pull = (i: number) => { const v = p.buttons[i]?.value ?? 0; return v < 0.06 ? 0 : Math.min(1, v); }, ax = (i: number) => p.axes[i] ?? 0;
+    const down = new Set<number>(); p.buttons.forEach((_, i) => { if (on(i)) down.add(i); }); const hit = new Set<number>(); if (this.was) for (const i of down) if (!this.was.has(i)) hit.add(i); this.was = down;
+    const x = ax(2), y = ax(3), far = Math.max(Math.abs(x), Math.abs(y)); let flick: Dir | null = null;
+    if (far < 0.35) this.armed = true; else if (this.armed && far > 0.7) { this.armed = false; flick = Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : y > 0 ? 'down' : 'up'; }
+    let move: Dir | null = null; for (const [i, d] of ARROWS) if (hit.has(i)) { flick = move = this.held = d; this.next = now + 420; }
+    if (this.held && !ARROWS.some(([i, d]) => d === this.held && down.has(i))) this.held = null; if (this.held && !move && now >= this.next) { move = this.held; this.next = now + 130; }
+    const throttle = pull(B.rt) - pull(B.lt), rudder = soft(ax(0)), sway = (on(B.rb) ? 1 : 0) - (on(B.lb) ? 1 : 0), lookX = soft(x), lookY = soft(y);
+    return { throttle, rudder, sway, lookX, lookY, hit, flick, move, busy: hit.size > 0 || !!(throttle || rudder || sway || lookX || lookY) };
+  }
+}
+
+export interface Box { left: number; right: number; top: number; bottom: number }
+/** The nearest box in a direction: ahead comes first, and being off to one side counts double. -1 if there is nothing that way. */
+export function nextBox(from: Box, all: readonly Box[], d: Dir): number {
+  const cx = (b: Box) => (b.left + b.right) / 2, cy = (b: Box) => (b.top + b.bottom) / 2, gap = (a0: number, a1: number, b0: number, b1: number) => Math.max(0, b0 - a1, a0 - b1); let best = -1, least = Infinity;
+  all.forEach((b, i) => {
+    const ahead = d === 'left' ? cx(from) - cx(b) : d === 'right' ? cx(b) - cx(from) : d === 'up' ? cy(from) - cy(b) : cy(b) - cy(from), flat = d === 'left' || d === 'right'; if (ahead < 4) return;
+    const side = flat ? gap(from.top, from.bottom, b.top, b.bottom) : gap(from.left, from.right, b.left, b.right); if (flat && side > 0 && gap(from.left, from.right, b.left, b.right) === 0) return; // straight above or below is not beside
+    const off = flat ? Math.abs(cy(from) - cy(b)) : Math.abs(cx(from) - cx(b)), cost = ahead + side * 2 + off * 0.2; if (cost < least) { least = cost; best = i; }
+  }); return best;
+}
+
+/** What the ring can land on. Only the parts of an element it needs, so that it can be tried without a page. */
+export type Spot = Pick<HTMLElement, 'getBoundingClientRect' | 'classList' | 'click' | 'isConnected' | 'textContent' | 'scrollIntoView'> & Partial<Pick<HTMLInputElement, 'type' | 'stepUp' | 'stepDown' | 'dispatchEvent'>>;
+export class Cursor {
+  at: Spot | null = null; private i = 0; private name = '';
+  private put(s: Spot | null, all: readonly Spot[]) { if (s !== this.at) this.at?.classList.remove('pad'); this.at = s; if (!s) return; this.i = all.indexOf(s); this.name = s.textContent ?? ''; s.classList.add('pad'); }
+  clear() { this.put(null, []); }
+  /** Keeps the ring on something that is there. Pages draw themselves again now and then, so it finds the same button in the new ones. */
+  keep(all: readonly Spot[], first?: Spot | null) { if (this.at && all.includes(this.at)) { this.at.classList.add('pad'); return; } const lost = !!this.at; this.put((lost ? (all.find((s) => s.textContent === this.name && !!this.name) ?? all[Math.min(this.i, all.length - 1)]) : first && all.includes(first) ? first : all[0]) ?? null, all); }
+  move(all: readonly Spot[], d: Dir) {
+    if (!this.at) { this.keep(all); return; } const s = this.at; if (s.type === 'range' && (d === 'left' || d === 'right')) { if (d === 'right') s.stepUp?.(); else s.stepDown?.(); s.dispatchEvent?.(new Event('input', { bubbles: true })); return; }
+    const rest = all.filter((v) => v !== s), n = nextBox(s.getBoundingClientRect(), rest.map((v) => v.getBoundingClientRect()), d); if (n < 0) return; this.put(rest[n], all); rest[n].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  press() { this.at?.click(); }
+}
+
+/** Somewhere the ring can go. `whole`: nothing else works until it has been dealt with. */
+export interface Scope { root: HTMLElement; whole: boolean; /** What B does here, if anything. */ back?(): void; /** Scrolled by the right stick. */ scroll?: HTMLElement }
+export interface PadHost {
+  /** The menu or question in front, or null when there is only the boat. */ scope(): Scope | null;
+  /** Nobody is steering, so a nudge of the stick is not enough to take over. */ idle(): boolean;
+  steer(throttle: number, rudder: number, sway: number): void; look(x: number, y: number, dt: number): void; button(b: number): void;
+  /** A direction given while playing. */ flick(d: Dir): void; /** The first sign of life from a controller. */ hello(): void;
+}
+export class Pads {
+  private readers = new Map<number, PadReader>(); private cursor = new Cursor(); private host: PadHost; private root: HTMLElement | null = null; private using = -1; private moving = false; private rest = true; private slack = false;
+  constructor(host: PadHost) { this.host = host; }
+  /** True once a controller has been used. */
+  get used() { return this.using >= 0; }
+  private spots(s: Scope): HTMLElement[] { return [...s.root.querySelectorAll<HTMLElement>('button, input[type="range"]')].filter((e) => !(e as HTMLButtonElement).disabled && e.getClientRects().length > 0); }
+  /** Once a frame. `focused` is false while another window has the keyboard: then the pad is somebody else's. */
+  step(pads: readonly (Gamepad | null)[], now: number, dt: number, focused = true) {
+    let r: Reading | null = null; for (const p of pads) {
+      if (!p || !p.connected || p.mapping !== 'standard') continue; let q = this.readers.get(p.index); if (!q) this.readers.set(p.index, (q = new PadReader())); if (!focused) { q.reset(); continue; }
+      const got = q.read(p, now); if (got.busy && p.index !== this.using) { const first = !this.used; this.using = p.index; if (first) this.host.hello(); } if (p.index === this.using) r = got;
+    }
+    if (!r) { this.steer(0, 0, 0); return; } this.act(r, dt);
+  }
+  private steer(t: number, r: number, s: number) { const on = !!(t || r || s); if (!on && !this.moving) return; this.moving = on; this.host.steer(t, r, s); }
+  private act(r: Reading, dt: number) {
+    const H = this.host, s = H.scope(); if ((s?.root ?? null) !== this.root) { this.cursor.clear(); this.root = s?.root ?? null; }
+    // Handing over with the stick still pushed must not take her straight back, so it has to be let go once first.
+    const idle = H.idle(), need = idle ? 0.4 : 0, t = Math.abs(r.throttle) > need ? r.throttle : 0, h = Math.abs(r.rudder) > need ? r.rudder : 0; if (idle && !this.rest) this.slack = true; this.rest = idle; if (!t && !h && !r.sway) this.slack = false;
+    if (s?.whole || (idle && this.slack)) this.steer(0, 0, 0); else this.steer(t, h, r.sway);
+    let a = r.hit.has(B.a), b = r.hit.has(B.b);
+    if (s) {
+      const all = this.spots(s); if (this.cursor.at || s.whole || s.scroll) this.cursor.keep(all, all.find((e) => e === globalThis.document?.activeElement) ?? s.root.querySelector<HTMLElement>('button.on')); if (r.move) this.cursor.move(all, r.move);
+      if ((a || (s.whole && r.hit.has(B.start))) && this.cursor.at) { this.cursor.press(); a = false; } if (b && s.back && (s.whole || s.scroll || this.cursor.at)) { s.back(); this.cursor.clear(); b = false; } if (s.scroll && r.lookY) s.scroll.scrollTop += r.lookY * 900 * dt; if (s.whole) return;
+    }
+    if (!s?.scroll) { if (r.lookX || r.lookY) H.look(r.lookX, r.lookY, dt); if (r.flick) H.flick(r.flick); }
+    for (const n of r.hit) if ((n !== B.a || a) && (n !== B.b || b)) H.button(n);
+  }
+}
