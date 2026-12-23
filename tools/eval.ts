@@ -1,6 +1,6 @@
 // Compares drivers on identical paired runs that practice never saw: held-out short situations (held-out routes and
 // berths, their own seeds) and full harbour-to-harbour trips with normal traffic at every speed profile.
-//   nice node tools/eval.ts [--sail 640] [--berth 320] [--trips 30] [--workers 8] [--weights file.json ...] [--out file.json]
+//   nice node tools/eval.ts [--sail 640] [--berth 320] [--trips 30] [--workers 8] [--set 2 for a different held-out set] [--weights file.json ...] [--out file.json]
 import fs from 'node:fs';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { loadWorld, makeSim } from '../test/load.ts';
@@ -30,8 +30,8 @@ if (!isMainThread) {
   parentPort!.on('message', (j: Job) => parentPort!.postMessage(arms.map((arm) => ('trip' in j ? trip(j.trip, arm) : { ...gym.play(j.group, j.n, brains[arm], j.held), group: j.group, n: j.n, arm, km: 0 }))));
 } else {
   const files: string[] = []; for (let i = process.argv.indexOf('--weights') + 1; i && i < process.argv.length && !process.argv[i].startsWith('--'); i++) files.push(process.argv[i]);
-  const arms = arg('arms', 'old,unpractised,new').split(',') as Arm[], base = arg('base', arms[0]) as Arm, held = !process.argv.includes('--dev'), first = held ? 1_000_000_000 : 6_000_000, jobs: Job[] = [];
-  for (let i = 0; i < Number(arg('trips', '0')); i++) jobs.push({ trip: held ? i : i + 5000 }); for (let i = 0; i < Number(arg('sail', '640')); i++) jobs.push({ group: 'sail', n: first + i, held }); for (let i = 0; i < Number(arg('berth', '320')); i++) jobs.push({ group: 'berth', n: first + i, held });
+  const arms = arg('arms', 'old,unpractised,new').split(',') as Arm[], base = arg('base', arms[0]) as Arm, held = !process.argv.includes('--dev'), set = Number(arg('set', '1')), first = held ? 1_000_000_000 + (set - 1) * 10_000_000 : 6_000_000, jobs: Job[] = [];
+  for (let i = 0; i < Number(arg('trips', '0')); i++) jobs.push({ trip: held ? i + (set - 1) * 1000 : i + 5000 }); for (let i = 0; i < Number(arg('sail', '640')); i++) jobs.push({ group: 'sail', n: first + i, held }); for (let i = 0; i < Number(arg('berth', '320')); i++) jobs.push({ group: 'berth', n: first + i, held });
   const rows: Row[] = [], t0 = Date.now(); let left = jobs.length;
   await new Promise<void>((done) => { for (let k = 0; k < Number(arg('workers', '8')); k++) { const w = new Worker(new URL(import.meta.url), { workerData: { files, arms } }), go = () => { const j = jobs.shift(); if (j) w.postMessage(j); else void w.terminate(); }; w.on('message', (r: Row[]) => { rows.push(...r); go(); if (!--left) done(); }); w.on('error', (e) => { throw e; }); go(); } });
   if (arg('out', '')) fs.writeFileSync(arg('out', ''), JSON.stringify(rows));

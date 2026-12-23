@@ -132,7 +132,7 @@ export class Autopilot {
       v[i] = Math.min(zoneLimit(w.clearance(x, y)) * KN, Math.sqrt(this.pc.corner / Math.max(1e-4, this.path.curvature(clamp(s, 15, Math.max(15, this.path.length - 15))))));
     }
     v[n - 1] = this.endV;
-    for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * brake * this.pc.brake * 10));
+    for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * brake * Math.min(this.pc.brake, HAND_PACE.brake) * 10));
     this.prof = v;
   }
   private vmax(s: number) { const f = clamp(s / 10, 0, this.prof.length - 1.001), i = f | 0; return this.prof[i] + (this.prof[Math.min(i + 1, this.prof.length - 1)] - this.prof[i]) * (f - i); }
@@ -217,7 +217,9 @@ export class Autopilot {
     // Follow the chosen trajectory with a speed-scaled lookahead, steering so the ground track (not the bow) goes there.
     const look = Math.max(14, this.pc.look * sp), d = this.lastD + (this.offset - this.lastD) * Math.exp(-look / this.blend(sp)), [px, py, tx, ty] = path.at(Math.min(this.s + look, path.length)), e = this.host.env();
     let gx = px + ty * d - boat.x, gy = py - tx * d - boat.y; const L = Math.hypot(gx, gy) || 1; gx /= L; gy /= L;
-    const vt = this.target = Math.min(this.vmax(this.s + sp * 0.8), this.cruiseKn * KN) * this.factor;
+    let vt = Math.min(this.vmax(this.s + sp * 0.8), this.cruiseKn * KN) * this.factor;
+    // The route's speeds are for the route itself. Out on a side-step she may be nearer the shore, so the limit where she is, and where she is about to be, holds too.
+    if (this.brain) { const b = PROFILES[this.profile].brake * HAND_PACE.brake; for (const t of [0, 2, 4, 6]) { const lim = zoneLimit(world.clearance(boat.x + boat.vx * t, boat.y + boat.vy * t)) * KN; vt = Math.min(vt, Math.sqrt(lim * lim + 2 * b * sp * t)); } } this.target = vt;
     const wx = gx * vt - e.cx, wy = gy * vt - e.cy, hd = Math.hypot(wx, wy) > 0.3 ? Math.atan2(wx, wy) : boat.h, err = wrap(hd - boat.h);
     if (this.brain) {
       // Waiting for a clear way: hold this spot rather than drifting onto something.
