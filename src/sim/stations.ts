@@ -20,7 +20,7 @@ export const repairCost = (b: Body) => Math.ceil((1 - b.hull) * 900 + (1 - b.mot
 export const chargeCost = (from: number, to: number, price: number) => Math.max(0, to - from) * PACK * price;
 /** What the harbour does for nothing, so nobody is ever stranded: a slow trickle of power and enough repairs to be safe. */
 export const FREE_CHARGE = 0.35, FREE_MEND = 0.55;
-export const TOW = 150, START_CASH = 600;
+export const TOW = 150, START_CASH = 140;
 
 /** The wallet, and the taps it opens at the dock. Money is counted as the power flows and the work is done, so you can stop at any point. */
 export class Purse {

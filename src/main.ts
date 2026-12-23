@@ -16,6 +16,7 @@ import { screenAt, sunAt, waterAt } from './render/view.ts';
 import type { CamMode, View } from './render/view.ts';
 import { ChartMap } from './ui/map.ts';
 import { FREE_CHARGE, FREE_MEND, Purse, START_CASH, TOW, chargeCost, repairCost, stationAt, stations } from './sim/stations.ts';
+import { tellStory } from './ui/story.ts';
 import { knit } from './ui/knit.ts';
 import { Alerts } from './ui/alerts.ts';
 import { Panel, icon } from './ui/controls.ts';
@@ -325,9 +326,10 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (mode === 'reality') { viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate); drawTags(); if (thinking && ap.engaged && ap.phase === 'cruise' && ap.decision.learned) mind.draw(ap.decision, pose, viz.cam, dt); else mind.clear(); } if (mode === 'map') map.draw(pose); if ((mapT += dt) > 0.05) { mapT = 0; mini.draw(pose); } placePick(); events(); if ((hudT += dt) > 0.09) { hudT = 0; thinking = flag('mind', false); hud(); }
   };
   // ---- title screen ----
-  const openTitle = () => { document.body.classList.add('titled'); viz.setCam('orbit'); $('load').classList.add('title'); $('tmenu').hidden = false; fit(); };
-  const setSail = () => { if (!document.body.classList.contains('titled')) return; chime.shanty(); document.body.classList.remove('titled'); $('load').classList.add('done'); viz.setCam(camMode); fit(); hud(); };
-  $('tgo').onclick = setSail; if (titled) openTitle();
+  const openTitle = () => { document.body.classList.add('titled'); viz.setCam('orbit'); $('load').classList.add('title'); $('tmenu').hidden = false; $('tstory').hidden = !store.get('story'); fit(); };
+  const story = () => { $('load').classList.add('telling'); tellStory($('story'), () => chime.tap(), () => { store.set('story', '1'); $('story').hidden = true; $('load').classList.remove('telling'); setSail(); }); };
+  const setSail = () => { if (!document.body.classList.contains('titled')) return; if (!store.get('story')) { story(); return; } chime.shanty(); document.body.classList.remove('titled'); $('load').classList.add('done'); viz.setCam(camMode); fit(); hud(); };
+  $('tgo').onclick = setSail; $('tstory').onclick = story; if (titled) openTitle();
   mini.draw(prev); hud(); requestAnimationFrame(frame);
   if (q.get('to')) { const p = world.meta.places.find((v) => v.n === q.get('to')); if (p) { go(p.x, p.y, p.n, p.mode); if (q.has('go')) engage(); } }
   Object.assign(window, { game: { sim, map, get view() { return viz; }, setHour, setCam, setView, setMode, alerts, panel, trips, learner } }); // handy from the console
