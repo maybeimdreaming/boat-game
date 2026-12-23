@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadWorld, makeSim } from './load.ts';
 import { Rides, waiting, type Ride } from '../src/sim/rides.ts';
-import { KEPT, advice, readReviews, reasons, spread, tipFor, waitCost, words, type Review, type Trip } from '../src/sim/reviews.ts';
+import { KEPT, advice, readReviews, reasons, spread, speedTip, tipFor, waitCost, words, type Review, type Trip } from '../src/sim/reviews.ts';
 import { stations } from '../src/sim/stations.ts';
 
 const world = loadWorld(), seeded = (s: number) => () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; }, trip = (o: Partial<Trip> = {}): Trip => ({ eta: 300, wait: 290, at: 0, due: 900, held: 0, lost: {}, stars: 5, ...o }), first = <T>(a: readonly T[]) => a[0], say = (p: Trip, clock: number) => reasons(p, clock).map((w) => `${w.good ? '+' : '-'}${w.text}`);
@@ -18,7 +18,11 @@ test('a review gives its reasons, the worst first, and names what went well', ()
   assert.deepEqual(say(trip({ wait: 120 }), 600), ['+Picked up 3 min early', '+Arrived 5 min early', '+Smooth ride']); assert.deepEqual(say(trip({ wait: 540, lost: { wait: 0.9, late: 1.4, bump: 0.5 }, held: 240 }), 1500), ['-Arrived 10 min late, after 4 min of charging', '-Picked up 4 min late', '-You bumped into something']); assert.deepEqual(say(trip(), 880), ['+Smooth ride']);
   assert.match(words(trip({ lost: { late: 1 } }), 1500, first, () => true), /said 15 minutes. It took 25/); assert.match(words(trip({ wait: 600, lost: { wait: 1 } }), 900, first, () => true), /10 minutes/);
 });
-test('stars and pleasant surprises decide the tip', () => { assert.equal(tipFor(100, 2.5, 3), 0); assert.ok(tipFor(100, 5, 0) > tipFor(100, 4, 0)); assert.ok(tipFor(100, 5, 3) > tipFor(100, 5, 0) * 1.5); });
+test('stars and pleasant surprises decide the tip', () => { assert.equal(tipFor(100, 2.5, 3), 0); assert.ok(tipFor(100, 5, 0) > tipFor(100, 4, 0)); assert.ok(tipFor(100, 5, 3) > tipFor(100, 5, 0) * 1.5); assert.equal(speedTip(100, 5, 0.9), 0); assert.ok(speedTip(100, 5, 0.7) > 25); assert.equal(speedTip(100, 5, 0.2), 60); assert.equal(speedTip(100, 2.5, 0.5), 0); assert.ok(speedTip(100, 4, 0.7) < speedTip(100, 5, 0.7)); });
+test('Hurry beats the estimate and earns a speed tip, and switching to a faster pace late does not count as early', () => {
+  const run = (profile: 'Standard' | 'Hurry', start = profile as 'Sloth' | 'Standard' | 'Hurry') => { const x = ride(); x.p.to = x.r.to = at('Sausalito'); x.r.way = [x.r.to]; x.p.due = (Math.hypot(x.r.to.x - x.r.from.x, x.r.to.y - x.r.from.y) * 1.12) / ((start === 'Sloth' ? 9 : 21) * 0.45) + 110; x.sim.ap.profile = start; assert.ok(x.go('aboard', 60)); x.go('never', 5); x.sim.ap.profile = profile; assert.ok(x.go('paid', 2000)); return { fast: x.rides.last!.fast / x.p.fare, est: x.p.due }; };
+  const std = run('Standard'), quick = run('Hurry'), late = run('Hurry', 'Sloth'); assert.ok(std.fast < 0.28, `${std.fast}`); assert.ok(quick.fast > std.fast + 0.1, `${quick.fast} ${std.fast}`); assert.ok(late.fast < quick.fast + 0.05 && late.est < quick.est * 1.1, `${late.fast} ${late.est} ${quick.est}`);
+});
 test('a good trip gets a good review, and it is kept across a reload', () => {
   const x = ride(); assert.ok(x.go('paid', 1500)); const [v] = x.rides.reviews; assert.ok(v.stars >= 4.5, `${v.stars}`); assert.equal(v.to, 'Alcatraz Landing'); assert.ok(v.why.some((w) => w.good)); assert.equal(v.tip, x.rides.last!.tip); assert.equal(x.rides.tips, v.tip); assert.equal(x.rides.people, x.p.people.length);
   const y = new Rides(); y.readLog(x.rides.log()); assert.deepEqual([y.reviews, y.people, y.tips], [x.rides.reviews, x.rides.people, x.rides.tips]); for (const bad of [null, '', '{', '{"reviews":[{"name":1}]}', '[]']) { const z = new Rides(); z.readLog(bad); assert.deepEqual(z.reviews, []); }
@@ -31,5 +35,5 @@ test('a good name brings requests sooner, and more on each trip', () => {
   const run = (rating: number) => { const sim = makeSim(world, { density: 0, seed: 5 }), rides = new Rides(seeded(5)); rides.on = true; rides.count = 10; let t = 0, n = 0, busy = 0; for (let i = 0; i < 150; i++) { rides.rating = rating; rides.ride = null; while (!rides.ride) { rides.step(sim, 1); t++; } const r = rides.ride as Ride; n += waiting(r).length; if (r.busy > 1) busy++; } return { t, n, busy }; }, good = run(5), bad = run(2.5); assert.ok(good.t < bad.t * 0.8, `${good.t} ${bad.t}`); assert.ok(good.n > bad.n * 1.1, `${good.n} ${bad.n}`); assert.ok(good.busy > bad.busy, `${good.busy} ${bad.busy}`);
 });
 test('the page can count stars, keep a limit and give advice', () => {
-  const v = (stars: number, text: string): Review => ({ name: 'Ada', from: 'A', to: 'B', stars, tip: 0, text: 'x', why: [{ text, good: false }] }), l = [v(5, 'x'), v(4.5, 'Arrived 4 min late'), v(3, 'Arrived 9 min late'), v(1, 'Picked up 3 min late')]; assert.deepEqual(spread(l), [2, 0, 1, 0, 1]); assert.match(advice(l), /late/); assert.equal(advice(l.slice(0, 2)), ''); assert.equal(readReviews(Array.from({ length: 50 }, () => l[0])).length, KEPT);
+  const v = (stars: number, text: string): Review => ({ name: 'Ada', from: 'A', to: 'B', stars, tip: 0, fast: 0, text: 'x', why: [{ text, good: false }] }), l = [v(5, 'x'), v(4.5, 'Arrived 4 min late'), v(3, 'Arrived 9 min late'), v(1, 'Picked up 3 min late')]; assert.deepEqual(spread(l), [2, 0, 1, 0, 1]); assert.match(advice(l), /late/); assert.equal(advice(l.slice(0, 2)), ''); assert.equal(readReviews(Array.from({ length: 50 }, () => l[0])).length, KEPT);
 });
