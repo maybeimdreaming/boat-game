@@ -251,8 +251,27 @@ function start(world: World, land: Scenery | null) {
   Object.assign(window, { game: { sim, map, get view() { return viz; }, setHour, setCam, setView, setMode, alerts, panel, trips } }); // handy from the console
 }
 
-Promise.all([load(), wantReal() ? scenery().catch((e) => { console.error(e); return null; }) : null]).then(([w, land]) => { $('lbar').style.width = '100%'; $('lmsg').textContent = 'Building the bay'; setTimeout(() => { start(w, land); requestAnimationFrame(() => requestAnimationFrame(() => $('load').classList.add('done'))); }, 40); }).catch((e) => { console.error(e); $('load').classList.add('err'); $('lmsg').textContent = 'The map didn\u2019t load. Check your connection and reload.'; });
+let startedAt = 0; // when the game began (0: still loading) - see the update check below
+Promise.all([load(), wantReal() ? scenery().catch((e) => { console.error(e); return null; }) : null]).then(([w, land]) => { $('lbar').style.width = '100%'; $('lmsg').textContent = 'Building the bay'; setTimeout(() => { start(w, land); startedAt = performance.now(); requestAnimationFrame(() => requestAnimationFrame(() => $('load').classList.add('done'))); }, 40); }).catch((e) => { console.error(e); $('load').classList.add('err'); $('lmsg').textContent = 'The map didn\u2019t load. Check your connection and reload.'; });
 
-// ---- installable, offline-capable app ----
-if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register('./sw.js');
+// ---- installable, offline-capable app, kept up to date ----
+// The service worker serves the saved copy first (that's what makes it work offline), so on every
+// load it's also asked whether the site has a newer build. A new one installs, takes over (sw.js
+// does skipWaiting + clients.claim) and this page then switches to it: by reloading at once while
+// the game is still loading or has only just started, else - mid-trip - with a button, so nobody's
+// trip is cut short. A first visit has no older copy to replace, so it never reloads.
+const JUST_STARTED_MS = 15_000;
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  const hadCopy = !!navigator.serviceWorker.controller;
+  let switching = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadCopy || switching) return;
+    if (!startedAt || performance.now() - startedAt < JUST_STARTED_MS) { switching = true; location.reload(); return; }
+    const b = document.createElement('button');
+    b.id = 'bupdate'; b.textContent = 'A new version is ready — tap to update';
+    b.onclick = () => { switching = true; location.reload(); };
+    document.body.append(b);
+  });
+  void navigator.serviceWorker.register('./sw.js').then((r) => r.update()).catch(() => { /* offline: the saved copy it is */ });
+}
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e as typeof prompt; });
