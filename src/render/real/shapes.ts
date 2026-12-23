@@ -31,6 +31,8 @@ export class Kit {
   add(m: THREE.Material, ...g: (THREE.BufferGeometry | THREE.BufferGeometry[])[]) { const l = this.parts.get(m) ?? []; for (const q of g.flat()) { let n = q.index ? q.toNonIndexed() : q; for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k); if (!n.attributes.uv) n.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n.attributes.position.count * 2), 2)); l.push(n); } this.parts.set(m, l); return this; }
   build(shadow = true): THREE.Group { const g = new THREE.Group(); for (const [m, l] of this.parts) { const q = new THREE.Mesh(mergeGeometries(l), m); q.castShadow = shadow && !m.transparent; q.receiveShadow = shadow; g.add(q); } return g; }
 }
+/** Rounds off the corners of a line of points, leaving both ends where they are. */
+export function round(X: Float32Array, Y: Float32Array, n: number, passes: number) { for (let k = passes; k > 0; k--) { let px = X[0], py = Y[0]; for (let i = 1; i < n - 1; i++) { const cx = X[i], cy = Y[i]; X[i] = (px + 2 * cx + X[i + 1]) / 4; Y[i] = (py + 2 * cy + Y[i + 1]) / 4; px = cx; py = cy; } } }
 export interface HullSpec { len: number; beam: number; draft: number; deck: number; sheer: number; full: number; flare: number; chine: number; rake: number; stern?: number }
 /** Hull lines as functions of u (0 stern, 1 stem) and v (0 at the chine, 1 at the deck edge). */
 export function lines(s: HullSpec) {

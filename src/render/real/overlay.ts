@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { U } from './atmosphere.ts';
 import { WAVE_GLSL, WAVE_HEAD, uWave4 } from './ocean.ts';
+import { round } from './shapes.ts';
 
 export const uOver = { uEx: { value: 1 }, uTime: { value: 0 } };
 const HEAD = WAVE_HEAD;
@@ -26,8 +27,7 @@ export class Ribbon {
   /** pts: [x, y, halfWidth, alpha]. `s0` keeps the pattern fixed to the water; `flow` slides it forward. */
   set(pts: number[][], s0: number, flow: number) {
     const n = Math.min(pts.length, this.max), X = this.x, Y = this.y; let s = s0; for (let i = 0; i < n; i++) { X[i] = pts[i][0]; Y[i] = pts[i][1]; }
-    // Round off the corners between planned points, leaving both ends where they are.
-    for (let k = this.solid ? 9 : 3; k > 0; k--) { let px = X[0], py = Y[0]; for (let i = 1; i < n - 1; i++) { const cx = X[i], cy = Y[i]; X[i] = (px + 2 * cx + X[i + 1]) / 4; Y[i] = (py + 2 * cy + Y[i + 1]) / 4; px = cx; py = cy; } }
+    round(X, Y, n, this.solid ? 9 : 3); // no angular corners between planned points
     for (let i = 0; i < n; i++) {
       const j = Math.max(0, i - 1), q = Math.min(n - 1, i + 1), dx = X[q] - X[j], dy = Y[q] - Y[j], L = Math.hypot(dx, dy) || 1, nx = dy / L, ny = -dx / L, ax = X[i] - X[j], ay = Y[i] - Y[j], bx = X[q] - X[i], by = Y[q] - Y[i], turn = (ax * by - ay * bx) / ((Math.hypot(ax, ay) * Math.hypot(bx, by) || 1) * L * 0.5); if (i) s += Math.hypot(ax, ay);
       const end = this.solid ? Math.min(1, (n - 1 - i) / 14) : 1, w0 = pts[i][2] * (this.solid ? SPREAD : 1), bend = Math.min(1, Math.abs(turn) * 14); // turn is one over the radius

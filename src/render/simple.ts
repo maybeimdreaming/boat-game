@@ -10,44 +10,52 @@ import { Water } from './simple-water.ts';
 import { Terrain, buildBridges, buildStructures } from './terrain.ts';
 import type { CamMode, Pose, View } from './view.ts';
 import { sunAt } from './view.ts';
-import { navaid, ownBoat, vessel } from './models.ts';
+import { clay, navaid, ownBoat, vessel } from './models.ts';
+import { round } from './real/shapes.ts';
 
-const lambert = (o: THREE.MeshLambertMaterialParameters = {}) => new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, ...o });
-
-/** A strip laid along the water surface, four vertices across so its edges can be crisp or feathered. */
+const SPREAD = 1.9; // how much wider than the band its soft glow reaches
+/** A strip laid along the water surface. The path glows, with crisp rims and a slow pulse; the wake is feathered. */
 class Strip {
-  readonly mesh: THREE.Mesh; readonly mat: THREE.MeshBasicMaterial; private pos: Float32Array; private col: Float32Array; private max: number; private soft: number; private g = new THREE.BufferGeometry();
-  constructor(max: number, order: number, soft = 0.12) {
-    this.max = max; this.soft = soft; this.pos = new Float32Array(max * 12); this.col = new Float32Array(max * 16).fill(1); const ix: number[] = [];
-    for (let i = 0; i < max - 1; i++) for (let k = 0; k < 3; k++) { const a = i * 4 + k; ix.push(a, a + 1, a + 4, a + 1, a + 5, a + 4); }
-    this.g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage)); this.g.setAttribute('color', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage)); this.g.setIndex(ix);
-    this.mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }); this.mesh = new THREE.Mesh(this.g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = order;
+  readonly mesh: THREE.Mesh; readonly color = new THREE.Color(); private mat: THREE.ShaderMaterial; private pos: Float32Array; private at: Float32Array; private x: Float32Array; private y: Float32Array; private max: number; private glow: boolean; private g = new THREE.BufferGeometry();
+  constructor(max: number, order: number, glow: boolean) {
+    this.max = max; this.glow = glow; this.pos = new Float32Array(max * 15); this.at = new Float32Array(max * 15); this.x = new Float32Array(max); this.y = new Float32Array(max); const ix: number[] = [];
+    for (let i = 0; i < max - 1; i++) for (let k = 0; k < 4; k++) { const a = i * 5 + k; ix.push(a, a + 1, a + 5, a + 1, a + 6, a + 5); }
+    this.g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage)); this.g.setAttribute('aA', new THREE.BufferAttribute(this.at, 3).setUsage(THREE.DynamicDrawUsage)); this.g.setIndex(ix);
+    this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uC: { value: this.color }, uFlow: { value: 0 } }, vertexShader: 'attribute vec3 aA; varying vec3 vA; void main() { vA = aA; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform vec3 uC; uniform float uFlow; varying vec3 vA; void main() { float a; vec3 c = uC;
+        ${glow ? `float x = abs(vA.x) * ${SPREAD.toFixed(2)}, e = max(fwidth(x), 0.02), body = smoothstep(1.0 + e, 1.0 - e, x), rim = smoothstep(0.50, 0.97, x) * body, line = smoothstep(0.90 - e, 0.95, x) * body, halo = pow(clamp((${SPREAD.toFixed(2)} - x) / ${(SPREAD - 1).toFixed(2)}, 0.0, 1.0), 2.4) * (1.0 - body), run = pow(0.5 + 0.5 * sin((vA.y - uFlow - x * 3.2) * 0.224), 7.0), grey = 1.0 - clamp((max(uC.r, max(uC.g, uC.b)) - min(uC.r, min(uC.g, uC.b))) * 1.6, 0.0, 1.0);
+        c = mix(uC, mix(vec3(0.22, 0.60, 1.0), vec3(0.8), grey), clamp(rim * 0.22 + line * 0.45 + run * 0.30 * body, 0.0, 1.0)); a = vA.z * (body * (0.66 + 0.10 * rim + 0.20 * line + 0.12 * run) + halo * 0.34);` : 'float x = abs(vA.x); a = vA.z * pow(1.0 - x, 1.3);'}
+        gl_FragColor = vec4(c, clamp(a, 0.0, 1.0));
+        #include <colorspace_fragment>
+      }` }); this.mesh = new THREE.Mesh(this.g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = order;
   }
-  /** pts: [x, y, halfWidth, alpha] per node. */
-  set(pts: number[][], height: (x: number, y: number) => number) {
-    const n = Math.min(pts.length, this.max), across = [-1, -1 + this.soft, 1 - this.soft, 1];
+  /** pts: [x, y, halfWidth, alpha] per node. `s0` and `flow` move the pulse along the strip. */
+  set(pts: number[][], height: (x: number, y: number) => number, s0 = 0, flow = 0) {
+    const n = Math.min(pts.length, this.max), Xs = this.x, Ys = this.y; let s = s0; for (let i = 0; i < n; i++) { Xs[i] = pts[i][0]; Ys[i] = pts[i][1]; } round(Xs, Ys, n, this.glow ? 7 : 2);
     for (let i = 0; i < n; i++) {
-      const [x, y, w, a] = pts[i], p = pts[Math.max(0, i - 1)], q = pts[Math.min(n - 1, i + 1)], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = (q[1] - p[1]) / L, ny = -(q[0] - p[0]) / L;
-      for (let s = 0; s < 4; s++) { const k = i * 4 + s, X = x + nx * w * across[s], Y = y + ny * w * across[s]; this.pos[k * 3] = X; this.pos[k * 3 + 1] = height(X, Y); this.pos[k * 3 + 2] = -Y; this.col[k * 4 + 3] = s === 0 || s === 3 ? 0 : a; }
+      const j = Math.max(0, i - 1), q = Math.min(n - 1, i + 1), L = Math.hypot(Xs[q] - Xs[j], Ys[q] - Ys[j]) || 1, nx = (Ys[q] - Ys[j]) / L, ny = -(Xs[q] - Xs[j]) / L, w = pts[i][2] * (this.glow ? SPREAD : 1), end = this.glow ? Math.min(1, (n - 1 - i) / 12) : 1; if (i) s += Math.hypot(Xs[i] - Xs[j], Ys[i] - Ys[j]);
+      for (let t = 0; t < 5; t++) { const o = (i * 5 + t) * 3, v = t / 2 - 1, X = Xs[i] + nx * w * v, Y = Ys[i] + ny * w * v; this.pos[o] = X; this.pos[o + 1] = height(X, Y); this.pos[o + 2] = -Y; this.at[o] = v; this.at[o + 1] = s; this.at[o + 2] = pts[i][3] * end * end * (3 - 2 * end); }
     }
-    this.g.setDrawRange(0, Math.max(0, n - 1) * 18); this.g.attributes.position.needsUpdate = true; this.g.attributes.color.needsUpdate = true; this.mesh.visible = n > 1;
+    this.g.setDrawRange(0, Math.max(0, n - 1) * 24); this.g.attributes.position.needsUpdate = this.g.attributes.aA.needsUpdate = true; this.mesh.visible = n > 1; this.mat.uniforms.uFlow.value = flow % 1122.05;
   }
 }
 
 /** The clear, schematic view: muted shapes and the plan, nothing else. */
 export class SimpleView implements View {
   readonly renderer: THREE.WebGLRenderer; readonly scene = new THREE.Scene(); readonly cam = new THREE.PerspectiveCamera(46, 1, 1, 9000);
-  private sim: Sim; private water: Water; private terrain: Terrain; private own: THREE.Group; private ghost: THREE.Group; private pathNear = new Strip(150, 3); private pathFar = new Strip(150, 2); private wake = new Strip(90, 1, 0.85);
+  private sim: Sim; private water: Water; private terrain: Terrain; private own: THREE.Group; private ghost: THREE.Group; private pathNear = new Strip(150, 3, true); private pathFar = new Strip(150, 2, true); private wake = new Strip(92, 1, false);
   private hemi = new THREE.HemisphereLight(0xffffff, 0x9aa4ad, 1.5); private sun = new THREE.DirectionalLight(0xffffff, 2);
-  private m = { body: lambert(), glass: lambert({ color: 0x22272d }), deck: lambert({ color: 0xb9aa94 }), ghost: lambert(), ghostD: lambert(), focus: lambert(), focusD: lambert(), pier: lambert(), bridge: lambert(), gate: lambert(), red: lambert({ color: 0xd33b32 }), green: lambert({ color: 0x1f9a56 }), yellow: lambert({ color: 0xe2b007 }), white: lambert({ color: 0xf2f2f2 }), mixed: lambert({ color: 0xb06a60 }), amber: lambert(), rock: lambert() };
+  private m = { body: clay(), glass: clay({ color: 0x22272d }), deck: clay({ color: 0xb9aa94 }), ghost: clay(), ghostD: clay(), focus: clay(), focusD: clay(), pier: clay(), bridge: clay(), gate: clay(), red: clay({ color: 0xd33b32 }), green: clay({ color: 0x1f9a56 }), yellow: clay({ color: 0xe2b007 }), white: clay({ color: 0xf2f2f2 }), mixed: clay({ color: 0xb06a60 }), amber: clay(), rock: clay() };
   private ringMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }); private blueMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false });
-  private vessels = new Map<number, { g: THREE.Group; v: Vessel; focus: boolean }>(); private aids: { g: THREE.Object3D; x: number; y: number; b: boolean; r: number }[] = []; private swing: THREE.Mesh; private chain: THREE.Line; private trail: number[][] = []; private th: Theme = DAY;
+  private vessels = new Map<number, { g: THREE.Group; v: Vessel; focus: boolean }>(); private aids: { g: THREE.Object3D; x: number; y: number; b: boolean; r: number }[] = []; private dome: THREE.Mesh; private domeU = { a: { value: new THREE.Color() }, b: { value: new THREE.Color() } }; private swing: THREE.Mesh; private chain: THREE.Line; private trail: number[][] = []; private th: Theme = DAY;
   spots: View['spots'] = []; pin: View['pin'] = null; orbit = 0; tilt = 0; zoom = 1; private lastTouch = -9; private yaw = 0; private dist = 40; private hgt = 18; private ahead = 14; private first = true; private pr: number; private mode: CamMode = 'chase';
 
   constructor(renderer: THREE.WebGLRenderer, sim: Sim, low: boolean) {
     this.sim = sim; this.renderer = renderer; this.pr = Math.min(devicePixelRatio, low ? 1.5 : 2);
-    const w = sim.world; this.water = new Water(w); this.terrain = new Terrain(w); this.own = ownBoat(this.m.body, this.m.glass, this.m.deck); this.ghost = ownBoat(this.blueMat as never, this.blueMat as never, this.blueMat as never);
+    const w = sim.world; this.water = new Water(w); this.terrain = new Terrain(w); this.own = ownBoat(this.m.body, this.m.glass, this.m.deck); this.ghost = ownBoat(this.blueMat, this.blueMat, this.blueMat, false);
     this.sun.position.set(-0.5, 0.75, -0.35); this.scene.fog = new THREE.Fog(0xffffff, 700, 5200);
+    // A quiet studio backdrop: the horizon carries the light, the sky falls away above it.
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: true, uniforms: this.domeU, vertexShader: 'varying vec3 vD; void main() { vD = position; gl_Position = (projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0)).xyww; }', fragmentShader: 'uniform vec3 a, b; varying vec3 vD; void main() { float h = max(normalize(vD).y, 0.0), n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453); gl_FragColor = vec4(mix(a, b, 1.0 - exp(-h * 5.5)), 1.0);\n#include <colorspace_fragment>\ngl_FragColor.rgb += (n - 0.5) / 180.0; }' })); this.dome.frustumCulled = false; this.dome.renderOrder = -5; this.scene.add(this.dome);
     this.scene.add(this.water.mesh, this.terrain.group, buildStructures(w, this.m.pier), buildBridges(w, this.m.bridge, this.m.gate), this.own, this.ghost, this.pathFar.mesh, this.pathNear.mesh, this.wake.mesh, this.hemi, this.sun);
     for (const a of w.meta.navaids) { const g = navaid(!!a.b, this.m[a.k], this.m.pier); this.aids.push({ g, x: a.x, y: a.y, b: !!a.b, r: 1800 }); }
     const ring = new THREE.RingGeometry(0.82, 1, 28).rotateX(-Math.PI / 2), rock = new THREE.DodecahedronGeometry(1, 0);
@@ -57,9 +65,9 @@ export class SimpleView implements View {
   }
 
   theme(t: Theme) {
-    this.th = t; const m = this.m; this.scene.background = new THREE.Color(t.sky); (this.scene.fog as THREE.Fog).color.set(t.sky); this.water.theme(t); this.terrain.theme(t);
-    m.body.color.set(t.own); m.ghost.color.set(t.ghost); m.ghostD.color.set(t.ghost).multiplyScalar(0.72); m.focus.color.set(t.focus); m.focusD.color.set(t.focus).multiplyScalar(0.7); m.pier.color.set(t.pier); m.bridge.color.set(t.bridge); m.gate.color.set(t.gate); m.amber.color.set(t.amber); m.rock.color.set(t.pier).multiplyScalar(0.7);
-    this.ringMat.color.set(t.amber); this.blueMat.color.set(t.path); this.wake.mat.color.set(t.name === 'day' ? 0xffffff : 0x8fa3b2); this.hemi.intensity = t.amb; this.sun.intensity = t.sun; this.first = true;
+    this.th = t; const m = this.m; this.domeU.a.value.set(t.sky); this.domeU.b.value.set(t.zen); (this.scene.fog as THREE.Fog).color.set(t.sky); this.water.theme(t); this.terrain.theme(t);
+    m.body.color.set(t.own); m.ghost.color.set(t.ghost); m.ghostD.color.set(t.ghost).multiplyScalar(t.name === 'day' ? 0.5 : 0.36); m.focus.color.set(t.focus); m.focusD.color.set(t.focus).multiplyScalar(0.45); m.pier.color.set(t.pier); m.bridge.color.set(t.bridge); m.gate.color.set(t.gate); m.amber.color.set(t.amber); m.rock.color.set(t.pier).multiplyScalar(0.7);
+    this.ringMat.color.set(t.amber); this.blueMat.color.set(t.path); this.wake.color.set(t.name === 'day' ? 0xffffff : 0x8fa3b2); this.hemi.intensity = t.amb; this.sun.intensity = t.sun; this.first = true;
   }
   setHour(h: number) { const t = sunAt(h)[1] > 0.1 ? DAY : NIGHT; if (t !== this.th) this.theme(t); }
   setCam(m: CamMode) { this.mode = m; this.orbit = this.tilt = 0; }
@@ -87,11 +95,11 @@ export class SimpleView implements View {
       for (let i = 1; i < pts.length && near.length < 148; i++) { const [ax, ay] = pts[i - 1], [bx, by] = pts[i], L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.ceil(L / 3.5)); for (let k = i === 1 ? 0 : 1; k <= n && near.length < 148; k++) { const s = acc + (L * k) / n; near.push([ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n, 1.9, clamp(1.15 - s / 330, 0, 1) * clamp((s - 5) / 4, 0, 1) * 0.95]); } acc += L; }
     }
     if (ap.path && (ap.engaged ? ap.phase === 'cruise' || ap.phase === 'undock' : true)) for (let s = ap.s + (near.length ? 60 : 0), k = 0; s < ap.path.length && k < 148; s += 9, k++) { const [x, y] = ap.path.at(s); far.push([x, y, 0.8, 0.5 * clamp(1 - k / 148, 0, 1) * clamp(k / 6, 0.1, 1)]); }
-    this.pathNear.mat.color.set(stopping ? 0x8b969f : th.path); this.pathFar.mat.color.set(th.path); 
+    this.pathNear.color.set(stopping ? 0x8b969f : th.path); this.pathFar.color.set(th.path); 
     // The shader flattens waves with distance, so do the same here and lift the strips a little more far out.
-    const F = (lift: number) => (x: number, y: number) => { const d = Math.hypot(x - pose.x, y - pose.y); return H(x, y) * clamp(1.25 - d / 420, 0, 1) + lift + d * 0.0035; }; this.pathNear.set(near, F(0.45)); this.pathFar.set(far, F(0.35));
+    const F = (lift: number) => (x: number, y: number) => { const d = Math.hypot(x - pose.x, y - pose.y); return H(x, y) * clamp(1.25 - d / 420, 0, 1) + lift + d * 0.0035; }; this.pathNear.set(near, F(0.45), sim.stats.distance, now * (4 + sp * 0.5) + sim.stats.distance); this.pathFar.set(far, F(0.35), ap.s, now * 4 + ap.s);
 
-    const tr = this.trail, last = tr.at(-1), stern = [pose.x - Math.sin(pose.h) * 5.6, pose.y - Math.cos(pose.h) * 5.6]; if (!last || Math.hypot(last[0] - stern[0], last[1] - stern[1]) > 2.5) tr.push([...stern, t, sp]); while (tr.length > 88 || (tr[0] && t - tr[0][2] > 26)) tr.shift();
+    const tr = this.trail, stern = [pose.x - Math.sin(pose.h) * 5.6, pose.y - Math.cos(pose.h) * 5.6]; if (tr.length && Math.hypot(tr.at(-1)![0] - stern[0], tr.at(-1)![1] - stern[1]) > 60) tr.length = 0; const last = tr.at(-1); if (!last || Math.hypot(last[0] - stern[0], last[1] - stern[1]) > 2.5) tr.push([...stern, t, sp]); while (tr.length > 88 || (tr[0] && t - tr[0][2] > 26)) tr.shift();
     this.wake.set([...tr.map((p) => [p[0], p[1], 1.2 + (t - p[2]) * 0.42, clamp(1 - (t - p[2]) / 24, 0, 1) ** 1.6 * clamp(p[3] / 9, 0, 0.6)]), [...stern, 1.2, clamp(sp / 9, 0, 0.6)]], F(0.12));
 
     const goal = ap.goal, dockGoal = goal?.mode === 'dock' && Math.hypot(goal.x - pose.x, goal.y - pose.y) < 420 ? goal : null; this.ghost.visible = !!dockGoal; if (dockGoal) { const q = dockGoal.berth, hd = Math.abs(wrap(q.h - pose.h)) < Math.PI / 2 ? q.h : q.h + Math.PI; this.ghost.position.set(q.x, 0.1, -q.y); this.ghost.rotation.set(0, -hd, 0); }
