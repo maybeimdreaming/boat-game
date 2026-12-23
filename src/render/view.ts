@@ -24,3 +24,23 @@ export function sunAt(hour: number): [number, number, number] {
   const la = 0.6602, de = 0.16, H = ((hour - 12.2) / 12) * Math.PI, up = Math.sin(la) * Math.sin(de) + Math.cos(la) * Math.cos(de) * Math.cos(H);
   return [-Math.cos(de) * Math.sin(H), up, Math.cos(la) * Math.sin(de) - Math.sin(la) * Math.cos(de) * Math.cos(H)];
 }
+
+/** Trades resolution for smoothness on slower machines, and settles: each failed attempt to win sharpness back waits longer before the next. */
+export class Sharpness {
+  scale: number; private best: number; private avg = 0.016; private n = 0; private long = 0; private wait = 900; private raised = false; private misses = 0; private from: { scale: number; avg: number } | null = null; private cap = 0.026;
+  constructor(best: number) { this.scale = this.best = best; }
+  /** Takes one frame time in seconds; true when `scale` has changed. */
+  tick(dt: number): boolean {
+    this.long = dt < 0.075 ? 0 : this.long + 1; if (this.long && this.long < 20) return false; // a few long gaps are the browser pausing us, not slow drawing
+    this.avg = ++this.n < 12 ? dt : this.avg * 0.97 + dt * 0.03; if (this.n <= 90) return false;
+    if (this.avg > this.cap) {
+      this.misses = this.from && this.avg > this.from.avg * 0.93 ? this.misses + 1 : 0; if (!this.misses) this.from = { scale: this.scale, avg: this.avg };
+      // Three cuts that bought nothing: something else sets the pace (a 30 Hz screen, a busy processor), so keep the picture sharp.
+      if (this.misses >= 3 || (this.misses && this.scale <= 0.75)) { this.cap = this.avg * 1.3; return this.set(this.from!.scale, false); }
+      if (this.scale <= 0.75) return false; if (this.raised) this.wait *= 3; return this.set(Math.max(0.75, this.scale * 0.85), false);
+    }
+    if (this.n > 900) this.raised = false; if (this.avg < 0.0185 && this.n > this.wait && this.scale < this.best) return this.set(Math.min(this.best, this.scale / 0.85), true); // the rush has passed
+    return false;
+  }
+  private set(s: number, up: boolean) { if (up || s > this.scale) { this.from = null; this.misses = 0; } this.raised = up; this.n = 0; const change = s !== this.scale; this.scale = s; return change; }
+}

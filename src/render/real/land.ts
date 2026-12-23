@@ -67,7 +67,9 @@ function facade(low: boolean): THREE.MeshStandardMaterial {
 }
 
 const CELL = 1000;
-interface Cell { x: number; y: number; r: number; inst: THREE.InstancedMesh | null; n: number; extra: { visible: boolean }[]; trees: THREE.InstancedMesh | null; nt: number; pts: THREE.Points | null }
+/** Layer for things too far off to show in the water: the reflection's camera leaves it out. */
+export const FAR = 1;
+interface Cell { x: number; y: number; r: number; inst: THREE.InstancedMesh | null; n: number; extra: { visible: boolean; layers?: THREE.Layers }[]; trees: THREE.InstancedMesh | null; nt: number; pts: THREE.Points | null }
 export class Land {
   readonly group = new THREE.Group(); private terrain: Terrain; private cells: Cell[] = []; private q: number; private lamps: THREE.ShaderMaterial; private traffic: THREE.Points; private bridges: THREE.Group;
 
@@ -104,7 +106,7 @@ export class Land {
     const polys: THREE.BufferGeometry[] = [], slab = (i: number) => ({ set visible(v: boolean) { all.setVisibleAt(i, v); } }); for (const [k, b] of big) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); g.setAttribute('aB', new THREE.Float32BufferAttribute(b.b, 4)); g.computeVertexNormals(); cell(k).extra.push(slab(polys.length)); polys.push(g); } const all = batch(polys, fmat); this.group.add(all);
 
     // ---- trees: where the land-cover map says forest, thinner in parks ----
-    const ico = new THREE.IcosahedronGeometry(1, low ? 1 : 2); ico.deleteAttribute('uv'); ico.deleteAttribute('normal'); const tg = mergeVertices(ico), tp = tg.attributes.position; for (let i = 0; i < tp.count; i++) { const x = tp.getX(i), y = tp.getY(i), z = tp.getZ(i), k = 1.1 + 0.24 * Math.sin(x * 5 + y * 7.3) * Math.cos(z * 6.1 - y * 3); tp.setXYZ(i, x * k, (y * 0.5 + 0.44) * k * 1.38, z * k); } tg.computeVertexNormals();
+    const treeAt = (detail: number) => { const ico = new THREE.IcosahedronGeometry(1, detail); ico.deleteAttribute('uv'); ico.deleteAttribute('normal'); const tg = mergeVertices(ico), tp = tg.attributes.position; for (let i = 0; i < tp.count; i++) { const x = tp.getX(i), y = tp.getY(i), z = tp.getZ(i), k = 1.1 + 0.24 * Math.sin(x * 5 + y * 7.3) * Math.cos(z * 6.1 - y * 3); tp.setXYZ(i, x * k, (y * 0.5 + 0.44) * k * 1.38, z * k); } tg.computeVertexNormals(); return tg; }; this.treeLod = [2, 1, 0].map((d) => treeAt(low ? Math.min(1, d) : d)); const tg = this.treeLod[0];
     const tm = air(new THREE.MeshStandardMaterial({ roughness: 1 }), 'tree', (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vTy;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvTy = position.y;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTy;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= (0.40 + 0.55 * vTy) * (0.75 + 0.6 * texture2D(uNoise, vWp.xz * 0.11 + vWp.y * 0.07).g);')
       // Leafy edges and broken-up shading close by; plain and cheap far away.
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
@@ -136,7 +138,7 @@ export class Land {
     const inst = (g: THREE.BufferGeometry, m: THREE.Material, l: THREE.Matrix4[], r: number) => { const by = new Map<string, THREE.Matrix4[]>(); for (const q of l) { const k = `${Math.floor(q.elements[12] / 700)},${Math.floor(q.elements[14] / 700)}`; const a = by.get(k); if (a) a.push(q); else by.set(k, [q]); } for (const a of by.values()) { const im = new THREE.InstancedMesh(g, m, a.length); a.forEach((q, i) => im.setMatrixAt(i, q)); im.computeBoundingSphere(); im.matrixAutoUpdate = false; im.receiveShadow = true; im.castShadow = true; this.props.push([im, r]); G.add(im); } };
     inst(new THREE.CylinderGeometry(0.19, 0.21, 1, 9), wood, P, 900); inst(new THREE.CylinderGeometry(0.02, 0.215, 0.16, 9), cap, C, 420); inst(new THREE.BoxGeometry(1, 1, 1), wood, E, 1300); inst(new THREE.TorusGeometry(0.33, 0.13, 7, 14).rotateY(Math.PI / 2).translate(0.2, 0, 0), tyre, F, 420); inst(new THREE.CylinderGeometry(0.17, 0.11, 0.42, 12), iron, B, 420); inst(new THREE.CylinderGeometry(0.045, 0.07, 3.3, 7).translate(0, 1.65, 0), iron, L, 700); inst(new THREE.CylinderGeometry(0.1, 0.24, 0.16, 10).translate(0, 3.34, 0), iron, L, 420); return G;
   }
-  private props: [THREE.InstancedMesh, number][] = [];
+  private props: [THREE.InstancedMesh, number][] = []; private treeLod: THREE.BufferGeometry[];
 
   private landmarks(w: World) {
     const std = (key: string, o: THREE.MeshStandardMaterialParameters, night = '') => air(new THREE.MeshStandardMaterial(o), 'lm' + key, (s) => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', night); }), K = new Kit(), put = (la: number, lo: number): [number, number, number] => { const m = w.meta, x = (lo - m.lon0) * 111_320 * Math.cos((m.lat0 * Math.PI) / 180) * 1.0011, y = (la - m.lat0) * 110_990; return [x, Math.max(1.5, w.height(x, y)), -y]; };
@@ -182,8 +184,8 @@ export class Land {
     this.terrain.update(x, y, budget, 15_000); this.lamps.uniforms.uPx.value = px; const night = U.uNight.value > 0.02; for (const [m, r] of this.props) { const s = m.boundingSphere!; m.visible = Math.hypot(s.center.x - x, -s.center.z - y) - s.radius < r; }
     for (const c of this.cells) {
       const d = Math.max(0, Math.hypot(c.x - x, c.y - y) - c.r), f = clamp(1.25 - d / (5200 * this.q + 1500), 0.1, 1) * (d > 13_000 * Math.max(0.6, this.q) ? 0 : 1);
-      if (c.inst) { c.inst.visible = f > 0; c.inst.count = Math.ceil(c.n * f); } for (const e of c.extra) { e.visible = d < 15_000; }
-      if (c.trees) { const g = clamp(1.2 - d / (3000 * this.q + 600), 0, 1); c.trees.visible = g > 0.03 && d < 6500; c.trees.count = Math.ceil(c.nt * Math.max(0.12, g)); } if (c.pts) c.pts.visible = night && d < 14_000;
+      if (c.inst) { c.inst.visible = f > 0; c.inst.count = Math.ceil(c.n * f); c.inst.layers.set(d > 3800 ? FAR : 0); } for (const e of c.extra) { e.visible = d < 15_000; e.layers?.set(d > 3800 ? FAR : 0); }
+      if (c.trees) { const g = clamp(1.2 - d / (3000 * this.q + 600), 0, 1); c.trees.visible = g > 0.03 && d < 6500; c.trees.count = Math.ceil(c.nt * Math.max(0.12, g)); c.trees.geometry = this.treeLod[d < 350 ? 0 : d < 1500 ? 1 : 2]; /* fewer sides once a tree is only a few pixels wide */ c.trees.layers.set(d > 2600 ? FAR : 0); } if (c.pts) c.pts.visible = night && d < 14_000;
     }
   }
 }
