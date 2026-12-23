@@ -3,17 +3,21 @@ import * as THREE from 'three';
 import { rng } from '../../sim/traffic.ts';
 
 const N = 256;
-const finish = (d: Uint8Array, aniso: number) => { const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; t.needsUpdate = true; return t; };
+const finish = (d: Uint8Array, aniso: number, n = N) => { const t = new THREE.DataTexture(d, n, n, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; t.needsUpdate = true; return t; };
 
-/** RG: surface slopes from a wind-aligned wave spectrum. B: height. Repeats seamlessly. */
-export function waveTexture(aniso: number): THREE.DataTexture {
-  const R = rng(7), sin = new Float32Array(N), sx = new Float32Array(N * N), sy = new Float32Array(N * N), hh = new Float32Array(N * N); for (let i = 0; i < N; i++) sin[i] = Math.sin((i / N) * 2 * Math.PI);
-  for (let w = 0; w < 90; w++) {
-    const k = 2 + Math.pow(R(), 1.7) * 34, a = (R() - 0.5) * 2.5, kx = Math.round(Math.cos(a) * k), ky = Math.round(Math.sin(a) * k), K = Math.hypot(kx, ky); if (!K) continue; const amp = Math.pow(K, -1.45), ph = (R() * N) | 0;
-    for (let y = 0, i = 0; y < N; y++) for (let x = 0; x < N; x++, i++) { const p = (kx * x + ky * y + ph) & 255, c = sin[(p + 64) & 255] * amp; hh[i] += sin[p] * amp; sx[i] += c * kx; sy[i] += c * ky; }
-  }
-  let m = 0, mh = 0; for (let i = 0; i < N * N; i++) { m = Math.max(m, Math.abs(sx[i]), Math.abs(sy[i])); mh = Math.max(mh, Math.abs(hh[i])); }
-  const d = new Uint8Array(N * N * 4); for (let i = 0; i < N * N; i++) { d[i * 4] = 127.5 + (sx[i] / m) * 127; d[i * 4 + 1] = 127.5 + (sy[i] / m) * 127; d[i * 4 + 2] = 127.5 + (hh[i] / mh) * 127; d[i * 4 + 3] = 255; } return finish(d, aniso);
+/** Foam as a height to dissolve through: at full cover everything shows, and as cover drops holes open and widen until only
+ * a lace of bubble walls is left. R is spread evenly from 0 to 1 so cover means the same thing at every level; G is fine froth. */
+export function foamTexture(aniso: number): THREE.DataTexture {
+  const n = 512, R = rng(23), v = new Float32Array(n * n), fine = new Float32Array(n * n);
+  const lump = (f: number) => { const g = Float32Array.from({ length: f * f }, () => R()), o = new Float32Array(n * n); for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i++) { const u = (x / n) * f, w = (y / n) * f, a = u | 0, b = w | 0; let p = u - a, q = w - b; p = p * p * (3 - 2 * p); q = q * q * (3 - 2 * q); const a1 = (a + 1) % f, b1 = (b + 1) % f; o[i] = (g[b * f + a] * (1 - p) + g[b * f + a1] * p) * (1 - q) + (g[b1 * f + a] * (1 - p) + g[b1 * f + a1] * p) * q; } return o; };
+  const wx = lump(9), wy = lump(9), wx2 = lump(30), wy2 = lump(30), big = lump(6), mid = lump(18);
+  const walls = (cells: number, warp: number, out: Float32Array, k: number) => { const pt = Float32Array.from({ length: cells * cells * 2 }, () => R()); for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i++) {
+    const u = (x / n) * cells + (wx[i] - 0.5) * warp + (wx2[i] - 0.5) * warp * 0.35 + cells, w = (y / n) * cells + (wy[i] - 0.5) * warp + (wy2[i] - 0.5) * warp * 0.35 + cells, a = Math.floor(u), b = Math.floor(w); let m1 = 9, m2 = 9; for (let q = -1; q <= 1; q++) for (let p = -1; p <= 1; p++) { const c = (((b + q) % cells) * cells + ((a + p) % cells)) * 2, dx = a + p + pt[c] - u, dy = b + q + pt[c + 1] - w, e = dx * dx + dy * dy; if (e < m1) { m2 = m1; m1 = e; } else if (e < m2) m2 = e; }
+    out[i] += k * Math.exp(-(Math.sqrt(m2) - Math.sqrt(m1)) * 4.2); } };
+  walls(13, 1.3, v, 0.20); walls(33, 1.6, v, 0.34); walls(71, 1.8, v, 0.36); walls(61, 2.2, fine, 0.6); walls(120, 2.6, fine, 0.4); for (let i = 0; i < v.length; i++) v[i] += big[i] * 0.17 + mid[i] * 0.14;
+  // Rank every pixel to flatten the histogram.
+  const bins = new Uint32Array(4096); let lo = 9, hi = -9; for (const q of v) { lo = Math.min(lo, q); hi = Math.max(hi, q); } const at = (q: number) => Math.min(4095, ((q - lo) / (hi - lo)) * 4095) | 0; for (const q of v) bins[at(q)]++; let c = 0; const rank = Float32Array.from(bins, (b) => (c += b) / v.length);
+  const d = new Uint8Array(n * n * 4); for (let i = 0; i < v.length; i++) { d[i * 4] = rank[at(v[i])] * 255; d[i * 4 + 1] = Math.min(1, fine[i] * 1.1) * 255; d[i * 4 + 2] = big[i] * 255; d[i * 4 + 3] = 255; } return finish(d, aniso, n);
 }
 
 /** R: soft clouds. G: fine grain. B: foam cells. A: white noise. */

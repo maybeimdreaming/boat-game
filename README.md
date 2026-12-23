@@ -16,14 +16,18 @@ A boat that drives itself across the real San Francisco Bay. Pick a destination;
 | Space or F | Start self-driving, or take over |
 | W A S D or arrows | Throttle and rudder (this also takes over) |
 | Q, E | Side thrusters |
-| M | Map |
+| M | Full-screen satellite map or chart |
+| K | Calm Mode: just the water, the time and the arrival |
+| H | Horn |
 | C | Change camera: chase, helm, cinematic, overhead |
 | V | Switch between the reality and simple views |
 | P, comma, period | Pause, slow time down, speed time up |
 
 Drag the view to look around; scroll or pinch to zoom. On a phone, a stick and thruster buttons appear when you have the helm.
 
-The sun or moon button opens the view, camera and time-of-day controls. The clock runs with the game, so the light changes as you travel.
+Tap the water, in the view or on the map, to send the boat there. Near a harbour, white arrows mark open berths: tap one to dock there instead.
+
+The boat button on the bottom bar opens Controls: speed profile, top speed, view, camera, time of day, sound, trips and shortcuts. The clock runs with the game, so the light changes as you travel. Tap the dots on the left-hand card for trip and energy figures.
 
 Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&cam=chase`
 
@@ -31,20 +35,20 @@ Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&
 
 - `src/sim/` is the whole simulation: no DOM, fixed 30 Hz step, repeatable for a given seed.
   - `world.ts`: depth grid, structures, clearance map, tidal current
-  - `physics.ts`: hull drag, thrust, wind, current and wave response
+  - `physics.ts`: the sea, and a hull that floats on ten panels: it trims, gets up on the plane, leans into turns, slams, and is rocked by passing wakes
   - `planner.ts`: long-range route (A*), run in a web worker in the browser
   - `autopilot.ts`: local planning around traffic, path following, docking, anchoring, emergency braking
   - `berths.ts`: finds places to dock or anchor from the charted piers and depths
 - `src/render/simple.ts` is the plain view. `src/render/real/` is the reality view:
   - `atmosphere.ts`: sky, clouds, sun, stars, haze and the Golden Gate fog bank, shared by every material
-  - `ocean.ts`, `wakes.ts`: the sea, moved by the same waves the hull feels, plus a small wave simulation on the GPU for wakes and foam
+  - `ocean.ts`, `wakes.ts`, `splash.ts`: the sea, moved by the same waves the hull feels, plus a wave simulation on the GPU for wakes and foam, and the water the bow throws
   - `land.ts`: aerial photo over real elevation, buildings, trees, piers, bridges and landmarks
   - `yacht.ts`, `vessels.ts`: the boats, built in code
   - `overlay.ts`: the planned path, tracked vessels, berth outline and close-range sensing
-  - `post.ts`: bloom, tone curve and grading
+  - `post.ts`: corner shading, bloom, tone curve and grading
   - Phones get a lighter version, and resolution drops automatically if frames run slow
-- `src/ui/` is the map and sounds, `src/main.ts` the interface.
-- `test/` runs self-driving trips with no graphics and fails on any contact or grounding. `npm test` for the normal set, `SOAK=4 npm test` for many more conditions.
+- `src/ui/` holds the map, alerts, Controls panel, trip figures and sounds; `src/main.ts` joins them up.
+- `test/` runs self-driving trips with no graphics and fails on any contact or grounding, and checks how the hull floats. `npm test` for the normal set, `SOAK=4 npm test` for many more conditions.
 
 ## Map data
 
