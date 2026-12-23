@@ -28,3 +28,11 @@ test('the self-driving is never stopped, and pulls over if you hand it the helm 
   let q = at(RUNS[0]); for (const r of RUNS) { q = at(r); q.law.heat = 10; drive(q, slowly(q, zoneLimit(world.clearance(r[0], r[1])) + 9), 60, () => q.law.state === 'chase'); if (q.law.state === 'chase') break; } assert.equal(q.law.state, 'chase'); const p = world.meta.places.find((v) => v.n === 'Sausalito')!; q.sim.manual = { throttle: 0, rudder: 0, sway: 0, yaw: 0 }; q.sim.setDestination(q.sim.resolve(p.x, p.y, p.n, 'dock')); assert.ok(q.sim.engage());
   let ticket = false; for (let i = 0; i < 180 * 30 && !ticket; i++) { q.sim.step(); ticket = q.sim.events.some((e) => e.type === 'ticket'); } assert.ok(ticket); assert.ok(q.sim.ap.engaged); const x = q.sim.boat.x, y = q.sim.boat.y; for (let i = 0; i < 60 * 30; i++) q.sim.step(); assert.ok(Math.hypot(q.sim.boat.x - x, q.sim.boat.y - y) > 100, 'she carries on afterwards'); assert.equal(q.law.heat, 0);
 });
+test('the boat stays whole when the patrol leaves or is switched off nearby', () => {
+  // They used to be taken off the water while still counted as making waves, which left her position as not a number.
+  let left = 0, off = 0; for (const [i, r] of RUNS.entries()) {
+    const q = at(r, 3 + i); q.law.heat = 9; drive(q, () => (q.law.state === 'off' ? 1 : 0), 60, () => q.law.state !== 'off' && Math.hypot(q.law.v.vx, q.law.v.vy) > 4); if (q.law.state === 'off') continue;
+    if (i % 2) { drive(q, () => 0, 1); q.law.clear(); q.sim.police = null; off++; drive(q, () => 0.3, 5); } else { drive(q, slowly(q, 0), 150, () => q.law.state === 'leave'); q.law.v.halt = 0; const v = q.law.v; for (let k = 0; k < 30 * 100 && q.law.state === 'leave'; k++) { q.sim.boat.x = v.x + 40; q.sim.boat.y = v.y + 40; q.sim.step(); if (!Number.isFinite(q.sim.boat.x + q.sim.boat.heave)) break; } left++; }
+    assert.ok(Number.isFinite(q.sim.boat.x + q.sim.boat.y + q.sim.boat.heave), `${r} ${i % 2 ? 'switched off' : 'left'}`);
+  } assert.ok(left >= 3 && off >= 3, `${left} left, ${off} switched off`);
+});
