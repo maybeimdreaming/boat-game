@@ -6,6 +6,8 @@ export type Kind = 'ferry' | 'ship' | 'sailboat' | 'powerboat' | 'kayak' | 'whal
 export interface Vessel {
   id: number; kind: Kind; x: number; y: number; h: number; spd: number; vx: number; vy: number; len: number; beam: number; name: string;
   route?: number[]; seg: number; dir: 1 | -1; wait: number; goal?: [number, number]; cruise: number; off: number; seen: boolean;
+  /** Rate of turn in rad/s, which real vessels broadcast. */
+  turn?: number;
 }
 export const rng = (a: number) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
@@ -14,6 +16,16 @@ const DIM: Record<Kind, [number, number, number]> = { // length, beam, cruise m/
 };
 const LABEL: Record<Kind, string> = { ferry: 'ferry', ship: 'ship', sailboat: 'sailboat', powerboat: 'powerboat', kayak: 'kayak', whale: 'whale', log: 'floating debris', moored: 'anchored boat' };
 export const label = (v: { kind: Kind }) => LABEL[v.kind];
+
+/** Where a vessel will be in `t` seconds: she carries on round the turn she is in, which gradually straightens out. Writes x, y and her heading's sine and cosine. */
+export function foresee(v: Vessel, dt: number, n: number, out: Float64Array, at: number) {
+  const w = clamp(v.turn ?? 0, -0.4, 0.4), T = Math.min(25, 1 / Math.max(0.04, Math.abs(w))); let x = v.x, y = v.y, s = Math.sin(v.h), c = Math.cos(v.h);
+  if (Math.abs(w) < 0.002 || v.spd < 0.05) { for (let k = 0; k < n; k++, at += 4) { const t = (k + 1) * dt; out[at] = x + v.vx * t; out[at + 1] = y + v.vy * t; out[at + 2] = s; out[at + 3] = c; } return; }
+  for (let k = 0; k < n; k++, at += 4) {
+    const m = v.h + w * T * (1 - Math.exp((-(k + 0.5) * dt) / T)), h = v.h + w * T * (1 - Math.exp((-(k + 1) * dt) / T)); x += Math.sin(m) * v.spd * dt; y += Math.cos(m) * v.spd * dt; s = Math.sin(h); c = Math.cos(h);
+    out[at] = x; out[at + 1] = y; out[at + 2] = s; out[at + 3] = c;
+  }
+}
 
 export class Traffic {
   readonly list: Vessel[] = [];
@@ -79,14 +91,18 @@ export class Traffic {
           if (v.kind === 'ferry') v.off = Math.min(90, v.off + 4 * dt);
         }
       } else if (v.off) v.off = Math.max(0, v.off - 2 * dt);
-      const acc = v.kind === 'ship' ? 0.03 : v.kind === 'ferry' ? 0.7 : 0.8;
+      const acc = v.kind === 'ship' ? 0.03 : v.kind === 'ferry' ? 0.7 : 0.8, top = v.kind === 'ship' ? 0.02 : v.kind === 'ferry' ? 0.12 : v.kind === 'whale' ? 0.08 : 0.35;
+      // Slow down for a turn that is too tight to make at speed, rather than circling the mark for ever.
+      const err = wrap(Math.atan2(tx - v.x, ty - v.y) - v.h), bend = Math.abs(err) > 1.57 ? 1 : Math.sin(Math.abs(err)); if (bend > 0.1) want = Math.min(want, Math.max(v.kind === 'ship' ? 2.5 : 1.5, (top * Math.hypot(tx - v.x, ty - v.y)) / (2 * bend)));
+      // Nobody drives on into a boat sitting right under the bow.
+      if (v.kind !== 'ship' && v.kind !== 'whale' && d < v.len / 2 + 45) { const sh = Math.sin(v.h), ch = Math.cos(v.h), on = dx * sh + dy * ch - v.len / 2; if (on > -6 && on < 12 + (v.spd * v.spd) / 2 && Math.abs(dx * ch - dy * sh) < v.beam / 2 + 9) want = 0; }
       v.spd += clamp(want - v.spd, -acc * dt * 1.6, acc * dt);
-      const turn = v.kind === 'ship' ? 0.02 : v.kind === 'ferry' ? 0.12 : v.kind === 'whale' ? 0.08 : 0.35;
-      this.move(v, v.h + clamp(wrap(Math.atan2(tx - v.x, ty - v.y) - v.h), -turn * dt, turn * dt), dt);
+      const turn = v.kind === 'ship' ? top : top * clamp(v.spd / 1.5, 0.15, 1); // hardly any steering without way on
+      this.move(v, v.h + clamp(err, -turn * dt, turn * dt), dt);
     }
   }
   private move(v: Vessel, h: number, dt: number) {
-    v.h = wrap(h); v.vx = Math.sin(v.h) * v.spd; v.vy = Math.cos(v.h) * v.spd; v.x += v.vx * dt; v.y += v.vy * dt;
+    v.turn = dt > 0 ? wrap(h - v.h) / dt : 0; v.h = wrap(h); v.vx = Math.sin(v.h) * v.spd; v.vy = Math.cos(v.h) * v.spd; v.x += v.vx * dt; v.y += v.vy * dt;
   }
   private pick(v: Vessel): [number, number] {
     const R = this.rnd, small = v.kind === 'kayak', lo = small ? 20 : 55, reach = small ? 250 : v.kind === 'whale' ? 500 : 1800;
