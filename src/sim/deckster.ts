@@ -54,7 +54,7 @@ export function nowhere(w: World, from: Place, reach: number, R: () => number): 
 export class Deckster {
   /** Errands he has paid for, how many it takes before somebody notices, and whether they have. */
   done = 0; limit: number; caught = false; /** What the driving display says when it goes wrong. */ news: News = { title: '', sub: '', tone: 'plain', ms: 0 }; /** What is in the water, or on its way there. */ bags: Bag[] = [];
-  private last = -REST; private R: () => number; private kept = ''; private drill = false;
+  private last = -REST; private R: () => number; private kept = ''; private drill = false; private drove = false;
   /** `text` is what `save` wrote, and `drill` how many errands to pretend are behind him. */
   constructor(R: () => number = Math.random, text: string | null = null, drill: string | null = null) {
     this.R = R; this.limit = this.draw(); const s = (text ?? '').split('|').map(Number); if (s.length === 4 && s.every((v) => Number.isInteger(v))) { this.done = Math.max(0, s[0]); this.limit = s[1] === 4 ? 4 : 3; this.caught = s[2] === 1; this.last = s[3]; }
@@ -93,19 +93,22 @@ export class Deckster {
       rides.carryOn(sim, r, o.spot); return null;
     }
     if (o.stage === 'dump') {
+      if (this.due(sim) && o.t < 900) sim.police!.shadow(sim); // they creep up while he is busy
       r.say = 'Hold her still a minute'; if (sp > SLOW * 1.4) { o.t -= dt; return null; } // not while she is rushing along
       if (o.gone < o.bags && o.t > HEAVE + EACH * o.gone) { this.toss(sim, o); return 'bag'; } if (o.gone && !o.said) { o.said = 1; return this.send(rides, this.pick(DUMP)); }
       if (o.gone < o.bags || o.t < HEAVE + EACH * (o.bags - 1) + AFTER) return null;
-      if (this.due(sim)) { this.turn(o, 'bust'); r.say = 'Stay where you are'; sim.ap.disengage(); sim.setDestination(null); sim.police!.surround(sim); this.news = { title: 'Harbor patrol', sub: 'Engines off. Captain, stay put. You in the hoodie, don\u2019t move', tone: 'red', ms: 7000 }; return 'bust'; }
-      this.turn(o, 'back'); r.say = undefined; const p = r.parties[0], self = r.drive || sim.ap.engaged; r.from = o.home; r.to = p.to = o.home; r.way = [o.home]; p.due = r.clock + est(sim, gap(b, o.home), 1); r.drive = self; rides.sail(sim, o.home); return null;
+      if (this.due(sim)) { this.turn(o, 'bust'); r.say = 'Stay where you are'; this.drove = r.drive || sim.ap.engaged; sim.ap.disengage(); sim.setDestination(null); sim.police!.surround(sim); this.news = { title: 'Harbor patrol', sub: 'Engines off. Everybody stay where you are', tone: 'red', ms: 7000 }; return 'bust'; }
+      this.home(sim, r, o); rides.sail(sim, o.home); return null;
     }
     if (o.stage === 'bust') {
-      r.say = 'Stay where you are'; const raid = sim.police?.raid; if (raid?.holds) { if (raid.phase === 'aboard' && o.said < 2) { o.said = 2; return this.send(rides, ALONGSIDE); } if (!o.said && o.t > 9) { o.said = 1; return this.send(rides, COPS); } return null; }
+      if (!sim.police) { r.drive = this.drove; this.home(sim, r, o); rides.sail(sim, o.home); return null; } // called off half way
+      r.say = 'Stay where you are'; const raid = sim.police?.raid; if (raid?.holds) { if (raid.phase === 'aboard' && o.said < 2) { o.said = 2; return this.send(rides, ALONGSIDE); } if (!o.said && o.t > 2) { o.said = 1; return this.send(rides, COPS); } return null; }
       if (raid) raid.prisoner = r.parties[0].people[0]; this.caught = true; rides.ride = null; rides.rest = 90; this.news = { title: `${REAL} is in custody`, sub: `No fare, no tip, and ${Math.round(sim.charge * 100)}% battery to get home on`, tone: 'blue', ms: 9000 }; rides.text({ who: REAL, text: CUSTODY, after: 20 }); return 'taken';
     }
     if (m && gap(m, o.home) < 560) { const tip = o.tip, text = REVIEW[this.done % REVIEW.length]; this.done++; const e = rides.tipped(r, r.parties[0], tip, text, 'No questions asked'); this.last = rides.count; return e; }
     if (!o.said && o.t > 5) { o.said = 1; return this.send(rides, BACK[this.done % BACK.length]); } rides.carryOn(sim, r, o.home); return null;
   }
+  private home(sim: Sim, r: Ride, o: Errand) { this.turn(o, 'back'); r.say = undefined; const p = r.parties[0]; r.drive ||= sim.ap.engaged; r.from = r.to = p.to = o.home; r.way = [o.home]; p.due = r.clock + est(sim, gap(sim.boat, o.home), 1); }
   private turn(o: Errand, s: Errand['stage']) { o.stage = s; o.t = 0; o.said = 0; }
   /** Over the starboard side, a little way off and never quite in the same place. */
   private toss(sim: Sim, o: Errand) {

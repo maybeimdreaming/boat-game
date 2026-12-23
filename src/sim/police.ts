@@ -7,7 +7,7 @@ import type { Vessel } from './traffic.ts';
 import { BOATS, Raid } from './raid.ts';
 import { clamp, wrap } from './world.ts';
 
-const AWAY = 1e7, TOP = 18.5, SLACK = 3, STOPPED = 3 * KN, FEWEST = 12, MOST = 28, PATCH = 1500;
+const AWAY = 1e7, TOP = 18.5, RUSH = 32, SLACK = 3, STOPPED = 3 * KN, FEWEST = 12, MOST = 28, PATCH = 1500;
 /** What there is to see: a little over the limit, a lot over it, or handling that puts people at risk. */
 export type Offence = 'speeding' | 'excess' | 'danger';
 /** Chance in each second that somebody right beside you takes notice and does something about it. Patrols are looking for it; other people mostly let it go. */
@@ -32,11 +32,14 @@ export class Police {
   get gap() { return this.away; } private away = AWAY;
   /** Several of them at once, come for somebody aboard. Nobody is stopped for anything else meanwhile. */ raid: Raid | null = null;
   /** The nearest few drop everything and surround her. */
-  surround(sim: Sim) { if (!this.rnd) this.post(sim); this.stand(); const b = sim.boat, far = (u: Vessel) => Math.hypot(u.x - b.x, u.y - b.y); this.raid = new Raid(sim, this.units.slice().sort((p, q) => far(p) - far(q)).slice(0, BOATS)); }
+  surround(sim: Sim) { if (this.raid?.phase === 'lurking') this.raid.pounce(); else this.muster(sim, false); }
+  /** The same few creep up with their lights out, ready for that. It has to be asked for again and again, or they go back to their rounds. */
+  shadow(sim: Sim) { if (this.raid) this.raid.keep(); else if (this.state === 'off') this.muster(sim, true); }
+  private muster(sim: Sim, quiet: boolean) { if (!this.rnd) this.post(sim); this.stand(); const b = sim.boat, far = (u: Vessel) => Math.hypot(u.x - b.x, u.y - b.y); this.raid = new Raid(sim, this.units.slice().sort((p, q) => far(p) - far(q)).slice(0, BOATS), quiet); }
   /** Whether she may not move until they say so. */
   get holding() { return !!this.raid?.holds; }
   /** Whether this one has its blue lights on. */
-  lit(v: Vessel) { return this.raid ? this.raid.has(v) : v === this.v && (this.state === 'called' || this.state === 'chase' || this.state === 'ticket'); }
+  lit(v: Vessel) { return this.raid ? this.raid.loud && this.raid.has(v) : v === this.v && (this.state === 'called' || this.state === 'chase' || this.state === 'ticket'); }
   /** Takes them all off the water. They start their rounds afresh the next time they are asked to step. */
   clear() { for (const v of this.units) Object.assign(v, { x: AWAY, y: AWAY, spd: 0, vx: 0, vy: 0, turn: 0, px: 0, py: 0, halt: 0 }); this.beats.clear(); this.rnd = null; this.raid = null; this.stand(); }
   /** Lets you go, and goes back to its rounds. */
@@ -46,7 +49,7 @@ export class Police {
     const b = sim.boat, w = sim.world, sp = Math.hypot(b.vx, b.vy), last = this.crumbs.at(-1);
     if (!last || Math.hypot(last[0] - b.x, last[1] - b.y) > 12) { if (last && Math.hypot(last[0] - b.x, last[1] - b.y) > 200) this.crumbs.length = 0; this.crumbs.push([b.x, b.y]); if (this.crumbs.length > 160) this.crumbs.shift(); }
     if (!this.rnd) this.post(sim); if (this.wanted) { this.wanted = false; this.waiting(sim); } for (const u of this.units) if ((u !== this.v || this.state === 'off') && !this.raid?.has(u)) this.round(sim, u, dt);
-    if (this.raid) { this.away = this.raid.gap(sim); this.hits = sim.stats.collisions; if (!this.raid.step(sim, dt)) { for (const { v } of this.raid.posts) this.beats.delete(v.id); this.raid = null; this.away = AWAY; this.rest = 60; } return; }
+    if (this.raid) { this.away = this.raid.gap(sim); this.hits = sim.stats.collisions; if (!this.raid.step(sim, dt)) { for (const { v } of this.raid.posts) this.beats.delete(v.id); this.away = AWAY; if (this.raid.loud) this.rest = 60; this.raid = null; } return; }
     // What she is doing that anyone could object to. It counts the same whoever is driving.
     const lim = zoneLimit(w.clearance(b.x, b.y)), over = sp / KN - lim, about = !sim.over && !sim.moored, bad = about && over > SLACK; this.heat = bad ? Math.min(20, this.heat + dt * Math.min(3, over / 6)) : Math.max(0, this.heat - dt * 0.3); if (bad) this.worst = Math.max(this.worst, over); else if (!this.heat && this.state === 'off') { this.worst = 0; this.warned = false; }
     const hits = sim.stats.collisions; if (hits > this.hits && about) this.risk = 6; this.hits = hits; this.risk = Math.max(0, this.risk - dt); if (about && sp > 11 * KN && sim.traffic.list.some((o) => !isThing(o.kind) && o.kind !== 'patrol' && Math.abs(o.x - b.x) < 60 && Math.abs(o.y - b.y) < 60 && Math.hypot(o.x - b.x, o.y - b.y) < o.len / 2 + 14)) this.risk = Math.max(this.risk, 3);
@@ -68,8 +71,9 @@ export class Police {
     const halted = sp < STOPPED || !!sim.moored;
     if (d < 70 && to[0] === b.x) { // draw up alongside, on whichever side they already are, and match her speed
       const s = Math.sin(b.h), c = Math.cos(b.h), across = (v.x - b.x) * c - (v.y - b.y) * s, side = across < 0 ? -1 : 1, off = (halted ? 15 : 10.5) * side, aft = halted ? 4 : 2, sx = b.x + c * off - s * aft, sy = b.y - s * off - c * aft, ds = Math.hypot(sx - v.x, sy - v.y), on = (sx - v.x) * s + (sy - v.y) * c;
-      if (halted) this.drive(sim, sx, sy, ds < 7 || d < 17 ? 0 : Math.min(7, ds * 0.3), dt); else { const L = 14 + sp * 1.4, clear = Math.abs(across) > 7.5; this.drive(sim, sx + s * L, sy + c * L, Math.min(TOP, Math.max(0, sp + clamp(on * 0.3, -5, clear ? 5 : on > 16 ? 3 : -2.5))), dt); }
-    } else this.drive(sim, ...to, Math.min(TOP, sp + 1.5 + (d - 40) / 7 + 4), dt);
+      if (halted) this.drive(sim, sx, sy, ds < 7 || d < 17 ? 0 : Math.min(12, Math.sqrt(7 * (ds - 6))), dt, v, 2); else { const L = 14 + sp * 1.4, clear = Math.abs(across) > 7.5; this.drive(sim, sx + s * L, sy + c * L, Math.min(TOP, Math.max(0, sp + clamp(on * 0.3, -5, clear ? 5 : on > 16 ? 3 : -2.5))), dt); }
+    } else if (halted || sim.pulledOver) this.drive(sim, ...to, Math.min(RUSH, 15 + w.clearance(v.x, v.y) * 0.15, sp + 3 + Math.sqrt(8 * Math.max(0, d - 30))), dt, v, 2); // she is stopping for them, so there is nothing to chase: only not to keep her waiting
+    else this.drive(sim, ...to, Math.min(TOP, sp + 1.5 + (d - 40) / 7 + 4), dt);
     if (halted && d < 48) { this.state = 'ticket'; this.writing = Math.min(1, this.writing + dt / 5); if (this.writing >= 1) { sim.emit('ticket', String(this.fine)); this.tickets++; this.rest = 600; this.state = 'leave'; this.t = 0; this.heat = this.worst = 0; this.warned = false; this.a = this.wayOut(sim); } return; }
     if (this.state === 'ticket' && !halted) { this.state = 'chase'; this.writing = 0; }
     if (sp > 5.5 * KN && d < 20) { this.grab += dt; if (this.grab > 4) { if (sim.harm) sim.caught(); else { this.worst += 10; sim.emit('ticket', String(this.fine)); this.tickets++; this.rest = 600; this.state = 'leave'; this.t = 0; this.a = this.wayOut(sim); } } } else this.grab = Math.max(0, this.grab - dt);
@@ -112,7 +116,7 @@ export class Police {
   }
   /** The next point to make for on the way to a place, round whatever is in between. */
   private toward(sim: Sim, u: Vessel, x: number, y: number): [number, number] { if (this.open(sim, u.x, u.y, x, y)) return [x, y]; let best: [number, number] = [x, y], score = Infinity; const L = 260; for (let k = -6; k <= 6; k++) { const a = Math.atan2(x - u.x, y - u.y) + k * 0.4, px = u.x + Math.sin(a) * L, py = u.y + Math.cos(a) * L; if (!this.open(sim, u.x, u.y, px, py)) continue; const s = Math.hypot(x - px, y - py) + 60 * Math.abs(wrap(a - u.h)); if (s < score) { score = s; best = [px, py]; } } return best; }
-  private drive(sim: Sim, tx: number, ty: number, want: number, dt: number, v = this.v) {
+  private drive(sim: Sim, tx: number, ty: number, want: number, dt: number, v = this.v, push = 1) {
     let aim = Math.atan2(tx - v.x, ty - v.y); if (want <= 0.1) aim = v.h;
     // Round other boats rather than through them.
     for (const o of sim.traffic.list) { const dx = o.x - v.x, dy = o.y - v.y, near = o.len / 2 + 25 + v.spd * 4; if (dx > near || dx < -near || dy > near || dy < -near || o === v || dx * dx + dy * dy > near * near) continue; const off = wrap(Math.atan2(dx, dy) - aim); if (Math.abs(off) < 0.7) aim -= (off < 0 ? -1 : 1) * (0.8 - Math.abs(off)); }
@@ -121,7 +125,7 @@ export class Police {
     // Off duty with her, they give her room like anyone else.
     if (v !== this.v || this.state === 'off' || this.state === 'leave') { const b = sim.boat, dx = b.x - v.x, dy = b.y - v.y, d = Math.hypot(dx, dy), off = wrap(Math.atan2(dx, dy) - aim); if (d < 22 + v.spd * 5) { if (Math.abs(off) < 1) aim -= (off < 0 ? -1 : 1) * (1.2 - Math.abs(off)); if (d < 22 && Math.abs(wrap(Math.atan2(dx, dy) - v.h)) < 0.9) want = Math.min(want, 1); } }
     const j = this.jam.get(v.id); if (j) { aim = j.a; want = Math.min(4, Math.max(want, 3)); if ((j.t -= dt) <= 0) this.jam.delete(v.id); }
-    const err = wrap(aim - v.h), top = j ? 0.7 : 0.55 * clamp(v.spd / 3, 0.3, 1); if (Math.abs(err) > 0.6) want = Math.min(want, 7); v.spd += clamp(want - v.spd, -3.2 * dt, 2.2 * dt); const turn = clamp(err * 1.6, -top, top); v.h = wrap(v.h + turn * dt); v.turn = turn;
+    const err = wrap(aim - v.h), top = j ? 0.7 : 0.55 * clamp(v.spd / 3, 0.3, 1); if (Math.abs(err) > 0.6) want = Math.min(want, 7); v.spd += clamp(want - v.spd, -3.2 * push * dt, 2.2 * push * dt); const turn = clamp(err * 1.6, -top, top); v.h = wrap(v.h + turn * dt); v.turn = turn;
     v.vx = Math.sin(v.h) * v.spd + (v.px ?? 0); v.vy = Math.cos(v.h) * v.spd + (v.py ?? 0); if (v.px || v.py) { const k = Math.exp(-dt / 2); v.px! *= k; v.py! *= k; }
     const nx = v.x + v.vx * dt, ny = v.y + v.vy * dt; if (sim.world.clearance(nx, ny) >= Math.min(8.5, sim.world.clearance(v.x, v.y))) { v.x = nx; v.y = ny; } else { // up against something: back out towards the most open water
       v.spd *= 0.9; let best = -1, a = v.h; for (let k = 0; k < 16; k++) { const q = (k * Math.PI) / 8, s = Math.min(...[3, 9, 18].map((r) => W.clearance(v.x + Math.sin(q) * r, v.y + Math.cos(q) * r))); if (s > best) { best = s; a = q; } } this.jam.set(v.id, { t: 4, a });
