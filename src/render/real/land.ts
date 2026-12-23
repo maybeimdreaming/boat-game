@@ -8,7 +8,7 @@ import { spanDecks } from '../spans.ts';
 import { U, air } from './atmosphere.ts';
 import { Kit, at, cyl } from './shapes.ts';
 import { facade, houseGeometry } from './facade.ts';
-import { farTree, palmTree, species, treeMaterial, warmSpecies } from './trees.ts';
+import { dotTree, farTree, palmTree, species, treeMaterial, warmSpecies } from './trees.ts';
 import { sights } from '../sights.ts';
 import { MODELLED, landmarks, pier39, spot } from './landmarks.ts';
 import { streets } from './streets.ts';
@@ -30,15 +30,15 @@ const CELL = 1000, gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : 
 const TREE = [[7, 8, 1.1, 0.24, 0.24, 0.080], [14, 18, 0.95, 0.215, 0.19, 0.092], [5, 6, 1.05, 0.235, 0.29, 0.088], [10, 13, 0.95, 0.265, 0.24, 0.068]];
 /** The same for a warm coast: palm, banyan, sea grape and mangrove. */
 const WARM = [[8, 9, 0.95, 0.225, 0.42, 0.062], [9, 8, 1.35, 0.265, 0.36, 0.062], [5, 5, 1.15, 0.25, 0.38, 0.072], [4, 4, 1.5, 0.28, 0.40, 0.056]];
-interface Cell { x: number; y: number; r: number; inst: THREE.InstancedMesh | null; n: number; extra: { visible: boolean; layers?: THREE.Layers }[]; trees: THREE.InstancedMesh | null; near: THREE.InstancedMesh[]; plant: (() => void) | null; nt: number; pts: THREE.Points | null }
+interface Cell { x: number; y: number; r: number; inst: THREE.InstancedMesh | null; n: number; extra: { visible: boolean; layers?: THREE.Layers }[]; trees: THREE.InstancedMesh | null; near: THREE.InstancedMesh[]; plant: (() => void) | null; nt: number; pts: THREE.Points | null; /** So far off that a simpler tree will do. */ far?: boolean }
 export class Land {
-  readonly group = new THREE.Group(); private terrain: Terrain; private cells: Cell[] = []; private q: number; private palmy = false; private lamps: THREE.ShaderMaterial; private traffic: THREE.Points; private bridges: THREE.Group; private solid: THREE.Object3D[] = [];
+  readonly group = new THREE.Group(); private terrain: Terrain; private cells: Cell[] = []; private q: number; private palmy = false; private lamps: THREE.ShaderMaterial; private traffic: THREE.Points; private bridges: THREE.Group; private crown = farTree(); private speck = dotTree(); private solid: THREE.Object3D[] = [];
   /** Everything standing on the shore big enough to throw a shadow you would notice. */
   private swapped: Cell[] = []; private small: THREE.Object3D[] = [];
   /** Simplifies the shore while it is drawn in the water: plain trees for detailed ones, and nothing small when `few`. Call again with `on` false afterwards. */
   mirror(on: boolean, few: boolean) {
-    if (on) { for (const c of this.cells) if (c.near[0]?.visible && c.trees) { this.swapped.push(c); c.trees.visible = true; c.trees.count = c.nt; c.trees.layers.set(0); for (const m of c.near) m.visible = false; } if (few) for (const [m] of this.props) if (m.visible) { m.visible = false; this.small.push(m); } }
-    else { for (const c of this.swapped) { c.trees!.visible = false; for (const m of c.near) m.visible = true; } for (const m of this.small) m.visible = true; this.swapped.length = this.small.length = 0; }
+    if (on) { for (const c of this.cells) if (c.near[0]?.visible && c.trees) { this.swapped.push(c); c.trees.visible = true; c.trees.count = c.nt; c.trees.layers.set(0); for (const m of c.near) m.visible = false; } for (const c of this.cells) if (c.trees) c.trees.geometry = this.speck; if (few) for (const [m] of this.props) if (m.visible) { m.visible = false; this.small.push(m); } }
+    else { for (const c of this.swapped) { c.trees!.visible = false; for (const m of c.near) m.visible = true; } for (const m of this.small) m.visible = true; this.swapped.length = this.small.length = 0; for (const c of this.cells) if (c.trees) c.trees.geometry = c.far ? this.speck : this.crown; }
   }
   casters(): THREE.Object3D[] { const l = [this.terrain.group, ...this.solid]; for (const c of this.cells) { for (const o of [c.inst, c.trees, ...c.near]) if (o) l.push(o); for (const e of c.extra) if (e instanceof THREE.Object3D) l.push(e); } return l.filter((o) => o.visible); }
 
@@ -74,7 +74,7 @@ export class Land {
     const polys: THREE.BufferGeometry[] = [], slab = (i: number) => ({ set visible(v: boolean) { all.setVisibleAt(i, v); } }); for (const [k, b] of big) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); g.setAttribute('aB', new THREE.Float32BufferAttribute(b.b, 4)); g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3)); cell(k).extra.push(slab(polys.length)); polys.push(g); } const all = batch(polys, fmat); this.group.add(all); this.solid.push(all);
 
     // ---- trees: where the land-cover map says forest, thinner in parks and streets, scrub on slopes too steep to build on ----
-    const kinds = warm ? warmSpecies(low) : species(low), SIZES = warm ? WARM : TREE, farG = farTree(), nearM = treeMaterial(false, low), farM = treeMaterial(true, low), byCell = new Map<number, number[][]>(), sx = (2 * w.halfX) / c.cw, sy = (2 * w.halfY) / c.ch, dens = low ? 0.35 : 1, col = new THREE.Color();
+    const kinds = warm ? warmSpecies(low) : species(low), SIZES = warm ? WARM : TREE, farG = this.crown, nearM = treeMaterial(false, low), farM = treeMaterial(true, low), byCell = new Map<number, number[][]>(), sx = (2 * w.halfX) / c.cw, sy = (2 * w.halfY) / c.ch, dens = low ? 0.35 : 1, col = new THREE.Color();
     for (let r = 0; r < c.ch; r++) for (let q = 0; q < c.cw; q++) {
       const v = c.cover[r * c.cw + q]; if (v === 0) continue; let want = (v === 2 ? 2.4 : v === 6 ? 1.8 : v === 5 ? 0.5 : v === 3 ? (warm ? 0.7 : 0.22) : v === 1 ? 0.24 : warm ? 0.10 : 0) * dens; if (v === 1 || v === 5) { const i = Math.floor(((r + 0.5) * w.h) / c.ch) * w.w + Math.floor(((q + 0.5) * w.w) / c.cw), dx = w.z[i + 1] - w.z[i - 1], dy = w.z[i + w.w] - w.z[i - w.w]; if (dx * dx + dy * dy > 2700) want = 2.2 * dens; } // steeper than about 0.26
       for (let t = want; t > 0; t--) {
@@ -182,7 +182,7 @@ export class Land {
     for (const c of this.cells) {
       const d = Math.max(0, Math.hypot(c.x - x, c.y - y) - c.r), f = clamp(1.25 - d / (5200 * this.q + 1500), 0.1, 1) * (d > 13_000 * Math.max(0.6, this.q) ? 0 : 1);
       if (c.inst) { c.inst.visible = f > 0; c.inst.count = Math.ceil(c.n * f); c.inst.layers.set(d > 3800 ? FAR : 0); } for (const e of c.extra) { e.visible = d < 15_000; e.layers?.set(d > 3800 ? FAR : 0); }
-      if (c.trees) { const g = clamp(1.2 - d / (3000 * this.q + 600), 0, 1), close = d < 380 * this.q + 100; if (close && c.plant) { c.plant(); c.plant = null; } for (const m of c.near) m.visible = close; c.trees.visible = !close && g > 0.03 && d < 6500; c.trees.count = Math.ceil(c.nt * Math.max(0.12, g)); c.trees.layers.set(d > 2600 ? FAR : 0); } if (c.pts) c.pts.visible = night && d < 14_000;
+      if (c.trees) { const g = clamp(1.2 - d / (3000 * this.q + 600), 0, 1), close = d < 380 * this.q + 100; if (close && c.plant) { c.plant(); c.plant = null; } for (const m of c.near) m.visible = close; c.trees.visible = !close && g > 0.03 && d < 6500; c.trees.count = Math.ceil(c.nt * Math.max(0.12, g)); c.trees.layers.set(d > 2600 ? FAR : 0); c.far = d > (this.q < 1 ? 700 : 1300); c.trees.geometry = c.far ? this.speck : this.crown; } if (c.pts) c.pts.visible = night && d < 14_000;
     }
   }
 }

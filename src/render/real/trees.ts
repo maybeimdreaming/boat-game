@@ -30,6 +30,8 @@ export function warmSpecies(low: boolean): THREE.BufferGeometry[] {
     tree([[0, 0.62, 0, 0.40, 0.85], [-0.28, 0.48, 0.16, 0.33, 0.85], [0.29, 0.50, -0.14, 0.33, 0.85], [0.02, 0.44, 0.30, 0.28, 0.85]], stilts, d)];
 }
 export const farTree = () => tree([[0, 0.64, 0, 0.36, 0.95]], [], 1);
+/** The same crown with a quarter of the triangles, for when a tree is a few pixels high. */
+export const dotTree = () => tree([[0, 0.64, 0, 0.385, 0.95]], [], 0);
 export function palmTree(): THREE.BufferGeometry {
   const parts = [limb([0, -0.03, 0], [0.012, 0.5, 0], 0.030, 0.022), limb([0.012, 0.5, 0], [0, 0.90, 0], 0.022, 0.020)], p: number[] = []; const N = 17;
   for (let i = 0; i < N * 2; i++) { const a = (i / N) * Math.PI * 2 + (i >= N ? 0.24 : 0), up = i >= N ? 0.15 + 0.05 * Math.sin(i * 2.3) : 0.035 + 0.05 * Math.sin(i * 1.7), L = i >= N ? 0.25 : 0.29, ca = Math.cos(a), sa = Math.sin(a); let q0: number[] | null = null; for (let k = 0; k <= 3; k++) { const u = k / 3, r = u * L, y = 0.90 + up * Math.sin(u * 2.2) - 0.20 * u * u, wd = 0.021 * Math.sin(0.35 + u * 2.6), c = [r * ca - wd * sa, y - wd * 0.35, r * sa + wd * ca], d = [r * ca + wd * sa, y - wd * 0.35, r * sa - wd * ca], m = [r * ca, y + 0.012, r * sa], q = [...c, ...m, ...d]; if (q0) for (const o of [0, 3]) p.push(...q0.slice(o, o + 3), ...q.slice(o, o + 3), ...q0.slice(o + 3, o + 6), ...q0.slice(o + 3, o + 6), ...q.slice(o, o + 3), ...q.slice(o + 3, o + 6)); q0 = q; } }
