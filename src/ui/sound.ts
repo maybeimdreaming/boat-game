@@ -1,6 +1,24 @@
 // Chimes and a quiet bed of wind, water and motor, all synthesised.
 let ctx: AudioContext | null = null, out: GainNode | null = null, vol = 0.7, on = true;
-let bed: { wash: GainNode; washF: BiquadFilterNode; wind: GainNode; motor: GainNode; o1: OscillatorNode; o2: OscillatorNode } | null = null, bedOn = true;
+let bed: { wash: GainNode; washF: BiquadFilterNode; wind: GainNode; drive: Drive } | null = null, bedOn = true;
+
+/** What the electric drive is doing: motor power -1..1, boat speed in m/s, side thrusters 0..1, and whether she is plugged in. */
+export interface DriveState { throttle: number; speed: number; thrust: number; charging: boolean }
+export interface Drive { set(s: DriveState, t: number, on: boolean): void }
+/** An electric drive. No engine note: a clean whine that climbs with the motor, its gear mesh a little above, the inverter
+ *  singing faintly under load at low speed, water off the propeller, the buzz of side thrusters, and nothing at all at rest. */
+export function electricDrive(c: BaseAudioContext, to: AudioNode, noise: AudioBuffer): Drive {
+  const voice = (type: OscillatorType, detune = 0) => { const o = c.createOscillator(), g = c.createGain(); o.type = type; o.detune.value = detune; g.gain.value = 0; o.connect(g).connect(to); o.start(); return { o, g }; };
+  const hiss = (freq: number, q: number) => { const n = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); n.buffer = noise; n.loop = true; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; n.connect(f).connect(g).connect(to); n.start(); return { f, g }; };
+  const whine = voice('sine'), twin = voice('sine', 9), gear = voice('triangle'), sing = voice('sine'), side = voice('triangle'), hum = voice('sine'), prop = hiss(700, 0.7), jet = hiss(1500, 1.1); hum.o.frequency.value = 120; let spin = 0, last = -1;
+  return { set({ throttle, speed, thrust, charging }, t, on) {
+    const load = Math.abs(throttle), dt = last < 0 ? 1 : Math.min(1, t - last); last = t; const want = Math.min(1, 0.62 * Math.min(1, speed / 13) + 0.38 * load); spin += (want - spin) * (1 - Math.exp(-dt * 3.2)); // the propeller keeps the motor turning, so it winds down with the boat
+    const k = on ? 1 : 0, f = 190 + 610 * spin, turning = Math.min(1, spin * 9), regen = load < 0.05 ? Math.min(1, speed / 6) * 0.45 : 0, push = Math.max(load, regen), go = (p: AudioParam, v: number, s = 0.12) => p.setTargetAtTime(v, t, s);
+    go(whine.o.frequency, f); go(twin.o.frequency, f); go(gear.o.frequency, f * 2.98); go(sing.o.frequency, 1500 + 900 * spin);
+    go(whine.g.gain, k * turning * (0.004 + 0.018 * push)); go(twin.g.gain, k * turning * (0.002 + 0.010 * push)); go(gear.g.gain, k * turning * 0.0045 * push); go(sing.g.gain, k * 0.0035 * load * Math.max(0, 1 - spin * 1.6));
+    go(prop.f.frequency, 420 + 900 * spin); go(prop.g.gain, k * 0.30 * load * (0.35 + 0.65 * spin)); go(side.o.frequency, 260 + 90 * thrust, 0.08); go(side.g.gain, k * 0.014 * thrust, 0.08); go(jet.g.gain, k * 0.22 * thrust, 0.1); go(hum.g.gain, k * (charging ? 0.012 : 0), 0.5);
+  } };
+}
 
 function audio(): AudioContext | null {
   try { ctx ??= new AudioContext(); if (ctx.state === 'suspended') void ctx.resume(); if (!out) { out = ctx.createGain(); out.gain.value = on ? vol : 0; out.connect(ctx.destination); } return ctx; } catch { return null; }
@@ -38,12 +56,12 @@ export function wake() {
   const c = audio(); if (!c || bed) return;
   const len = c.sampleRate * 4, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0); let b = 0; for (let i = 0; i < len; i++) { b = b * 0.97 + (Math.random() * 2 - 1) * 0.03; d[i] = b * 6; } for (let i = 0; i < 4000; i++) { const k = i / 4000; d[len - 4000 + i] = d[len - 4000 + i] * (1 - k) + d[i] * k; }
   const noise = (type: BiquadFilterType, freq: number, q: number) => { const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = buf; s.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; s.connect(f).connect(g).connect(out!); s.start(0, Math.random() * 3); return { f, g }; };
-  const w = noise('lowpass', 500, 0.4), a = noise('bandpass', 420, 0.8), m = c.createGain(), mf = c.createBiquadFilter(); m.gain.value = 0; mf.type = 'lowpass'; mf.frequency.value = 520; const o1 = c.createOscillator(), o2 = c.createOscillator(); o1.type = 'triangle'; o2.type = 'sawtooth'; const h = c.createGain(); h.gain.value = 0.14; o1.connect(m); o2.connect(h).connect(m); m.connect(mf).connect(out!); o1.start(); o2.start();
-  bed = { wash: w.g, washF: w.f, wind: a.g, motor: m, o1, o2 };
+  const w = noise('lowpass', 500, 0.4), a = noise('bandpass', 420, 0.8);
+  bed = { wash: w.g, washF: w.f, wind: a.g, drive: electricDrive(c, out!, buf) };
 }
-/** speed in m/s, throttle -1..1, wind in m/s. */
-export function ambient(speed: number, throttle: number, wind: number, quiet: boolean) {
-  if (!ctx || !bed) return; const t = ctx.currentTime, k = quiet || !bedOn ? 0 : 1, v = Math.min(1, speed / 13), p = Math.abs(throttle);
+/** Water, wind (m/s) and the electric drive. */
+export function ambient(d: DriveState, wind: number, quiet: boolean) {
+  if (!ctx || !bed) return; const t = ctx.currentTime, k = quiet || !bedOn ? 0 : 1, v = Math.min(1, d.speed / 13);
   bed.wash.gain.setTargetAtTime(k * (0.02 + 0.17 * v), t, 0.35); bed.washF.frequency.setTargetAtTime(320 + 1700 * v, t, 0.4); bed.wind.gain.setTargetAtTime(k * Math.min(0.06, 0.004 * wind + 0.02 * v), t, 0.8);
-  bed.motor.gain.setTargetAtTime(k * (p < 0.02 ? 0 : 0.012 + 0.03 * p), t, 0.2); const f = 70 + 150 * v + 60 * p; bed.o1.frequency.setTargetAtTime(f, t, 0.25); bed.o2.frequency.setTargetAtTime(f * 2.01, t, 0.25);
+  bed.drive.set(d, t, !!k);
 }
