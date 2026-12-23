@@ -27,7 +27,7 @@ Drag the view to look around; scroll or pinch to zoom. On a phone, a stick and t
 
 Tap the water, in the view or on the map, to send the boat there. Near a harbour, white arrows mark open berths: tap one to dock there instead.
 
-The boat button on the bottom bar opens Controls: speed profile, top speed, view, camera, time of day, sound, trips and shortcuts. The clock runs with the game, so the light changes as you travel. Tap the dots on the left-hand card for trip and energy figures.
+The boat button on the bottom bar opens Controls: speed profile, top speed, learning, view, camera, time of day, sound, trips and shortcuts. The clock runs with the game, so the light changes as you travel. Tap the dots on the left-hand card for trip and energy figures.
 
 Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&cam=chase`
 
@@ -42,17 +42,20 @@ Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&
 - `src/render/simple.ts` is the plain view. `src/render/real/` is the reality view:
   - `atmosphere.ts`: sky, clouds, sun, stars, haze and the Golden Gate fog bank, shared by every material
   - `ocean.ts`, `wakes.ts`, `splash.ts`: the sea, moved by the same waves the hull feels, plus a wave simulation on the GPU for wakes and foam, and the water the bow throws
-  - `land.ts`: aerial photo over real elevation, buildings, trees, piers, bridges and landmarks
+  - `clouds.ts`: the clouds; `ripples.ts`: the fine detail of the water surface
+  - `land.ts`: aerial photo over real elevation, piers and bridges, drawn in a few batches; `facade.ts` and `ground.ts` for buildings and terrain up close, `shore.ts`, `streets.ts`, `trees.ts` and `landmarks.ts` for the rest
   - `yacht.ts`, `vessels.ts`: the boats, built in code
   - `overlay.ts`: the planned path, tracked vessels, berth outline and close-range sensing
   - `post.ts`: corner shading, bloom, tone curve and grading
   - Phones get a lighter version, and resolution drops automatically if frames run slow
-- `src/ui/` holds the map, alerts, Controls panel, trip figures and sounds; `src/main.ts` joins them up.
+- `src/ui/` holds the map, alerts, Controls panel, trip figures and sounds, and `mind.ts`, which draws every way ahead the driver is weighing; `src/main.ts` joins them up.
 - `test/` runs self-driving trips with no graphics and fails on any contact or grounding, and checks how the hull floats. `npm test` for the normal set, `SOAK=4 npm test` for many more conditions.
 
 ## How the driver learns
 
-The boat plans several dozen ways ahead four times a second. A small neural network (`src/sim/brain.ts`, 650 weights) scores them, and also sets corner speed, braking, look-ahead and how docking is handled, each within fixed limits. Rules outside the network throw out any way ahead that would hit something, and without usable weights the hand-written driver takes over. The weights in `src/sim/weights.ts` come from practice in short, hard situations (`src/sim/practice.ts`), and the game can go on practising in a background worker (`src/sim/learner.ts`).
+The boat plans several dozen ways ahead four times a second. A small neural network (`src/sim/brain.ts`, 650 weights) scores them, and also sets corner speed, braking, look-ahead and how docking is handled, each within fixed limits. Rules outside the network throw out any way ahead that would hit something, and without usable weights the hand-written driver takes over. The weights in `src/sim/weights.ts` come from practice in short, hard situations (`src/sim/practice.ts`), and the game can go on practising in a background worker (`src/sim/learner.ts`). It adopts a new version only when that version does better on fixed check runs and again on fresh ones, so improvements are rare. The Learning page in Controls shows the progress, and can switch the learned driver off, draw what it is thinking, or forget what it learned on this device.
+
+Some rules are fixed and never learned: slow for the posted limit, stop for anything solid ahead, move clear of a vessel bearing down while waiting, and come back to the route once the way is clear.
 
     nice node tools/train.ts --group sail --minutes 15 --out .train/sail    # practise under way
     nice node tools/train.ts --lessons --from .train/sail.best.json --out .train/judge # play out the alternatives and learn from them

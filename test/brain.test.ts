@@ -7,6 +7,7 @@ import type { Store } from '../src/sim/learner.ts';
 import { Coach, Gym, Learner, dice, snapshot } from '../src/sim/practice.ts';
 import type { CoachNews } from '../src/sim/practice.ts';
 import { SHIPPED, SHIPPED_VERSION } from '../src/sim/weights.ts';
+import { Traffic } from '../src/sim/traffic.ts';
 import { loadWorld, makeSim, runLeg } from './load.ts';
 
 const world = loadWorld(), gym = new Gym(world);
@@ -54,4 +55,16 @@ test('a remembered moment plays out the same again', () => {
   const { sim } = gym.setup('sail', 12), d = dice(5); (sim.traffic as unknown as { rnd: () => number }).rnd = d.f; sim.ap.setGoal(sim.ap.goal); for (let i = 0; i < 400; i++) sim.step(); const back = snapshot(sim, d.s);
   const go = (c: number) => { sim.ap.tryOut = c; for (let i = 0; i < 700; i++) sim.step(); sim.ap.tryOut = -1; const b = sim.boat; return [b.x, b.y, b.h, b.roll, sim.traffic.list.reduce((s, v) => s + v.x, 0), sim.stats.minSep]; };
   const a = go(-1); back(); const other = go(30); back(); assert.deepEqual(go(-1), a); assert.notDeepEqual(other, a);
+});
+test('ferries keep crossing instead of circling a mark they cannot reach', () => {
+  const t = new Traffic(world, 1), own = { x: 1e6, y: 1e6, vx: 0, vy: 0 }, ferries = t.list.filter((v) => v.kind === 'ferry'), calls = new Map(ferries.map((v) => [v.id, 0]));
+  for (let i = 0; i < 30 * 3600; i++) { t.step(1 / 30, own); for (const v of ferries) if (v.wait > 44.98) calls.set(v.id, calls.get(v.id)! + 1); } for (const v of ferries) assert.ok(calls.get(v.id)! >= 2, `${v.name} arrived ${calls.get(v.id)} times in an hour`);
+});
+test('boxed in, she moves clear of a ship or ferry bearing down on her, and does not end up waiting for a boat that waits for her', () => {
+  for (const n of [1020000231, 1020000553]) { const { sim, limit } = gym.setup('sail', n, true); sim.ap.setGoal(sim.ap.goal); while (sim.t < limit && sim.ap.engaged && sim.ap.phase === 'cruise') sim.step(); assert.equal(sim.stats.collisions, 0, String(n)); assert.ok(sim.ap.phase !== 'cruise' || sim.speedKn > 3, `${n} still stuck`); }
+});
+test('after going round something she comes back to her route', () => {
+  const sim = makeSim(world, { seed: 3, density: 0, tide: 0.25, wind: 5 }), p = world.meta.places.find((q) => q.n === 'Pier 39')!; sim.setDestination(sim.resolve(p.x, p.y, p.n, p.mode)); sim.engage(); while (sim.ap.phase !== 'cruise' || sim.ap.s < 1200) sim.step();
+  const at = sim.ap.path!.at(sim.ap.s + 260); sim.traffic.list.push({ id: 900, kind: 'moored', x: at[0], y: at[1], h: 0, spd: 0, vx: 0, vy: 0, len: 10, beam: 3.2, name: '', seg: 0, dir: 1, wait: 0, cruise: 0, off: 0, seen: false });
+  let widest = 0; const from = sim.ap.s; while (sim.ap.s < from + 900) { sim.step(); widest = Math.max(widest, Math.abs(sim.ap.offset)); } assert.ok(widest > 10, `side-step ${widest}`); assert.ok(Math.abs(sim.ap.offset) < 6, `still ${sim.ap.offset.toFixed(0)} m off`); assert.equal(sim.stats.collisions, 0);
 });
