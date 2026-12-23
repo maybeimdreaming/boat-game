@@ -36,9 +36,9 @@ vec3 skyBase(vec3 d) {
 // The marched clouds: rgb already weighted by cover, and cover in w. Higher lod blurs them, as rough water does.
 vec4 clouds(vec3 d, float lod) {
   if (d.y < 0.004) return vec4(0.0);
-  vec2 u = vec2(atan(d.x, d.z) * 0.15915494 + 0.5, sqrt(d.y)); vec4 k = mix(textureLod(uSkyA, u, lod), textureLod(uSkyB, u, lod), uSkyK);
-  if (lod < 1.0) { vec2 p = d.xz / (d.y + 0.22); float n = texture2D(uNoise, p * 0.62).g + texture2D(uNoise, p * 1.7).g * 0.6 - 0.8, a = clamp(k.b + n * 1.5 * k.b * (1.0 - k.b), 0.0, 1.0); k *= a / max(k.b, 1e-3); }
-  float m = max(dot(d, uSun), 0.0), thin = 1.0 - k.b; vec3 c = uCl * k.r * (1.12 + 1.6 * pow(m, 9.0) * (0.35 + thin) + 2.2 * pow(m, 60.0) * thin) + uCd * k.g;
+  vec2 u = vec2(atan(d.x, d.z) * 0.15915494 + 0.5, sqrt(d.y)); vec4 k = mix(textureLod(uSkyA, u, max(lod, 0.4)), textureLod(uSkyB, u, max(lod, 0.4)), uSkyK);
+  if (lod < 1.0) { vec2 p = d.xz / (d.y + 0.22); float n = texture2D(uNoise, p * 0.62).g + texture2D(uNoise, p * 1.7).g * 0.6 - 0.8, a = clamp(k.b + n * 0.75 * k.b * (1.0 - k.b), 0.0, 1.0); k *= a / max(k.b, 1e-3); }
+  float m = max(dot(d, uSun), 0.0), thin = 1.0 - k.b; vec3 c = uCl * k.r * (1.12 + 0.55 * smoothstep(0.30, 0.0, uSun.y) + 1.6 * pow(m, 9.0) * (0.35 + thin) + 2.2 * pow(m, 60.0) * thin) + uCd * k.g;
   float f = smoothstep(0.004, 0.10, d.y); return vec4(c, k.b) * f;
 }
 vec3 skyFull(vec3 d) {

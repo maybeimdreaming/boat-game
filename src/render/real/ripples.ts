@@ -7,7 +7,7 @@ export const TILES = [4.3, 26.7, 163] as const;
 /** How each tile is turned, so their repeats never line up. */
 export const TURN = [0.62, -0.41, 0.17, -0.93] as const;
 /** Steepness each tile adds (mean square slope), and the range of waves in it, in cycles per tile. */
-const MSS = [0.0125, 0.0115, 0.0042], BAND: [number, number][] = [[4, 38], [4, 30], [4, 24]];
+const MSS = [0.0150, 0.0115, 0.0042], BAND: [number, number][] = [[4, 58], [4, 30], [4, 24]];
 
 export class Ripples {
   readonly rt: THREE.WebGLRenderTarget; private w: { k: number; s: number; a: number; o: number; p: number; x: number; y: number }[] = []; private mat: THREE.ShaderMaterial; private scene = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);

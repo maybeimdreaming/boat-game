@@ -57,7 +57,7 @@ export class Wakes {
     let sx = (ox - this.origin.x) / SIZE, sy = (oy - this.origin.y) / SIZE; this.origin.set(ox, oy);
     const from = list.map((h) => { const p = this.last.get(h.id); return p && Math.hypot(p[0] - h.x, p[1] - h.y) < 60 ? p : ([h.x, h.y, h.h] as [number, number, number]); });
     for (let k = 1; k <= steps; k++) {
-      list.forEach((h, i) => { const p = from[i], b = k / steps, dh = Math.atan2(Math.sin(h.h - p[2]), Math.cos(h.h - p[2])); u.uA.value[i].set(p[0] + (h.x - p[0]) * b, p[1] + (h.y - p[1]) * b, p[2] + dh * b, h.spd); u.uC.value[i].set(h.len / 2, h.beam / 2, h.len > 100 ? 1.7 : h.len > 24 ? 0.75 : h.len > 6 ? 0.34 : 0.1, h.slam ?? 0); });
+      list.forEach((h, i) => { const p = from[i], b = k / steps, dh = Math.atan2(Math.sin(h.h - p[2]), Math.cos(h.h - p[2])); u.uA.value[i].set(p[0] + (h.x - p[0]) * b, p[1] + (h.y - p[1]) * b, p[2] + dh * b, h.spd); u.uC.value[i].set(h.len / 2, h.beam / 2, h.len > 100 ? 1.7 : h.len > 24 ? 0.75 : h.len > 6 ? 0.34 + 0.34 * Math.min(1, Math.max(0, (h.spd - 2) / 6)) : 0.1, h.slam ?? 0); });
       u.uP.value = this.a.texture; u.uShift.value.set(sx, sy); sx = sy = 0; r.setRenderTarget(this.b); r.render(this.scene, this.cam); [this.a, this.b] = [this.b, this.a];
     }
     this.last.clear(); for (const h of list) this.last.set(h.id, [h.x, h.y, h.h]); r.setRenderTarget(prev);
