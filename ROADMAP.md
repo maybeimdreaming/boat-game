@@ -43,6 +43,7 @@ Replaces today's Bay map with at least four big places, each based on a real one
 
 ## 5. Self-driving
 
-- [ ] **Cameras.** Fitted where you can see them on the boat. She steers by what they can actually see around her in the game: what is hidden, too far off or lost in fog, she does not know about.
+- [x] **Cameras.** Seven, fitted where you can see them on the boat. Other vessels exist for the self-driving only while a camera can make them out: what is behind land or a ship, too far off, or unlit at night, she does not know about.
+- [ ] **Cameras, further.** Shore, piers and depth still come from the chart, and what a camera can see is worked out from distance, size, light and what is in the way, not from its picture. Next: fog and rain, the shore by sight, and a live picture from each camera.
 - [x] **Speed limits as people treat them.** The slower profiles mostly keep to the limit, Standard goes a little over, and Hurry goes as fast as it safely can where it is.
 - [ ] **More intense model learning,** trained the way FSD is trained.
