@@ -13,7 +13,7 @@ export interface Touch { gap: number; nx: number; ny: number; x: number; y: numb
 const SIDES: Record<Kind, [number, number][]> = {
   ferry: [[0.55, 1], [0.85, 0.72], [1, 0.4], [1, -1]], ship: [[0.12, 1], [0.62, 0.9], [1, 0.72], [1, -0.86], [0.8, -1]],
   sailboat: [[0.06, 1], [0.5, 0.62], [0.9, 0.2], [1, -0.15], [0.72, -1]], moored: [[0.06, 1], [0.5, 0.62], [0.9, 0.2], [1, -0.15], [0.72, -1]], powerboat: [[0.08, 1], [0.6, 0.68], [0.95, 0.25], [1, -0.1], [0.94, -1]],
-  kayak: [[0.1, 1], [0.8, 0.4], [1, 0], [0.8, -0.4], [0.1, -1]], whale: [[0.4, 1], [0.9, 0.6], [1, 0.25], [0.6, -0.4], [0.2, -1]], log: [[1, 1], [1, -1]],
+  patrol: [[0.08, 1], [0.6, 0.68], [0.95, 0.25], [1, -0.1], [0.94, -1]], kayak: [[0.1, 1], [0.8, 0.4], [1, 0], [0.8, -0.4], [0.1, -1]], whale: [[0.4, 1], [0.9, 0.6], [1, 0.25], [0.6, -0.4], [0.2, -1]], log: [[1, 1], [1, -1]],
 };
 /** The player's boat in metres, from the drawn hull: a fine bow, full sides, and the swim platform behind the stern. */
 export const AFT = 7.2;

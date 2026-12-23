@@ -24,7 +24,7 @@ export interface Outcome {
   /** Seconds lining up and sliding in, and speed at the pier (m/s). NaN when not a docking. */ dockTime: number; touch: number;
 }
 /** Hull-to-hull distance that counts as a near miss, metres. */
-export const NEAR_MISS: Record<Kind, number> = { log: 2, moored: 6, kayak: 12, sailboat: 10, powerboat: 10, ferry: 20, ship: 40, whale: 45 };
+export const NEAR_MISS: Record<Kind, number> = { log: 2, moored: 6, kayak: 12, sailboat: 10, powerboat: 10, ferry: 20, ship: 40, whale: 45, patrol: 4 };
 const SIZE_OF: Partial<Record<Kind, [number, number, number]>> = { ferry: [40, 11, 14], ship: [290, 40, 5.5], sailboat: [11, 3.4, 2.8], powerboat: [9, 3, 8], kayak: [4.5, 0.8, 1.2], whale: [13, 3.5, 1.1], log: [5, 0.8, 0] };
 const NAMES: ProfileName[] = ['Drift', 'Chill', 'Standard', 'Hurry'], ROUTES = 56;
 

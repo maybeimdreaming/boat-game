@@ -10,6 +10,7 @@ import { crippled, leak, list, mend, rudderLeft, safeKn, sound, strike, thrustLe
 import type { Body, FailKind, Failure, Zone } from './damage.ts';
 import { Traffic, label, rng } from './traffic.ts';
 import type { Kind, Vessel } from './traffic.ts';
+import type { Police } from './police.ts';
 import { Autopilot, KN, PROFILES, hullPoints } from './autopilot.ts';
 import type { Goal, Host, PlanFn } from './autopilot.ts';
 import { findAnchorSpot, findBerths } from './berths.ts';
@@ -22,7 +23,7 @@ export const DT = 1 / 30;
 const BREACH_SAFE = 0.45; // scraping alone never opens her up
 const USE = 1 / 2600; // battery fraction per second at full throttle
 /** What a boat weighs, for sharing out a blow. Tonnes would be kinder to read, but everything here is in kilograms. */
-const WEIGHT: Record<Kind, number> = { ferry: 190_000, ship: 60_000_000, sailboat: 5500, powerboat: 3200, kayak: 130, whale: 28_000, log: 850, moored: 6500 };
+const WEIGHT: Record<Kind, number> = { ferry: 190_000, ship: 60_000_000, sailboat: 5500, powerboat: 3200, kayak: 130, whale: 28_000, log: 850, moored: 6500, patrol: 5200 };
 
 export class Sim implements Host {
   readonly world: World; readonly boat: Boat; readonly traffic: Traffic; readonly ap: Autopilot; readonly plan: PlanFn;
@@ -35,6 +36,8 @@ export class Sim implements Host {
   harm = 1;
   /** What the dock gives while tied up: how far it charges and mends, and whether at full speed. Everything, unless someone is counting money. */
   shore = { charge: 1, fast: true, mend: 1, quick: true };
+  /** The harbor patrol, when there is one. */
+  police: Police | null = null;
   private home: Berth | null = null; private stuckT = 0; private flatT = 0; private warned = 1; private sideT = 0; private diverted = false; private cause = ''; private tWatch = 0; private saveKn = 99; private wetSaid = 0;
   tide: number; wind: number; private windDir: number; private _env: Env = { cx: 0, cy: 0, wx: 0, wy: 0, t: 0, sea: 1 }; private tEnv = 0; private hitAt = -99; private groundAt = -99;
 
@@ -102,10 +105,10 @@ export class Sim implements Host {
   step() {
     const dt = DT, b = this.boat, hurt = this.body; this.t += dt;
     if ((this.tEnv -= dt) <= 0) { this.tEnv = 0.2; this.updateEnv(); } this._env.t = this.t;
-    this.traffic.step(dt, b);
+    this.traffic.step(dt, b); this.police?.step(this, dt); const pulled = this.pulledOver;
     const m = this.manual, active = !this.over && Math.abs(m.throttle) + Math.abs(m.rudder) + Math.abs(m.sway) > 0.05;
     if (active) { if (this.ap.engaged) this.disengage(); if (this.moored) this.castOff(); if (this.anchor) this.weighAnchor(); }
-    const c: Controls = this.over ? idle() : this.ap.engaged ? this.ap.step(dt) : { ...m, yaw: m.rudder * 0.8 };
+    const c: Controls = this.over ? idle() : this.ap.engaged ? (pulled ? { throttle: clamp(-(b.vx * Math.sin(b.h) + b.vy * Math.cos(b.h)) * 0.35, -0.6, 0), rudder: 0, sway: 0, yaw: clamp(-b.r * 3, -1, 1) } : this.ap.step(dt)) : { ...m, yaw: m.rudder * 0.8 };
     if (this.moored) { { const S = this.shore; if (this.charge < S.charge) this.charge = Math.min(S.charge, this.charge + dt / (S.fast ? 420 : 1500)); } if (this.charge > this.warned + 0.05) this.warned = this.charge; mend(hurt, dt * (this.shore.quick ? 1 : 0.4), this.shore.mend); this.stuckT = this.flatT = 0; const x = b.x, y = b.y, h = b.h; stepBoat(b, idle(), this._env, dt); b.x = x; b.y = y; b.h = h; b.vx = b.vy = b.r = 0; return; }
     const extra: Extra = { fx: 0, fy: 0, n: 0 };
     if (this.anchor && !this.ap.engaged) {
@@ -124,6 +127,10 @@ export class Sim implements Host {
   // ---- what can end a trip ----
   /** Share of the battery it takes to cover `metres` at `kn`, with something in hand for wind, current and slowing down. */
   chargeFor(metres: number, kn: number): number { const u = Math.max(1, kn * KN); return (metres * (surgeDrag(u) / F_MAX + 0.02) * USE * 1.15) / u; }
+  /** True while the self-driving holds still for the patrol. */
+  get pulledOver() { const p = this.police; return !!p && this.ap.engaged && !this.moored && (p.state === 'chase' || p.state === 'ticket'); }
+  /** Run down by the harbor patrol. */
+  caught() { this.fail('police', 'Caught by the harbor patrol', 'You ran, and their boat is faster. Yours is impounded until the fine is paid.'); }
   private fail(kind: FailKind, title: string, detail: string) { if (this.over || !this.harm) return; this.ap.disengage(); this.manual = idle(); this.streak = 0; this.stats.failures++; this.over = { kind, title, detail, t: this.t }; this.emit('over', title); }
   private watch(dt: number) {
     const b = this.boat, h = this.body; if (!this.harm) { if (h.water || h.hull < 1) this.body = sound(); return; }
@@ -161,7 +168,7 @@ export class Sim implements Host {
   }
   /** Back to the last dock with the boat as good as new. */
   restart(): string { const b = this.home ?? this.nearestDock()!.berth; this.reset(b); this.charge = 1; this.body = sound(); return this.nameNear(b.x, b.y, 'dock'); }
-  private reset(b: Berth) { if (this.ap.engaged) this.ap.disengage(); this.ap.setGoal(null); this.ap.status = 'Ready'; this.ap.limpKn = 99; this.manual = idle(); this.over = null; this.stuckT = this.flatT = this.aground = 0; this.warned = 1; this.wetSaid = 0; this.saveKn = 99; this.diverted = false; this.cause = ''; this.streak = 0; this.startAtBerth(b); }
+  private reset(b: Berth) { this.police?.clear(); if (this.ap.engaged) this.ap.disengage(); this.ap.setGoal(null); this.ap.status = 'Ready'; this.ap.limpKn = 99; this.manual = idle(); this.over = null; this.stuckT = this.flatT = this.aground = 0; this.warned = 1; this.wetSaid = 0; this.saveKn = 99; this.diverted = false; this.cause = ''; this.streak = 0; this.startAtBerth(b); }
 
   // ---- contact ----
   /** How hard the bottom holds her, in m/s2, for how far up it she has run. */

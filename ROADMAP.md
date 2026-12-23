@@ -7,7 +7,7 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 - [x] **Refuelling stations at docking areas.** The boat is electric, so these are charging stations.
 - [x] **In-game economy.** Refuelling costs money, and damage can be repaired at the stations for a fee. Ride-shares pay more depending on passenger count, distance and so on.
 - [ ] **Passenger pick-ups and drop-offs.** "Enable Ride-Share mode" in the boat settings, with higher quality character models.
-- [ ] **Boat police.** They come after you for going over the speed limit, and it can be a fail state if they catch up to you.
+- [x] **Boat police.** They come after you for going over the speed limit, and it can be a fail state if they catch up to you.
 
 ## 2. The way in
 

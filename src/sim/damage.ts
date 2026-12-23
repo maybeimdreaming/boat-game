@@ -6,7 +6,7 @@ export type Zone = 'bow' | 'port' | 'starboard' | 'stern';
 export interface Body { hull: number; motors: number; steering: number; bow: number; port: number; starboard: number; stern: number; water: number }
 export const sound = (): Body => ({ hull: 1, motors: 1, steering: 1, bow: 0, port: 0, starboard: 0, stern: 0, water: 0 });
 
-export type FailKind = 'sunk' | 'charge' | 'aground' | 'disabled' | 'incident';
+export type FailKind = 'sunk' | 'charge' | 'aground' | 'disabled' | 'incident' | 'police';
 export interface Failure { kind: FailKind; title: string; detail: string; t: number }
 
 /** Blows softer than this many joules are what fenders are for. */
