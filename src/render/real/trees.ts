@@ -47,5 +47,5 @@ export function treeMaterial(far: boolean, low: boolean): THREE.MeshStandardMate
       { float td = length(vWp - cameraPosition), k = smoothstep(1100.0, 300.0, td) * leaf * step(vL.x, 1.5); if (k > 0.0) { vec3 a = texture2D(uNoise, vWp.xy * 0.045 + vWp.z * 0.03).rgb, b = texture2D(uNoise, vWp.zy * 0.13 + vWp.x * 0.05).rgb; float lf = a.g * 0.45 + b.g * 0.55; if (abs(dot(normal, normalize(vViewPosition))) < (lf - 0.24) * 1.45 * k) discard; normal = normalize(normal + (vec3(a.g, b.g, a.r) - 0.5) * 1.7 * k); diffuseColor.rgb *= mix(1.0, 0.48 + 1.0 * smoothstep(0.32, 0.68, lf), k); } }`)
       // Sunlight glowing through the leaves.
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += leaf * diffuseColor.rgb * uSunC * vec3(0.9, 1.0, 0.35) * 0.035 * pow(max(dot(normalize(vWp - cameraPosition), uSun), 0.0), 3.0) * smoothstep(0.0, 0.15, uSun.y);');
-  });
+  }, 3);
 }
