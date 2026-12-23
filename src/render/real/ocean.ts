@@ -18,7 +18,7 @@ export class Ocean {
   readonly mesh: THREE.Mesh; readonly refl: THREE.WebGLRenderTarget | null; private mat: THREE.ShaderMaterial; private rcam = new THREE.PerspectiveCamera(); private hide: THREE.Object3D[] = [];
 
   constructor(w: World, o: { reflect: boolean; rings: number; seg: number; full: boolean }) {
-    const st = o.full ? 1 : 2, tw = Math.floor(w.w / st), th = Math.floor(w.h / st), d = new Uint16Array(tw * th); for (let r = 0; r < th; r++) for (let c = 0; c < tw; c++) d[r * tw + c] = THREE.DataUtils.toHalfFloat(w.z[r * st * w.w + c * st] / 10);
+    const st = o.full ? 1 : 2, tw = Math.floor(w.w / st), th = Math.floor(w.h / st), d = new Uint16Array(tw * th), half = new Uint16Array(65536); for (let i = 0; i < 65536; i++) half[i] = THREE.DataUtils.toHalfFloat((i - 32768) / 10); for (let r = 0; r < th; r++) for (let c = 0; c < tw; c++) d[r * tw + c] = half[w.z[r * st * w.w + c * st] + 32768];
     const tex = new THREE.DataTexture(d, tw, th, THREE.RedFormat, THREE.HalfFloatType); tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
     const ct = new THREE.DataTexture(w.clear, w.w, w.h, THREE.RedFormat, THREE.UnsignedByteType); ct.minFilter = ct.magFilter = THREE.LinearFilter; ct.needsUpdate = true; uWave4.uClear.value = ct; uWave4.uHalf.value.set(w.halfX, w.halfY);
     this.refl = o.reflect ? new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, generateMipmaps: false }) : null;

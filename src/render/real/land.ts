@@ -21,7 +21,7 @@ const FACADE = /* glsl */ `
   float h1(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   vec2 landUv(vec2 p) { return vec2(p.x / (2.0 * uSize.x) + 0.5, 0.5 - p.y / (2.0 * uSize.y)); }
 `;
-function facade(low: boolean): THREE.MeshStandardMaterial {
+export function facade(low: boolean): THREE.MeshStandardMaterial {
   return air(new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0 }), 'facade' + low, (s) => {
     Object.assign(s.uniforms, uLand);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aB; varying vec3 vB; varying vec4 vI;').replace('vWp = (modelMatrix * wA).xyz;', `vWp = (modelMatrix * wA).xyz;
@@ -66,6 +66,11 @@ function facade(low: boolean): THREE.MeshStandardMaterial {
   });
 }
 
+/** Writes one upright instance (turned by `a`, scaled) straight into the buffer: there are 390,000 of them. */
+function plant(m: Float32Array, i: number, x: number, y: number, z: number, a: number, sx: number, sy: number, sz: number) { const c = Math.cos(a), s = Math.sin(a), o = i * 16; m[o] = c * sx; m[o + 2] = -s * sx; m[o + 5] = sy; m[o + 8] = s * sz; m[o + 10] = c * sz; m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1; }
+/** A sphere round all instances, found from their positions and largest scale. `r` is the radius of the shape itself. */
+function around(im: THREE.InstancedMesh, r: number) { const m = im.instanceMatrix.array, b = new THREE.Box3(); let k = 0; for (let o = 0; o < m.length; o += 16) { const x = m[o + 12], y = m[o + 13], z = m[o + 14]; if (x < b.min.x) b.min.x = x; if (x > b.max.x) b.max.x = x; if (y < b.min.y) b.min.y = y; if (y > b.max.y) b.max.y = y; if (z < b.min.z) b.min.z = z; if (z > b.max.z) b.max.z = z; k = Math.max(k, Math.abs(m[o]) + Math.abs(m[o + 2]), m[o + 5], Math.abs(m[o + 8]) + Math.abs(m[o + 10])); } im.boundingSphere = b.getBoundingSphere(new THREE.Sphere()); im.boundingSphere.radius += k * r; }
+
 const CELL = 1000;
 /** Layer for things too far off to show in the water: the reflection's camera leaves it out. */
 export const FAR = 1;
@@ -87,12 +92,12 @@ export class Land {
 
     // ---- buildings ----
     const nx = Math.ceil((2 * w.halfX) / CELL), key = (x: number, y: number) => Math.floor((y + w.halfY) / CELL) * nx + Math.floor((x + w.halfX) / CELL), map = new Map<number, Cell>(), cell = (k: number) => { let e = map.get(k); if (!e) { e = { x: ((k % nx) + 0.5) * CELL - w.halfX, y: (Math.floor(k / nx) + 0.5) * CELL - w.halfY, r: CELL * 0.72, inst: null, n: 0, extra: [], trees: null, nt: 0, pts: null }; map.set(k, e); this.cells.push(e); } return e; };
-    const fmat = facade(low), unit = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), base = (x: number, y: number) => { const z = w.height(x, y); return z > 0.4 ? z : w.structDist(x, y, 20) < 15 ? 2.1 : 0.15; }, m4 = new THREE.Matrix4(), Y = new THREE.Vector3(0, 1, 0), qt = new THREE.Quaternion(), R = rng(5), lampP = new Map<number, number[]>();
+    const fmat = facade(low), unit = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), base = (x: number, y: number) => { const z = w.height(x, y); return z > 0.4 ? z : w.structDist(x, y, 20) < 15 ? 2.1 : 0.15; }, R = rng(5), lampP = new Map<number, number[]>();
     unit.deleteAttribute('uv'); { const ix = Array.from(unit.index!.array as Uint16Array); unit.setIndex([...ix.slice(0, 18), ...ix.slice(24)]); } // no undersides
     for (let i = 0; i < c.n; ) {
       const k = key(c.x[i] / 2.5, c.y[i] / 2.5); let j = i; while (j < c.n && key(c.x[j] / 2.5, c.y[j] / 2.5) === k) j++; const n = j - i, e = cell(k), g = new THREE.BufferGeometry(); g.index = unit.index; g.attributes.position = unit.attributes.position; g.attributes.normal = unit.attributes.normal; const im = new THREE.InstancedMesh(g, fmat, n), aB = new Float32Array(n * 4), lp = lampP.get(k) ?? []; lampP.set(k, lp);
-      for (let p = 0; p < n; p++) { const o = i + p, x = c.x[o] / 2.5, y = c.y[o] / 2.5, h = c.h[o] / 2, a = (c.a[o] / 255) * Math.PI, W = c.w[o] / 2, L = c.l[o] / 2, z = base(x, y); m4.compose(new THREE.Vector3(x, z - 1.5, -y), qt.setFromAxisAngle(Y, a), new THREE.Vector3(W, h + 1.5, L)); im.setMatrixAt(p, m4); aB.set([z, h, R(), 0], p * 4); if (p % 5 === 0) { const s = R() < 0.5 ? 1 : -1; lp.push(x + Math.cos(a) * (W / 2 + 4) * s, z + 6.5, -(y + Math.sin(a) * (W / 2 + 4) * s)); } }
-      g.setAttribute('aB', new THREE.InstancedBufferAttribute(aB, 4)); im.computeBoundingSphere(); im.matrixAutoUpdate = false; if (e.inst) e.extra.push(im); else { e.inst = im; e.n = n; } this.group.add(im); i = j;
+      for (let p = 0; p < n; p++) { const o = i + p, x = c.x[o] / 2.5, y = c.y[o] / 2.5, h = c.h[o] / 2, a = (c.a[o] / 255) * Math.PI, W = c.w[o] / 2, L = c.l[o] / 2, z = base(x, y); plant(im.instanceMatrix.array as Float32Array, p, x, z - 1.5, -y, a, W, h + 1.5, L); aB[p * 4] = z; aB[p * 4 + 1] = h; aB[p * 4 + 2] = R(); if (p % 5 === 0) { const s = R() < 0.5 ? 1 : -1; lp.push(x + Math.cos(a) * (W / 2 + 4) * s, z + 6.5, -(y + Math.sin(a) * (W / 2 + 4) * s)); } }
+      g.setAttribute('aB', new THREE.InstancedBufferAttribute(aB, 4)); around(im, 1.3); im.matrixAutoUpdate = false; if (e.inst) e.extra.push(im); else { e.inst = im; e.n = n; } this.group.add(im); i = j;
     }
     const big = new Map<number, { p: number[]; b: number[] }>();
     for (let i = 0; i < c.polys.length; ) {
@@ -113,7 +118,7 @@ export class Land {
       { float td = length(vWp - cameraPosition), k = smoothstep(900.0, 250.0, td); if (k > 0.0) { vec3 a = texture2D(uNoise, vWp.xy * 0.045 + vWp.z * 0.03).rgb, b = texture2D(uNoise, vWp.zy * 0.13 + vWp.x * 0.05).rgb; float lf = a.g * 0.45 + b.g * 0.55; if (abs(dot(normal, normalize(vViewPosition))) < (lf - 0.22) * 1.25 * k) discard; normal = normalize(normal + (vec3(a.g, b.g, a.r) - 0.5) * 2.4 * k); diffuseColor.rgb *= mix(1.0, 0.45 + 1.15 * smoothstep(0.32, 0.68, lf), k); } }`); });
     const byCell = new Map<number, number[]>(), sx = (2 * w.halfX) / c.cw, sy = (2 * w.halfY) / c.ch, dens = low ? 0.35 : 1;
     for (let r = 0; r < c.ch; r++) for (let q = 0; q < c.cw; q++) { const v = c.cover[r * c.cw + q], want = (v === 2 ? 2.6 : v === 6 ? 2.0 : v === 5 ? 0.5 : v === 1 ? 0.14 : v === 3 ? 0.16 : 0) * dens; for (let t = want; t > 0; t--) { if (R() > t) break; const x = (q + R()) * sx - w.halfX, y = w.halfY - (r + R()) * sy, z = w.height(x, y); if (z < 2.5) continue; const k = key(x, y); let e = byCell.get(k); if (!e) byCell.set(k, (e = [])); e.push(x, y, z); } }
-    const col = new THREE.Color(); for (const [k, t] of byCell) { const n = t.length / 3, im = new THREE.InstancedMesh(tg, tm, n); for (let i = 0; i < n; i++) { const s = 3.2 + R() * R() * 5.2; m4.compose(new THREE.Vector3(t[i * 3], t[i * 3 + 2] - 0.8, -t[i * 3 + 1]), qt.setFromAxisAngle(Y, R() * 6), new THREE.Vector3(s, s * (0.9 + R() * 0.8), s)); im.setMatrixAt(i, m4); im.setColorAt(i, col.setHSL(0.21 + R() * 0.10, 0.26 + R() * 0.14, 0.065 + R() * 0.05)); } im.computeBoundingSphere(); im.matrixAutoUpdate = false; const e = cell(k); e.trees = im; e.nt = n; this.group.add(im); }
+    const col = new THREE.Color(); for (const [k, t] of byCell) { const n = t.length / 3, im = new THREE.InstancedMesh(tg, tm, n); for (let i = 0; i < n; i++) { const s = 3.2 + R() * R() * 5.2; const turn = R() * 6; plant(im.instanceMatrix.array as Float32Array, i, t[i * 3], t[i * 3 + 2] - 0.8, -t[i * 3 + 1], turn, s, s * (0.9 + R() * 0.8), s); im.setColorAt(i, col.setHSL(0.21 + R() * 0.10, 0.26 + R() * 0.14, 0.065 + R() * 0.05)); } around(im, 2.6); im.matrixAutoUpdate = false; const e = cell(k); e.trees = im; e.nt = n; this.group.add(im); }
 
     // ---- street lights ----
     this.lamps = new THREE.ShaderMaterial({ uniforms: { ...U, uPx: { value: 900 } }, vertexShader: 'uniform float uPx; attribute float aC; varying float vC; varying float vA; void main() { vC = aC; vec4 p = viewMatrix * modelMatrix * vec4(position, 1.0); float d = -p.z, s = 1.5 * uPx / max(d, 1.0); vA = clamp(s / 1.6, 0.05, 1.0); gl_PointSize = clamp(s, 1.6, 34.0); gl_Position = projectionMatrix * p; }', fragmentShader: 'uniform float uNight; varying float vC; varying float vA; void main() { float r = length(gl_PointCoord - 0.5) * 2.0, a = exp(-r * r * 5.0) * smoothstep(1.0, 0.7, r); vec3 c = vC < 0.72 ? vec3(1.0, 0.58, 0.24) : vC < 0.94 ? vec3(1.0, 0.86, 0.66) : vec3(0.7, 0.88, 1.0); gl_FragColor = vec4(c * a * uNight * 2.4 * sqrt(vA), 0.0); }', blending: THREE.AdditiveBlending, premultipliedAlpha: true, transparent: true, depthWrite: false });
@@ -156,7 +161,7 @@ export class Land {
   private bridge(br: Bridge, road: number[], R: () => number) {
     const gate = br.n.startsWith('Golden'), east = br.n.includes('East'), d = br.deck, flood = gate ? 'vec3(1.0, 0.85, 0.75)' : 'vec3(0.9, 0.93, 1.0)';
     const mat = air(new THREE.MeshStandardMaterial({ color: gate ? 0xb5402a : east ? 0xe4e7e8 : 0x9aa3a8, roughness: 0.55, metalness: 0.1 }), `br${gate}${east}`, (s) => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb * ${flood} * uNight * (0.08 + 0.40 * smoothstep(${gate ? 235 : 170}.0, 60.0, vWp.y) * smoothstep(40.0, 72.0, vWp.y));`); }), asphalt = air(new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.9 }), 'plain'), stone = air(new THREE.MeshStandardMaterial({ color: 0x8f8b82, roughness: 0.95 }), 'plain'), K = new Kit(), V = (x: number, y: number, h: number) => new THREE.Vector3(x, h, -y), up = new THREE.Vector3(0, 1, 0);
-    const bar = (m: THREE.Material, a: THREE.Vector3, b: THREE.Vector3, w: number, h: number) => { const g = new THREE.BoxGeometry(w, h, a.distanceTo(b)), f = b.clone().sub(a).normalize(), u = Math.abs(f.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : up; g.applyMatrix4(new THREE.Matrix4().lookAt(b, a, u).setPosition((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)); K.add(m, g); }, rod = (m: THREE.Material, a: THREE.Vector3, b: THREE.Vector3, r: number, n = 6) => { const g = new THREE.CylinderGeometry(r, r, a.distanceTo(b), n, 1, true); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, b.clone().sub(a).normalize())); g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); K.add(m, g); };
+    const bar = (m: THREE.Material, a: THREE.Vector3, b: THREE.Vector3, w: number, h: number) => { const g = CUBE.clone(), f = b.clone().sub(a).normalize(), u = Math.abs(f.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : up; g.applyMatrix4(new THREE.Matrix4().lookAt(b, a, u).scale(new THREE.Vector3(w, h, a.distanceTo(b))).setPosition((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)); K.add(m, g); }, rod = (m: THREE.Material, a: THREE.Vector3, b: THREE.Vector3, r: number, n = 6) => { let g = ROD.get(n); if (!g) ROD.set(n, (g = new THREE.CylinderGeometry(1, 1, 1, n, 1, true).toNonIndexed())); g = g.clone(); g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2), new THREE.Quaternion().setFromUnitVectors(up, b.clone().sub(a).normalize()), new THREE.Vector3(r, a.distanceTo(b), r))); K.add(m, g); };
     // Resample the deck evenly so the truss can follow it.
     const S: [number, number, number, number, number][] = []; let L = 0; for (let i = 1; i < d.length; i++) { const a = d[i - 1], b = d[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(l / 15)), tx = (b[0] - a[0]) / l, ty = (b[1] - a[1]) / l; for (let k = i === 1 ? 0 : 1; k <= n; k++) S.push([a[0] + tx * l * (k / n), a[1] + ty * l * (k / n), a[2] + (b[2] - a[2]) * (k / n), tx, ty]); L += l; }
     const o = br.w / 2, off = (p: typeof S[0], s: number, h: number) => V(p[0] + p[4] * s, p[1] - p[3] * s, p[2] + h), lampL: number[] = []; const hAt = (x: number, y: number) => { let b = 60, m = 1e9; for (const p of S) { const q = Math.hypot(p[0] - x, p[1] - y); if (q < m) { m = q; b = p[2]; } } return b; };
@@ -189,6 +194,8 @@ export class Land {
     }
   }
 }
+/** Unit shapes the bridges are made from. */
+const CUBE = new THREE.BoxGeometry(1, 1, 1).toNonIndexed(), ROD = new Map<number, THREE.BufferGeometry>();
 const LANDMARK: [number, number][] = [];
 /** Real buildings that get a hand-made model instead of an extruded outline. */
 export function setLandmarks(w: World) { const m = w.meta; LANDMARK.length = 0; for (const [la, lo] of [[37.79518, -122.40278], [37.78978, -122.39695]]) LANDMARK.push([(lo - m.lon0) * 111_320 * Math.cos((m.lat0 * Math.PI) / 180) * 1.0011, (la - m.lat0) * 110_990]); }
