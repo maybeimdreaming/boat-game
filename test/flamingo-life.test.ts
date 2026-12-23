@@ -7,7 +7,7 @@ import { Rides } from '../src/sim/rides.ts';
 import { rng } from '../src/sim/traffic.ts';
 import { stationAt, stations } from '../src/sim/stations.ts';
 
-const world = loadWorld('miami'), docks = world.meta.places.filter((p) => p.mode === 'dock');
+const world = loadWorld('flamingo'), docks = world.meta.places.filter((p) => p.mode === 'dock');
 test('every harbour can charge and hold several boats', () => { const s = stations(world); assert.equal(s.length, docks.length); for (const q of s) { assert.ok(q.berths.length >= 3, q.name); for (const b of q.berths) assert.ok(stationAt(world, b.x, b.y), q.name); } });
 test('every road bridge that opens is low enough to matter, or tall enough to pass', () => { for (const d of world.meta.drawbridges!) { assert.ok(d.clear > 2 && d.clear < 12, d.n); assert.ok(world.reachable((d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2), d.n); } });
 test('patrols and everyone else stay afloat for ten minutes', () => {

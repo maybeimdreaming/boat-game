@@ -1,4 +1,4 @@
-// Miami's Coast: every harbour and anchorage, under and through its drawbridges, without touching anything.
+// Flamingo Coast: every harbour and anchorage, under and through its drawbridges, without touching anything.
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import { test } from 'node:test';
@@ -15,9 +15,9 @@ const TOURS = [
   { stops: ['Port Terminal', 'Rivertown', 'Sundown Harbor'], seed: 7, tide: 0.65, wind: 5, sky: 'squalls', profile: 'Standard' },
   { stops: ['Pelican Cut Marina', 'Canal Street', 'Flamingo Marina'], seed: 8, tide: 0.3, wind: 5, sky: 'changing', profile: 'Hurry' },
 ];
-const run = (o: object) => new Promise<Leg[]>((ok, no) => { const w = new Worker(new URL('./tour.worker.ts', import.meta.url), { workerData: { place: 'miami', ...o } }); w.once('message', ok); w.once('error', no); });
+const run = (o: object) => new Promise<Leg[]>((ok, no) => { const w = new Worker(new URL('./tour.worker.ts', import.meta.url), { workerData: { place: 'flamingo', ...o } }); w.once('message', ok); w.once('error', no); });
 const slots = Math.max(1, Math.min(6, os.availableParallelism() - 1));
-test('self-driving tours of Miami\u2019s Coast', { concurrency: slots }, async (t) => {
+test('self-driving tours of Flamingo Coast', { concurrency: slots }, async (t) => {
   await Promise.all(TOURS.map((o) => t.test(o.stops.join(' > '), async () => {
     const legs = await run(o);
     for (const l of legs) console.log(`${l.ok ? 'ok  ' : 'FAIL'} s${o.seed} ${`${l.from} > ${l.to}`.padEnd(44)} ${String(l.sec).padStart(5)}s ${l.km.toFixed(1).padStart(5)}km top ${l.topKn}kn hit ${l.collisions} ground ${l.groundings} closest ${l.minSep}m ${l.sepKind} ${l.note} ${l.ok ? '' : l.end}`);

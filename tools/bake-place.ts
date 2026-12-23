@@ -1,4 +1,4 @@
-// Bakes a hand-drawn place into public/data/ and lists it in src/places.json:  node tools/bake-place.ts miami
+// Bakes a hand-drawn place into public/data/ and lists it in src/places.json:  node tools/bake-place.ts flamingo
 // Drawings are in tools/places/, one file each. `--check` only checks; `--preview file.png` also writes a picture of it.
 import { execFileSync } from 'node:child_process';
 import { bake, check, ship } from './kit/place.ts';
