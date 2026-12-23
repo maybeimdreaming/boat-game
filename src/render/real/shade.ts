@@ -31,14 +31,14 @@ export function shaded(fragmentShader: string, sun: string, open: string): strin
 const TILES = 4, SOFT = 0.022; // tiles to a side when drawing from above; how blurred the sun's edge is, in radians
 export class Shade {
   readonly size: number; readonly n: number; private tops: THREE.WebGLRenderTarget[]; private maps: THREE.WebGLRenderTarget[]; private at = [new THREE.Vector2(1e9, 0), new THREE.Vector2(1e9, 0)]; private tile = -1; private step = -1; private steps: number; private fresh = false;
-  private cam: THREE.OrthographicCamera; private scene = new THREE.Scene(); private quad: THREE.Mesh; private flat = new THREE.Scene(); private lens = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private sweep: THREE.ShaderMaterial; private dir = new THREE.Vector2(); private tan = new THREE.Vector2();
+  private cam: THREE.OrthographicCamera; private scene = new THREE.Scene(); private quad: THREE.Mesh; private flat = new THREE.Scene(); private lens = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private sweep: THREE.ShaderMaterial; private dir = new THREE.Vector2(); private tan = new THREE.Vector2(); private sea = new THREE.Color(-6, 0, 0); /* well under the waves, so the open sea never shades itself */
 
   constructor(low: boolean) {
     this.size = low ? 6144 : 8192; this.n = low ? 1024 : 2048; this.steps = Math.log2(this.n); const o = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter } as const;
     this.tops = [0, 1].map(() => { const t = new THREE.WebGLRenderTarget(this.n, this.n, { ...o, format: THREE.RedFormat, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); t.texture.mipmapsAutoUpdate = false; return t; });
     this.maps = [0, 1, 2].map(() => new THREE.WebGLRenderTarget(this.n, this.n, { ...o, format: THREE.RGFormat, depthBuffer: false }));
     const h = this.size / 2; this.cam = new THREE.OrthographicCamera(-h, h, h, -h, 1, 1100); this.cam.up.set(0, 0, -1); this.cam.layers.enableAll();
-    this.scene.matrixWorldAutoUpdate = false; this.scene.overrideMaterial = new THREE.ShaderMaterial({ side: THREE.DoubleSide, vertexShader: '#include <common>\n#include <batching_pars_vertex>\nvarying float vH; void main() {\n#include <batching_vertex>\n#include <begin_vertex>\n#include <project_vertex>\nvH = 1000.0 + mvPosition.z; }', fragmentShader: 'varying float vH; void main() { gl_FragColor = vec4(max(vH, 0.0), 0.0, 0.0, 1.0); }' });
+    this.scene.matrixWorldAutoUpdate = false; this.scene.overrideMaterial = new THREE.ShaderMaterial({ side: THREE.DoubleSide, vertexShader: '#include <common>\n#include <batching_pars_vertex>\nvarying float vH; void main() {\n#include <batching_vertex>\n#include <begin_vertex>\n#include <project_vertex>\nvH = 1000.0 + mvPosition.z; }', fragmentShader: 'varying float vH; void main() { gl_FragColor = vec4(vH < 0.1 ? -6.0 : vH, 0.0, 0.0, 1.0); }' });
     // Each pass looks twice as far toward the sun as the last, so a few of them cover the whole map. R: where full shade ends. G: where full sun begins.
     this.sweep = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t: { value: null }, go: { value: new THREE.Vector2() }, drop: { value: new THREE.Vector2() }, last: { value: 0 }, first: { value: 0 }, px: { value: 1 / this.n } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: `varying vec2 vUv; uniform sampler2D t; uniform vec2 go, drop; uniform float last, first, px; vec2 s(vec2 u) { vec2 c = textureLod(t, u, 0.0).rg; if (first > 0.5) c.g = c.r; vec2 e = abs(u - 0.5); return max(e.x, e.y) > 0.5 ? vec2(-50.0) : c; } vec2 far(vec2 u) { return max(s(u), s(u + go) - drop); }
@@ -54,7 +54,7 @@ export class Shade {
   }
   private above(r: THREE.WebGLRenderer, casters: THREE.Object3D[]) {
     const c = this.cam, t = this.tops[1], w = this.n / TILES, i = this.tile++, a = i % TILES, b = Math.floor(i / TILES); c.position.set(this.at[1].x, 1000, this.at[1].y); c.lookAt(this.at[1].x, 0, this.at[1].y); c.setViewOffset(this.n, this.n, a * w, (TILES - 1 - b) * w, w, w); c.updateMatrixWorld();
-    this.scene.children = casters; t.viewport.set(a * w, b * w, w, w); t.scissor.set(a * w, b * w, w, w); t.scissorTest = true; const last = this.tile === TILES * TILES; t.texture.mipmapsAutoUpdate = last; const col = r.getClearColor(new THREE.Color()), al = r.getClearAlpha(); r.setClearColor(0, 1); r.setRenderTarget(t); r.clear(); r.render(this.scene, c); r.setClearColor(col, al); this.scene.children = [];
+    this.scene.children = casters; t.viewport.set(a * w, b * w, w, w); t.scissor.set(a * w, b * w, w, w); t.scissorTest = true; const last = this.tile === TILES * TILES; t.texture.mipmapsAutoUpdate = last; const col = r.getClearColor(new THREE.Color()), al = r.getClearAlpha(); r.setClearColor(this.sea, 1); r.setRenderTarget(t); r.clear(); r.render(this.scene, c); r.setClearColor(col, al); this.scene.children = [];
     if (last) { this.tile = -1; this.fresh = true; }
   }
   private pass(r: THREE.WebGLRenderer, sun: THREE.Vector3) {
