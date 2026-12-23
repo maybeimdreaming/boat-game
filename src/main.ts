@@ -356,7 +356,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   // ---- loop ----
   let last = performance.now(), acc = 0, hudT = 0, mapT = 0; const prev = { x: sim.boat.x, y: sim.boat.y, h: sim.boat.h, z: 0, pitch: 0, roll: 0 };
   let thinking = false; const frame = (now: number) => {
-    requestAnimationFrame(frame); const dt = Math.min(0.1, (now - last) / 1000); last = now; if (!paused && !asleep) acc += dt * rate; let n = 0; const b = sim.boat;
+    requestAnimationFrame(frame); const dt = clamp((now - last) / 1000, 0, 0.1); last = now; if (!paused && !asleep) acc += dt * rate; let n = 0; const b = sim.boat;
     while (acc >= DT) { prev.x = b.x; prev.y = b.y; prev.h = b.h; prev.z = b.heave; prev.pitch = b.pitch; prev.roll = b.roll; sim.step(); till(); acc -= DT; if (++n >= 80) { acc = 0; break; } }
     const a = acc / DT, pose = { x: prev.x + (b.x - prev.x) * a, y: prev.y + (b.y - prev.y) * a, h: prev.h + wrap(b.h - prev.h) * a, z: prev.z + (b.heave - prev.z) * a, pitch: prev.pitch + (b.pitch - prev.pitch) * a, roll: prev.roll + (b.roll - prev.roll) * a };
     if (mode === 'reality') { viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate); drawTags(); if (thinking && ap.engaged && ap.phase === 'cruise' && ap.decision.learned) mind.draw(ap.decision, pose, viz.cam, dt); else mind.clear(); } if (mode === 'map') map.draw(pose); if ((mapT += dt) > 0.05) { mapT = 0; mini.draw(pose); } placePick(); events(); if ((hudT += dt) > 0.09) { hudT = 0; thinking = flag('mind', false); hud(); }
