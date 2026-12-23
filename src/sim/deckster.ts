@@ -32,16 +32,16 @@ const REVIEW = ['Quiet captain. Quiet boat. Quiet water. Five stars.', 'I was ne
 /** The docks with a police station in plain sight. */
 export function watched(w: World): Place[] {
   const docks = stations(w).filter((s) => s.berths.length).map((s) => w.meta.places.find((p) => p.n === s.name)!), out = new Set<Place>();
-  for (const s of w.meta.sights ?? []) { if (!/police/.test(s.k)) continue; const [d] = docks.filter((p) => gap(p, s) < 900).sort((p, q) => gap(p, s) - gap(q, s)); if (d) out.add(d); } return [...out];
+  for (const s of w.meta.sights ?? []) { if (s.k !== 'police') continue; const d = docks.find((p) => p.n === s.dock) ?? docks.filter((p) => gap(p, s) < 900).sort((p, q) => gap(p, s) - gap(q, s))[0]; if (d) out.add(d); } return [...out];
 }
 /** Somewhere out in deep, open water with nothing round it, that she can get to from `from` within `reach` metres. */
 export function nowhere(w: World, from: Place, reach: number, R: () => number): Place | null {
-  const l: Place[] = [], lanes = w.meta.routes; for (let i = 0; i < 1500 && l.length < 24; i++) {
+  const l: Place[] = [], lanes = w.meta.routes; for (let i = 0; i < 2500 && l.length < 40; i++) {
     const x = (R() * 2 - 1) * (w.halfX - 1000), y = (R() * 2 - 1) * (w.halfY - 1000), d = Math.hypot(x - from.x, y - from.y); if (d > reach || d < 2500 || w.depth(x, y) < 25 || w.clearance(x, y) < 240 || w.exposed(x, y) < 0.7 || !w.reachable(x, y)) continue;
     let ok = true; for (let k = 0; k < 8 && ok; k++) ok = w.clearance(x + Math.sin(k * 0.785) * 800, y + Math.cos(k * 0.785) * 800) > 60; for (const r of lanes) for (let j = 0; j < r.p.length && ok; j += 2) ok = Math.hypot(r.p[j] - x, r.p[j + 1] - y) > 450;
     if (ok) l.push({ n: SPOT, x: Math.round(x), y: Math.round(y), mode: 'anchor', sub: '' });
   }
-  l.sort((p, q) => gap(p, from) - gap(q, from)); return l.length ? l[Math.floor(R() * Math.ceil(l.length / 2))] : null;
+  l.sort((p, q) => gap(p, from) - gap(q, from)); return l.length ? l[Math.floor(R() * Math.min(10, l.length))] : null; // one of the nearer ones: it is a long way as it is
 }
 
 export class Deckster {

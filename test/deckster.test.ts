@@ -9,11 +9,8 @@ import { read, restore, save } from '../src/sim/save.ts';
 import type { Sim } from '../src/sim/sim.ts';
 import { stations } from '../src/sim/stations.ts';
 import { rng } from '../src/sim/traffic.ts';
-import type { Sight } from '../src/sim/world.ts';
 
-const world = loadWorld('flamingo'), bay = loadWorld(), HOME = 'Breakwater Marina', at = (n: string) => world.meta.places.find((p) => p.n === n)!;
-// Whatever the map has, this one is where the tests want it.
-world.meta.sights = [...(world.meta.sights ?? []).filter((s) => (s.k as string) !== 'police'), { k: 'police', x: at(HOME).x + 200, y: at(HOME).y, a: 0 } as unknown as Sight];
+const world = loadWorld('flamingo'), bay = loadWorld(), HOME = 'Pelican Cut Marina', at = (n: string) => world.meta.places.find((p) => p.n === n)!;
 interface Game { sim: Sim; rides: Rides; guest: Deckster; law: Police; said: string[]; news: string[] }
 const game = (done: number, seed = 3, density = 0): Game => { const sim = makeSim(world, { density, seed, weather: density > 0, hazards: density }), rides = new Rides(rng(seed)), law = new Police(), guest = new Deckster(rng(seed + 1), null, String(done)); sim.police = law; sim.startAtBerth(stations(world).find((s) => s.name === HOME)!.berths[0]); rides.on = true; rides.guest = guest; return { sim, rides, guest, law, said: [], news: [] }; };
 const play = async (g: Game, sec: number, want: string | (() => boolean)) => { for (let i = 0; i < sec * 30; i++) { g.sim.step(); const r = g.rides.step(g.sim, 1 / 30); if (r) { g.said.push(r); if (r === 'said' || r === 'bust' || r === 'taken') g.news.push(g.guest.news.title); } if (typeof want === 'string' ? r === want : want()) return true; if (i % 200 === 0) await null; } return false; };
@@ -21,7 +18,7 @@ const offered = async (g: Game) => { assert.ok(await play(g, 60, 'offer')); asse
 const where = (g: Game) => `${g.rides.ride?.leg} ${g.rides.ride?.odd?.stage} ${g.sim.ap.status} ${g.sim.boat.x.toFixed(0)},${g.sim.boat.y.toFixed(0)} ${g.said.join()}`;
 
 test('he only waits where there is a police station in sight, and his spots are far out in deep water', () => {
-  assert.deepEqual(watched(world).map((p) => p.n), [HOME]); assert.deepEqual(watched(bay), []); const R = rng(4), seen = new Set<string>();
+  const docks = watched(world); assert.ok(docks.length >= 3 && docks.includes(at(HOME)), docks.map((p) => p.n).join()); for (const p of docks) assert.ok(nowhere(world, p, 24_000, rng(2)), p.n); assert.deepEqual(watched(bay), []); const R = rng(4), seen = new Set<string>();
   for (let i = 0; i < 12; i++) { const p = nowhere(world, at(HOME), 20_000, R)!; assert.ok(p); seen.add(`${p.x},${p.y}`); assert.ok(world.depth(p.x, p.y) > 20 && world.clearance(p.x, p.y) >= 240 && Math.hypot(p.x - at(HOME).x, p.y - at(HOME).y) > 2500); } assert.ok(seen.size > 6, 'a different one each time');
 });
 test('he turns up now and then, never first, never twice running, and never where there is no station', () => {
@@ -53,7 +50,7 @@ test('the count is remembered, an older game starts at none, and a new game star
 });
 test('put down half way, he is still aboard, still bound for the same spot, and leaving does not save him', async () => {
   const again = (g: Game): Game => { const s = read(JSON.stringify(save(g.sim, g.law)), world)!, n = game(0, 9); assert.ok(s); n.guest = n.rides.guest = new Deckster(rng(7), [g.guest.done, 3, 0, 0].join('|')); const self = restore(n.sim, s, n.law); n.rides.load(g.rides.save(), n.sim); if (self) n.sim.engage(); return n; };
-  const g = game(3); await offered(g); const spot = g.rides.ride!.odd!.spot; g.rides.accept(g.sim); assert.ok(await play(g, 400, 'aboard')); assert.ok(await play(g, 900, () => g.sim.boat.x > 2500), where(g)); const h = again(g); assert.equal(h.rides.ride?.odd?.stage, 'out'); assert.deepEqual([h.rides.ride!.to.x, h.rides.ride!.to.y], [spot.x, spot.y]); assert.equal(waiting(h.rides.ride!).length, 1); assert.equal(h.guest.done, 3);
+  const g = game(3); await offered(g); const spot = g.rides.ride!.odd!.spot; g.rides.accept(g.sim); assert.ok(await play(g, 400, 'aboard')); assert.ok(await play(g, 900, () => g.sim.boat.x > 4000), where(g)); const h = again(g); assert.equal(h.rides.ride?.odd?.stage, 'out'); assert.deepEqual([h.rides.ride!.to.x, h.rides.ride!.to.y], [spot.x, spot.y]); assert.equal(waiting(h.rides.ride!).length, 1); assert.equal(h.guest.done, 3);
   assert.ok(await play(h, 3000, 'bust'), where(h)); assert.ok(await play(h, 20, () => false) === false); const k = again(h); assert.equal(k.rides.ride?.odd?.stage, 'dump'); assert.ok(await play(k, 20, 'bust'), where(k)); assert.ok(await play(k, 120, 'taken')); assert.ok(k.guest.caught);
   const plain = new Rides(rng(1)); plain.load(g.rides.save(), g.sim); assert.equal(plain.ride, null, 'nonsense to anyone who does not know him');
 });
