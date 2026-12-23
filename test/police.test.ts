@@ -32,6 +32,10 @@ test('every patrol minds a harbor of its own, so most docks have one near', () =
   const minded = () => docks.filter((p) => law.units.some((u) => Math.hypot(p.x - u.x, p.y - u.y) < 2000)).length; assert.ok(law.units.filter((u) => near(u, 1700).length).length >= law.units.length - 1); assert.ok(minded() >= docks.length * 0.7, `${minded()} of ${docks.length}`);
   for (let i = 0; i < 30 * 300; i++) sim.step(); assert.ok(minded() >= docks.length * 0.7, `${minded()} of ${docks.length} after five minutes`);
 });
+test('a bigger place has more of them, with one at every police station', () => {
+  const w = loadWorld('flamingo'), sim = makeSim(w, { density: 0, seed: 8 }), law = new Police(); sim.police = law; sim.step(); const docks = w.meta.places.filter((p) => p.mode === 'dock'), by = (q: { x: number; y: number }, r: number) => law.units.some((u) => Math.hypot(q.x - u.x, q.y - u.y) < r); assert.ok(law.units.every((u) => u.x < 1e6), 'all of them have somewhere to be'); assert.ok(law.units.length > 20, `${law.units.length}`); assert.ok(docks.filter((p) => by(p, 2000)).length >= docks.length * 0.8);
+  const base = w.meta.sights!.filter((q) => q.k === 'police'); assert.ok(base.length > 0); for (const q of base) assert.ok(by(q, 2600), `nobody near ${q.dock}`); assert.equal(new Set(law.units.map((u) => u.id)).size, law.units.length);
+});
 test('after a ticket they let her be for a while', () => {
   const q = RUNS.map((r) => stopped(r)).find((v) => !!v)!; drive(q, slowly(q, 0), 150, () => q.law.state === 'leave'); assert.ok(q.said.includes('ticket')); drive(q, () => 0, 90); q.said.length = 0; const b = q.sim.boat, u = q.law.units[0]; assert.equal(q.law.state, 'off');
   for (let s = 0; s < 120; s++) { Object.assign(u, { x: b.x + 150, y: b.y, spd: 0 }); q.law.heat = 9; drive(q, () => 0, 1); } assert.ok(!q.said.includes('police') && !q.said.includes('reported'), q.said.join());
