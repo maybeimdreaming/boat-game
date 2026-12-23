@@ -5,6 +5,7 @@
 // a clue from a map they cannot open. Progress is kept by `id`, so places can be added, reordered or taken away later
 // without upsetting anyone's save, and a compartment that has been opened stays open.
 import { BAY } from './clues/bay.ts';
+import { FLAMINGO } from './clues/flamingo.ts';
 
 /** Somewhere to look: tied up at a named harbor, or passing within `r` metres of a point. */
 export type Where = { dock: string } | { x: number; y: number; r: number };
@@ -24,4 +25,4 @@ export interface PlaceClue {
   /** Three digits: this place's part of the code. */
   digits: string;
 }
-export const CLUES: readonly PlaceClue[] = [BAY];
+export const CLUES: readonly PlaceClue[] = [BAY, FLAMINGO];

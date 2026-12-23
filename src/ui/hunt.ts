@@ -42,6 +42,7 @@ export class HuntPages {
       const got = h.found(c), next = h.next(c); p.head(c.name, h.isSolved(c) ? 'Solved' : `${got.length} of ${c.leads.length} notes`);
       if (next) { p.note(next.lead); if (this.hint === c.id + got.length) { p.note(next.hint); const at = next.at; p.button('Show me on the map', () => { p.close(); if ('dock' in at) { const q = this.o.sim.world.meta.places.find((v) => v.n === at.dock)!; this.o.show(q.x, q.y, q.n); } else this.o.show(at.x, at.y, null); }); } else p.button('Give me a hint', () => { this.hint = c.id + got.length; p.redraw(); }); }
       else if (!h.isSolved(c)) this.riddle(p, c);
+      if (h.isSolved(c) && !h.complete) p.note(`That\u2019s everything there is to find here. The rest is in ${h.parts().filter((q) => !q.digits).map((q) => q.clue.name).join(' and ')}, which you can sail to from Places on the title screen.`);
       if (got.length) { p.head('Notes'); for (const l of [...got].reverse()) { const d = el('figure', 'note'); d.append(el('blockquote', '', l.note), el('figcaption', '', l.from)); p.add(d); } }
     }
     p.head('The code', `${known} of ${h.clues.length} ${h.clues.length === 1 ? 'piece' : 'pieces'}`); const list = el('dl', 'pieces'); for (const q of h.parts()) list.append(el('dt', '', q.clue.name), this.cells(q.digits ?? '', 3, q.digits ? '' : 'Not found yet')); p.add(list);
