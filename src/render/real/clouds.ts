@@ -10,7 +10,7 @@ export class Clouds {
   private maps: THREE.WebGLRenderTarget[] = []; private job = 0; private mat: THREE.ShaderMaterial; private scene = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private at = new THREE.Vector2(1e9, 0); private U: Record<string, THREE.IUniform>; private w: number; private h: number; private sunWas = new THREE.Vector3();
 
   constructor(r: THREE.WebGLRenderer, U: Record<string, THREE.IUniform>, low: boolean) {
-    this.U = U; this.w = low ? 1024 : 3072; this.h = low ? 320 : 768;
+    this.U = U; this.w = low ? 2048 : 3072; this.h = low ? 512 : 768;
     for (let i = 0; i < 3; i++) { const m = new THREE.WebGLRenderTarget(this.w, this.h, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, depthBuffer: false }); m.texture.mipmapsAutoUpdate = false; this.maps.push(m); }
     // Billowy noise in three dimensions: R soft lumps, G finer curls.
     const N = low ? 48 : 64, vol = new THREE.WebGL3DRenderTarget(N, N, N, { depthBuffer: false, type: THREE.UnsignedByteType }); vol.texture.wrapS = vol.texture.wrapT = vol.texture.wrapR = THREE.RepeatWrapping; vol.texture.minFilter = vol.texture.magFilter = THREE.LinearFilter;
@@ -26,7 +26,7 @@ export class Clouds {
       float dens(vec3 p, bool fine) { float h = (p.y - B) / H; if (h < 0.0 || h > 1.0) return 0.0; float c = cloudCover(p.xz); if (c < 0.02) return 0.0; vec3 q = p + vec3(uT * 7.0, 0.0, uT * 1.2); float big = textureLod(uVol, q / vec3(4100.0, 3300.0, 4100.0) + 0.2, 0.0).b, top = 0.12 + 0.88 * c * smoothstep(0.25, 0.75, big), pr = smoothstep(0.0, 0.05 + 0.05 * big, h) * smoothstep(top, top * 0.25, h);
         float d = c * pr * 1.12 - (1.0 - textureLod(uVol, q / 1900.0, 0.0).r) * 0.80; if (d <= 0.0) return 0.0; if (fine) d -= (1.0 - textureLod(uVol, q / 620.0, 0.0).g) * 0.34 * (1.0 - d); return max(d, 0.0); }
       void main() { float az = (vUv.x - 0.5) * 6.2831853, y = max(vUv.y * vUv.y, 0.0004), hz = sqrt(1.0 - y * y); vec3 d = vec3(sin(az) * hz, y, cos(az) * hz); float el = sqrt(y * y + 0.0011), t0 = B / el, t1 = (B + H) / el, n0 = textureLod(uNoise, gl_FragCoord.xy / 256.0, 0.0).a;
-        vec3 L = normalize(vec3(uKey.x, max(uKey.y, 0.07), uKey.z)); const int N = ${low ? 28 : 56}; float ds = (t1 - t0) / float(N), T = 1.0, Ls = 0.0, La = 0.0;
+        vec3 L = normalize(vec3(uKey.x, max(uKey.y, 0.07), uKey.z)); const int N = ${low ? 36 : 56}; float ds = (t1 - t0) / float(N), T = 1.0, Ls = 0.0, La = 0.0;
         vec2 hd = d.xz / max(hz, 1e-3);
         for (int i = 0; i < N; i++) { float t = t0 + ds * (float(i) + n0); vec3 p = vec3(uAt.x + hd.x * t * hz, el * t, uAt.y + hd.y * t * hz); float k = dens(p, true); if (k <= 0.0) continue; float od = 0.0, st = 70.0; vec3 q = p; for (int j = 0; j < ${low ? 3 : 5}; j++) { q += L * st; od += dens(q, j < 2) * st; st *= 1.75; }
           float h = (p.y - B) / H, e = exp(-k * 0.030 * ds), E = max(exp(-od * 0.022), 0.30 * exp(-od * 0.005)) * (0.45 + 0.55 * (1.0 - exp(-k * 9.0))); Ls += T * (1.0 - e) * E; La += T * (1.0 - e) * (0.40 + 0.75 * h); T *= e; if (T < 0.02) { T = 0.0; break; } }

@@ -36,8 +36,9 @@ export const moonAt = (hour: number): [number, number, number] => { const [e, u,
 
 /** Trades resolution for smoothness on slower machines, and settles: each failed attempt to win sharpness back waits longer before the next. */
 export class Sharpness {
-  scale: number; private best: number; private avg = 0.016; private n = 0; private long = 0; private wait = 900; private raised = false; private misses = 0; private from: { scale: number; avg: number } | null = null; private cap = 0.026;
-  constructor(best: number) { this.scale = this.best = best; }
+  scale: number; private best: number; private avg = 0.016; private n = 0; private long = 0; private wait = 900; private raised = false; private misses = 0; private from: { scale: number; avg: number } | null = null; private cap = 0.0215; /* seconds a frame may take, about 46 a second, before the picture is drawn more coarsely */
+  /** Starts at `from` and works up to `best` while there is time to spare. */
+  constructor(best: number, from = best) { this.best = best; this.scale = from; if (from < best) this.wait = 200; }
   /** Takes one frame time in seconds; true when `scale` has changed. */
   tick(dt: number): boolean {
     this.long = dt < 0.075 ? 0 : this.long + 1; if (this.long && this.long < 20) return false; // a few long gaps are the browser pausing us, not slow drawing
