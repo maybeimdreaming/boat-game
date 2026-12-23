@@ -64,18 +64,18 @@ export class Ocean {
           if (vD < 16.0 && uShip.w > 1.2) { float b0 = bowWave(sl0, uShip.w), bx = (bowWave(sl0 + vec2(0.12, 0.0), uShip.w) - b0) / 0.12, by = (bowWave(sl0 + vec2(0.0, 0.12), uShip.w) - b0) / 0.12; rs += vec2(bx * sn + by * cs, bx * cs - by * sn); foam = max(foam, smoothstep(0.03, 0.30, b0) * clamp((uShip.w - 2.0) / 6.0, 0.0, 0.85)); }
           float calm = 1.0 - 0.55 * smoothstep(0.02, 0.30, foam); k0 *= calm; k1 *= calm;
           // Slopes: the waves that move the boat, then three tiles of smaller ones. What is too fine to see becomes roughness.
-          vec2 lq = vQ - uO, sl = vec2(0.0), vr = vec2(0.0011 + 0.0016 * k0); float h = 0.0;
+          vec2 lq = vQ - uO, sl = vec2(0.0), vr = vec2(0.0024 + 0.0022 * k0); float h = 0.0;
           ${WAVE_FS}
           vec2 swell = sl + clamp(rs, -0.7, 0.7);
-          { mat2 m0 = mat2(${rot(0)}), m1 = mat2(${rot(1)}), m2 = mat2(${rot(2)}), m3 = mat2(${rot(3)});
-            sl += slopes(texture2D(uR0, (m0 * lq) / ${TILES[0].toFixed(2)} + uOff[0], 0.35), m0, k0, vr) + slopes(texture2D(uR1, (m1 * lq) / ${TILES[1].toFixed(2)} + uOff[1], 0.35), m1, k1, vr) + slopes(texture2D(uR2, (m2 * lq) / ${TILES[2].toFixed(2)} + uOff[2], 0.35), m2, k1 * 0.8, vr) + slopes(texture2D(uR2, (m3 * lq) / ${(TILES[2] * 0.43).toFixed(2)} + uOff[3], 0.35), m3, k1 * 0.8, vr); }
+          { float bias = 0.35 + 0.75 * smoothstep(12.0, 140.0, L); /* far waves turn to roughness a little early, which keeps them from crawling */ mat2 m0 = mat2(${rot(0)}), m1 = mat2(${rot(1)}), m2 = mat2(${rot(2)}), m3 = mat2(${rot(3)});
+            sl += slopes(texture2D(uR0, (m0 * lq) / ${TILES[0].toFixed(2)} + uOff[0], bias), m0, k0, vr) + slopes(texture2D(uR1, (m1 * lq) / ${TILES[1].toFixed(2)} + uOff[1], bias), m1, k1, vr) + slopes(texture2D(uR2, (m2 * lq) / ${TILES[2].toFixed(2)} + uOff[2], bias), m2, k1 * 0.8, vr) + slopes(texture2D(uR2, (m3 * lq) / ${(TILES[2] * 0.43).toFixed(2)} + uOff[3], bias), m3, k1 * 0.8, vr); }
           sl += clamp(rs, -0.7, 0.7);
           float tx, soft = smoothstep(0.02, 0.45, pm);
           vec3 N = normalize(vec3(-sl.x, 1.0, sl.y)); vec2 vh2 = normalize(vec2(V.x, -V.z) + 1e-5); float sv = sqrt(dot(vr, vh2 * vh2)), sg = sqrt((vr.x + vr.y) * 0.5);
           // Facets that face away are hidden at low angles, so what is seen leans toward the eye.
           float nv = dot(N, V), nt = 0.5 * (nv + sqrt(nv * nv + 0.0016 + 1.7 * sv * sv)); N = normalize(N + V * (nt - nv)); nv = clamp(nt, 0.01, 1.0);
           float F = 0.02 + 0.98 * pow(1.0 - nv, 5.0 * exp(-2.69 * sv)) / (1.0 + 22.7 * pow(sv, 1.5));
-          vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.012 + sv * 0.35; R = normalize(R); float lod = 2.2 + log2(1.0 + sg * 30.0); vec4 ck = clouds(R, lod); vec3 sky = skyBase(R) * (1.0 - ck.a) + ck.rgb;
+          vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.012 + sv * 0.35; R = normalize(R); float lod = 2.2 + log2(1.0 + sg * 30.0); vec4 ck = clouds(R, lod); ck *= 0.85; vec3 sky = skyBase(R) * (1.0 - ck.a) + ck.rgb;
           #ifdef REFLECT
           { float far = mix(7.0, 900.0, smoothstep(20.0, 420.0, L)); vec3 P0 = vec3(vP.x, 0.0, vP.z), Rl = reflect(-V, N); Rl.y = max(Rl.y, 0.004); vec4 pa = uRM * vec4(P0 + normalize(Rl - vec3(0.0, min(sv * 1.3, Rl.y * 0.95), 0.0)) * far, 1.0), pb = uRM * vec4(P0 + normalize(Rl + vec3(0.0, sv * 1.5, 0.0)) * far, 1.0);
             if (pa.w > 0.0 && pb.w > 0.0) { vec2 ua = pa.xy / pa.w, ub = pb.xy / pb.w; ub = ua + (ub - ua) * min(1.0, 0.30 / max(length(ub - ua), 1e-4)); float j = texture2D(uNoise, gl_FragCoord.xy / 256.0).a, lr = clamp(log2(max(length(ub - ua) * float(textureSize(uRefl, 0).y) / 7.0, 1.0)), 0.0, 4.0); vec4 a = vec4(0.0);
