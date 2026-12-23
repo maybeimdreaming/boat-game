@@ -80,7 +80,7 @@ let prompt: (Event & { prompt(): Promise<void> }) | null = null;
 const install = async () => { await prompt?.prompt(); prompt = null; };
 
 async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scenery | null) {
-  const sim = new Sim(world, { seed: Number(q.get('seed')) || (Math.random() * 1e6) | 0, weather: true, plan }), ap = sim.ap;
+  const sim = new Sim(world, { seed: Number(q.get('seed')) || (Math.random() * 1e6) | 0, weather: true, hazards: 1, plan }), ap = sim.ap;
   const home = world.meta.places.find((p) => p.n === (q.get('from') ?? store.get('last') ?? 'Sausalito') && p.mode === 'dock') ?? world.meta.places[0]; sim.startAtBerth(findBerths(world, home.x, home.y, 450, 1)[0]);
   // The trip carries on where it was left. A link that sets up a trip of its own neither reads the saved one nor writes over it.
   const law = new Police(), keep = !['from', 'to', 'seed'].some((k) => q.has(k)), saved = keep ? read(store.get('trip'), world) : null; let resume = !!saved && restore(sim, saved, law); let asleep = titled && !!saved && !sim.moored && !sim.over; // out on the water, she waits for the title screen
@@ -385,6 +385,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       else if (type === 'unpaid') { chime.notice(); alerts.show('Self-driving is off', sub.renew ? `It costs ${usd(DAY_PRICE)} a day, and you have ${usd(purse.cash)}` : 'Turn on Renew each day to use it again', 'blue', 5500); if (!sub.renew) panel.open('Self-Driving'); }
       else if (type === 'horn') { chime.horn(); if (msg) alerts.show(msg.endsWith('timetable') ? msg : `Calling ${msg}`, '', 'plain', 2600); } else if (type === 'bridge') { chime.notice(); alerts.show(msg, '', 'plain', 3200); }
       else if (type === 'weather') { if (/^(Squall|In the)/.test(msg)) chime.notice(); alerts.show(msg, '', 'plain', 4200); }
+      else if (type === 'fouled') { chime.notice(); alerts.show('Low power', msg, 'blue', 5000); }
       else if (type === 'speeding') { chime.notice(); alerts.show('Slow down', msg, 'blue', 4500); }
       else if (type === 'police') { chime.alert(); setRate(1); alerts.show('Harbor patrol', msg, 'red', 6000); }
       else if (type === 'ticket') { const fine = Number(msg); chime.notice(); charge(fine, 'speeding ticket', (paid) => alerts.show('Speeding ticket', !purse.on ? 'Mind the limit' : paid > fine ? `${usd(fine)}, and a ${usd(paid - fine)} overdraft fee` : `${usd(fine)}. Mind the limit`, 'plain', 6000)); }

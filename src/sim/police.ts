@@ -2,7 +2,7 @@
 // boat, or people on shore, who call it in to the nearest patrol. Stop and it is a ticket, whoever was driving; run and be caught, and the trip is over.
 import { KN, zoneLimit } from './autopilot.ts';
 import type { Sim } from './sim.ts';
-import { rng } from './traffic.ts';
+import { isThing, rng } from './traffic.ts';
 import type { Vessel } from './traffic.ts';
 import { clamp, wrap } from './world.ts';
 
@@ -39,7 +39,7 @@ export class Police {
     if (!this.rnd) this.post(sim); if (this.wanted) { this.wanted = false; this.waiting(sim); } for (const u of this.units) if (u !== this.v || this.state === 'off') this.round(sim, u, dt);
     // What she is doing that anyone could object to. It counts the same whoever is driving.
     const lim = zoneLimit(w.clearance(b.x, b.y)), over = sp / KN - lim, about = !sim.over && !sim.moored, bad = about && over > SLACK; this.heat = bad ? Math.min(20, this.heat + dt * Math.min(3, over / 6)) : Math.max(0, this.heat - dt * 0.3); if (bad) this.worst = Math.max(this.worst, over); else if (!this.heat && this.state === 'off') { this.worst = 0; this.warned = false; }
-    const hits = sim.stats.collisions; if (hits > this.hits && about) this.risk = 6; this.hits = hits; this.risk = Math.max(0, this.risk - dt); if (about && sp > 11 * KN && sim.traffic.list.some((o) => o.kind !== 'log' && o.kind !== 'patrol' && Math.abs(o.x - b.x) < 60 && Math.abs(o.y - b.y) < 60 && Math.hypot(o.x - b.x, o.y - b.y) < o.len / 2 + 14)) this.risk = Math.max(this.risk, 3);
+    const hits = sim.stats.collisions; if (hits > this.hits && about) this.risk = 6; this.hits = hits; this.risk = Math.max(0, this.risk - dt); if (about && sp > 11 * KN && sim.traffic.list.some((o) => !isThing(o.kind) && o.kind !== 'patrol' && Math.abs(o.x - b.x) < 60 && Math.abs(o.y - b.y) < 60 && Math.hypot(o.x - b.x, o.y - b.y) < o.len / 2 + 14)) this.risk = Math.max(this.risk, 3);
     if (this.state === 'off') {
       if (this.heat > 2.5 && !this.warned && !sim.ap.engaged) { this.warned = true; sim.emit('speeding', `The limit here is ${lim} kn`); }
       if ((this.look -= dt) > 0) return; this.look = 1; const what: Offence | null = this.risk > 0 ? 'danger' : bad && this.heat > 1.5 ? (over > EXCESS ? 'excess' : 'speeding') : null; if (!what) return;
@@ -74,7 +74,7 @@ export class Police {
   private noticed(sim: Sim, what: Offence): 'patrol' | 'boat' | 'shore' | null {
     const b = sim.boat, N = NOTICE[what], dim = (0.45 + 0.55 * this.light) * this.haze, k = this.strict ** 1.5, chance = (d: number, far: number, p: number) => (d < far * dim ? p * k * (1 - d / (far * dim)) : 0);
     for (const u of this.units) { const p = chance(Math.hypot(u.x - b.x, u.y - b.y), SIGHT.patrol, N.patrol); if (p && this.rnd!() < p * 2 && this.sees(sim, u)) return 'patrol'; }
-    for (const o of sim.traffic.list) { if (o.kind === 'patrol' || o.kind === 'log' || o.kind === 'whale') continue; const p = chance(Math.hypot(o.x - b.x, o.y - b.y), SIGHT.boat, N.boat); if (p && this.rnd!() < p && this.sees(sim, o)) return 'boat'; }
+    for (const o of sim.traffic.list) { if (o.kind === 'patrol' || isThing(o.kind) || o.kind === 'whale') continue; const p = chance(Math.hypot(o.x - b.x, o.y - b.y), SIGHT.boat, N.boat); if (p && this.rnd!() < p && this.sees(sim, o)) return 'boat'; }
     for (const q of sim.world.meta.places) { if (q.mode !== 'dock') continue; const p = chance(Math.max(0, Math.hypot(q.x - b.x, q.y - b.y) - 200), SIGHT.shore, N.shore); if (p && this.rnd!() < p) return 'shore'; } return null;
   }
   private nearest(sim: Sim, far: number): Vessel | null { const b = sim.boat; let best: Vessel | null = null; for (const u of this.units) { const d = Math.hypot(u.x - b.x, u.y - b.y); if (d < far) { far = d; best = u; } } return best; }

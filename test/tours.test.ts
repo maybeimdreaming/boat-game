@@ -15,7 +15,7 @@ const TOURS = [
   { stops: ['South Beach Harbor', 'Brickyard Cove', 'Kirby Cove', 'Fort Baker', 'Pier 39'], seed: 7, tide: 0.25, wind: 9 },
   { stops: ['Tiburon', 'Berkeley Marina', 'Paradise Cove', 'South Beach Harbor', 'Alcatraz Landing'], seed: 8, tide: 0.5, wind: 6 },
 ];
-// Weather that changes on the way: what is met is settled by the seed.
+// Weather that changes on the way, with swimmers, crab pots, tows and the rest about: what is met is settled by the seed.
 const WILD = [
   { stops: ['Berkeley Marina', 'Sausalito', 'Aquatic Park', 'Ayala Cove'], seed: 104, tide: 0.92, wind: 5, sky: 'changing', profile: 'Hurry' },
   { stops: ['South Beach Harbor', 'China Basin', 'Fort Baker', 'Pier 39'], seed: 105, tide: 0.15, wind: 5, sky: 'squalls', profile: 'Standard' },

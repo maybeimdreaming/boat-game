@@ -40,6 +40,7 @@ Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&
   - `planner.ts`: long-range route (A*), run in a web worker in the browser
   - `autopilot.ts`: local planning around traffic, path following, docking, anchoring, emergency braking
   - `cameras.ts`: the seven cameras the self-driving sees with. Other vessels reach the autopilot only through them
+  - `bridges.ts`: drawbridges, which open to a horn or a timetable; `weather.ts`: changing wind, sea, rain, fog and drifting squalls; `hazards.ts`: swimmers, crab pots, races, tows and the rest
   - `berths.ts`: finds places to dock or anchor from the charted piers and depths
 - `src/render/simple.ts` is the plain view. `src/render/real/` is the reality view:
   - `atmosphere.ts`: sky, clouds, sun, stars, haze and the Golden Gate fog bank, shared by every material
@@ -73,6 +74,14 @@ There is something hidden aboard. The Artifact page keeps the notes you find, an
 The limit is set by how close the shore is. By hand you can go as fast as you like, and each self-driving profile has its own idea of it ([paceLimit](src/sim/autopilot.ts)): Sloth and Chill keep to it, Standard goes a touch over, and Hurry goes as fast as still lets her stop before whatever is nearest.
 
 Six patrol boats go about their rounds ([src/sim/police.ts](src/sim/police.ts)). Nothing happens unless somebody notices: a patrol, another boat, or people near a harbour, each only so far off, less in the dark, and not through a hill. A little over the limit is mostly let go, a lot over is not, and near misses and knocks are what people report. Someone who is not a patrol calls it in, and the nearest patrol heads for where you were, which may be too late. You pay the ticket whoever was driving.
+
+## Bridges, weather and things to steer round
+
+Any place can have all three. Its map file may list `drawbridges`, a `climate`, and under `wild` how many swimmers, crab pots, races, jet skis, tows, dredgers and containers there are, or exactly where. The types are in [src/sim/world.ts](src/sim/world.ts), [src/sim/weather.ts](src/sim/weather.ts) and [src/sim/hazards.ts](src/sim/hazards.ts), and everything has a sensible default.
+
+A drawbridge that is down is as solid as a pier. Sound the horn (H) within about 650 m and it opens, unless it keeps a timetable. It never comes down on anyone. The self-driving calls ahead, waits short of it and goes through, and its route goes round if that is not much further.
+
+Weather changes as you go, or stays as you set it under Display. Wind pushes the hull, the sea builds and settles over a minute or two, and rain, fog and darkness cut what people, patrols and the cameras can see. The self-driving slows down when it cannot see far or the sea is rough. A crab pot fouls the propeller for 25 seconds. Hitting a swimmer or a jet skier ends the trip.
 
 ## Damage, and how a trip can end
 

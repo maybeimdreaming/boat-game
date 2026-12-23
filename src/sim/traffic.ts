@@ -2,7 +2,11 @@
 import { World, clamp, wrap } from './world.ts';
 import type { TrafficRoute } from './world.ts';
 
-export type Kind = 'ferry' | 'ship' | 'sailboat' | 'powerboat' | 'kayak' | 'whale' | 'log' | 'moored' | 'patrol';
+export type Kind = 'ferry' | 'ship' | 'sailboat' | 'powerboat' | 'kayak' | 'whale' | 'log' | 'moored' | 'patrol' | 'swimmer' | 'pot' | 'container' | 'dredger' | 'tug' | 'barge' | 'towline' | 'jetski' | 'mark';
+/** Lies there or trails along with nobody aboard, so it sees nothing and minds nothing. */
+export const isThing = (k: Kind) => k === 'log' || k === 'pot' || k === 'mark' || k === 'container' || k === 'towline';
+/** The ones a boat could simply edge past. */
+export const isSmall = (k: Kind) => isThing(k) && k !== 'towline';
 export interface Vessel {
   id: number; kind: Kind; x: number; y: number; h: number; spd: number; vx: number; vy: number; len: number; beam: number; name: string;
   route?: number[]; seg: number; dir: 1 | -1; wait: number; goal?: [number, number]; cruise: number; off: number; seen: boolean;
@@ -12,13 +16,16 @@ export interface Vessel {
   px?: number; py?: number; halt?: number;
   /** The shut bridge she is lying off, if any. bridges.ts sets it. */
   held?: unknown;
+  /** Moved by hazards.ts and not here. */
+  own?: boolean;
 }
 export const rng = (a: number) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
 const DIM: Record<Kind, [number, number, number]> = { // length, beam, cruise m/s
   ferry: [40, 11, 14], ship: [290, 40, 5.5], sailboat: [11, 3.4, 2.8], powerboat: [9, 3, 8], kayak: [4.5, 0.8, 1.2], whale: [13, 3.5, 1.1], log: [5, 0.8, 0], moored: [10, 3.2, 0], patrol: [10, 3.3, 18],
+  swimmer: [1.8, 0.9, 0.8], pot: [0.6, 0.6, 0], container: [12.2, 2.4, 0], dredger: [58, 17, 0], tug: [26, 9, 2.7], barge: [68, 18, 2.7], towline: [105, 0.6, 2.7], jetski: [3.2, 1.2, 11], mark: [1.6, 1.6, 0],
 };
-const LABEL: Record<Kind, string> = { ferry: 'ferry', ship: 'ship', sailboat: 'sailboat', powerboat: 'powerboat', kayak: 'kayak', whale: 'whale', log: 'floating debris', moored: 'anchored boat', patrol: 'harbor patrol boat' };
+const LABEL: Record<Kind, string> = { ferry: 'ferry', ship: 'ship', sailboat: 'sailboat', powerboat: 'powerboat', kayak: 'kayak', whale: 'whale', log: 'floating debris', moored: 'anchored boat', patrol: 'harbor patrol boat', swimmer: 'swimmer', pot: 'crab pot', container: 'floating container', dredger: 'dredger', tug: 'tug', barge: 'barge', towline: 'tow line', jetski: 'jet ski', mark: 'marker buoy' };
 export const label = (v: { kind: Kind }) => LABEL[v.kind];
 
 /** Where a vessel will be in `t` seconds: she carries on round the turn she is in, which gradually straightens out. Writes x, y and her heading's sine and cosine. */
@@ -65,7 +72,7 @@ export class Traffic {
 
   step(dt: number, own: { x: number; y: number; vx: number; vy: number }) {
     for (const v of this.list) {
-      if (v.kind === 'patrol') continue; // see police.ts
+      if (v.kind === 'patrol' || v.own) continue; // see police.ts and hazards.ts
       if (v.kind === 'log' || v.kind === 'moored') { if (v.px || v.py) this.move(v, v.h, dt); if (v.kind === 'moored') v.h = wrap(4.5 + Math.sin(v.id * 7.3) * 0.25); continue; }
       let want = v.cruise, tx: number, ty: number;
       if (v.route) {

@@ -1,6 +1,7 @@
 // The static world: terrain/depth grid, structures, navaids, tidal current. No DOM, no rendering.
 // Coordinates: metres, x east, y north, origin at the region centre. Headings are compass radians.
 
+import type { Wild } from './hazards.ts';
 import type { Climate } from './weather.ts';
 export interface Structure { k: 'pier' | 'wall' | 'ruin' | 'pylon' | 'lowbridge'; r: number; h: number; c: 0 | 1; p: number[] }
 export interface Navaid { k: 'red' | 'green' | 'yellow' | 'white' | 'mixed'; b: 0 | 1; x: number; y: number; n: string }
@@ -21,7 +22,7 @@ export interface Meta {
   name: string; lon0: number; lat0: number; w: number; h: number; dx: number; dy: number; curW: number; curH: number;
   structures: Structure[]; navaids: Navaid[]; hazards: Hazard[]; bridges: Bridge[]; places: Place[]; labels: Label[];
   anchorages: { n: string; p: number[] }[]; routes: TrafficRoute[]; attribution: string;
-  drawbridges?: Drawbridge[]; /** What the weather is usually like; weather.ts has the defaults. */ climate?: Partial<Climate>;
+  drawbridges?: Drawbridge[]; /** What the weather is usually like; weather.ts has the defaults. */ climate?: Partial<Climate>; /** How much there is to steer round besides boats, or where; hazards.ts has the usual amounts. */ wild?: Wild;
 }
 export interface Seg { ax: number; ay: number; bx: number; by: number; r: number; s: Structure }
 /** The opening span of a drawbridge as something solid, for as long as `shut` is true. bridges.ts works it. */

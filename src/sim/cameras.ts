@@ -17,7 +17,7 @@ export const CAMERAS: readonly Camera[] = [
 /** Metres across the middle of the frame, a metre away, for one pixel. */
 const focal = CAMERAS.map((c) => PIXELS / 2 / Math.tan(c.fov / 2));
 /** How high each stands out of the water, and whether she carries lights after dark. */
-const TALL: Record<Kind, number> = { ferry: 12, ship: 38, sailboat: 13, powerboat: 3, kayak: 1.3, whale: 1.1, log: 0.4, moored: 9, patrol: 3.6 }, DARK: Partial<Record<Kind, true>> = { kayak: true, whale: true, log: true };
+const TALL: Record<Kind, number> = { ferry: 12, ship: 38, sailboat: 13, powerboat: 3, kayak: 1.3, whale: 1.1, log: 0.4, moored: 9, patrol: 3.6, swimmer: 0.45, pot: 0.6, container: 0.5, dredger: 16, tug: 11, barge: 3.5, towline: 0.3, jetski: 1.5, mark: 1.8 }, DARK: Partial<Record<Kind, true>> = { kayak: true, whale: true, log: true, swimmer: true, pot: true, container: true, mark: true };
 /** How long something is remembered once it is out of sight: a while if it was lying still, not long if it was under way. */
 const KEEP = (v: Vessel) => (v.spd < 0.3 ? 90 : 12);
 
