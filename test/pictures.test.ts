@@ -33,3 +33,7 @@ test('she drives a crossing by the pictures alone', async () => {
   const sim = makeSim(world, { seed: 6, tide: 0.25, wind: 6 }), p = world.meta.places.find((q) => q.n === 'Fort Baker')!; sim.eyes.pictures = true; sim.setDestination(sim.resolve(p.x, p.y, p.n, p.mode)); assert.ok(sim.engage()); for (let i = 0; i < 30 * 1200; i++) { sim.step(); if (i % 60 === 0) await null; if (!sim.ap.engaged) break; }
   assert.ok(sim.moored, sim.ap.status); assert.equal(sim.stats.collisions + sim.stats.groundings, 0);
 });
+test('anyone may look at the pictures without her steering by them, even while time stands still', () => {
+  const e = new Eyes(), v = put('powerboat', 120, 0.1); for (let i = 0; i < 60; i++) e.step(world, O, [v], 1 / 30); assert.equal(e.pics.length, 0, 'she steers by what she could see'); const at = { ...O }, all = e.look(world, at, [v], 1000); assert.equal(all.length, CAMERAS.length); assert.ok(all.every((q) => q.n === 1 && q.px.some((c) => c > 0)), 'all of them at once the first time');
+  for (let t = 1000; t < 2000; t += 16) e.look(world, at, [v], t); assert.ok(all.every((q) => q.n >= 3 && q.n <= 5), all.map((q) => q.n).join()); const k = [...e.tracks.values()][0], [x0, y0, x1, y1] = e.frame(k, O)!, found = read(all[k.cam], k.cam, O).sort((a, b) => b.box[2] - b.box[0] - a.box[2] + a.box[0])[0].box; assert.ok(Math.abs(x0 - found[0]) < 8 && Math.abs(x1 - found[2]) < 8 && Math.abs(y0 - found[1]) < 6 && Math.abs(y1 - found[3]) < 6, `${[x0, y0, x1, y1].map(Math.round)} against ${found.map(Math.round)}`);
+});

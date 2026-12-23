@@ -1,7 +1,7 @@
 // The cameras the self-driving sees with. Each is fixed to the boat and looks one way, and the driver knows about another vessel
 // only while one of them can make it out: in the frame, big enough to recognise at that distance, lit well enough, and not behind land or a ship.
 // The chart tells her about shore, piers and depth, as a map does in a car. Everything that moves has to be seen.
-import { Painter } from './picture.ts';
+import { Painter, UP, WIDE } from './picture.ts';
 import type { Picture } from './picture.ts';
 import { Follower, read } from './reader.ts';
 import type { Kind, Vessel } from './traffic.ts';
@@ -32,6 +32,17 @@ export class Eyes {
   pictures = false; private painter: Painter | null = null; private follower: Follower | null = null; private turn = 0; private was = false;
   /** The latest picture from each camera, while pictures are on. */
   get pics(): readonly Picture[] { return this.was && this.painter ? this.painter.pics : []; }
+
+  private show: Painter | null = null; private next = 0; private shown = -1e9;
+  /** The seven pictures for somebody to look at, whether or not she steers by them, and also while time is stopped. Call it every frame with the clock in milliseconds: it takes one or two at a time, and gets round them all a few times a second. */
+  look(w: World, o: { x: number; y: number; h: number }, others: readonly Vessel[], now: number): readonly Picture[] {
+    const P = (this.show ??= new Painter(CAMERAS)), air = { light: this.light, clear: Math.min(9000, this.sight / 2.2) }; if (now - this.shown > 1500) for (let i = 0; i < CAMERAS.length; i++) P.take(i, w, o, others, air); else if (now - this.shown < 34) return P.pics; else for (let n = Math.min(2, Math.floor((now - this.shown) / 34)); n > 0; n--) P.take(this.next++ % CAMERAS.length, w, o, others, air); this.shown = now; return P.pics;
+  }
+  /** Where something is in the picture of the camera that has it: left, top, right and bottom, or nothing when it is out of the frame. */
+  frame(k: Track, o: { x: number; y: number; h: number }): [number, number, number, number] | null {
+    if (k.box) return k.box; const c = CAMERAS[k.cam], v = k.as, f = WIDE / 2 / Math.tan(c.fov / 2), sh = Math.sin(o.h), ch = Math.cos(o.h), a = o.h + c.a, dx = v.x - o.x - c.x * ch - c.y * sh, dy = v.y - o.y + c.x * sh - c.y * ch, z = dx * Math.sin(a) + dy * Math.cos(a), x = dx * Math.cos(a) - dy * Math.sin(a); if (z < 2) return null;
+    const m = WIDE / 2 + (x * f) / z, half = ((v.len * Math.abs(Math.sin(v.h - a)) + v.beam * Math.abs(Math.cos(v.h - a))) / 2 / z) * f, foot = UP + (c.z * f) / z; return m + half < 0 || m - half > WIDE ? null : [Math.max(0, m - half), Math.max(0, foot - (TALL[v.kind] * f) / z), Math.min(WIDE, m + half), foot];
+  }
 
   sees(id: number) { const k = this.tracks.get(id); return !!k && k.looks > 1 && k.gone === 0; }
   /** What the driver has for a given vessel, if anything. For drawing only: with pictures on it has no idea which of the game's boats it is looking at, so this goes by where they are. */
