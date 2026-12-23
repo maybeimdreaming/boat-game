@@ -56,7 +56,7 @@ Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&
 
 ## Ride-Share and the subscription
 
-Turn on Ride-Share on the Boat page and people waiting at the docks ask for a lift ([src/sim/rides.ts](src/sim/rides.ts)). Most trips are shared: up to four people or groups, six seats in all, each dropped at a dock of their own and paying on the way off. Fares go by distance, party size, how far off they are and how busy it is, with a little off for sharing. The first three trips are short hops, and longer ones follow. Bumps, tickets, rolling and lateness cost stars, and stars decide the tip. It works with self-driving or by hand.
+People waiting at the docks ask for a lift ([src/sim/rides.ts](src/sim/rides.ts)). Most trips are shared: up to four people or groups, six seats in all, each dropped at a dock of their own and paying on the way off. Fares go by distance, party size, how far off they are and how busy it is, with a little off for sharing. The first three trips are short hops, and longer ones follow. Turn requests down, or let them lapse, and they come less often until you take one. Bumps, tickets, rolling and lateness cost stars, and stars decide the tip. It works with self-driving or by hand.
 
 Self-driving costs $35 of game money for each game day, about what one passenger or small group pays, after three free ones ([src/sim/subscription.ts](src/sim/subscription.ts)). It never borrows. If it can't be paid, she finishes the trip or ride she is on and then it switches off until there is money again.
 

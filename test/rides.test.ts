@@ -49,3 +49,6 @@ test('a ride is written down and picked up again after a reload', () => {
 test('one bad ride does not ruin a good name, and losing the boat costs the fare', () => {
   const x = set(4); x.rides.count = 0; until(x, 'offer', 60); x.rides.accept(x.sim); until(x, 'aboard', 40); x.sim.over = { kind: 'sunk', title: '', detail: '', t: x.sim.t }; x.rides.step(x.sim, DT); assert.equal(x.rides.ride, null); assert.equal(x.rides.total, 0); assert.ok(x.rides.rating < 4.5 && x.rides.rating > 3.5, `${x.rides.rating}`);
 });
+test('requests thin out while they are turned down, and pick up again once one is taken', () => {
+  const x = set(2), wait = () => { let s = 0; while (!x.rides.ride) { x.rides.step(x.sim, 1); s++; } return s; }; wait(); x.rides.decline(); const a = wait(); x.rides.decline(); wait(); x.rides.decline(); const c = wait(); assert.ok(a >= 20, `${a}`); assert.ok(c > a * 1.8, `${a} ${c}`); x.rides.accept(x.sim); x.rides.cancel(x.sim); wait(); x.rides.decline(); assert.ok(wait() < 40);
+});

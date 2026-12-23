@@ -34,7 +34,7 @@ export class Rides {
   on = false; ride: Ride | null = null; last: Receipt | null = null;
   /** Whether the skipper is a sock, for those who remark on it. */ sock = true;
   /** Trips finished, dollars earned, and the average of the stars. */
-  count = 0; total = 0; rating = 5; private rest = 5; private R: () => number; private hurt = 0; private hits = 0; private tickets = 0; private chats = 0; private near: string | null = null; private off = 0; /** Who is speaking. */ who = '';
+  count = 0; total = 0; rating = 5; private rest = 5; private R: () => number; private hurt = 0; private hits = 0; private tickets = 0; private chats = 0; private near: string | null = null; private off = 0; /** Requests turned down or left to lapse in a row. */ private snubs = 0; /** Who is speaking. */ who = '';
   constructor(R: () => number = Math.random) { this.R = R; }
   private pick<T>(a: readonly T[]) { return a[Math.min(a.length - 1, Math.floor(this.R() * a.length))]; }
   /** Something somebody might say here and now: not about a sock who isn't one, or a boat that drives itself when it didn't. */
@@ -47,7 +47,7 @@ export class Rides {
   step(sim: Sim, dt: number, wall = dt): 'offer' | 'gone' | 'boarding' | 'aboard' | 'paid' | 'next' | 'left' | 'chat' | null {
     const r = this.ride; if (sim.over) { if (this.aboard && !r!.void && r!.leg === 'ride') this.score(1); this.clear(); return null; }
     if (!r) { if (!this.on) return null; this.rest -= wall; if (this.rest > 0 || (sim.ap.goal && !sim.moored) || sim.pulledOver || sim.tying || crippled(sim.body)) return null; this.ride = this.find(sim); this.rest = this.ride ? (12 + this.R() * 14) * (1 + (5 - this.rating) * 0.3) : 6; return this.ride ? 'offer' : null; }
-    if (r.leg === 'offer') { r.t += wall; if (r.t > OFFER || !this.on) { this.ride = null; return 'gone'; } return null; }
+    if (r.leg === 'offer') { r.t += wall; if (r.t > OFFER || !this.on) { this.snub(); return 'gone'; } return null; }
     r.t += dt; const m = sim.moored; if (!m) r.drive = sim.ap.engaged; // whoever brings her in decides who takes her out again
     const at = (p: Place) => !!m && Math.hypot(m.x - p.x, m.y - p.y) < 560;
     if (r.leg === 'pickup') { if (at(r.from)) { this.to(r, 'board'); return 'boarding'; } this.carryOn(sim, r, r.from); return null; }
@@ -66,7 +66,7 @@ export class Rides {
   get line() { return this.near ?? ''; }
 
   /** Takes the job. Unless the player is steering, the boat sets off for them by itself. */
-  accept(sim: Sim) { const r = this.ride; if (!r || r.leg !== 'offer') return; r.drive = sim.selfDriving && (sim.ap.engaged || !!sim.moored || !!sim.anchor); this.to(r, 'pickup'); if (!(sim.moored && Math.hypot(sim.moored.x - r.from.x, sim.moored.y - r.from.y) < 560)) this.sail(sim, r.from); }
+  accept(sim: Sim) { const r = this.ride; if (!r || r.leg !== 'offer') return; this.snubs = 0; r.drive = sim.selfDriving && (sim.ap.engaged || !!sim.moored || !!sim.anchor); this.to(r, 'pickup'); if (!(sim.moored && Math.hypot(sim.moored.x - r.from.x, sim.moored.y - r.from.y) < 560)) this.sail(sim, r.from); }
   /** Where the boat is wanted next, if she isn't heading there already. */
   astray(sim: Sim): Place | null {
     const r = this.ride, want = !r || r.void ? [] : r.leg === 'pickup' ? [r.from] : r.leg === 'ride' ? stops(r) : [], g = sim.ap.goal, near = (q: { x: number; y: number } | null) => !!q && want.some((p) => Math.hypot(q.x - p.x, q.y - p.y) < 600);
@@ -74,12 +74,14 @@ export class Rides {
   }
   /** Sets course for them again after going somewhere else, and lets the boat drive if it may. */
   back(sim: Sim) { const p = this.astray(sim), r = this.ride; if (!p || !r) return; r.drive = sim.selfDriving; this.sail(sim, p); }
-  decline() { if (this.ride?.leg === 'offer') { this.ride = null; this.rest = 10 + this.R() * 14; } }
+  decline() { if (this.ride?.leg === 'offer') this.snub(); }
+  /** Asks less and less often while nobody is interested. */
+  private snub() { this.ride = null; this.snubs = Math.min(6, this.snubs + 1); this.rest = (22 + this.R() * 14) * this.snubs; }
   /** Calls it off. Anyone aboard gets off at the next dock without paying. */
   cancel(sim: Sim) { const r = this.ride; if (!r) return; if (r.leg !== 'ride') { if (r.leg !== 'leave') this.ride = null; this.rest = 15; return; } r.void = true; this.score(1); if (sim.ap.goal && stops(r).some((p) => p.n === sim.ap.goal!.name)) { const g = sim.nearestDock(); if (g) sim.setDestination(g); } }
   clear() { this.ride = null; this.rest = 10; }
   /** A new game: nobody has heard of you. */
-  reset() { this.clear(); this.last = null; this.count = this.total = 0; this.rating = 5; }
+  reset() { this.clear(); this.snubs = 0; this.last = null; this.count = this.total = 0; this.rating = 5; }
 
   /** The ride under way, written down so a reload does not leave anybody standing on a dock. */
   save(): string { const r = this.ride; return r && r.leg !== 'offer' ? JSON.stringify({ ...r, from: r.from.n, to: r.to.n, parties: r.parties.map((p) => ({ ...p, to: p.to.n })) }) : ''; }
