@@ -43,6 +43,8 @@ export class Sim implements Host {
   shore = { charge: 1, fast: true, mend: 1, quick: true };
   /** Multiplies what a knock does to her. */
   tough = 1;
+  /** What share of the usual power she uses. */
+  drain = 1;
   /** Off while the self-driving is not paid for. */
   selfDriving = true;
   /** The harbor patrol, when there is one. */
@@ -145,14 +147,14 @@ export class Sim implements Host {
     if (this.fouled > 0 && (this.fouled -= dt) <= 0) this.emit('info', 'Propeller clear');
     const x0 = b.x, y0 = b.y, whole = push === 1 && turn === 1; stepBoat(b, whole ? c : { throttle: clamp(c.throttle, -0.6, 1) * push, rudder: clamp(c.rudder, -1, 1) * turn, sway: c.sway * power, yaw: c.yaw * power }, this._env, dt, extra); this.contacts(dt);
     if (this.aground > 1.5 && this.world.depth(b.x, b.y) < this.world.depth(x0, y0)) { b.x = x0; b.y = y0; } // that far up is dry land: she can slide off it, never climb it
-    this.charge = Math.max(this.harm ? 0 : 0.01, this.charge - (Math.abs(b.throttle) + 0.02) * dt * USE); // about 29 nmi of range at Standard speed
+    this.charge = Math.max(this.harm ? 0 : 0.01, this.charge - (Math.abs(b.throttle) + 0.02) * dt * USE * this.drain); // about 29 nmi of range at Standard speed
     const v = Math.hypot(b.vx, b.vy) * dt; this.stats.distance += v; if (this.ap.engaged) { this.stats.selfDriven += v; this.streak += v; }
     this.watch(dt);
   }
 
   // ---- what can end a trip ----
   /** Share of the battery it takes to cover `metres` at `kn`, with something in hand for wind, current and slowing down. */
-  chargeFor(metres: number, kn: number): number { const u = Math.max(1, kn * KN); return (metres * (surgeDrag(u) / F_MAX + 0.02) * USE * 1.15) / u; }
+  chargeFor(metres: number, kn: number): number { const u = Math.max(1, kn * KN); return (metres * (surgeDrag(u) / F_MAX + 0.02) * USE * 1.15 * this.drain) / u; }
   /** True while the self-driving holds still for the patrol. */
   get pulledOver() { const p = this.police; return !!p && this.ap.engaged && !this.moored && (p.state === 'chase' || p.state === 'ticket'); }
   /** Out of money, and no more to be had. This one counts even with damage turned off. */

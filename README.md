@@ -28,7 +28,7 @@ Drag the view to look around; scroll or pinch to zoom. On a phone, a stick and t
 
 Tap the water, in the view or on the map, to send the boat there. Near a harbour, white arrows mark open berths: tap one to dock there instead.
 
-The boat button on the bottom bar opens Controls: speed profile, top speed, learning, view, camera, time of day, sound, trips and shortcuts. The clock runs with the game, so the light changes as you travel. Tap the dots on the left-hand card for trip and energy figures.
+The boat button on the bottom bar opens Controls: speed profile, top speed, learning, view, camera, length of the day, sound, trips and shortcuts. The clock runs with the game, so the light changes as you travel. Tap the dots on the left-hand card for trip and energy figures.
 
 Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&cam=chase`
 
@@ -89,7 +89,7 @@ Contact uses the real outline of each hull ([src/sim/contact.ts](src/sim/contact
 
 Harder hits cost hull, motors and steering on the side they land ([src/sim/damage.ts](src/sim/damage.ts)). A side that is stove in lets water aboard, and the pumps only keep up with a small hole. A trip ends when she sinks, runs out of charge, sticks hard aground, loses her motors, or hits a person or a whale. Then you can be towed to the nearest harbour or start again from the last dock. Being tied up charges the battery and mends the damage. If she is stuck but the trip is not over, the Boat page can call a tow.
 
-Self-driving will not leave without enough charge. Under way it slows down to save charge or to spare a damaged boat, and turns for the nearest dock if neither will do. The Boat page in Controls shows her condition and sets damage to Realistic, Forgiving or Off.
+Self-driving will not leave without enough charge. Under way it slows down to save charge or to spare a damaged boat, and turns for the nearest dock if neither will do. The Boat page in Controls shows her condition.
 
 Ideas for what comes next are in [ROADMAP.md](ROADMAP.md).
 
