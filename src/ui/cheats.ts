@@ -22,7 +22,7 @@ export function drawCheats(p: Panel, { cheats, use, clock, cash, sky }: CheatHos
     p.button(`Add $${GIFT}`, () => cash(GIFT));
   }
   p.head('Harbor patrol'); flip('noPatrol', 'No patrol', 'Nobody stops you, however fast you go');
-  p.head('Ride-Share'); flip('noRides', 'No Ride-Share', 'Nobody at the docks asks for a lift');
+  p.head('Schlooper'); flip('noRides', 'No Schlooper', 'Nobody at the docks asks for a lift');
   const now = p.head('Weather', sky()); p.seg(SKIES, () => cheats.now.weather, (v) => { set('weather', v); now(sky()); }); p.note('A change takes a minute or two to come on.');
   clock(p);
 }

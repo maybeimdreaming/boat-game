@@ -10,6 +10,8 @@ const PAL = {
 
 export class ChartMap {
   onPick: (x: number, y: number) => void = () => {};
+  /** Schlooper's little boat with its sock for a flag, about 18 units across. */
+  private sloop(g: CanvasRenderingContext2D) { g.fillStyle = g.strokeStyle = '#23262d'; g.beginPath(); g.moveTo(-8.4, 0.5); g.lineTo(8.4, 0.5); g.quadraticCurveTo(7, 7, 2.6, 7); g.lineTo(-3.2, 7); g.quadraticCurveTo(-7.4, 7, -8.4, 0.5); g.fill(); g.lineWidth = 1.7; g.beginPath(); g.moveTo(-4.6, 0.5); g.lineTo(-4.6, -7.4); g.lineTo(1.6, -7.4); g.quadraticCurveTo(3.2, -7.2, 3, -4.4); g.moveTo(1.4, -5.2); g.lineTo(-4.6, -5.2); g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(1, 1.8, 1.9, 0, 7); g.arc(5.2, 1.6, 1.5, 0, 7); g.fill(); }
   /** People waiting to be picked up. `ask` marks a request without an answer yet, which pulses. */
   waiting: () => readonly { at: { x: number; y: number }; ask: boolean }[] = () => [];
   /** Pixels at the bottom covered by cards; the map centres itself in what is left. */
@@ -76,8 +78,8 @@ export class ChartMap {
     }
     // Off the edge, the marker stays on the rim to show which way they are.
     for (const { at, ask } of this.waiting()) {
-      const R = this.mini ? 8 : 13, m = R + 4, low = this.h - this.pad, x0 = X(at.x), y0 = Y(at.y) - (this.mini ? 0 : 30), a = clamp(x0, m, this.w - m), b = clamp(y0, m, Math.max(m, low - m)), k = R / 13; g.save(); g.translate(a, b); if (ask) { const t = (now / 1400) % 1; g.globalAlpha = 0.5 * (1 - t); g.fillStyle = '#ff9f2e'; g.beginPath(); g.arc(0, 0, R * (1 + t * 0.9), 0, 7); g.fill(); g.globalAlpha = 1; }
-      g.scale(k, k); g.fillStyle = '#ff9f2e'; g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.beginPath(); g.arc(0, 0, 13, 0, 7); g.fill(); g.stroke(); if (!this.mini && a === x0 && b === y0) { g.beginPath(); g.moveTo(-5, 12.5); g.lineTo(0, 21); g.lineTo(5, 12.5); g.fill(); } g.fillStyle = '#1a1206'; g.beginPath(); g.arc(0, -4, 3.6, 0, 7); g.fill(); g.beginPath(); g.arc(0, 7, 6.6, Math.PI, 0); g.fill(); g.restore();
+      const R = this.mini ? 8 : 13, m = R + 4, low = this.h - this.pad, x0 = X(at.x), y0 = Y(at.y) - (this.mini ? 0 : 30), a = clamp(x0, m, this.w - m), b = clamp(y0, m, Math.max(m, low - m)), k = R / 13; g.save(); g.translate(a, b); if (ask) { const t = (now / 1400) % 1; g.globalAlpha = 0.5 * (1 - t); g.fillStyle = '#ffc93c'; g.beginPath(); g.arc(0, 0, R * (1 + t * 0.9), 0, 7); g.fill(); g.globalAlpha = 1; }
+      g.scale(k, k); g.fillStyle = '#ffc93c'; g.strokeStyle = '#23262d'; g.lineWidth = 2.5; g.beginPath(); g.arc(0, 0, 13, 0, 7); g.fill(); g.stroke(); if (!this.mini && a === x0 && b === y0) { g.beginPath(); g.moveTo(-5, 12.5); g.lineTo(0, 21); g.lineTo(5, 12.5); g.fill(); } this.sloop(g); g.restore();
     }
     g.save(); g.translate(X(pose.x), Y(pose.y)); g.rotate(pose.h); g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 6; g.fillStyle = '#fff'; g.beginPath(); g.arc(0, 0, 12, 0, 7); g.fill(); g.shadowBlur = 0; g.fillStyle = pal.own; g.beginPath(); g.moveTo(0, -8); g.lineTo(5.6, 6.4); g.lineTo(0, 3.4); g.lineTo(-5.6, 6.4); g.fill(); g.restore();
   }
