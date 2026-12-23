@@ -10,7 +10,7 @@ export interface Station { name: string; x: number; y: number; /** Dollars per k
 const books = new WeakMap<World, Station[]>();
 /** One station per harbour, with a post at each of its best berths. City docks charge more than quiet ones. */
 export function stations(w: World): Station[] {
-  let s = books.get(w); if (!s) books.set(w, (s = w.meta.places.filter((p) => p.mode === 'dock').map((p, i) => ({ name: p.n, x: p.x, y: p.y, price: Math.round((0.38 + (p.sub === 'San Francisco' ? 0.17 : 0) + ((i * 37) % 11) * 0.012) * 100) / 100, berths: findBerths(w, p.x, p.y, 450, 5) })))); return s;
+  let s = books.get(w); if (!s) books.set(w, (s = w.meta.places.filter((p) => p.mode === 'dock').map((p, i) => ({ name: p.n, x: p.x, y: p.y, price: Math.round((0.38 + (p.dear || p.sub === 'San Francisco' ? 0.17 : 0) + ((i * 37) % 11) * 0.012) * 100) / 100, berths: findBerths(w, p.x, p.y, 450, 5) })))); return s;
 }
 /** The station whose power reaches a boat tied up here. */
 export const stationAt = (w: World, x: number, y: number): Station | null => stations(w).find((s) => Math.hypot(s.x - x, s.y - y) < 520) ?? null;

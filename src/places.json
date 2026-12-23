@@ -1,0 +1,4 @@
+[
+  {"id":"sfbay","name":"San Francisco Bay","about":"The real bay, from the charts","start":"Sausalito","favourites":["Pier 39","Sausalito","Ferry Building"],"ready":true,"credit":"Depth, shoreline, piers and buoys: NOAA. Aerial photos: USGS NAIP. Land cover: MRLC NLCD. Buildings: © OpenStreetMap contributors, Open Database License.","map":"sfbay.json","bin":"sfbay.bin","city":"city.bin","land":"land.jpg","landSmall":"land-small.jpg"},
+  {"id":"test-cove","name":"Test Cove","about":"A small map for trying things out","start":"West Dock","favourites":["East Dock","Cove Anchorage"],"ready":false,"credit":"Drawn for the game. Not a real place.","map":"test-cove.json","bin":"test-cove.bin","city":"test-cove-city.bin","land":"test-cove-land.jpg","landSmall":"test-cove-land-small.jpg"}
+]

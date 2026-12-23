@@ -56,7 +56,7 @@ export class Sim implements Host {
 
   constructor(world: World, o: SimOpts) {
     this.world = world; this.weather = o.weather ? new Weather(world, o.seed ?? 1) : null; this.bridges = new Bridges(world); this.plan = o.plan; const seed = o.seed ?? 1, R = rng(seed * 77 + 5);
-    this.traffic = new Traffic(world, seed, o.density ?? 1); this.hazards = o.hazards ? new Hazards(world, this.traffic, seed, o.hazards) : null; this.tide = o.tide ?? R(); this.wind = o.wind ?? 4 + R() * 5; this.windDir = 1.4 + (R() - 0.5) * 0.6; // blowing toward the east, as it mostly does
+    this.traffic = new Traffic(world, seed, o.density ?? 1); this.hazards = o.hazards ? new Hazards(world, this.traffic, seed, o.hazards) : null; this.tide = o.tide ?? R(); this.wind = o.wind ?? 4 + R() * 5; this.windDir = (world.meta.climate?.dir ?? 1.4) + (R() - 0.5) * 0.6; // blowing toward the east, as it mostly does
     this.boat = newBoat(0, 0, 0); this._env.shelter = (x, y) => world.shelter(x, y); this._env.wake = (x, y) => this.wakeAt(x, y); this.ap = new Autopilot(this); this.updateEnv();
   }
 
@@ -111,7 +111,7 @@ export class Sim implements Host {
   }
   private nameNear(x: number, y: number, kind: string): string {
     let best = '', d = kind === 'dock' ? 600 : 900;
-    for (const p of [...this.world.meta.places, ...this.world.meta.labels.filter((l) => l.k === 'water' || kind === 'dock')]) { const q = Math.hypot(p.x - x, p.y - y); if (q < d && p.n !== 'San Francisco Bay') { d = q; best = p.n; } }
+    for (const p of [...this.world.meta.places, ...this.world.meta.labels.filter((l) => l.k === 'water' || kind === 'dock')]) { const q = Math.hypot(p.x - x, p.y - y); if (q < d && p.n !== this.world.meta.name) { d = q; best = p.n; } }
     return best || 'Dropped pin';
   }
   setDestination(g: Goal | null) { this.diverted = false; this.saveKn = 99; this.ap.setGoal(g); }

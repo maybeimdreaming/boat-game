@@ -105,7 +105,23 @@ Some rules are fixed and never learned: slow for the posted limit, stop for anyt
     node tools/train.ts --ship .train/judge.best.json .train/berth.best.json --version 2
     nice node tools/eval.ts --trips 120 --split                             # old against new on runs never used in practice
 
-## Map data
+## Places
+
+The game loads one place at a time. `src/places.json` lists them, and the title screen offers the ones marked ready; `?place=<id>` opens any of them. Each has five files in `public/data/`, fetched only when somebody sails there and kept for later without a connection.
+
+New places are drawn in code, not taken from charts. A drawing in `tools/places/` puts land, canals, channels, bridges, docks and streets on a canvas with the tools in `tools/kit/`, and one command turns it into the files and the list entry, with nothing in the game to change:
+
+    node tools/bake-place.ts test-cove                       # needs ImageMagick for the picture of the ground
+    node tools/bake-place.ts test-cove --check --preview /tmp/cove.png   # only look at it, and check a boat can use it
+
+- `tools/kit/shape.ts`: curves, islands, and the canvas that turns shapes into a height grid
+- `tools/kit/build.ts`: piers, marinas, bridges, streets, buildings, buoys, and the picture seen from above
+- `tools/kit/place.ts`: tide, swell, ferry routes, the checks, and writing the files
+- `tools/places/test-cove.ts` is the smallest example, 2.5 km across with one drawbridge
+
+A place can set its look (`tropic` has pale sand, clear water, palms and pastel buildings) and its usual wind. Every place is on the same 10 m grid and says where it lies in one shared frame (`at`), so places could be joined later.
+
+## Map data of the Bay
 
 Everything is built from public data, and the results are committed in `public/data/`:
 

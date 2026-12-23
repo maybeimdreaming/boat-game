@@ -35,12 +35,16 @@ import { Panel, icon } from './ui/controls.ts';
 import { Mind } from './ui/mind.ts';
 import { Trips } from './ui/trips.ts';
 import { createLearner } from './sim/learner.ts';
+import { keyFor, placeInfo } from './places.ts';
+import { PLACE, choosePlace } from './ui/places.ts';
 import { ambient, chime, hush, setAmbient, setSound, setVolume, wake } from './ui/sound.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const app = $('app'), root = document.documentElement, q = new URLSearchParams(location.search);
-const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
+const PER_PLACE = ['last', 'recent', 'trip', 'owed'], here = placeInfo(PLACE), key = (k: string) => (PER_PLACE.includes(k) ? keyFor(here, k) : k); // the harbours and the trip under way belong to the place; money, looks and settings go everywhere
+const store = { get: (k: string) => { try { return localStorage.getItem(key(k)); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(key(k), v); } catch { /* private mode */ } } };
 
+$('lmsg').textContent = `Loading ${here.name}`; $('lcredit').textContent = `${here.id === 'sfbay' ? 'Map data: NOAA, USGS and \u00a9 OpenStreetMap contributors. ' : here.credit + ' '}Not for navigation.`;
 // The knitted name greets you while the bay loads and stays for the title screen. Links that already say where to go skip it.
 const titled = q.get('title') !== '0' && !q.has('to'), wordmark = () => { const wide = innerWidth > innerHeight; knit($<HTMLCanvasElement>('knit'), wide ? [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT ADVENTURE', rows: 10 }] : [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT', rows: 13 }, { text: 'ADVENTURE', rows: 13 }], Math.min(innerWidth - 32, wide ? Math.min(760, innerHeight * 1.05) : 460)); };
 wordmark(); void document.fonts.load("850 40px 'Inter Variable'").then(wordmark); addEventListener('resize', () => { if (!$('load').classList.contains('done')) wordmark(); });
@@ -52,7 +56,7 @@ interface Scenery { city: CityData; photo: THREE.Texture; make: (sim: Sim) => Pr
 let sceneryP: Promise<Scenery> | null = null, mapP: ReturnType<typeof load> | null = null;
 const scenery = () => (sceneryP ??= (async () => {
   const get = async (f: string) => { const r = await fetch(`./data/${f}`); if (!r.ok) throw new Error(`${f} ${r.status}`); return r; };
-  const code = import('./render/real/real.ts'), prep: Promise<Prep> = code.then((m) => new m.Prep(renderer(), startHour(), phone)); void Promise.all([mapP, prep]).then(([w, p]) => { if (w) p.sea(w.world); }).catch(() => { /* the main load reports it */ }); const [m, p, city, photo] = await Promise.all([code, prep, get('city.bin').then((r) => r.arrayBuffer()).then(gunzip).then(async (b) => (await code).unpackCity(b)), get(phone ? 'land-small.jpg' : 'land.jpg').then((r) => r.blob()).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then(async (i) => { const t = new THREE.Texture(i); (await prep).photo(t, phone); return t; })]);
+  const code = import('./render/real/real.ts'), prep: Promise<Prep> = code.then((m) => new m.Prep(renderer(), startHour(), phone)); void Promise.all([mapP, prep]).then(([w, p]) => { if (w) p.sea(w.world); }).catch(() => { /* the main load reports it */ }); const [m, p, city, photo] = await Promise.all([code, prep, get(here.city).then((r) => r.arrayBuffer()).then(gunzip).then(async (b) => (await code).unpackCity(b)), get(phone ? here.landSmall : here.land).then((r) => r.blob()).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then(async (i) => { const t = new THREE.Texture(i); (await prep).photo(t, phone); return t; })]);
   void p.warm(); return { city, photo, make: async (sim: Sim) => { p.sea(sim.world); await p.warm(); const v = new m.RealView(renderer(), sim, city, photo, phone, p); const box = $('stage').getBoundingClientRect(); await v.ready(box.width, box.height); return v; } };
 })().catch((e) => { sceneryP = null; throw e; }));
 
@@ -61,13 +65,13 @@ const startHour = () => clamp(Number(q.get('hour') ?? store.get('hour') ?? 18.35
 /** Downloads the map and has a worker unpack it; the same worker then plans routes. */
 async function load(): Promise<{ world: World; plan: PlanFn }> {
   const wk = new Worker(new URL('./planner.worker.ts', import.meta.url), { type: 'module' });
-  const bar = $('lbar'), [meta, bin] = await Promise.all([fetch('./data/sfbay.json').then((r) => { if (!r.ok) throw new Error(`map ${r.status}`); return r.json() as Promise<Meta>; }), (async () => {
-    const r = await fetch('./data/sfbay.bin'); if (!r.ok || !r.body) throw new Error(`map ${r.status}`); const total = Number(r.headers.get('content-length')) || 1_700_000, rd = r.body.getReader(), parts: Uint8Array[] = []; let n = 0;
+  const bar = $('lbar'), [meta, bin] = await Promise.all([fetch(`./data/${here.map}`).then((r) => { if (!r.ok) throw new Error(`map ${r.status}`); return r.json() as Promise<Meta>; }), (async () => {
+    const r = await fetch(`./data/${here.bin}`); if (!r.ok || !r.body) throw new Error(`map ${r.status}`); const total = Number(r.headers.get('content-length')) || 1_700_000, rd = r.body.getReader(), parts: Uint8Array[] = []; let n = 0;
     for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; bar.style.width = `${Math.min(92, (n / total) * 92)}%`; }
     return new Blob(parts as BlobPart[]).arrayBuffer();
   })()]);
-  const g = await new Promise<{ z: Int16Array; cur: Int8Array; clear: Uint8Array; reach: Uint8Array }>((ok, no) => { wk.onmessage = (e) => (e.data.error ? no(new Error(e.data.error)) : ok(e.data)); wk.onerror = (e) => no(new Error(e.message || 'worker')); wk.postMessage({ meta, bin }, [bin]); });
-  return { world: new World(meta, g.z, g.cur, g), plan: workerPlanner(wk) };
+  const g = await new Promise<{ z: Int16Array; cur: Int8Array; clear: Uint8Array; reach: Uint8Array; open: Uint8Array }>((ok, no) => { wk.onmessage = (e) => (e.data.error ? no(new Error(e.data.error)) : ok(e.data)); wk.onerror = (e) => no(new Error(e.message || 'worker')); wk.postMessage({ meta, bin }, [bin]); });
+  return { world: new World(meta, g.z, g.cur, g, g.open), plan: workerPlanner(wk) };
 }
 
 function workerPlanner(wk: Worker): PlanFn {
@@ -82,7 +86,7 @@ const install = async () => { await prompt?.prompt(); prompt = null; };
 
 async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scenery | null) {
   const sim = new Sim(world, { seed: Number(q.get('seed')) || (Math.random() * 1e6) | 0, weather: true, hazards: 1, plan }), ap = sim.ap;
-  const home = world.meta.places.find((p) => p.n === (q.get('from') ?? store.get('last') ?? 'Sausalito') && p.mode === 'dock') ?? world.meta.places[0]; sim.startAtBerth(findBerths(world, home.x, home.y, 450, 1)[0]);
+  const home = world.meta.places.find((p) => p.n === (q.get('from') ?? store.get('last') ?? here.start) && p.mode === 'dock') ?? world.meta.places[0]; sim.startAtBerth(findBerths(world, home.x, home.y, 450, 1)[0]);
   // The trip carries on where it was left. A link that sets up a trip of its own neither reads the saved one nor writes over it.
   const law = new Police(), keep = !['from', 'to', 'seed'].some((k) => q.has(k)), saved = keep ? read(store.get('trip'), world) : null; let resume = !!saved && restore(sim, saved, law); let asleep = titled && !!saved && !sim.moored && !sim.over; // out on the water, she waits for the title screen
   const sky = sim.weather!, link = WISHES.find((w) => w === q.get('weather')) ?? 'changing'; let bolts = sky.flashes; if (link !== 'changing') sky.ask(link, sim.boat.x, sim.boat.y, true);
@@ -145,7 +149,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     for (const [p, d] of world.meta.places.map((p) => [p, far(p.x, p.y)] as const).filter(([, d]) => d > 60 || !sim.moored).sort((a, b) => a[1] - b[1])) { const li = document.createElement('li'), b = document.createElement('button'), n = document.createElement('b'), s = document.createElement('span'), e = document.createElement('em'); n.textContent = p.n; { const c = purse.on && p.mode === 'dock' ? stations(world).find((v) => v.name === p.n) : null; s.textContent = c ? `${p.sub}, ${usd(purse.price(c))}/kWh` : p.sub; } e.textContent = near(d); b.append(icon(p.mode), n, e, s); b.onclick = () => go(p.x, p.y, p.n, p.mode); li.append(b); ul.append(li); }
     $('search').hidden = false;
   };
-  const recent = (): string[] => { const l = (store.get('recent') ?? '').split('|').filter((n) => world.meta.places.some((p) => p.n === n)); for (const n of ['Pier 39', 'Sausalito', 'Ferry Building']) if (!l.includes(n)) l.push(n); return l; }, remember = (n: string) => { if (world.meta.places.some((p) => p.n === n)) store.set('recent', [n, ...recent().filter((k) => k !== n)].slice(0, 5).join('|')); };
+  const recent = (): string[] => { const l = (store.get('recent') ?? '').split('|').filter((n) => world.meta.places.some((p) => p.n === n)); for (const n of here.favourites) if (!l.includes(n)) l.push(n); return l; }, remember = (n: string) => { if (world.meta.places.some((p) => p.n === n)) store.set('recent', [n, ...recent().filter((k) => k !== n)].slice(0, 5).join('|')); };
   let favKey = ''; const drawFavs = () => { const l = recent().filter((n) => { const p = world.meta.places.find((v) => v.n === n)!; return !(sim.moored && far(p.x, p.y) < 450); }).slice(0, 2), k = l.join('|'); if (k === favKey) return; favKey = k; $('tfav').replaceChildren(...l.map((n) => { const p = world.meta.places.find((v) => v.n === n)!, b = document.createElement('button'), s = document.createElement('span'); s.textContent = n; b.append(icon(p.mode), s); b.onclick = () => go(p.x, p.y, p.n, p.mode); return b; })); };
   /** By hand: lines ashore if there is a berth beside her, or else the anchor. */
   const tieUp = () => { if (sim.tieSpot()) sim.tieUp(); else sim.anchorHere(); };
@@ -288,11 +292,11 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       p.head('Map'); p.seg([['sat', 'Satellite'], ['chart', 'Chart']] as const, () => (map.sat ? 'sat' : 'chart'), (v) => setSat(v === 'sat'));
     } },
     { icon: 'vol', name: 'Sound', draw: (p) => { const set = p.head('Volume', `${Math.round(volume * 100)}%`); p.slider('Volume', 0, 1, 0.1, volume, (v) => { setVol(v); set(`${Math.round(volume * 100)}%`); }); p.toggle('Sound', '', () => sound, setSnd); p.toggle('Water and electric motor', 'A quiet background that follows your speed', () => flag('ambient'), (v) => { setFlag('ambient', v); setAmbient(v); }); } },
-    { icon: 'trip', name: 'Trips', draw: (p) => { const s = sim.stats, n = (m: number) => `${(m / 1852).toFixed(1)} nmi`; p.head('This session'); p.stats([['Odometer', n(trips.odo)], ['Self-driven', `${s.distance > 1 ? Math.floor((s.selfDriven / s.distance) * 100 + 0.01) : 0}%`], ['Current streak', n(sim.streak)], ['Best streak', n(trips.best)], ['Interventions', String(s.interventions)], ['Contacts', String(s.collisions + s.groundings)], ['Trips cut short', String(s.failures)], ['Closest pass', Number.isFinite(s.minSep) ? `${Math.max(0, Math.round(s.minSep))} m` : 'None yet']]); } },
+    { icon: 'trip', name: 'Trips', draw: (p) => { const s = sim.stats, n = (m: number) => `${(m / 1852).toFixed(1)} nmi`; p.head('This session'); p.stats([['Odometer', n(trips.odo)], ['Self-driven', `${s.distance > 1 ? Math.floor((s.selfDriven / s.distance) * 100 + 0.01) : 0}%`], ['Current streak', n(sim.streak)], ['Best streak', n(trips.best)], ['Interventions', String(s.interventions)], ['Contacts', String(s.collisions + s.groundings)], ['Trips cut short', String(s.failures)], ['Closest pass', Number.isFinite(s.minSep) ? `${Math.max(0, Math.round(s.minSep))} m` : 'None yet']]); if ($('tplace').dataset.many) p.button('Sail somewhere else', () => { panel.close(); keepTrip(); $('tplace').click(); }); } },
     { icon: 'info', name: 'About', draw: (p) => {
-      p.head('Sock Boy\u2019s Boat Adventure'); p.note('A boat that drives itself across the real San Francisco Bay. This is a game and must not be used for navigation.'); if (prompt) p.button('Install app', () => void install());
+      p.head('Sock Boy\u2019s Boat Adventure'); p.note(`A boat that drives itself. You are sailing ${here.name}. This is a game and must not be used for navigation.`); if (prompt) p.button('Install app', () => void install());
       p.head('Keyboard'); p.stats([['Start self-driving or take over', 'Space'], ['Throttle and rudder', 'W A S D'], ['Side thrusters', 'Q E'], ['Tie up or drop anchor', 'T'], ['Map, Calm Mode', 'M, K'], ['Camera, view', 'C, V'], ['Horn, and ask a drawbridge to open', 'H'], ['Pause, slower, faster', 'P , .']]);
-      p.head('Data'); p.note('Depth, shoreline, piers and buoys: NOAA. Aerial photos: USGS NAIP. Land cover: MRLC NLCD. Buildings: \u00a9 OpenStreetMap contributors, Open Database License.'); p.link('OpenStreetMap copyright and license', 'https://www.openstreetmap.org/copyright'); p.link('Licenses for the code and lettering used here', './licenses.txt');
+      p.head('Data'); p.note(here.credit); if (here.credit.includes('OpenStreetMap')) p.link('OpenStreetMap copyright and license', 'https://www.openstreetmap.org/copyright'); p.link('Licenses for the code and lettering used here', './licenses.txt');
     } },
     { icon: 'key', name: 'Cheats', hidden: () => !cheats.unlocked, draw: (p) => drawCheats(p, { cheats, use: useCheats, clock: drawClock, sky: () => sky.name, cash: (n) => { purse.earn(n); bank(); chime.tap(); alerts.show('Wallet', usd(purse.cash), 'plain', 1600); } }) },
   ]);
@@ -430,14 +434,14 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const openTitle = () => { document.body.classList.add('titled'); viz.setCam('orbit'); $('load').classList.add('title'); $('tmenu').hidden = false; $('tstory').hidden = !store.get('story'); fit(); };
   const story = () => { $('load').classList.add('telling'); tellStory($('story'), () => chime.tap(), () => { store.set('story', '1'); $('story').hidden = true; $('load').classList.remove('telling'); setSail(); }); };
   const setSail = () => { if (!document.body.classList.contains('titled')) return; if (!store.get('story')) { story(); return; } chime.shanty(); document.body.classList.remove('titled'); $('load').classList.add('done'); viz.setCam(camMode); fit(); carryOn(); hud(); };
-  $('tgo').onclick = setSail; $('tstory').onclick = story; if (titled) openTitle(); else carryOn();
+  $('tgo').onclick = setSail; $('tstory').onclick = story; choosePlace($('tplace'), $('places2'), here, () => chime.tap()); if (titled) openTitle(); else carryOn();
   mini.draw(prev); hud(); requestAnimationFrame(frame);
   if (q.get('to')) { const p = world.meta.places.find((v) => v.n === q.get('to')); if (p) { go(p.x, p.y, p.n, p.mode); if (q.has('go')) engage(); } }
   Object.assign(window, { game: { sim, map, get view() { return viz; }, setHour, setCam, setView, setMode, alerts, panel, trips, learner, rides, purse, hunt, cheats } }); // handy from the console
 }
 
 let startedAt = 0; // when the game began (0: still loading) - see the update check below
-Promise.all([(mapP = load()), wantReal() ? scenery().catch((e) => { console.error(e); return null; }) : null]).then(([w, land]) => { $('lbar').style.width = '100%'; $('lmsg').textContent = 'Building the bay'; return new Promise((ok) => setTimeout(ok, 30)).then(() => start(w, land)).then(() => { startedAt = performance.now(); requestAnimationFrame(() => requestAnimationFrame(() => { if (titled) $('tgo').focus({ preventScroll: true }); else $('load').classList.add('done'); })); }); }).catch((e) => { console.error(e); $('load').classList.add('err'); $('lmsg').textContent = 'The map didn\u2019t load. Check your connection and reload.'; });
+Promise.all([(mapP = load()), wantReal() ? scenery().catch((e) => { console.error(e); return null; }) : null]).then(([w, land]) => { $('lbar').style.width = '100%'; $('lmsg').textContent = 'Nearly there'; return new Promise((ok) => setTimeout(ok, 30)).then(() => start(w, land)).then(() => { startedAt = performance.now(); requestAnimationFrame(() => requestAnimationFrame(() => { if (titled) $('tgo').focus({ preventScroll: true }); else $('load').classList.add('done'); })); }); }).catch((e) => { console.error(e); $('load').classList.add('err'); $('lmsg').textContent = 'The map didn\u2019t load. Check your connection and reload.'; });
 
 // ---- installable, offline-capable app, kept up to date ----
 // The service worker serves the saved copy first (that's what makes it work offline), so on every
@@ -457,6 +461,7 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
     b.onclick = () => { switching = true; location.reload(); };
     document.body.append(b);
   });
+  void navigator.serviceWorker.ready.then((r) => r.active?.postMessage({ keep: [here.map, here.bin, here.city, phone ? here.landSmall : here.land].map((f) => `data/${f}`) })); // saves this place for sailing with no connection
   void navigator.serviceWorker.register('./sw.js').then((r) => r.update()).catch(() => { /* offline: the saved copy it is */ });
 }
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e as typeof prompt; });
