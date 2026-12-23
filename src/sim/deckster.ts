@@ -10,7 +10,8 @@ import { stations } from './stations.ts';
 import type { Place, World } from './world.ts';
 
 export const NAME = 'Sketchy Passenger', REAL = 'Deckster Moorgan', SPOT = 'Unmarked spot';
-export const LOOK: Look = { head: 'person', skin: 0xdfa67e, hair: 0x15110f, eyes: 0x3f6a4a, style: 'curly', beard: true, glasses: true, hat: 'sun', sock: 0xf3ead8, stripe: 0x16181d, stripe2: 0x2f7bff, top: 0x8b5fbf, legs: 0x16181d, build: 1.1, height: 1.03 };
+/** A plain grey hoodie, hood up, and sunglasses: easy to spot, and nothing to remember him by. */
+export const LOOK: Look = { head: 'person', skin: 0xdfa67e, hair: 0x3b2417, eyes: 0x4a3220, style: 'short', beard: false, glasses: true, hat: 'hood', sock: 0xf3ead8, stripe: 0x16181d, stripe2: 0x2f7bff, top: 0x565b63, legs: 0x20242c, build: 1.06, height: 1.01 };
 /** Out to the spot, over the side with the bags, back again; or the patrol, and no way back. */
 export interface Errand { stage: 'out' | 'dump' | 'bust' | 'back'; /** Seconds in this stage. */ t: number; spot: Place; home: Place; /** How many bags he brought, and how many are over the side. */ bags: number; gone: number; tip: number; /** How much he has had to say in this stage. */ said: number }
 /** A bag on its way down to the water, or in it. `t` is when it left his hands, on the sim's clock. `stay` ones float for longer. */

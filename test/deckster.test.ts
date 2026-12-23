@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadWorld, makeSim } from './load.ts';
-import { Deckster, NAME, REAL, SPOT, nowhere, upright, watched } from '../src/sim/deckster.ts';
+import { Deckster, LOOK, NAME, REAL, SPOT, nowhere, upright, watched } from '../src/sim/deckster.ts';
+import { readLook } from '../src/sim/look.ts';
 import { Police } from '../src/sim/police.ts';
 import { Rides, waiting, type Ride } from '../src/sim/rides.ts';
 import { read, restore, save } from '../src/sim/save.ts';
@@ -54,6 +55,7 @@ test('put down half way, he is still aboard, still bound for the same spot, and 
   assert.ok(await play(h, 3000, 'bust'), where(h)); assert.ok(await play(h, 20, () => false) === false); const k = again(h); assert.equal(k.rides.ride?.odd?.stage, 'dump'); assert.ok(await play(k, 20, 'bust'), where(k)); assert.ok(await play(k, 120, 'taken')); assert.ok(k.guest.caught);
   const plain = new Rides(rng(1)); plain.load(g.rides.save(), g.sim); assert.equal(plain.ride, null, 'nonsense to anyone who does not know him');
 });
+test('he keeps his hood up and his sunglasses on, also after a reload', () => { assert.equal(LOOK.hat, 'hood'); assert.ok(LOOK.glasses); assert.deepEqual(readLook(JSON.stringify(LOOK)), LOOK); });
 test('steering by hand works too', async () => {
   const g = game(0); await offered(g); g.sim.selfDriving = false; g.rides.accept(g.sim); assert.ok(await play(g, 60, 'aboard'), where(g)); const o = g.rides.ride!.odd!, b = g.sim.boat; assert.equal(g.sim.ap.goal?.name, SPOT); g.sim.moored = null; Object.assign(b, { x: o.spot.x + 60, y: o.spot.y, vx: 6, vy: 0 }); await play(g, 0.2, () => false); assert.equal(g.rides.ride!.say, 'Stop the boat here'); Object.assign(b, { vx: 0, vy: 0 });
   assert.ok(await play(g, 5, 'dump')); assert.ok(await play(g, 60, () => o.stage === 'back')); assert.equal(g.sim.ap.goal?.name, HOME); assert.equal(g.sim.ap.engaged, false); const q = stations(world).find((s) => s.name === HOME)!.berths[0]; g.sim.startAtBerth(q); assert.ok(await play(g, 5, 'paid')); assert.equal(g.guest.done, 1);
