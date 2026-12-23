@@ -304,7 +304,11 @@ export class Autopilot {
           } settled = Math.abs(d - off) < 0.7 && Math.abs(chi) < 0.02 && Math.abs(yaw) < 0.01 && lost < 0.1; }
           const q = k * 7, t = (k + 1) * DT_ROLL, on = R[q] - this.s, px = R[q + 2], py = R[q + 3], x = px + R[q + 5] * off - R[q + 4] * lag, y = py - R[q + 4] * off - R[q + 5] * lag; xy[at + 2 * k] = x; xy[at + 2 * k + 1] = y;
           const cl = world.clearance(x, y);
-          if (cl < 12 && on > 3) { const r = this.rockDist(x, y, world.structDist(x, y, 9)), dep = world.depth(x, y); if (r < 3.4 || dep < BOAT.draft + 0.35) worst += 400 * (1 - t / 60); else room += Math.max(0, 7 - r); }
+          if (cl < 12 && on > 3) { const r = this.rockDist(x, y, world.structDist(x, y, 9)), dep = world.depth(x, y); let ends = false;
+            // Close in, the bow and stern have to clear it too, not just the middle of the boat.
+            if (r < 8) { const c1 = Math.cos(psi) * 4.85, s1 = Math.sin(psi) * 4.85, bx = R[q + 4] * c1 + R[q + 5] * s1, by = R[q + 5] * c1 - R[q + 4] * s1; ends = this.rockDist(x + bx, y + by, world.structDist(x + bx, y + by, 4)) < 2.4 || this.rockDist(x - bx, y - by, world.structDist(x - bx, y - by, 4)) < 2.4; }
+            // Off the planned route the prediction is a few metres out, so ask for more room there.
+            if (r < 3.4 + clamp((Math.abs(off) - 6) * 0.25, 0, 3.4) || ends || dep < BOAT.draft + 0.35) worst += 400 * (1 - t / 60); else room += Math.max(0, 7 - r); }
           if (Math.abs(off) > 10 && Math.abs(d) > Math.abs(this.offset) && R[q + 6] < Math.abs(off) && this.walled(px, py, x, y)) worst += 300 * (1 - t / 90);
           if (d && cl < 45) shore += 45 - cl;
         }
