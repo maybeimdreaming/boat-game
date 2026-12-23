@@ -100,13 +100,17 @@ export function realVessel(kind: Kind, len: number, beam: number, id: number): T
   const body = k.build(vesselFinish(), false); body.position.y = kind === 'powerboat' || kind === 'sailboat' || kind === 'moored' ? -0.12 : 0; out.add(body); if (L.length) out.add(halos(L)); return out;
 }
 
+const aids = new Map<string, THREE.BufferGeometry>();
 export function realNavaid(kind: string, buoy: boolean): THREE.Group {
-  const k = new Fused(), c: Finish = kind === 'red' ? F.red : kind === 'green' ? F.green : kind === 'yellow' ? F.yellow : F.white, out = new THREE.Group(); navs++;
+  const key = `${kind}${buoy}${buoy && ++navs % 2}`, out = new THREE.Group(); let g = aids.get(key); if (!g) { g = navaidShape(kind, buoy, navs % 2 > 0); aids.set(key, g); } out.add(new THREE.Mesh(g, vesselFinish())); return out;
+}
+function navaidShape(kind: string, buoy: boolean, lions: boolean): THREE.BufferGeometry {
+  const k = new Fused(), c: Finish = kind === 'red' ? F.red : kind === 'green' ? F.green : kind === 'yellow' ? F.yellow : F.white;
   if (buoy) {
     k.add(c, at(cyl(1.25, 1.35, 0.8, 24), 0, 0.3, 0), at(cyl(0.7, 1.25, 0.25, 24), 0, 0.8, 0)); k.add(F.black, at(cyl(1.37, 1.37, 0.16, 24), 0, 0.12, 0)); for (let i = 0; i < 4; i++) { const a = (i * Math.PI) / 2 + 0.78, s = Math.sin(a), q = Math.cos(a), b = a + Math.PI / 2; k.add(c, tube([[s * 0.95, 0.8, q * 0.95], [s * 0.5, 2.4, q * 0.5], [s * 0.22, 3.7, q * 0.22]], 0.05, 6), at(box(0.72, 0.7, 0.03, 0.01), s * 0.45, 2.75, q * 0.45, 0, a), tube([[s * 0.84, 1.1, q * 0.84], [Math.sin(b) * 0.55, 2.25, Math.cos(b) * 0.55]], 0.025, 2)); } for (const [y, r] of [[1.95, 0.62], [1.2, 0.84]]) k.add(c, at(new THREE.TorusGeometry(r, 0.035, 6, 20), 0, y, 0, Math.PI / 2)); k.add(F.steel, at(new THREE.OctahedronGeometry(0.26), 0, 3.35, 0), at(cyl(0.24, 0.24, 0.04, 14), 0, 3.72, 0)); k.add(F.black, at(cyl(0.16, 0.2, 0.18, 12), 0, 3.83, 0)); k.add(F.white, at(new THREE.SphereGeometry(0.12, 10, 6), 0, 3.95, 0), at(box(0.42, 0.34, 0.012, 0), 0.34, 2.8, 0.34, 0, 0.785), at(box(0.42, 0.34, 0.012, 0), -0.34, 2.8, -0.34, 0, 0.785));
     // The bay's sea lions treat buoys as furniture.
-    if (navs % 2) for (const [a, h] of [[0.3, 0.55], [2.6, 0.25]]) { const r = 0.98, X = Math.sin(a), Z = Math.cos(a), T: P3 = [Z, 0, -X], q = (t: number, y: number, o: number): P3 => [X * r + T[0] * t + X * o, 0.72 + y, Z * r + T[2] * t + Z * o]; k.add(F.fur, limb([q(0.75, 0.10, -0.05), q(0.25, 0.20, 0.05), q(-0.25, 0.30, 0.05), q(-0.50, 0.42 + h, 0), q(-0.66, 0.50 + h, -0.02), q(-0.84, 0.50 + h, -0.02)], [0.05, 0.21, 0.25, 0.14, 0.11, 0.045], 1, 16, 9), limb([q(-0.35, 0.28, 0.1), q(-0.42, 0.04, 0.34)], [0.09, 0.05], 0.4, 5, 6), limb([q(0.72, 0.09, 0), q(0.98, 0.05, 0.10)], [0.06, 0.09], 0.35, 5, 6)); }
+    if (lions) for (const [a, h] of [[0.3, 0.55], [2.6, 0.25]]) { const r = 0.98, X = Math.sin(a), Z = Math.cos(a), T: P3 = [Z, 0, -X], q = (t: number, y: number, o: number): P3 => [X * r + T[0] * t + X * o, 0.72 + y, Z * r + T[2] * t + Z * o]; k.add(F.fur, limb([q(0.75, 0.10, -0.05), q(0.25, 0.20, 0.05), q(-0.25, 0.30, 0.05), q(-0.50, 0.42 + h, 0), q(-0.66, 0.50 + h, -0.02), q(-0.84, 0.50 + h, -0.02)], [0.05, 0.21, 0.25, 0.14, 0.11, 0.045], 1, 16, 9), limb([q(-0.35, 0.28, 0.1), q(-0.42, 0.04, 0.34)], [0.09, 0.05], 0.4, 5, 6), limb([q(0.72, 0.09, 0), q(0.98, 0.05, 0.10)], [0.06, 0.09], 0.35, 5, 6)); }
   } else { k.add(F.wood, at(cyl(0.19, 0.24, 7, 12), 0, 1.4, 0)); k.add(F.white, at(cyl(0.2, 0.21, 0.5, 12), 0, 4.75, 0)); const d = kind === 'red' ? Math.PI / 4 : 0; for (const z of [0.16, -0.16]) { k.add(c, at(box(1.4, 1.4, 0.05, 0.02), 0, 4.1, z, 0, 0, d)); k.add(F.white, at(box(1.5, 1.5, 0.03, 0.01), 0, 4.1, z * 0.8, 0, 0, d), at(box(0.5, 0.42, 0.012, 0), 0, 4.1, z * 1.18)); } k.add(F.black, at(cyl(0.12, 0.15, 0.3, 10), 0, 5.05, 0)); k.add(F.white, at(new THREE.SphereGeometry(0.11, 10, 6), 0, 5.24, 0)); k.add({ c: 0x0a1424, r: 0.2, m: 0.3 }, at(box(0.34, 0.02, 0.28, 0), 0.24, 4.98, 0, 0.5)); }
-  out.add(k.build(vesselFinish(), false)); return out;
+  return k.geometry();
 }
 let navs = 0;

@@ -1,7 +1,6 @@
 // One material for a whole vessel. Colour, gloss, metal, lacquer and light are stored per vertex, so any amount of
 // detail costs a single draw call. Also the running-light halos, which obey the arcs the rules of the road give them.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { U, air, byWater } from './atmosphere.ts';
 import type { P3 } from './shapes.ts';
 
@@ -11,15 +10,18 @@ export const S = { plain: 0, accent: 1, warm: 2, red: 3, green: 4, white: 5, spa
 export interface Finish { c: number; r: number; m?: number; k?: number; s?: number }
 
 export class Fused {
-  private parts: THREE.BufferGeometry[] = [];
-  add(f: Finish, ...g: (THREE.BufferGeometry | THREE.BufferGeometry[])[]) {
-    const col = new THREE.Color(f.c); for (const q of g.flat()) {
-      const n = q.index ? q.toNonIndexed() : q, c = n.attributes.position.count, a = new Float32Array(c * 3), b = new Float32Array(c * 4); for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k);
-      if (!n.attributes.uv) n.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(c * 2), 2)); for (let i = 0; i < c; i++) { a[i * 3] = col.r; a[i * 3 + 1] = col.g; a[i * 3 + 2] = col.b; b[i * 4] = f.r; b[i * 4 + 1] = f.m ?? 0; b[i * 4 + 2] = f.k ?? 0; b[i * 4 + 3] = f.s ?? 0; }
-      n.setAttribute('color', new THREE.BufferAttribute(a, 3)); n.setAttribute('aM', new THREE.BufferAttribute(b, 4)); this.parts.push(n);
-    } return this;
+  private parts: { f: Finish; g: THREE.BufferGeometry }[] = [];
+  add(f: Finish, ...g: (THREE.BufferGeometry | THREE.BufferGeometry[])[]) { for (const q of g.flat()) this.parts.push({ f, g: q }); return this; }
+  geometry() {
+    let nv = 0, ni = 0; for (const { g } of this.parts) { const c = g.attributes.position.count; nv += c; ni += g.index ? g.index.count : c; }
+    const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), col = new Float32Array(nv * 3), mat = new Float32Array(nv * 4), ix = new Uint32Array(ni), c = new THREE.Color(); let v = 0, i = 0;
+    for (const { f, g } of this.parts) {
+      const n = g.attributes.position.count; pos.set(g.attributes.position.array, v * 3); nor.set(g.attributes.normal.array, v * 3); if (g.attributes.uv) uv.set(g.attributes.uv.array, v * 2); c.set(f.c); const { r = 0.5, m = 0, k = 0, s = 0 } = f;
+      for (let j = v; j < v + n; j++) { col[j * 3] = c.r; col[j * 3 + 1] = c.g; col[j * 3 + 2] = c.b; mat[j * 4] = r; mat[j * 4 + 1] = m; mat[j * 4 + 2] = k; mat[j * 4 + 3] = s; }
+      if (g.index) { const a = g.index.array; for (let j = 0; j < a.length; j++) ix[i++] = a[j] + v; } else for (let j = 0; j < n; j++) ix[i++] = v + j; v += n;
+    }
+    const q = new THREE.BufferGeometry(); for (const [k, a, n] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3], ['aM', mat, 4]] as const) q.setAttribute(k, new THREE.BufferAttribute(a, n)); q.setIndex(new THREE.BufferAttribute(ix, 1)); return q;
   }
-  geometry() { return mergeGeometries(this.parts); }
   build(m: THREE.Material, shadow = true) { const q = new THREE.Mesh(this.geometry(), m); q.castShadow = q.receiveShadow = shadow; return q; }
 }
 

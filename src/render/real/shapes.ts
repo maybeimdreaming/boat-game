@@ -6,21 +6,32 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 export type P3 = [number, number, number];
 /** A smooth patch over u, v in 0..1. `flip` turns it to face the other way. */
 export function surf(nu: number, nv: number, f: (u: number, v: number) => P3, flip = false): THREE.BufferGeometry {
-  const pos: number[] = [], uv: number[] = [], ix: number[] = [];
-  for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { pos.push(...f(i / nu, j / nv)); uv.push(i / nu, j / nv); }
-  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = i * (nv + 1) + j, b = a + 1, c = a + nv + 1, d = c + 1; flip ? ix.push(a, b, c, b, d, c) : ix.push(a, c, b, b, c, d); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix); g.computeVertexNormals(); return g;
+  const N = (nu + 1) * (nv + 1), pos = new Float32Array(N * 3), uv = new Float32Array(N * 2), ix = new Uint16Array(nu * nv * 6); let o = 0, q = 0, k = 0;
+  for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const p = f(i / nu, j / nv); pos[o++] = p[0]; pos[o++] = p[1]; pos[o++] = p[2]; uv[q++] = i / nu; uv[q++] = j / nv; }
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = i * (nv + 1) + j, b = a + 1, c = a + nv + 1; ix[k++] = a; ix[k++] = flip ? b : c; ix[k++] = flip ? c : b; ix[k++] = b; ix[k++] = flip ? c + 1 : c; ix[k++] = flip ? c : c + 1; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(ix, 1)); g.computeVertexNormals(); return g;
 }
 /** The same patch on both sides of the centreline. */
 export const both = (nu: number, nv: number, f: (u: number, v: number) => P3, flip = false) => [surf(nu, nv, f, flip), surf(nu, nv, (u, v) => { const p = f(u, v); return [-p[0], p[1], p[2]]; }, !flip)];
 export const at = <T extends THREE.BufferGeometry>(g: T, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0): T => { g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)).setPosition(x, y, z)); return g; };
-export const box = (w: number, h: number, l: number, r = 0.04) => (r > 0 ? new RoundedBoxGeometry(w, h, l, 2, Math.min(r, w / 2.01, h / 2.01, l / 2.01)) : new THREE.BoxGeometry(w, h, l));
+/** A rounded box, stretched from one shared template so building hundreds stays quick. */
+let tmpl: { p: Float32Array; n: Float32Array; uv: THREE.BufferAttribute } | null = null;
+export const box = (w: number, h: number, l: number, r = 0.04): THREE.BufferGeometry => {
+  if (r <= 0) return new THREE.BoxGeometry(w, h, l); if (!tmpl) { const g = new RoundedBoxGeometry(4, 4, 4, 2, 1); tmpl = { p: g.attributes.position.array as Float32Array, n: g.attributes.normal.array as Float32Array, uv: g.attributes.uv as THREE.BufferAttribute }; }
+  const q = Math.min(r, w / 2.01, h / 2.01, l / 2.01), d = [w / 2 - q, h / 2 - q, l / 2 - q], a = tmpl.p, p = new Float32Array(a.length); for (let i = 0; i < a.length; i++) { const v = a[i], s = v < 0 ? -1 : 1; p[i] = s * d[i % 3] * (Math.abs(v) >= 0.999 ? 1 : Math.abs(v)) + s * Math.max(0, Math.abs(v) - 1) * q; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(tmpl.n.slice(), 3)); g.setAttribute('uv', tmpl.uv.clone()); return g;
+};
 export const cyl = (r0: number, r1: number, h: number, n = 14) => new THREE.CylinderGeometry(r0, r1, h, n);
-export const tube = (pts: P3[], r: number, n = 40) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), n, r, 7);
+export const tube = (pts: P3[], r: number, n = 40) => { const c = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))); c.arcLengthDivisions = Math.min(200, n * 2); return new THREE.TubeGeometry(c, n, r, 7); };
 /** A tapering limb through points: rounded ends, elliptical if `flat` is under 1. For people, spars and fairings. */
 export function limb(pts: P3[], rs: number[], flat = 1, n = 12, m = 10): THREE.BufferGeometry {
-  const c = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), T = new THREE.Vector3(), X = new THREE.Vector3(), Y = new THREE.Vector3(), P = new THREE.Vector3(), side = new THREE.Vector3(1, 0, 0);
-  return surf(n, m, (u, v) => { const t = 0.5 - 0.5 * Math.cos(u * Math.PI), q = t * (rs.length - 1), i = Math.min(rs.length - 2, Math.floor(q)), end = Math.sqrt(Math.max(0, 1 - Math.pow(Math.abs(t * 2 - 1), 9))), r = (rs[i] + (rs[i + 1] - rs[i]) * (q - i)) * end; c.getPointAt(t, P); c.getTangentAt(t, T); Y.crossVectors(T, Math.abs(T.x) > 0.95 ? Y.set(0, 0, 1) : side).normalize(); X.crossVectors(Y, T); const a = v * Math.PI * 2, x = Math.cos(a) * r, y = Math.sin(a) * r * flat; return [P.x + X.x * x + Y.x * y, P.y + X.y * x + Y.y * y, P.z + X.z * x + Y.z * y]; }, true);
+  const c = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), T = new THREE.Vector3(), X = new THREE.Vector3(), Y = new THREE.Vector3(), P = new THREE.Vector3(), side = new THREE.Vector3(1, 0, 0); c.arcLengthDivisions = 24;
+  const pos = new Float32Array((n + 1) * (m + 1) * 3), uv = new Float32Array((n + 1) * (m + 1) * 2), ix = new Uint16Array(n * m * 6); let o = 0, q = 0, k = 0;
+  for (let i = 0; i <= n; i++) {
+    const t = 0.5 - 0.5 * Math.cos((i / n) * Math.PI), w = t * (rs.length - 1), j = Math.min(rs.length - 2, Math.floor(w)), end = Math.sqrt(Math.max(0, 1 - Math.pow(Math.abs(t * 2 - 1), 9))), r = (rs[j] + (rs[j + 1] - rs[j]) * (w - j)) * end, tt = c.getUtoTmapping(t, 0); c.getPoint(tt, P); c.getTangent(tt, T); if (Math.abs(T.x) > 0.95) Y.crossVectors(T, Y.set(0, 0, 1)).normalize(); else Y.crossVectors(T, side).normalize(); X.crossVectors(Y, T);
+    for (let v = 0; v <= m; v++) { const a = (v / m) * Math.PI * 2, x = Math.cos(a) * r, y = Math.sin(a) * r * flat; pos[o++] = P.x + X.x * x + Y.x * y; pos[o++] = P.y + X.y * x + Y.y * y; pos[o++] = P.z + X.z * x + Y.z * y; uv[q++] = i / n; uv[q++] = v / m; if (i < n && v < m) { const A = i * (m + 1) + v, C = A + m + 1; ix[k++] = A; ix[k++] = A + 1; ix[k++] = C; ix[k++] = A + 1; ix[k++] = C + 1; ix[k++] = C; } }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(ix, 1)); g.computeVertexNormals(); return g;
 }
 export const mirror = (g: THREE.BufferGeometry) => { const m = g.clone(); m.applyMatrix4(new THREE.Matrix4().makeScale(-1, 1, 1)); if (!m.index) m.setIndex(Array.from({ length: m.attributes.position.count }, (_, i) => i)); const ix = m.index!; for (let i = 0; i < ix.count; i += 3) { const a = ix.getX(i); ix.setX(i, ix.getX(i + 1)); ix.setX(i + 1, a); } return m; };
 export const pair = (g: THREE.BufferGeometry) => [g, mirror(g)];
