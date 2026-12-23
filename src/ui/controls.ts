@@ -21,5 +21,12 @@ export class Panel {
   slider(label: string, min: number, max: number, step: number, value: number, set: (v: number) => void) { const i = el('input'); i.type = 'range'; i.min = String(min); i.max = String(max); i.step = String(step); i.value = String(value); i.setAttribute('aria-label', label); i.oninput = () => set(Number(i.value)); this.body.append(i); return i; }
   toggle(text: string, sub: string, get: () => boolean, set: (v: boolean) => void) { const b = el('button', 'tog'), s = el('span', '', text); if (sub) s.append(el('small', '', sub)); b.append(el('i'), s); b.setAttribute('role', 'switch'); const paint = () => { b.classList.toggle('on', get()); b.setAttribute('aria-checked', String(get())); }; b.onclick = () => { set(!get()); paint(); }; paint(); this.body.append(b); }
   stats(rows: [string, string][]) { const d = el('dl', 'stats'); for (const [k, v] of rows) d.append(el('dt', '', k), el('dd', '', v)); this.body.append(d); }
+  /** A small line chart: one value per step, newest on the right, with an optional level to beat. */
+  chart(label: string, values: number[], level?: number) {
+    const c = el('canvas', 'line'); c.setAttribute('role', 'img'); c.setAttribute('aria-label', label); this.body.append(c); const D = Math.min(devicePixelRatio, 2), W = (c.width = Math.round(c.clientWidth * D)), H = (c.height = Math.round(c.clientHeight * D)), g = c.getContext('2d')!, css = getComputedStyle(c);
+    const all = level === undefined ? values : [...values, level], lo = Math.min(...all), hi = Math.max(...all), pad = (hi - lo) * 0.15 || 1, X = (i: number) => 5 * D + (i / Math.max(1, values.length - 1)) * (W - 10 * D), Y = (v: number) => H - ((v - lo + pad) / (hi - lo + 2 * pad)) * H;
+    if (level !== undefined) { g.strokeStyle = css.getPropertyValue('--dim'); g.lineWidth = D; g.setLineDash([5 * D, 5 * D]); g.beginPath(); g.moveTo(0, Y(level)); g.lineTo(W, Y(level)); g.stroke(); g.setLineDash([]); }
+    g.strokeStyle = g.fillStyle = css.getPropertyValue('--blue'); g.lineWidth = 2.4 * D; g.lineJoin = g.lineCap = 'round'; g.beginPath(); values.forEach((v, i) => (i ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v)))); g.stroke(); if (values.length) { g.beginPath(); g.arc(X(values.length - 1), Y(values[values.length - 1]), 4 * D, 0, 7); g.fill(); }
+  }
   button(text: string, go: () => void) { const b = el('button', 'btn', text); b.onclick = go; this.body.append(b); }
 }
