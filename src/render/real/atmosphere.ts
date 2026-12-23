@@ -48,7 +48,7 @@ vec3 skyFull(vec3 d) {
     float on = step(0.955, r.a), tw = 0.75 + 0.25 * sin(uT * 2.0 + r.a * 900.0); c += on * vec3(0.85, 0.92, 1.0) * smoothstep(0.15, 0.0, length(f - (r.rg - 0.5) * 0.6)) * (0.12 + 1.9 * pow(fract(r.a * 57.0), 4.0)) * tw * uStars * smoothstep(0.0, 0.25, d.y);
     vec3 mo = normalize(vec3(-0.62, 0.42, -0.50)); float md = dot(d, mo); c += vec3(0.55, 0.65, 0.85) * (pow(max(md, 0.0), 900.0) * 0.35 + pow(max(md, 0.0), 30.0) * 0.035) * uStars; c = mix(c, vec3(1.9, 1.95, 2.0) * (0.72 + 0.4 * texture2D(uNoise, d.xy * 6.0).r), smoothstep(0.99990, 0.99993, md) * uStars);
   }
-  c += uSunC * 9.0 * smoothstep(0.99988, 0.99994, dot(d, uSun)) * uDisc;
+  float sd = max(dot(d, uSun), 0.0); c += uSunC * (9.0 * smoothstep(0.99986, 0.99994, sd) + 0.55 * pow(sd, 2600.0) + 0.10 * pow(sd, 260.0)) * uDisc;
   return c * (1.0 - k.a) + k.rgb;
 }
 // The summer fog bank: a low layer that pours in through the Golden Gate and thins out over the bay.
