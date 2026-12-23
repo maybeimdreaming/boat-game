@@ -68,7 +68,7 @@ export class Ocean {
           ${WAVE_FS}
           vec2 swell = sl + clamp(rs, -0.7, 0.7);
           { mat2 m0 = mat2(${rot(0)}), m1 = mat2(${rot(1)}), m2 = mat2(${rot(2)}), m3 = mat2(${rot(3)});
-            sl += slopes(texture2D(uR0, (m0 * lq) / ${TILES[0].toFixed(2)} + uOff[0]), m0, k0, vr) + slopes(texture2D(uR1, (m1 * lq) / ${TILES[1].toFixed(2)} + uOff[1]), m1, k1, vr) + slopes(texture2D(uR2, (m2 * lq) / ${TILES[2].toFixed(2)} + uOff[2]), m2, k1 * 0.8, vr) + slopes(texture2D(uR2, (m3 * lq) / ${(TILES[2] * 0.43).toFixed(2)} + uOff[3]), m3, k1 * 0.8, vr); }
+            sl += slopes(texture2D(uR0, (m0 * lq) / ${TILES[0].toFixed(2)} + uOff[0], 0.35), m0, k0, vr) + slopes(texture2D(uR1, (m1 * lq) / ${TILES[1].toFixed(2)} + uOff[1], 0.35), m1, k1, vr) + slopes(texture2D(uR2, (m2 * lq) / ${TILES[2].toFixed(2)} + uOff[2], 0.35), m2, k1 * 0.8, vr) + slopes(texture2D(uR2, (m3 * lq) / ${(TILES[2] * 0.43).toFixed(2)} + uOff[3], 0.35), m3, k1 * 0.8, vr); }
           sl += clamp(rs, -0.7, 0.7);
           float tx, soft = smoothstep(0.02, 0.45, pm);
           vec3 N = normalize(vec3(-sl.x, 1.0, sl.y)); vec2 vh2 = normalize(vec2(V.x, -V.z) + 1e-5); float sv = sqrt(dot(vr, vh2 * vh2)), sg = sqrt((vr.x + vr.y) * 0.5);
@@ -92,12 +92,12 @@ export class Ocean {
           { float back = pow(max(dot(-V.xz, normalize(Lk.xz + 1e-4)), 0.0), 2.0), top = clamp(h / (0.55 * max(vW, 0.12)) * 0.5 + 0.42 + dot(sl, vh2) * 1.1, 0.0, 1.6); body += vec3(0.012, 0.125, 0.105) * sun * (0.035 + back * 0.30 * (1.0 - ny * 0.6)) * top * top * smoothstep(0.0, 0.12, ny) * 0.62 * (1.0 - 0.75 * V.y * V.y); }
           body = mix(body, vec3(0.024, 0.125, 0.130) * light, 0.62 * smoothstep(0.06, 0.95, foam)); // bubbles stirred deep into the water
           // Underwater lights and hull accent light spill onto the water around the boat.
-          if (vD < 60.0) { vec2 st = sl0 + vec2(7.8, 0.0) + sl * 3.0; float gl = exp(-dot(st * vec2(0.62, 1.0), st * vec2(0.62, 1.0)) * 0.16), rim = exp(-max(length((sl0 + sl * 2.0) / vec2(2.6, 1.0)) - 2.4, 0.0) * 0.9); float wm = min(uAcc.r, min(uAcc.g, uAcc.b)) / max(max(uAcc.r, uAcc.b), 1e-4); /* white light turns aqua under water; signal colours keep their hue */ body += mix(uAcc, uAcc.r * vec3(0.10, 0.62, 0.70), smoothstep(0.1, 0.3, wm)) * (gl * 0.46 + rim * 0.12) * (0.35 + 1.1 * texture2D(uNoise, vQ * 0.07 + t * 0.03).r); }
+          if (vD < 60.0) { vec2 st = sl0 + vec2(7.8, 0.0) + sl * 3.0; float gl = exp(-dot(st * vec2(0.62, 1.0), st * vec2(0.62, 1.0)) * 0.16), rim = exp(-max(length((sl0 + sl * 2.0) / vec2(2.6, 1.0)) - 2.4, 0.0) * 0.9); float wm = min(uAcc.r, min(uAcc.g, uAcc.b)) / max(max(uAcc.r, uAcc.b), 1e-4); /* white light turns aqua under water; signal colours keep their hue */ body += mix(uAcc, uAcc.r * vec3(0.10, 0.62, 0.70), smoothstep(0.1, 0.3, wm)) * (gl * 0.34 + rim * 0.10) * (0.35 + 1.1 * texture2D(uNoise, vQ * 0.07 + t * 0.03).r); }
           // The sun on countless facets: how many of them, at this roughness, tilt just so.
           vec3 spec = vec3(0.0); { vec3 H = normalize(V + Lk); vec2 ze = vec2(-H.x, H.z) / max(H.y, 0.05) - sl; vec2 v2 = vr + 0.0007; float p = exp(-0.5 * (ze.x * ze.x / v2.x + ze.y * ze.y / v2.y)) / (6.2832 * sqrt(v2.x * v2.y)), vh = max(dot(V, H), 0.0), hy = H.y * H.y; float D = p * (0.02 + 0.98 * pow(1.0 - vh, 5.0)) / (4.0 * hy * hy * max(nv, 0.10));
             // Far off, each pixel holds few enough facets to twinkle.
             float cell = max(px, 0.012) * 1.6, lv = floor(log2(cell)); vec2 id = vQ / (256.0 * exp2(lv)); vec4 rn = textureLod(uNoise, id, 0.0); float tw = 0.5 + 0.5 * sin(t * (2.5 + rn.a * 6.0) + rn.a * 77.0 + rn.g * 40.0); tw = pow(tw * 0.55 + rn.a * 0.45, 7.0) * 7.5; D *= mix(1.0, tw, smoothstep(0.02, 0.10, pm) * 0.80 * (1.0 - smoothstep(6.0, 40.0, px)));
-            spec = sun * min(D * 1.25, 34.0) * smoothstep(-0.02, 0.05, Lk.y) * mix(1.0, 0.45, uNight); }
+            spec = sun * min(D * 1.1, 30.0) * smoothstep(-0.02, 0.05, Lk.y) * mix(1.0, 0.45, uNight); }
           vec3 c = mix(body, sky, F) + spec;
           // Foam: wakes, breaking crests, and small waves lapping along the shore.
           { vec2 wq = vQ + swell * 1.2 + (vec2(textureLod(uNoise, vQ / 97.0 + t * 0.002, 3.0).r, textureLod(uNoise, vQ / 97.0 - t * 0.002 + 0.5, 3.0).r) - 0.5) * 5.0; float grp = texture2D(uNoise, vQ / 210.0 - vec2(t * 0.009, 0.0)).r, hn = h / (0.62 * max(vW, 0.05)); 
