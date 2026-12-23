@@ -25,7 +25,7 @@ test('the boat fetches a party, takes them across and is paid with a tip', () =>
   assert.deepEqual(said.filter((s) => s !== 'chat'), ['boarding', 'aboard', 'paid']); const p = x.rides.last!; assert.equal(p.to, 'Pier 39'); assert.ok(p.stars >= 4, `${p.stars}`); assert.ok(p.tip > 0); assert.equal(x.rides.total, p.fare + p.tip); assert.equal(x.rides.count, 1);
 });
 test('a shared trip calls at each dock in turn, and everyone pays where they get off', () => {
-  const x = set(5); until(x, 'offer', 60); const r = x.rides.ride!; while (r.parties.length < 2) r.parties.push({ ...r.parties[0], name: 'Zed' }); r.parties.length = 2; const [a, b] = r.parties, at = (n: string) => world.meta.places.find((p) => p.n === n)!; r.from = at('Pier 39'); r.to = a.to = at('Alcatraz Landing'); b.to = at('Ferry Building'); const due = worth(r.parties); x.rides.accept(x.sim);
+  const x = set(5); until(x, 'offer', 60); const r = x.rides.ride!; while (r.parties.length < 2) r.parties.push({ ...r.parties[0], name: 'Zed' }); r.parties.length = 2; r.joins = 9; const [a, b] = r.parties, at = (n: string) => world.meta.places.find((p) => p.n === n)!; r.from = at('Pier 39'); r.to = a.to = at('Alcatraz Landing'); b.to = at('Ferry Building'); const due = worth(r.parties); x.rides.accept(x.sim);
   assert.ok(until(x, 'paid', 1500).includes('paid')); const first = x.rides.last!; assert.deepEqual([first.to, first.fare, x.rides.count], ['Alcatraz Landing', a.fare, 0]); assert.deepEqual(waiting(r), [b]); assert.ok(x.rides.busy);
   assert.deepEqual(until(x, 'next', 30), ['next']); assert.equal(x.sim.ap.goal!.name, 'Ferry Building'); assert.ok(x.sim.ap.engaged); assert.ok(until(x, 'paid', 2400).includes('paid')); const second = x.rides.last!; assert.equal(second.to, 'Ferry Building'); assert.equal(first.fare + second.fare, due); assert.equal(x.rides.count, 1); assert.equal(x.rides.busy, false); assert.equal(x.rides.total, due + first.tip + second.tip);
 });
@@ -51,4 +51,18 @@ test('one bad ride does not ruin a good name, and losing the boat costs the fare
 });
 test('requests thin out while they are turned down, and pick up again once one is taken', () => {
   const x = set(2), wait = () => { let s = 0; while (!x.rides.ride) { x.rides.step(x.sim, 1); s++; } return s; }; wait(); x.rides.decline(); const a = wait(); x.rides.decline(); wait(); x.rides.decline(); const c = wait(); assert.ok(a >= 20, `${a}`); assert.ok(c > a * 1.8, `${a} ${c}`); x.rides.accept(x.sim); x.rides.cancel(x.sim); wait(); x.rides.decline(); assert.ok(wait() < 40);
+});
+/** Under way on a trip with two stops, with somebody sure to be waiting at the first of them. */
+const joining = () => {
+  let sure = false; const R = seeded(5), sim = makeSim(world, { density: 0, seed: 5 }), rides = new Rides(() => (sure ? 0.1 : R())), x = { sim, rides }, at = (n: string) => world.meta.places.find((p) => p.n === n)!; sim.startAtBerth(stations(world).find((s) => s.name === 'Pier 39')!.berths[0]); rides.on = true; rides.count = 10; until(x, 'offer', 60);
+  const r = rides.ride!; r.from = at('Pier 39'); r.parties = ['Alcatraz Landing', 'Ferry Building'].map((n, i) => ({ ...r.parties[0], name: `P${i}`, people: r.parties[0].people.slice(0, 1), to: at(n) })); r.to = r.parties[0].to; rides.accept(sim); until(x, 'aboard', 40); sure = true; assert.ok(until(x, 'paid', 1500).includes('paid')); return { x, r };
+};
+test('somebody new can take the empty seats at a stop, and pays like the rest', () => {
+  const { x, r } = joining(), who = waiting(r).find((p) => !p.on)!; assert.ok(who, 'somebody is waiting'); assert.equal(r.joins, 1); assert.equal(r.from.n, 'Alcatraz Landing'); assert.notEqual(who.to.n, 'Alcatraz Landing'); assert.ok(heads(waiting(r)) <= CREW);
+  assert.deepEqual(until(x, 'joined', 30), ['joined']); const y = set(9); y.rides.load(x.rides.save(), y.sim); assert.deepEqual(JSON.parse(y.rides.save()), JSON.parse(x.rides.save())); assert.deepEqual(until(x, 'next', 30), ['next']); assert.ok(waiting(r).every((p) => p.on)); assert.ok(x.sim.ap.engaged); const all = worth(r.parties);
+  let got = x.rides.last!.fare; for (let k = 0; k < 5 && x.rides.count < 11; k++) { until(x, 'paid', 3000); got += x.rides.last!.fare; } assert.equal(x.rides.count, 11); assert.equal(got, worth(r.parties)); assert.ok(got >= all); assert.ok(r.joins <= 2);
+});
+test('casting off early, or calling it off, leaves behind whoever had not got on', () => {
+  const a = joining(); a.x.sim.castOff(); a.x.sim.boat.x += 30; a.x.rides.step(a.x.sim, DT); assert.equal(a.r.leg, 'ride'); assert.ok(waiting(a.r).length === 1 && waiting(a.r)[0].on);
+  const b = joining(); until(b.x, 'joined', 30); const had = b.x.rides.total; b.x.rides.cancel(b.x.sim); assert.ok(b.r.void); assert.deepEqual(until(b.x, 'left', 5), ['left']); assert.equal(b.x.rides.total, had);
 });
