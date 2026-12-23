@@ -1,0 +1,52 @@
+// Finds places the boat can physically lie alongside or anchor, straight from the charted structures and depths.
+import { BOAT, World } from './world.ts';
+import type { Traffic } from './traffic.ts';
+
+export interface Berth { x: number; y: number; h: number; ox: number; oy: number; off: number } // (ox,oy): unit vector pointing away from the pier
+export interface AnchorSpot { x: number; y: number; depth: number }
+
+const HALF = BOAT.length / 2, RB = BOAT.beam / 2, FENDER = 0.6;
+
+function hullFree(w: World, x: number, y: number, tx: number, ty: number, gap: number, depth: number): boolean {
+  for (let k = -2; k <= 2; k++) {
+    const px = x + tx * (HALF - RB * 0.6) * (k / 2), py = y + ty * (HALF - RB * 0.6) * (k / 2);
+    if (w.depth(px, py) < depth || w.structDist(px, py, 12) < RB + gap) return false;
+  }
+  return true;
+}
+
+export function findBerths(w: World, x: number, y: number, radius: number, limit = 6): Berth[] {
+  const out: (Berth & { d: number })[] = [], seen = new Set<unknown>();
+  for (const g of w.near(x, y, radius)) {
+    if (g.s.k !== 'pier' || seen.has(g)) continue; seen.add(g);
+    const L = Math.hypot(g.bx - g.ax, g.by - g.ay); if (L < BOAT.length + 1.5) continue;
+    const tx = (g.bx - g.ax) / L, ty = (g.by - g.ay) / L;
+    for (let t = HALF + 0.75; t <= L - HALF - 0.7; t += 6) for (const side of [1, -1]) {
+      const ox = ty * side, oy = -tx * side, o = g.r + RB + FENDER, bx = g.ax + tx * t + ox * o, by = g.ay + ty * t + oy * o, d = Math.hypot(bx - x, by - y);
+      if (d > radius || !hullFree(w, bx, by, tx, ty, FENDER - 0.15, BOAT.draft + 0.6)) continue;
+      for (const off of [22, 17, 27, 13, 33]) {
+        const sx = bx + ox * off, sy = by + oy * off;
+        if (!w.reachable(sx, sy)) continue;
+        let ok = true; for (let k = 2; k <= off && ok; k += 2.5) ok = hullFree(w, bx + ox * k, by + oy * k, tx, ty, 1.2, BOAT.draft + 0.6);
+        if (ok) { out.push({ x: bx, y: by, h: Math.atan2(tx, ty), ox, oy, off, d: d + (w.clearance(sx, sy) < 20 ? 60 : 0) }); break; }
+      }
+    }
+  }
+  out.sort((a, b) => a.d - b.d);
+  const pick: typeof out = [];
+  for (const b of out) { if (pick.length >= limit) break; if (pick.every((q) => Math.hypot(q.x - b.x, q.y - b.y) > BOAT.length + 3)) pick.push(b); }
+  return pick;
+}
+
+/** Nearest spot with sand-anchoring depth, room to swing, and no ferry lane or neighbour inside the circle. */
+export function findAnchorSpot(w: World, tr: Traffic, x: number, y: number, radius = 900): AnchorSpot | null {
+  const lanes = w.meta.routes;
+  for (let R = 0; R <= radius; R += 30) for (let k = 0, n = Math.max(1, Math.round(R / 5)); k < n; k++) {
+    const a = (k / n) * 6.283, px = x + Math.cos(a) * R, py = y + Math.sin(a) * R, d = w.depth(px, py);
+    if (d < 2.4 || d > 16 || w.clearance(px, py) < Math.min(110, 34 + d * 5) || !w.reachable(px, py)) continue;
+    if (tr.list.some((v) => (v.kind === 'moored' || v.kind === 'log') && Math.hypot(v.x - px, v.y - py) < 80)) continue;
+    let lane = false; for (const r of lanes) for (let i = 0; i < r.p.length && !lane; i += 4) lane = Math.hypot(r.p[i] - px, r.p[i + 1] - py) < 130;
+    if (!lane) return { x: px, y: py, depth: d };
+  }
+  return null;
+}

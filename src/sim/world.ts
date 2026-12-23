@@ -1,0 +1,187 @@
+// The static world: terrain/depth grid, structures, navaids, tidal current. No DOM, no rendering.
+// Coordinates: metres, x east, y north, origin at the region centre. Headings are compass radians.
+
+export interface Structure { k: 'pier' | 'wall' | 'ruin' | 'pylon' | 'lowbridge'; r: number; h: number; c: 0 | 1; p: number[] }
+export interface Navaid { k: 'red' | 'green' | 'yellow' | 'white' | 'mixed'; b: 0 | 1; x: number; y: number; n: string }
+export interface Hazard { k: 'rock' | 'wreck' | 'obstruction'; x: number; y: number; r: number; awash: 0 | 1 }
+export interface Bridge { n: string; w: number; deck: number[][]; towers: number[][] }
+export interface Place { n: string; x: number; y: number; mode: 'dock' | 'anchor'; sub: string }
+export interface Label { n: string; x: number; y: number; k: 'land' | 'water' }
+export interface TrafficRoute { k: 'ferry' | 'ship'; n: string; p: number[] }
+export interface Meta {
+  name: string; lon0: number; lat0: number; w: number; h: number; dx: number; dy: number; curW: number; curH: number;
+  structures: Structure[]; navaids: Navaid[]; hazards: Hazard[]; bridges: Bridge[]; places: Place[]; labels: Label[];
+  anchorages: { n: string; p: number[] }[]; routes: TrafficRoute[]; attribution: string;
+}
+export interface Seg { ax: number; ay: number; bx: number; by: number; r: number; s: Structure }
+
+export const BOAT = { length: 12.5, beam: 4, draft: 1.1, airDraft: 5 } as const;
+/** Water shallower than this is treated as blocked by the route planner. */
+export const SAFE_DEPTH = BOAT.draft + 0.8;
+export const MAX_CLEAR = 250;
+export const CUR_SCALE = 40; // int8 units per m/s
+
+export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+export const wrap = (a: number) => { a = (a + Math.PI) % (2 * Math.PI); return a < 0 ? a + Math.PI : a - Math.PI; };
+
+export function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+  const t = l2 ? clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0, 1) : 0;
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+}
+
+const HASH = 50;
+
+export class World {
+  readonly meta: Meta;
+  readonly z: Int16Array; // decimetres above water, row 0 = north
+  readonly cur: Int8Array;
+  readonly w: number; readonly h: number; readonly dx: number; readonly dy: number;
+  readonly halfX: number; readonly halfY: number;
+  /** Distance in metres to the nearest cell the boat cannot use (capped). 0 = blocked. */
+  readonly clear: Uint8Array;
+  /** 1 where a cell is connected to the open bay for this boat. */
+  readonly reach: Uint8Array;
+  readonly segs: Seg[] = [];
+  private hash = new Map<number, Seg[]>();
+
+  constructor(meta: Meta, z: Int16Array, cur: Int8Array) {
+    this.meta = meta; this.z = z; this.cur = cur;
+    this.w = meta.w; this.h = meta.h; this.dx = meta.dx; this.dy = meta.dy;
+    this.halfX = (this.w * this.dx) / 2; this.halfY = (this.h * this.dy) / 2;
+    for (const s of meta.structures) {
+      const n = s.p.length / 2;
+      for (let i = 0; i < (s.c ? n : n - 1); i++) {
+        const j = (i + 1) % n;
+        this.addSeg({ ax: s.p[2 * i], ay: s.p[2 * i + 1], bx: s.p[2 * j], by: s.p[2 * j + 1], r: s.r, s });
+      }
+    }
+    this.clear = this.buildClearance();
+    this.reach = this.buildReach();
+  }
+
+  private addSeg(g: Seg) {
+    this.segs.push(g);
+    const x0 = Math.floor((Math.min(g.ax, g.bx) - g.r) / HASH), x1 = Math.floor((Math.max(g.ax, g.bx) + g.r) / HASH);
+    const y0 = Math.floor((Math.min(g.ay, g.by) - g.r) / HASH), y1 = Math.floor((Math.max(g.ay, g.by) + g.r) / HASH);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const k = (y + 5000) * 10000 + x + 5000;
+      const a = this.hash.get(k); if (a) a.push(g); else this.hash.set(k, [g]);
+    }
+  }
+
+  /** Structure segments near a point, possibly with duplicates. `rad` should stay small. */
+  *near(x: number, y: number, rad: number): Generator<Seg> {
+    const x0 = Math.floor((x - rad) / HASH), x1 = Math.floor((x + rad) / HASH);
+    const y0 = Math.floor((y - rad) / HASH), y1 = Math.floor((y + rad) / HASH);
+    for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) {
+      const a = this.hash.get((j + 5000) * 10000 + i + 5000);
+      if (a) yield* a;
+    }
+  }
+
+  /** Metres from a point to the nearest structure surface, up to `rad`. */
+  structDist(x: number, y: number, rad = 25): number {
+    let m = rad;
+    for (const g of this.near(x, y, rad)) m = Math.min(m, segDist(x, y, g.ax, g.ay, g.bx, g.by) - g.r);
+    return m;
+  }
+
+  col(x: number) { return Math.floor((x + this.halfX) / this.dx); }
+  row(y: number) { return Math.floor((this.halfY - y) / this.dy); }
+  cx(c: number) { return (c + 0.5) * this.dx - this.halfX; }
+  cy(r: number) { return this.halfY - (r + 0.5) * this.dy; }
+  inside(x: number, y: number) { return Math.abs(x) < this.halfX - 1 && Math.abs(y) < this.halfY - 1; }
+
+  /** Ground height in metres relative to the water surface (negative = depth). */
+  height(x: number, y: number): number {
+    const fx = clamp((x + this.halfX) / this.dx - 0.5, 0, this.w - 1.001);
+    const fy = clamp((this.halfY - y) / this.dy - 0.5, 0, this.h - 1.001);
+    const c = fx | 0, r = fy | 0, u = fx - c, v = fy - r, i = r * this.w + c, z = this.z;
+    return ((z[i] * (1 - u) + z[i + 1] * u) * (1 - v) + (z[i + this.w] * (1 - u) + z[i + this.w + 1] * u) * v) / 10;
+  }
+  depth(x: number, y: number) { return -this.height(x, y); }
+  clearance(x: number, y: number) {
+    const c = this.col(x), r = this.row(y);
+    return c < 0 || r < 0 || c >= this.w || r >= this.h ? 0 : this.clear[r * this.w + c];
+  }
+  reachable(x: number, y: number) {
+    const c = this.col(x), r = this.row(y);
+    return c >= 0 && r >= 0 && c < this.w && r < this.h && this.reach[r * this.w + c] === 1;
+  }
+
+  /** Peak-ebb current at a point, m/s [east, north]. Multiply by the tide phase. */
+  peakCurrent(x: number, y: number): [number, number] {
+    const { curW: W, curH: H } = this.meta;
+    const fx = clamp(((x + this.halfX) / (2 * this.halfX)) * W - 0.5, 0, W - 1.001);
+    const fy = clamp(((this.halfY - y) / (2 * this.halfY)) * H - 0.5, 0, H - 1.001);
+    const c = fx | 0, r = fy | 0, u = fx - c, v = fy - r, a = this.cur;
+    const f = (o: number) => {
+      const i = (r * W + c) * 2 + o;
+      return ((a[i] * (1 - u) + a[i + 2] * u) * (1 - v) + (a[i + W * 2] * (1 - u) + a[i + W * 2 + 2] * u) * v) / CUR_SCALE;
+    };
+    return [f(0), f(1)];
+  }
+
+  private buildClearance(): Uint8Array {
+    const { w, h, z } = this, n = w * h;
+    const d = new Uint16Array(n), INF = 60000, lim = -SAFE_DEPTH * 10;
+    for (let i = 0; i < n; i++) d[i] = z[i] > lim ? 0 : INF;
+    for (let x = 0; x < w; x++) d[x] = d[(h - 1) * w + x] = 0;
+    for (let y = 0; y < h; y++) d[y * w] = d[y * w + w - 1] = 0;
+    const disc = (x: number, y: number, r: number) => {
+      for (let j = this.row(y + r); j <= this.row(y - r); j++) for (let i = this.col(x - r); i <= this.col(x + r); i++) {
+        if (i < 0 || j < 0 || i >= w || j >= h) continue;
+        if (Math.hypot(this.cx(i) - x, this.cy(j) - y) <= r) d[j * w + i] = 0;
+      }
+    };
+    for (const g of this.segs) {
+      const L = Math.hypot(g.bx - g.ax, g.by - g.ay), m = Math.max(1, Math.ceil(L / 5));
+      for (let k = 0; k <= m; k++) disc(g.ax + ((g.bx - g.ax) * k) / m, g.ay + ((g.by - g.ay) * k) / m, g.r + 7);
+    }
+    for (const q of this.meta.hazards) disc(q.x, q.y, q.r + 7);
+    for (const q of this.meta.navaids) disc(q.x, q.y, 9);
+    // Two-pass chamfer distance transform, in tenths of a cell.
+    const A = 10, B = 14;
+    for (let y = 1; y < h - 1; y++) for (let x = 1, i = y * w + 1; x < w - 1; x++, i++) {
+      const v = d[i]; if (!v) continue;
+      d[i] = Math.min(v, d[i - 1] + A, d[i - w] + A, d[i - w - 1] + B, d[i - w + 1] + B);
+    }
+    for (let y = h - 2; y > 0; y--) for (let x = w - 2, i = y * w + w - 2; x > 0; x--, i--) {
+      const v = d[i]; if (!v) continue;
+      d[i] = Math.min(v, d[i + 1] + A, d[i + w] + A, d[i + w + 1] + B, d[i + w - 1] + B);
+    }
+    const out = new Uint8Array(n);
+    for (let i = 0; i < n; i++) out[i] = Math.min(MAX_CLEAR, d[i]); // a cell is ~10 m, so tenths of a cell = metres
+    return out;
+  }
+
+  private buildReach(): Uint8Array {
+    const { w, h, clear } = this, out = new Uint8Array(w * h), q = new Int32Array(w * h);
+    // Seed from the most open cell near the middle of the bay.
+    let s = 0, best = -1;
+    for (let r = h * 0.4 | 0; r < h * 0.6; r += 5) for (let c = w * 0.4 | 0; c < w * 0.65; c += 5) {
+      const i = r * w + c; if (clear[i] > best) { best = clear[i]; s = i; }
+    }
+    let a = 0, b = 0; q[b++] = s; out[s] = 1;
+    while (a < b) {
+      const i = q[a++];
+      for (const j of [i - 1, i + 1, i - w, i + w]) if (!out[j] && clear[j] >= 10) { out[j] = 1; q[b++] = j; }
+    }
+    return out;
+  }
+}
+
+/** Splits the packed binary (see tools/bake.ts) back into its grids. */
+export function unpack(meta: Meta, raw: Uint8Array): World {
+  const { w, h, curW, curH } = meta, n = w * h, z = new Int16Array(n);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0, p = 0; x < w; x++, i++) {
+    p = (p + (raw[i] | (raw[n + i] << 8))) << 16 >> 16; z[i] = p;
+  }
+  return new World(meta, z, new Int8Array(raw.buffer, raw.byteOffset + 2 * n, curW * curH * 2));
+}
+
+export async function gunzip(buf: ArrayBuffer): Promise<Uint8Array> {
+  const s = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Uint8Array(await new Response(s).arrayBuffer());
+}
