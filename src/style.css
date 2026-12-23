@@ -34,6 +34,7 @@ b { font-weight: 600; }
 #stage:has(#alert.show) #tags .goal { opacity: 0; } [data-mode='map'] #shade { background: radial-gradient(ellipse 460px 460px at 0 0, var(--shade) 10%, transparent 78%), linear-gradient(var(--shade), transparent 90px); }
 #row { display: flex; align-items: center; gap: 24px; font-size: 17px; }
 #gear { display: flex; gap: 6px; } #gear b { color: var(--dim); transition: color .2s; } #gear b.on { color: var(--blue); }
+#cash { font-weight: 600; font-variant-numeric: tabular-nums; margin: -12px 0; min-height: 44px; }
 #batt { display: flex; align-items: center; gap: 8px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #batt i { width: 34px; height: 14px; border-radius: 3.5px; background: var(--soft); overflow: hidden; } #batt i b { display: block; height: 100%; background: currentColor; } #batt.low i b { background: var(--amber); }
 #hero { display: flex; gap: 30px; margin-top: 1px; }

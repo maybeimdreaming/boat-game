@@ -36,6 +36,7 @@
     <symbol id="i-trip" viewBox="0 0 24 24"><path d="M4 19V11M10 19V5M16 19v-6M21 19H3"/></symbol>
     <symbol id="i-brain" viewBox="0 0 24 24"><path d="M6.6 6.9 11 11M6.6 17.1 11 13M13.4 11l4-4M13.4 13l4 4M7.5 12h2.6"/><circle cx="5.2" cy="5.6" r="1.9"/><circle cx="5.2" cy="12" r="1.9"/><circle cx="5.2" cy="18.4" r="1.9"/><circle cx="12.2" cy="12" r="2"/><circle cx="18.8" cy="5.6" r="1.9"/><circle cx="18.8" cy="18.4" r="1.9"/></symbol>
     <symbol id="i-hull" viewBox="0 0 24 24"><path d="M12 2.5c3 3.5 4.5 7 4.5 11v6.5a1.5 1.5 0 0 1-1.5 1.5H9a1.5 1.5 0 0 1-1.5-1.5v-6.5c0-4 1.5-7.5 4.5-11zM9.8 12.5h4.4v4H9.8z"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.5 2.5L5 13.5h6L9.5 21.5 19 10h-6.2z" fill="currentColor"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></symbol>
   </defs></svg>
   <main id="app" data-mode="reality">
@@ -51,7 +52,7 @@
 
       <section id="hud" aria-label="Driving information">
         <div id="left">
-          <div id="row"><div id="gear" aria-label="Gear"><b data-g="P">P</b><b data-g="R">R</b><b data-g="N">N</b><b data-g="D">D</b></div><div id="batt"><i><b id="bfill"></b></i><span id="bpct">100%</span></div><button id="cond" hidden aria-label="Boat condition"><b id="condv"></b></button></div>
+          <div id="row"><div id="gear" aria-label="Gear"><b data-g="P">P</b><b data-g="R">R</b><b data-g="N">N</b><b data-g="D">D</b></div><div id="batt"><i><b id="bfill"></b></i><span id="bpct">100%</span></div><button id="cash" aria-label="Money, charging and repairs"></button><button id="cond" hidden aria-label="Boat condition"><b id="condv"></b></button></div>
           <div id="hero"><div><div id="speed">0</div><div id="unit">KN</div></div><div id="next" hidden><svg id="nexti" viewBox="0 0 24 24"><path id="nextp" d="" /></svg><div><b id="nextd"></b><span id="nextn"></span></div></div></div>
           <button id="start">Start Self-Driving</button>
           <button id="mode"><b id="sd">Self-Driving</b><span><u id="prof">Standard</u><svg><use href="#i-down"/></svg></span></button>

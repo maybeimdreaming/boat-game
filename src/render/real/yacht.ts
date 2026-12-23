@@ -5,7 +5,6 @@ import type { P3 } from './shapes.ts';
 import { U } from './atmosphere.ts';
 import { Fused, S, duskFall, glowSet, halos, running, yachtFinish } from './finish.ts';
 import type { Finish } from './finish.ts';
-import type { World } from '../../sim/world.ts';
 import type { Sim } from '../../sim/sim.ts';
 import type { Pose } from '../view.ts';
 
@@ -27,7 +26,7 @@ function person(k: Fused, x: number, y: number, z: number, turn: number, o: { to
 export class Yacht {
   readonly group = new THREE.Group(); readonly accent = new THREE.Color(0x2f7bff); readonly outside = new THREE.Group(); readonly pane: THREE.MeshPhysicalMaterial;
   private glow = glowSet(); private screen: THREE.MeshBasicMaterial; private radar: THREE.Mesh; private cabin: THREE.PointLight; private wheel: THREE.Mesh; private flag: THREE.Group; private wind = { value: new THREE.Vector2(5, 0) };
-  private fend: { x: number; z: number; s: number; k: number }[] = []; private fenders: THREE.InstancedMesh; private ropes: THREE.InstancedMesh; private cleats: P3[] = []; private helm = document.createElement('canvas'); private helmTex: THREE.CanvasTexture;
+  private fend: { x: number; z: number; s: number; k: number }[] = []; private fenders: THREE.InstancedMesh; /** Deck cleats on the starboard side, and the tip of the bow roller. */ readonly cleats: P3[] = []; bow: P3 = [0, 0, 0]; private helm = document.createElement('canvas'); private helmTex: THREE.CanvasTexture;
 
   constructor() {
     const teakT = canvasTex(512, 1024, (c) => { const N = 6, w = 512 / N; for (let i = 0; i < N; i++) { const l = 47 + ((i * 7) % 5) * 1.5, sh = (i * 397) % 1024; c.fillStyle = `hsl(${28 + (i % 3)} 33% ${l}%)`; c.fillRect(i * w, 0, w, 1024); for (let k = 0; k < 90; k++) { c.globalAlpha = 0.05 + ((k * 13) % 10) * 0.010; c.fillStyle = k % 2 ? '#4a2c14' : '#e8c79a'; const y = (k * 173) % 1024, L = 160 + ((k * 91) % 520); c.fillRect(i * w + ((k * 37) % (w | 0)), y, 1 + (k % 2), L); c.fillRect(i * w + ((k * 37) % (w | 0)), y - 1024, 1 + (k % 2), L); } c.globalAlpha = 1; c.fillStyle = '#17120e'; c.fillRect(i * w, 0, 5.5, 1024); c.fillRect(i * w, sh, w, 4); } });
@@ -107,7 +106,7 @@ export class Yacht {
     // Rails, cleats, and the anchor snug in its roller.
     const rail = (h: number): P3[] => Array.from({ length: 13 }, (_, i) => { const u = 0.5 + (i / 12) * 0.492; return [Math.max(0.05, inner(u) + 0.1), D(u) + h * Math.min(1, i / 1.5), H.z(u) + 0.05 - 0.06 * Math.pow(i / 12, 8)]; }); for (const h of [0.62, 0.42, 0.22]) k.add(steel, pair(tube(rail(h), h > 0.5 ? 0.018 : 0.005, 70))); for (let i = 1.5; i < 12.6; i += 1.55) { const u = 0.5 + (i / 12) * 0.492, x = Math.max(0.05, inner(u) + 0.1), z = H.z(u) + 0.05; k.add(steel, pair(at(cyl(0.012, 0.012, 0.62, 8), x, D(u) + 0.31, z)), pair(at(cyl(0.028, 0.032, 0.02, 12), x, D(u) + 0.05, z))); }
     for (const u of [0.05, 0.47, 0.9]) for (const s of [1, -1]) { const x = s * (H.half(u) - 0.1), y = D(u) + 0.045, z = H.z(u); k.add(steel, limb([[x, y + 0.065, z - 0.15], [x, y + 0.05, z], [x, y + 0.065, z + 0.15]], [0.010, 0.021, 0.010], 0.8, 12, 8), at(cyl(0.013, 0.018, 0.06, 10), x, y + 0.02, z - 0.045), at(cyl(0.013, 0.018, 0.06, 10), x, y + 0.02, z + 0.045), at(box(0.055, 0.008, 0.2, 0.003), x, y, z)); }
-    const bz = H.z(1), by = D(1); k.add(steel, at(box(0.17, 0.035, 0.62, 0.015), 0, by + 0.055, bz + 0.02), ...pair(at(box(0.012, 0.10, 0.34, 0.004), 0.085, by + 0.07, bz - 0.20)), at(cyl(0.045, 0.045, 0.14, 16), 0, by + 0.045, bz - 0.29, 0, 0, Math.PI / 2), at(box(0.035, 0.055, 0.72, 0.012), 0, by + 0.115, bz - 0.06, 0.06)); k.add(steel, surf(8, 6, (u, v) => { const w = 0.17 * Math.sqrt(u) * (1 - 0.35 * u), x = (v * 2 - 1) * w; return [x, by - 0.34 + u * 0.38 + Math.abs(x) * 0.35, bz - 0.14 - u * 0.22 + Math.abs(x) * 0.5]; }), surf(8, 6, (u, v) => { const w = 0.17 * Math.sqrt(u) * (1 - 0.35 * u), x = (v * 2 - 1) * w; return [x, by - 0.34 + u * 0.38 + Math.abs(x) * 0.35, bz - 0.13 - u * 0.22 + Math.abs(x) * 0.5]; }, true), limb([[0, by + 0.11, bz - 0.38], [0, by + 0.02, bz - 0.47], [0, by - 0.10, bz - 0.38]], [0.026, 0.03, 0.022], 1, 10, 8));
+    const bz = H.z(1), by = D(1); k.add(steel, at(box(0.17, 0.035, 0.62, 0.015), 0, by + 0.055, bz + 0.02), ...pair(at(box(0.012, 0.10, 0.34, 0.004), 0.085, by + 0.07, bz - 0.20)), at(cyl(0.045, 0.045, 0.14, 16), 0, by + 0.045, bz - 0.29, 0, 0, Math.PI / 2)); this.bow = [0, by, bz];
     // Sidelights in steel housings, red to port and green to starboard; wipers; grab rails; engine-room vents.
     for (const [s, f] of [[-1, S.red], [1, S.green]] as const) { const x = s * (H.side(0.8, 0.90)[0] + 0.012), z = H.z(0.8); k.add(steel, at(box(0.05, 0.085, 0.26, 0.02), x, D(0.8) - 0.115, z, 0, -s * 0.42)); k.add({ c: 0x111111, r: 0.2, s: f }, at(box(0.05, 0.05, 0.18, 0.02), x + s * 0.016, D(0.8) - 0.115, z - 0.01, 0, -s * 0.42)); }
     for (const s of [0.43, 0.57]) { const d = s < 0.5 ? -1 : 1; k.add(rubber, tube([lift(s, 0.215, 0.05), lift(s + d * 0.018, 0.40, 0.034), lift(s + d * 0.034, 0.56, 0.030)], 0.006, 12), tube([lift(s + d * 0.012, 0.34, 0.020), lift(s + d * 0.034, 0.56, 0.020), lift(s + d * 0.056, 0.76, 0.020)], 0.0045, 14)); } for (const s of [1, -1]) k.add(steel, tube([[s * 1.40, crownY(1.4, 0.2) + 0.11, 0.2], [s * 1.42, crownY(1.4, 0.35) + 0.20, 0.35], [s * 1.42, crownY(1.4, 2.1) + 0.20, 2.0], [s * 1.40, crownY(1.4, 2.2) + 0.11, 2.15]], 0.013, 24)); for (let i = 0; i < 5; i++) k.add(dark, both(3, 1, (u, v) => { const p = 0.17 + i * 0.022 + v * 0.012 + u * 0.013; return H.side(p, 0.58 + v * 0.13, 0.036); }));
@@ -125,22 +124,17 @@ export class Yacht {
     // Fenders that swing out for docking, and the lines that hold her there.
     const fg = new Fused().add({ c: 0x1b2a40, r: 0.5, k: 0.3 }, at(new THREE.CapsuleGeometry(0.15, 0.52, 8, 18))).add({ c: 0xe9ebec, r: 0.5, k: 0.3 }, at(cyl(0.154, 0.154, 0.05, 18), 0, 0.2, 0), at(cyl(0.154, 0.154, 0.05, 18), 0, -0.2, 0)).add(rubber, at(cyl(0.035, 0.05, 0.08, 10), 0, 0.43, 0)).add({ c: 0xe8e4d8, r: 0.9 }, at(cyl(0.009, 0.009, 0.86, 6), 0, 0.87, 0)).geometry(); this.fenders = new THREE.InstancedMesh(fg, uber, 6); this.fenders.castShadow = true; this.fenders.frustumCulled = false; this.fenders.visible = false; this.group.add(this.fenders); for (const s of [1, -1]) for (const u of [0.16, 0.36, 0.56]) this.fend.push({ x: s * (H.half(u) + 0.17), z: H.z(u), s, k: 0 });
     for (const u of [0.05, 0.47, 0.47, 0.9]) this.cleats.push([H.half(u) - 0.1, D(u) + 0.11, H.z(u)]);
-    this.ropes = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.022, 0.022, 1, 6), new THREE.MeshStandardMaterial({ color: 0xe8e4d8, roughness: 0.9 }), 40); this.ropes.castShadow = true; this.ropes.frustumCulled = false; this.ropes.visible = false; this.group.add(this.ropes);
     this.helm.width = 1536; this.helm.height = 432; this.helmTex = new THREE.CanvasTexture(this.helm); this.helmTex.colorSpace = THREE.SRGBColorSpace; screen.map = this.helmTex; this.drawHelm(0, false, 'Docked', [], { x: 0, y: 0, h: 0, z: 0, pitch: 0, roll: 0 }, [], 0);
 
     this.cabin = new THREE.PointLight(0xffb36a, 0, 7, 1.7); this.cabin.position.set(0, topY - 0.25, 2.7); this.group.add(this.cabin);
     this.group.add(halos([...running(H.half(0.8) + 0.06, D(0.8) - 0.115, H.z(0.8), [0, ay + 0.51, az + 0.15], [0, D(0) - 0.055, H.z(0) + R + 0.06], 0.75)]));
   }
-  /** Fenders out and lines on, following where the boat is in its trip. */
-  dress(sim: Sim, p: Pose, dt: number, w: World) {
+  /** Fenders out, following where the boat is in its trip. */
+  dress(sim: Sim, p: Pose, dt: number) {
     const g = sim.ap.goal, b = sim.moored ?? (g?.mode === 'dock' && (sim.ap.phase === 'align' || sim.ap.phase === 'dock') ? g.berth : null), side = b ? (-b.ox * Math.cos(p.h) + b.oy * Math.sin(p.h) > 0 ? 1 : -1) : 0;
     let out = false; this.fend.forEach((f, i) => { f.k += ((side === f.s ? 1 : 0) - f.k) * (1 - Math.exp(-dt * 1.8)); const on = f.k > 0.03; out ||= on; this.fenders.setMatrixAt(i, FM.makeRotationZ(-f.s * 0.35 * (1 - f.k)).scale(FS.setScalar(on ? 1 : 0)).setPosition(f.x, 1.55 - 0.93 * f.k, f.z)); }); this.fenders.visible = out; this.fenders.instanceMatrix.needsUpdate = true;
     // Apparent wind, in the boat's own frame, streams the ensign.
     const e = sim.env(), wx = e.wx - sim.boat.vx, wy = e.wy - sim.boat.vy, sh = Math.sin(p.h), ch = Math.cos(p.h), a = Math.atan2(wx * sh + wy * ch, wx * ch - wy * sh), q = Math.atan2(Math.sin(a - this.flag.rotation.y), Math.cos(a - this.flag.rotation.y)); this.flag.rotation.y += q * (1 - Math.exp(-dt * 2.5)); this.wind.value.x = Math.hypot(wx, wy);
-    const m = sim.moored; this.ropes.visible = !!m; if (!m) return;
-    let z = 1.6, r = 0; for (const s of w.near(m.x, m.y, 6)) if (s.s.k === 'pier') { z = s.s.h; r = s.r; break; } void r;
-    const inv = this.group.matrixWorld.clone().invert(), A = new THREE.Vector3(), B = new THREE.Vector3(), q0 = new THREE.Vector3(), q1 = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), run = [-2.6, 3.4, -3.4, 2.6];
-    this.cleats.forEach((c, i) => { const along = -c[2] + run[i], out = 3.15; A.set(side * c[0], c[1], c[2]); B.set(m.x + Math.sin(p.h) * along - m.ox * out, z + 0.22, -(m.y + Math.cos(p.h) * along - m.oy * out)).applyMatrix4(inv); q0.copy(A); for (let j = 1; j <= 10; j++) { const t = j / 10; q1.lerpVectors(A, B, t); q1.y -= Math.sin(t * Math.PI) * 0.22; const L = q0.distanceTo(q1); Q.setFromUnitVectors(up, q1.clone().sub(q0).normalize()); M.compose(q0.clone().add(q1).multiplyScalar(0.5), Q, new THREE.Vector3(1, L * 1.05, 1)); this.ropes.setMatrixAt(i * 10 + j - 1, M); q0.copy(q1); } }); this.ropes.instanceMatrix.needsUpdate = true;
   }
   /** The boat's own displays, seen from the helm: a radar chart to port, the self-driving view to starboard. */
   drawHelm(kn: number, engaged: boolean, status: string, path: number[], p: Pose, near: { x: number; y: number; h?: number; len?: number; beam?: number }[], depth: number) {

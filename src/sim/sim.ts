@@ -33,6 +33,8 @@ export class Sim implements Host {
   body: Body = sound(); over: Failure | null = null; aground = 0;
   /** How much blows hurt and batteries matter: 1 realistic, less is kinder, 0 switches damage and failures off. */
   harm = 1;
+  /** What the dock gives while tied up: how far it charges and mends, and whether at full speed. Everything, unless someone is counting money. */
+  shore = { charge: 1, fast: true, mend: 1, quick: true };
   private home: Berth | null = null; private stuckT = 0; private flatT = 0; private warned = 1; private sideT = 0; private diverted = false; private cause = ''; private tWatch = 0; private saveKn = 99; private wetSaid = 0;
   tide: number; wind: number; private windDir: number; private _env: Env = { cx: 0, cy: 0, wx: 0, wy: 0, t: 0, sea: 1 }; private tEnv = 0; private hitAt = -99; private groundAt = -99;
 
@@ -90,7 +92,7 @@ export class Sim implements Host {
     if (this.over || this.ap.engaged || !this.ap.goal) return false;
     if (this.moored && this.harm) {
       const g = this.ap.goal, d = this.ap.path ? this.ap.path.length : Math.hypot(g.x - this.boat.x, g.y - this.boat.y) * 1.25; if (this.chargeFor(d, 8) > this.charge - 0.05) { this.emit('wait', `Charge to ${Math.min(100, Math.ceil(this.chargeFor(d, 8) * 100 + 6))}% to reach ${g.name}`); return false; }
-      if (crippled(this.body)) { this.emit('wait', 'Repairs are still under way'); return false; }
+      if (crippled(this.body)) { this.emit('wait', 'Too damaged to leave. Repairs are under way'); return false; }
     }
     const m = this.moored, a = !!this.anchor; this.manual = idle();
     const ok = this.ap.engage(m, a); if (ok) this.emit('engage', 'Self-driving on'); return ok;
@@ -104,7 +106,7 @@ export class Sim implements Host {
     const m = this.manual, active = !this.over && Math.abs(m.throttle) + Math.abs(m.rudder) + Math.abs(m.sway) > 0.05;
     if (active) { if (this.ap.engaged) this.disengage(); if (this.moored) this.castOff(); if (this.anchor) this.weighAnchor(); }
     const c: Controls = this.over ? idle() : this.ap.engaged ? this.ap.step(dt) : { ...m, yaw: m.rudder * 0.8 };
-    if (this.moored) { this.charge = Math.min(1, this.charge + dt / 420); if (this.charge > this.warned + 0.05) this.warned = this.charge; mend(hurt, dt); this.stuckT = this.flatT = 0; const x = b.x, y = b.y, h = b.h; stepBoat(b, idle(), this._env, dt); b.x = x; b.y = y; b.h = h; b.vx = b.vy = b.r = 0; return; }
+    if (this.moored) { { const S = this.shore; if (this.charge < S.charge) this.charge = Math.min(S.charge, this.charge + dt / (S.fast ? 420 : 1500)); } if (this.charge > this.warned + 0.05) this.warned = this.charge; mend(hurt, dt * (this.shore.quick ? 1 : 0.4), this.shore.mend); this.stuckT = this.flatT = 0; const x = b.x, y = b.y, h = b.h; stepBoat(b, idle(), this._env, dt); b.x = x; b.y = y; b.h = h; b.vx = b.vy = b.r = 0; return; }
     const extra: Extra = { fx: 0, fy: 0, n: 0 };
     if (this.anchor && !this.ap.engaged) {
       const bx = b.x + Math.sin(b.h) * 5.5, by = b.y + Math.cos(b.h) * 5.5, dx = this.anchor.x - bx, dy = this.anchor.y - by, d = Math.hypot(dx, dy), over = d - this.anchor.horiz * 0.9;
