@@ -37,6 +37,10 @@ export const moonAt = (hour: number): [number, number, number] => { const [e, u,
 /** Trades resolution for smoothness on slower machines, and settles: each failed attempt to win sharpness back waits longer before the next. */
 export class Sharpness {
   scale: number; private best: number; private floor: number; private avg = 0.016; private n = 0; private long = 0; private wait = 900; private raised = false; private misses = 0; private from: { scale: number; avg: number } | null = null; private cap = 0.0182; /* seconds a frame may take, about 55 a second: a few late frames in a hundred already look choppy */
+  /** Asked for something else to give up before sharpness goes; `last` when there is no sharpness left to give, or none that helps. True if it found something. */
+  relief: ((last: boolean) => boolean) | null = null; private beat = 1;
+  /** Settles for an even 30 a second, which leaves twice the time for each picture. */
+  halve() { this.beat = 2; this.cap = 0.0364; this.wait = 480; this.from = null; this.misses = this.n = 0; }
   /** Starts at `from`, works up to `best` while there is time to spare, and never goes under `floor`. */
   constructor(best: number, from = best, floor = 0.75) { this.best = best; this.scale = from; this.floor = Math.min(floor, from); if (from < best) this.wait = 480; }
   /** New bounds, for a window that has changed size. */
@@ -44,14 +48,15 @@ export class Sharpness {
   /** Takes one frame time in seconds; true when `scale` has changed. */
   tick(dt: number): boolean {
     this.long = dt < 0.075 ? 0 : this.long + 1; if (this.long && this.long < 20) return false; // a few long gaps are the browser pausing us, not slow drawing
-    this.avg = ++this.n < 12 ? dt : this.avg * 0.97 + dt * 0.03; const bad = this.avg > 0.026; if (this.n <= (bad ? 50 : 90)) return false;
+    this.avg = ++this.n < 12 ? dt : this.avg * 0.97 + dt * 0.03; const bad = this.avg > 0.026 * this.beat; if (this.n <= (bad ? 50 : 90)) return false;
     if (this.avg > this.cap) {
+      if (this.relief?.(false)) { this.n = 0; return false; }
       this.misses = this.from && this.avg > this.from.avg * 0.93 ? this.misses + 1 : 0; if (!this.misses) this.from = { scale: this.scale, avg: this.avg };
       // Three cuts that bought nothing: something else sets the pace (a 30 Hz screen, a busy processor), so keep the picture sharp.
-      if (this.misses >= 3 || (this.misses && this.scale <= this.floor)) { this.cap = this.avg * 1.3; return this.set(this.from!.scale, false); }
-      if (this.scale <= this.floor) return false; if (this.raised) this.wait = Math.max(this.wait * 3, 7200); /* two minutes: every try that fails is a moment of stutter */ return this.set(Math.max(this.floor, this.scale * (bad ? 0.77 : 0.88)), false);
+      if (this.misses >= 3 || (this.misses && this.scale <= this.floor)) { if (this.avg < 0.031 && this.relief?.(true)) return false; this.cap = this.avg * 1.3; return this.set(this.from!.scale, false); }
+      if (this.scale <= this.floor) { this.relief?.(true); return false; } if (this.raised) this.wait = Math.max(this.wait * 3, 7200); /* two minutes: every try that fails is a moment of stutter */ return this.set(Math.max(this.floor, this.scale * (bad ? 0.77 : 0.88)), false);
     }
-    if (this.n > 900) this.raised = false; if (this.avg < 0.0173 && this.n > this.wait && this.scale < this.best) return this.set(Math.min(this.best, this.scale / 0.88), true); // the rush has passed
+    if (this.n > 900) this.raised = false; if (this.avg < 0.0173 * this.beat && this.n > this.wait && this.scale < this.best) return this.set(Math.min(this.best, this.scale / 0.88), true); // the rush has passed
     return false;
   }
   private set(s: number, up: boolean) { if (up || s > this.scale) { this.from = null; this.misses = 0; } this.raised = up; this.n = 0; const change = s !== this.scale; this.scale = s; return change; }
