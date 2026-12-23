@@ -32,7 +32,7 @@ const REVIEW = ['Quiet captain. Quiet boat. Quiet water. Five stars.', 'I was ne
 /** The docks with a police station in plain sight. */
 export function watched(w: World): Place[] {
   const docks = stations(w).filter((s) => s.berths.length).map((s) => w.meta.places.find((p) => p.n === s.name)!), out = new Set<Place>();
-  for (const s of w.meta.sights ?? []) { if ((s.k as string) !== 'police') continue; const [d] = docks.filter((p) => gap(p, s) < 900).sort((p, q) => gap(p, s) - gap(q, s)); if (d) out.add(d); } return [...out];
+  for (const s of w.meta.sights ?? []) { if (!/police/.test(s.k)) continue; const [d] = docks.filter((p) => gap(p, s) < 900).sort((p, q) => gap(p, s) - gap(q, s)); if (d) out.add(d); } return [...out];
 }
 /** Somewhere out in deep, open water with nothing round it, that she can get to from `from` within `reach` metres. */
 export function nowhere(w: World, from: Place, reach: number, R: () => number): Place | null {
