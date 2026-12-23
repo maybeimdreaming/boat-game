@@ -45,6 +45,7 @@ export class Water {
           float lit = dot(n, normalize(vec3(-0.5, 0.75, -0.35)));
           c *= mix(0.82 + 0.24 * lit, 0.2 + 1.12 * lit, uNight); c = mix(c, cF, fres * 0.5);
           c += pow(max(dot(n, normalize(v + normalize(vec3(-0.5, 0.75, -0.35)))), 0.0), 90.0) * mix(0.22, 0.30, uNight);
+          c *= 1.0 + mix(0.05, 0.55, uNight) * exp(-vD / 38.0); // a pool of light around the boat
           c = mix(c, cF, smoothstep(uFar * 0.12, uFar, vD));
           gl_FragColor = vec4(c, 1.0); 
           #include <colorspace_fragment>
