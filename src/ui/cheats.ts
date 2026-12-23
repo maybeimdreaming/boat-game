@@ -5,11 +5,11 @@ import type { Wish } from '../sim/weather.ts';
 import type { Panel } from './controls.ts';
 
 /** `use` puts the choices into effect, `clock` draws the time of day, and `cash` adds to the wallet. */
-export interface CheatHost { cheats: Cheats; use(): void; clock(p: Panel): void; cash(n: number): void; /** What the weather is just now. */ sky(): string }
+export interface CheatHost { cheats: Cheats; use(): void; clock(p: Panel): void; cash(n: number): void; /** What the weather is just now. */ sky(): string; /** Takes the page away again. */ hide(): void }
 const SKIES: readonly (readonly [Wish, string])[] = [['changing', 'Changing'], ['fair', 'Fair'], ['rain', 'Rain'], ['fog', 'Fog'], ['squalls', 'Squalls']];
 type Flag = { [K in keyof Choices]: Choices[K] extends boolean ? K : never }[keyof Choices];
 
-export function drawCheats(p: Panel, { cheats, use, clock, cash, sky }: CheatHost) {
+export function drawCheats(p: Panel, { cheats, use, clock, cash, sky, hide }: CheatHost) {
   const c = cheats.now, set = <K extends keyof Choices>(k: K, v: Choices[K], again = false) => { cheats.pick(k, v); use(); if (again) p.redraw(); };
   const flip = (k: Flag, text: string, sub: string, again = false) => p.toggle(text, sub, () => cheats.now[k], (v) => set(k, v, again));
   p.head('Cheats'); p.toggle('Use cheats', 'Off is the normal game. Your choices are kept for next time', () => cheats.on, (v) => { cheats.on = v; use(); p.redraw(); }); if (!cheats.on) return;
@@ -24,7 +24,7 @@ export function drawCheats(p: Panel, { cheats, use, clock, cash, sky }: CheatHos
   p.head('Harbor patrol'); flip('noPatrol', 'No patrol', 'Nobody stops you, however fast you go');
   p.head('Schlooper'); flip('noRides', 'No Schlooper', 'Nobody at the docks asks for a lift');
   const now = p.head('Weather', sky()); p.seg(SKIES, () => cheats.now.weather, (v) => { set('weather', v); now(sky()); }); p.note('A change takes a minute or two to come on.');
-  clock(p);
+  clock(p); p.head('Hide this page'); p.note('Goes back to the normal game and takes this page away, until the code is entered again.'); p.button('Hide it', hide);
 }
 
 /** Tapping the heading of the About page seven times in a row brings up an empty box to type in. */

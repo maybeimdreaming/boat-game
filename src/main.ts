@@ -15,7 +15,8 @@ import type { CityData } from './render/real/land.ts';
 import { screenAt, sunAt, waterAt } from './render/view.ts';
 import type { CamMode, View } from './render/view.ts';
 import { ChartMap } from './ui/map.ts';
-import { Cheats, Combo, Gate, swipeOf } from './sim/cheats.ts';
+import { Cheats, Combo, Gate, STEPS } from './sim/cheats.ts';
+import type { Dir } from './sim/cheats.ts';
 import { drawCheats, tapsOpen } from './ui/cheats.ts';
 import { FREE_CHARGE, FREE_MEND, Purse, START_CASH, TOW, chargeCost, repairCost, stationAt, stations } from './sim/stations.ts';
 import { drawCharacter, fresh } from './ui/character.ts';
@@ -34,6 +35,7 @@ import { Schlooper } from './ui/schlooper.ts';
 import { Alerts } from './ui/alerts.ts';
 import { Panel, icon } from './ui/controls.ts';
 import { B, LAYOUT, Pads } from './ui/pad.ts';
+import { Swipes } from './ui/swipes.ts';
 import { Mind } from './ui/mind.ts';
 import { Trips } from './ui/trips.ts';
 import { createLearner } from './sim/learner.ts';
@@ -195,7 +197,10 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     const c = cheats.now, soft = !sim.harm || !sim.drain; sim.harm = Number(c.harm); sim.drain = c.endless ? 0 : 1; if (c.endless) sim.charge = 1; else if (soft && sim.harm && !sim.moored) sim.charge = Math.max(sim.charge, 0.3); /* enough to get home, now that it counts again */
     purse.on = !c.noMoney; purse.freePower = c.freePower; purse.freeWork = c.freeRepairs; purse.sync(sim); sub.free = c.freeDriving; if (!c.noPatrol) sim.police = law; else if (sim.police) { law.clear(); sim.police = null; } rides.on = !c.noRides; { const w = c.weather === 'changing' ? link : c.weather; if (sky.wish !== w) sky.ask(w, sim.boat.x, sim.boat.y, first && !saved); } $('bsky').hidden = !cheats.active; store.set('cheats', cheats.save());
   }; useCheats(true);
-  const unlock = () => { if (cheats.unlocked) return; cheats.unlocked = true; useCheats(); chime.arrive(); const here = panel.isOpen; if (here) panel.open('Cheats'); alerts.show('Cheats unlocked', here ? '' : 'They\u2019re at the end of the list in Controls', 'plain', 6000); };
+  /** Nobody should have to wonder whether it worked: a fanfare, a wash of light, a buzz where the phone has one, and the page itself. */
+  const unlock = () => { cheats.unlocked = true; useCheats(); schloop.close(); closeSearch(); panel.open('Cheats'); chime.fanfare(); alerts.clear(); alerts.sweep(); alerts.show('Cheats unlocked', '', 'plain', 5000); navigator.vibrate?.([60, 50, 60, 50, 180]); };
+  /** One more direction, by swipe or controller. Past half way each right one answers, so whoever knows it can tell they are being heard. */
+  const oneStep = (d: Dir | null) => { const n = combo.hit(d, performance.now()); if (n === STEPS) unlock(); else if (n >= STEPS / 2) { chime.step(n - STEPS / 2); alerts.blink(); navigator.vibrate?.(20); } }, combo = new Combo();
   const usd = (v: number) => { const n = Math.abs(v); return `${v < -0.004 ? '\u2212' : ''}$${n < 100 && n % 1 > 0.004 ? n.toFixed(2) : Math.round(n).toLocaleString('en-US')}`; }, dock = () => (sim.moored ? stationAt(world, sim.moored.x, sim.moored.y) : null), bank = () => { if (purse.cash !== cashKept) { cashKept = purse.cash; store.set('cash', cashKept.toFixed(2)); store.set('debts', String(purse.level)); } sim.tough = law.strict = purse.on ? purse.hard : 1; };
   /** Writes the trip down, with any bill still waiting for an answer. Not before a saved trip has been picked up again, or its route would be lost. */
   let keptT = 0; const keepTrip = () => { store.set('plan', sub.left.toFixed(0)); if (!keep || resume || asleep) return; keptT = performance.now(); store.set('trip', JSON.stringify(save(sim, law))); store.set('ride', rides.save()); store.set('reviews', rides.log()); store.set('owed', purse.ask?.n && !sim.over ? `${purse.ask.n}|${purse.ask.what}` : ''); };
@@ -303,7 +308,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       p.head('Keyboard'); p.stats([['Start self-driving or take over', 'Space'], ['Throttle and rudder', 'W A S D'], ['Side thrusters', 'Q E'], ['Tie up or drop anchor', 'T'], ['Map, Calm Mode', 'M, K'], ['Camera, view', 'C, V'], ['Horn, and ask a drawbridge to open', 'H'], ['Pause, slower, faster', 'P , .']]); p.head('Controller'); p.stats(LAYOUT);
       p.head('Data'); p.note(here.credit); if (here.credit.includes('OpenStreetMap')) p.link('OpenStreetMap copyright and license', 'https://www.openstreetmap.org/copyright'); p.link('Licenses for the code and lettering used here', './licenses.txt');
     } },
-    { icon: 'key', name: 'Cheats', hidden: () => !cheats.unlocked, draw: (p) => drawCheats(p, { cheats, use: useCheats, clock: drawClock, sky: () => sky.name, cash: (n) => { purse.earn(n); bank(); chime.tap(); alerts.show('Wallet', usd(purse.cash), 'plain', 1600); } }) },
+    { icon: 'key', name: 'Cheats', hidden: () => !cheats.unlocked, draw: (p) => drawCheats(p, { cheats, use: useCheats, clock: drawClock, hide: () => { cheats.unlocked = false; useCheats(); panel.open('Self-Driving'); chime.tap(); alerts.show('Back to the normal game', '', 'plain', 3000); }, sky: () => sky.name, cash: (n) => { purse.earn(n); bank(); chime.tap(); alerts.show('Wallet', usd(purse.cash), 'plain', 1600); } }) },
   ]);
   tapsOpen($('cbody'), () => panel.tab === 'About', unlock);
   panel.onToggle = (o) => { $('bboat').classList.toggle('on', o); if (o) schloop.close(); };
@@ -332,14 +337,17 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   st.onpointerdown = (e) => { st.setPointerCapture(e.pointerId); mv(e); }; st.onpointermove = (e) => { if (st.hasPointerCapture(e.pointerId)) mv(e); }; st.onpointerup = st.onpointercancel = end;
   for (const b of $('thr').querySelectorAll('button')) { b.onpointerdown = () => { side = Number(b.dataset.s); readKeys(); }; b.onpointerup = b.onpointercancel = b.onpointerleave = () => { side = 0; readKeys(); }; }
   // Look around, zoom and tap. Three fingers down for Calm Mode, one finger up to leave it.
-  const vp = new Map<number, [number, number]>(); let vs = 0, travel = 0, downT = 0, fingers = 0, swipe = 0, from = [0, 0]; const combo = new Combo(); const vspan = () => { const p = [...vp.values()]; return p.length === 2 ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 0; };
-  const down = (e: PointerEvent) => { try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ } if (!vp.size) { travel = swipe = fingers = 0; downT = performance.now(); from = [e.clientX, e.clientY]; } vp.set(e.pointerId, [e.clientX, e.clientY]); fingers = Math.max(fingers, vp.size); vs = vspan(); };
+  const vp = new Map<number, [number, number]>(); let vs = 0, travel = 0, downT = 0, fingers = 0, swipe = 0; const vspan = () => { const p = [...vp.values()]; return p.length === 2 ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 0; };
+  const down = (e: PointerEvent) => { try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ } if (!vp.size) { travel = swipe = fingers = 0; downT = performance.now(); } vp.set(e.pointerId, [e.clientX, e.clientY]); fingers = Math.max(fingers, vp.size); vs = vspan(); };
   const move = (e: PointerEvent) => {
     const p = vp.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; vp.set(e.pointerId, [e.clientX, e.clientY]); travel += Math.hypot(dx, dy); swipe += dy / vp.size;
     if (vp.size === 3 && swipe > 70 && mode !== 'calm') { setMode('calm'); vp.clear(); } else if (mode === 'calm') { if (swipe < -60) { setMode(back); vp.clear(); } } else if (vp.size === 2) { const s = vspan(); if (vs) viz.zoom = clamp((viz.zoom * vs) / s, 0.5, 5); vs = s; } else if (vp.size === 1 && travel > 6) viz.drag(dx, dy);
   };
-  const up = (e: PointerEvent) => { const had = vp.delete(e.pointerId); if (had && !vp.size && travel > 6 && !cheats.unlocked && combo.hit(mode === 'reality' && !posing && fingers === 1 && e.type === 'pointerup' && e.pointerType !== 'mouse' ? swipeOf(e.clientX - from[0], e.clientY - from[1], performance.now() - downT) : null, performance.now())) unlock(); if (had && e.type === 'pointerup' && fingers === 1 && travel <= 6 && performance.now() - downT < 450) { const r = vizC.getBoundingClientRect(); tap(e.clientX - r.left, e.clientY - r.top); } };
+  const up = (e: PointerEvent) => { const had = vp.delete(e.pointerId); if (had && e.type === 'pointerup' && fingers === 1 && travel <= 6 && performance.now() - downT < 450) { const r = vizC.getBoundingClientRect(); tap(e.clientX - r.left, e.clientY - r.top); } };
   vizC.onpointerdown = down; vizC.onpointermove = move; vizC.onpointerup = vizC.onpointercancel = up;
+  const swipes = new Swipes(), OWN = '#controls, #schlooper, #search, #stick, #thr, #arrive, #load, #me, #over, #debt, #places2, #tablet, input'; // places where a swipe scrolls, steers or means nothing
+  addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') swipes.start(e.pointerId, e.clientX, e.clientY, performance.now(), mode !== 'calm' && !posing && !document.body.classList.contains('titled') && !(e.target as Element).closest?.(OWN), e.isPrimary); }, true);
+  addEventListener('pointermove', (e) => swipes.move(e.pointerId, e.clientX, e.clientY), true); for (const k of ['pointerup', 'pointercancel'] as const) addEventListener(k, (e) => { const d = swipes.end(e.pointerId, performance.now()); if (d) oneStep(d); }, true);
   vizC.addEventListener('wheel', (e) => { e.preventDefault(); if (mode === 'reality') viz.zoom = clamp(viz.zoom * Math.exp(e.deltaY * 0.001), 0.5, 5); }, { passive: false });
 
   // ---- the character editor: the skipper steps out onto the swim platform to be looked at ----
@@ -353,7 +361,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const ro = new ResizeObserver(fit); ro.observe(stage); ro.observe(miniC.parentElement!); showFlags(); map.setPhoto((land?.photo.image as CanvasImageSource | undefined) ?? null, flag('sat')); $('sat').hidden = !land; $('sat').classList.toggle('on', map.sat); void setView(real ? 'real' : 'simple'); setCam(CAMS.find((c) => c[0] === q.get('cam'))?.[0] ?? 'chase'); if (q.get('mode') === 'map' || q.get('mode') === 'calm') setMode(q.get('mode') as Mode);
 
   // ---- controller ----
-  const DOES = new Map<number, () => void>([[B.a, toggle], [B.b, () => sim.horn()], [B.x, tieUp], [B.y, nextCam], [B.start, () => setPause(!paused)], [B.back, () => $('bboat').click()], [B.r3, () => $('bmap').click()]]), ways = new Combo();
+  const DOES = new Map<number, () => void>([[B.a, toggle], [B.b, () => sim.horn()], [B.x, tieUp], [B.y, nextCam], [B.start, () => setPause(!paused)], [B.back, () => $('bboat').click()], [B.r3, () => $('bmap').click()]]);
   const pads = new Pads({
     scope: () => {
       const tablet = document.getElementById('tablet'), open = (id: string) => !$(id).hidden; if (tablet) return { root: tablet, whole: true }; if (open('places2')) return { root: $('places2'), whole: true, scroll: $('places2') }; if (open('debt')) return { root: $('debt'), whole: true }; if (posing) return { root: $('me'), whole: true, back: doneMe, scroll: $('mebody') };
@@ -362,7 +370,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       if (open('arrive')) return { root: $('arrive'), whole: false, back: () => { $('arrive').hidden = true; } }; return open('ride') && open('rbtn') ? { root: $('rbtn'), whole: false, back: () => {} } : null;
     },
     idle: () => ap.engaged || !!sim.moored || !!sim.tying || !!sim.anchor, steer: (throttle, rudder, sway) => { Object.assign(lever, { throttle, rudder, sway }); readKeys(); }, look: (x, y, dt) => { if (mode === 'reality') viz.drag(-x * 460 * dt, y * 380 * dt); },
-    button: (b) => { wake(); DOES.get(b)?.(); }, flick: (d) => { if (!cheats.unlocked && ways.hit(d, performance.now())) unlock(); }, hello: () => { wake(); alerts.show('Controller ready', 'What each button does is under About in Controls', 'plain', 4500); },
+    button: (b) => { wake(); DOES.get(b)?.(); }, flick: (d) => { oneStep(d); }, hello: () => { wake(); alerts.show('Controller ready', 'What each button does is under About in Controls', 'plain', 4500); },
   });
   const pollPads = (now: number, dt: number) => { let l: readonly (Gamepad | null)[] = []; try { l = navigator.getGamepads?.() ?? []; } catch { /* not allowed here */ } if (l.some(Boolean) || pads.used) pads.step(l, now, dt, document.hasFocus()); };
 

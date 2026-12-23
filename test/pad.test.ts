@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { loadWorld, makeSim } from './load.ts';
 import { B, Cursor, PadReader, Pads, nextBox, soft } from '../src/ui/pad.ts';
 import type { Box, PadHost, Scope, Spot } from '../src/ui/pad.ts';
-import { Combo } from '../src/sim/cheats.ts';
+import { Combo, STEPS } from '../src/sim/cheats.ts';
 import type { Dir } from '../src/sim/cheats.ts';
 
 const state = (axes: number[] = [], down: number[] = [], pull: Record<number, number> = {}) => ({ axes: [0, 1, 2, 3].map((i) => axes[i] ?? 0), buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down.includes(i), value: pull[i] ?? (down.includes(i) ? 1 : 0) })) });
@@ -29,7 +29,7 @@ test('the right stick flicks once until it comes back to the middle', () => {
 });
 test('the secret works on the D-pad and the right stick, without touching the helm or any button', () => {
   const way: Dir[] = ['right', 'right', 'up', 'left', 'left', 'down', 'down', 'up'], pad = { up: B.up, down: B.down, left: B.left, right: B.right }, tilt = { up: [0, 0, 0, -1], down: [0, 0, 0, 1], left: [0, 0, -1, 0], right: [0, 0, 1, 0] };
-  for (const by of ['pad', 'stick']) { const c = new Combo(); let now = 0, opened = 0; const { log, pads } = host({ idle: () => true, flick: (d) => { if (c.hit(d, now)) opened++; } }), step = (s: ReturnType<typeof state>) => { for (let i = 0; i < 8; i++) { now += 16; pads.step([gamepad(s)], now, 0.016); } }; step(state()); for (const d of way) { step(by === 'pad' ? state([], [pad[d]]) : state(tilt[d])); step(state()); } assert.equal(opened, 1, by); assert.deepEqual(log.steer, [], by); assert.ok(!log.hit.some((b) => b < 12), by); }
+  for (const by of ['pad', 'stick']) { const c = new Combo(); let now = 0, opened = 0; const { log, pads } = host({ idle: () => true, flick: (d) => { if (c.hit(d, now) === STEPS) opened++; } }), step = (s: ReturnType<typeof state>) => { for (let i = 0; i < 8; i++) { now += 16; pads.step([gamepad(s)], now, 0.016); } }; step(state()); for (const d of way) { step(by === 'pad' ? state([], [pad[d]]) : state(tilt[d])); step(state()); } assert.equal(opened, 1, by); assert.deepEqual(log.steer, [], by); assert.ok(!log.hit.some((b) => b < 12), by); }
 });
 test('a nudge leaves her driving herself, a push takes the helm, and handing over with the stick held does not take it back', () => {
   const world = loadWorld(), sim = makeSim(world, { density: 0, seed: 2, wind: 4, tide: 0 }), p = world.meta.places.find((q) => q.n === 'Pier 39')!; sim.setDestination(sim.resolve(p.x, p.y, p.n, p.mode)); assert.ok(sim.engage()); for (let i = 0; i < 1200; i++) sim.step(); let now = 0;

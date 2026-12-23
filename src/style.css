@@ -66,7 +66,7 @@ b { font-weight: 600; }
 #glow { opacity: 0; transition: opacity .45s; background: linear-gradient(#1a6dff, rgba(26, 109, 255, .72) 9%, rgba(26, 109, 255, .22) 22%, transparent 36%); }
 #glow.blue { opacity: 1; animation: pulse 1.25s ease-in-out infinite alternate; }
 #glow.red { opacity: 1; background: linear-gradient(#ff2a1f, rgba(255, 42, 31, .74) 11%, rgba(255, 42, 31, .24) 26%, transparent 42%), linear-gradient(0deg, rgba(255, 42, 31, .5), transparent 18%); animation: pulse .42s ease-in-out infinite alternate; }
-#glow.sweep { animation: sweep 1.15s ease-out; }
+#glow.sweep { animation: sweep 1.15s ease-out; } #glow.blink { animation: blink .4s ease-out; } @keyframes blink { 25% { opacity: .4; } 100% { opacity: 0; } }
 @keyframes pulse { from { opacity: 1; } to { opacity: .45; } } @keyframes sweep { 0% { opacity: 0; } 22% { opacity: .85; } 100% { opacity: 0; } } @keyframes fade { from { opacity: 0; } }
 
 /* ---- labels in the world, and the tap-to-go bubble ---- */
@@ -78,7 +78,7 @@ b { font-weight: 600; }
 
 /* ---- cards ---- */
 .card, .pop, #start, #corner button, #search, #mapbtn, #controls, #stick, #thr button { -webkit-backdrop-filter: blur(18px) saturate(1.3); backdrop-filter: blur(18px) saturate(1.3); }
-#cards { position: absolute; inset: auto 0 0; display: flex; align-items: flex-end; justify-content: center; gap: 14px; padding: 0 calc(16px + var(--sr)) 14px calc(16px + var(--sl)); pointer-events: none; } #cards > * { pointer-events: auto; }
+#cards { position: absolute; inset: auto 0 0; display: flex; align-items: flex-end; justify-content: center; gap: 14px; padding: 0 calc(16px + var(--sr)) 14px calc(16px + var(--sl)); pointer-events: none; } #cards > * { pointer-events: auto; } :is(#cards, #bar, #left), :is(#cards, #bar, #left) * { touch-action: none; /* nothing here scrolls, and the browser would take a swipe over */ }
 .card { background: var(--card); border-radius: var(--r); }
 #corner { position: absolute; left: calc(16px + var(--sl)); bottom: 14px; display: flex; gap: 10px; }
 #corner button { height: 58px; min-width: 58px; padding: 0 17px; border-radius: var(--r); background: var(--card); display: flex; align-items: center; justify-content: center; gap: 13px; font-size: 17px; font-weight: 600; } #corner svg { width: 26px; height: 26px; }

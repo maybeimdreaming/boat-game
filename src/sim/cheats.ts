@@ -69,14 +69,13 @@ export class Gate {
 export class Taps { private n = 0; private last = -Infinity; /** True on the seventh. */ hit(now: number) { this.n = now - this.last < 1200 ? this.n + 1 : 1; this.last = now; if (this.n < 7) return false; this.n = 0; return true; } miss() { this.n = 0; } }
 /** The same way in by direction, for swipes and controllers. It goes as far one way as the other, so the view ends up about where it began. */
 export type Dir = 'up' | 'down' | 'left' | 'right';
-const WAY: readonly Dir[] = ['right', 'right', 'up', 'left', 'left', 'down', 'down', 'up'], PAUSE = 1800;
+const WAY: readonly Dir[] = ['right', 'right', 'up', 'left', 'left', 'down', 'down', 'up'], PAUSE = 3000;
+export const STEPS = WAY.length;
 export class Combo {
   private seen: Dir[] = []; private last = -Infinity;
-  /** True when this direction finishes it. Null is anything that was not a clean move in one direction, and starts it over. */
-  hit(d: Dir | null, now: number): boolean {
-    if (!d || now - this.last > PAUSE) this.seen = []; this.last = now; if (!d) return false; this.seen.push(d); if (this.seen.length > WAY.length) this.seen.shift();
-    if (this.seen.length < WAY.length || this.seen.some((v, i) => v !== WAY[i])) return false; this.seen = []; return true;
+  /** How many of the steps are right so far, up to STEPS, when it starts over. Null is something that was no clean move, and is let pass. */
+  hit(d: Dir | null, now: number): number {
+    if (!d) return 0; if (now - this.last > PAUSE) this.seen = []; this.last = now; this.seen.push(d); if (this.seen.length > STEPS) this.seen.shift();
+    let n = this.seen.length; while (n && this.seen.slice(-n).some((v, i) => v !== WAY[i])) n--; if (n === STEPS) this.seen = []; return n;
   }
 }
-/** Which way a finger went, if it was a quick, straight swipe and not a drag to look around. */
-export function swipeOf(dx: number, dy: number, ms: number): Dir | null { const x = Math.abs(dx), y = Math.abs(dy); if (ms > 600 || Math.max(x, y) < 36 || Math.max(x, y) < 1.7 * Math.min(x, y)) return null; return x > y ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up'; }

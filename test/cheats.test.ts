@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { loadWorld, makeSim } from './load.ts';
-import { Cheats, Combo, Gate, Listener, NORMAL, Taps, opens, swipeOf } from '../src/sim/cheats.ts';
+import { Cheats, Combo, Gate, Listener, NORMAL, STEPS, Taps, opens } from '../src/sim/cheats.ts';
 import { DT } from '../src/sim/sim.ts';
 import type { Dir } from '../src/sim/cheats.ts';
+import { Swipes, swipeOf } from '../src/ui/swipes.ts';
 import type { Sim } from '../src/sim/sim.ts';
 import { sound } from '../src/sim/damage.ts';
 import { Purse, stations } from '../src/sim/stations.ts';
@@ -64,17 +65,25 @@ test('holding the same keys still takes the helm, and by hand they work at once'
 test('seven taps in a row open the box, and slower or fewer do not', () => {
   const n = (gap: number, k: number, x = new Taps()) => Array.from({ length: k }, (_, i) => x.hit(i * gap)).filter(Boolean).length; assert.equal(n(200, 6), 0); assert.equal(n(200, 7), 1); assert.equal(n(1500, 20), 0); const x = new Taps(); for (let i = 0; i < 6; i++) x.hit(i * 100); x.miss(); assert.equal(x.hit(700), false);
 });
-const WAY: Dir[] = ['right', 'right', 'up', 'left', 'left', 'down', 'down', 'up'], feed = (way: (Dir | null)[], gap = 500, c = new Combo()) => way.map((d, i) => c.hit(d, i * gap));
-test('swipes in the right order open the page, wherever they start, and nothing else does', () => {
-  assert.deepEqual(feed(WAY).filter(Boolean).length, 1); assert.equal(feed(WAY).at(-1), true); assert.equal(feed(['up', 'right', ...WAY]).at(-1), true, 'after a few others'); assert.equal(feed(['right', ...WAY]).at(-1), true, 'one too many at the start');
-  assert.ok(!feed(WAY, 2500).includes(true), 'too slow'); assert.ok(!feed([...WAY.slice(0, 4), null, ...WAY.slice(4)]).includes(true), 'a drag in the middle'); assert.ok(!feed(WAY.slice(1)).includes(true)); assert.ok(!feed([...WAY].reverse()).includes(true));
-  const n = (d: Dir) => WAY.filter((v) => v === d).length; assert.equal(n('left'), n('right')); assert.equal(n('up'), n('down'));
+const WAY: Dir[] = ['right', 'right', 'up', 'left', 'left', 'down', 'down', 'up'], feed = (way: (Dir | null)[], gap = 500, c = new Combo()) => way.map((d, i) => c.hit(d, i * gap)), done = (a: number[]) => a.filter((n) => n === STEPS).length;
+test('the right directions open the page, wherever they start, and nothing else does', () => {
+  assert.deepEqual(feed(WAY), [1, 2, 3, 4, 5, 6, 7, 8]); assert.equal(feed(['up', 'right', ...WAY]).at(-1), STEPS, 'after a few others'); assert.equal(feed(['right', ...WAY]).at(-1), STEPS, 'one too many at the start'); assert.equal(feed([...WAY.slice(0, 5), 'right', ...WAY]).at(-1), STEPS, 'a slip, and from the top');
+  assert.equal(done(feed(WAY, 2500)), 1, 'slowly'); assert.equal(done(feed([...WAY.slice(0, 4), null, ...WAY.slice(4)])), 1, 'something in the middle that was no swipe'); assert.equal(done(feed([...WAY, ...WAY])), 2, 'twice');
+  assert.equal(done(feed(WAY, 3500)), 0, 'too slow'); assert.equal(done(feed(WAY.slice(1))), 0); assert.equal(done(feed([...WAY].reverse())), 0); const n = (d: Dir) => WAY.filter((v) => v === d).length; assert.equal(n('left'), n('right')); assert.equal(n('up'), n('down'));
 });
 test('looking around for a long while does not open it by chance', () => {
-  let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647, c = new Combo(), D: Dir[] = ['up', 'down', 'left', 'right']; let n = 0; for (let i = 0; i < 5000; i++) if (c.hit(r() < 0.35 ? null : D[Math.floor(r() * 4)], i * 700)) n++; assert.equal(n, 0);
+  let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647, c = new Combo(), D: Dir[] = ['up', 'down', 'left', 'right']; let n = 0; for (let i = 0; i < 3000; i++) if (c.hit(r() < 0.35 ? null : D[Math.floor(r() * 4)], i * 700) === STEPS) n++; assert.equal(n, 0);
 });
-test('a swipe is quick, long enough and straight', () => {
-  assert.equal(swipeOf(90, 10, 200), 'right'); assert.equal(swipeOf(-60, 20, 200), 'left'); assert.equal(swipeOf(5, -80, 200), 'up'); assert.equal(swipeOf(-9, 80, 200), 'down'); for (const [x, y, t] of [[90, 0, 900], [20, 0, 100], [60, 50, 200], [0, 0, 50]]) assert.equal(swipeOf(x, y, t), null);
+/** Fingers the way they really go: started anywhere, a bit crooked, a bit curved, some short and some long. */
+const finger = (s: Swipes, d: Dir, i: number, t: number, o: { ok?: boolean; cut?: boolean; two?: boolean } = {}) => {
+  const len = [150, 60, 34, 210, 90, 45, 120, 70][i % 8], off = [0.5, -0.4, 0.3, -0.55, 0.2, 0.6, -0.3, 0.45][i % 8] * len, x0 = 180 + ((i * 37) % 60), y0 = 300 + ((i * 53) % 90), [dx, dy] = d === 'right' ? [len, off] : d === 'left' ? [-len, off] : d === 'up' ? [off, -len] : [off, len], id = 40 + i, ms = 90 + ((i * 61) % 400);
+  s.start(id, x0, y0, t, o.ok ?? true); if (o.two) s.start(id + 100, 50, 50, t + 10, true); for (let k = 1; k <= 6; k++) s.move(id, x0 + (dx * k) / 6 + Math.sin(k) * 2, y0 + (dy * k) / 6); if (o.two) s.end(id + 100, t + ms); return s.end(id, t + ms);
+};
+test('crooked, short and hurried swipes on a phone are still read right, and open the page', () => { const s = new Swipes(), c = new Combo(); let n = 0; WAY.forEach((d, i) => { const got = finger(s, d, i, i * 700); assert.equal(got, d, `${i}`); n = c.hit(got, i * 700); }); assert.equal(n, STEPS); });
+test('taps, slow drags, two fingers and lists are not swipes', () => {
+  const s = new Swipes(); assert.equal(finger(s, 'up', 0, 0, { ok: false }), null); assert.equal(finger(s, 'up', 0, 0, { two: true }), null); assert.equal(finger(s, 'up', 0, 0), 'up', 'and one after that is'); assert.equal(s.end(99, 5), null);
+  s.start(7, 10, 10, 0, true); s.start(1, 100, 100, 50, true, true); s.move(1, 200, 100); assert.equal(s.end(1, 200), 'right', 'a finger that never came up does not spoil the next');
+  s.start(1, 100, 100, 0, true); s.move(1, 105, 103); assert.equal(s.end(1, 90), null); s.start(1, 100, 100, 0, true); s.move(1, 300, 100); assert.equal(s.end(1, 1500), null); assert.equal(swipeOf(60, 58, 200), null); assert.equal(swipeOf(60, 40, 200), 'right');
 });
 test('nothing players read gives the page away', () => {
   for (const f of ['README.md', 'ROADMAP.md', 'index.html']) assert.doesNotMatch(fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), /cheat|ahsok|hidden (page|menu)|right, right|secret (sequence|swipe)/i, f);

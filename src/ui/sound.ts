@@ -54,6 +54,10 @@ export const chime = {
     for (let i = 0; i < n; i++) { if (i % 2400 === 0) to = 0.25 + Math.random(); roll += (to - roll) * 0.0004; b = b * 0.985 + (Math.random() * 2 - 1) * 0.12; d[i] = b * roll * Math.min(1, i / (c.sampleRate * (0.02 + (1 - k) * 0.5))) * Math.pow(1 - i / n, 1.6); }
     const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = buf; f.type = 'lowpass'; f.frequency.setValueAtTime(260 + 1500 * k * k, t); f.frequency.exponentialRampToValueAtTime(120, t + len); g.gain.value = 0.22 + 0.7 * k; s.connect(f).connect(g).connect(out!); s.start(t);
   },
+  /** Something hidden has been found. */
+  fanfare() { [[523, 0], [659, 0.1], [784, 0.2], [1047, 0.3], [784, 0.46], [1047, 0.58], [1319, 0.72]].forEach(([f, t], i) => { tone(f, t, i === 6 ? 1.3 : 0.24, 0.13, 'triangle'); tone(f / 2, t, i === 6 ? 1.1 : 0.2, 0.07); }); },
+  /** Another right step, a little higher each time. */
+  step(n: number) { tone([523, 587, 659, 784][n] ?? 784, 0, 0.16, 0.09, 'triangle'); },
   tap() { tone(1200, 0, 0.05, 0.04); },
   /** A blow to the hull: a boom and a crunch, `k` 0..1. */
   crash(k: number) {

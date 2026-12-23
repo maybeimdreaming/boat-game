@@ -18,6 +18,8 @@ export class Alerts {
   }
   /** One blue wash from the top edge, when self-driving takes the helm. */
   sweep() { if (performance.now() < this.until && this.level !== 'plain') return; this.glow.className = ''; void this.glow.offsetWidth; this.glow.className = 'sweep'; }
+  /** A short, faint wash that says something was heard. */
+  blink() { if (performance.now() < this.until && this.level !== 'plain') return; this.glow.className = ''; void this.glow.offsetWidth; this.glow.className = 'blink'; }
   clear() { this.until = 0; this.held = ''; this.level = 'plain'; this.box.classList.remove('show'); this.glow.className = ''; }
   tick() { if (this.until && performance.now() > this.until) this.clear(); }
 }
