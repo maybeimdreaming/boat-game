@@ -4,7 +4,7 @@
 import { World, clamp, wrap } from './world.ts';
 import { Planner } from './planner.ts';
 import { DT, Sim } from './sim.ts';
-import { KN, PROFILES, zoneLimit } from './autopilot.ts';
+import { KN, PROFILES, paceLimit } from './autopilot.ts';
 import type { ProfileName } from './autopilot.ts';
 import { findBerths } from './berths.ts';
 import type { Berth } from './berths.ts';
@@ -26,7 +26,7 @@ export interface Outcome {
 /** Hull-to-hull distance that counts as a near miss, metres. */
 export const NEAR_MISS: Record<Kind, number> = { log: 2, moored: 6, kayak: 12, sailboat: 10, powerboat: 10, ferry: 20, ship: 40, whale: 45, patrol: 4 };
 const SIZE_OF: Partial<Record<Kind, [number, number, number]>> = { ferry: [40, 11, 14], ship: [290, 40, 5.5], sailboat: [11, 3.4, 2.8], powerboat: [9, 3, 8], kayak: [4.5, 0.8, 1.2], whale: [13, 3.5, 1.1], log: [5, 0.8, 0] };
-const NAMES: ProfileName[] = ['Drift', 'Chill', 'Standard', 'Hurry'], ROUTES = 56;
+const NAMES: ProfileName[] = ['Sloth', 'Chill', 'Standard', 'Hurry'], ROUTES = 56;
 
 /** Watches a sim and keeps score. Used on practice runs and on full trips alike. */
 export class Referee {
@@ -37,7 +37,7 @@ export class Referee {
   tick() {
     const { sim } = this, b = sim.boat, ph = sim.ap.phase, sp = Math.hypot(b.vx, b.vy); if (sim.ap.engaged && (ph === 'align' || ph === 'dock')) this.dockTime += DT; if (sim.moored) { if (Number.isNaN(this.touch)) this.touch = this.last; } else this.last = sp;
     if (this.n++ % 6) return; const T = 6 * DT, gapWant = PROFILES[sim.ap.profile].gap;
-    this.y2 += b.r * b.r; this.ny++; if (sp > (zoneLimit(sim.world.clearance(b.x, b.y)) + 2) * KN && ph === 'cruise') this.speeding += T;
+    this.y2 += b.r * b.r; this.ny++; if (sp > (paceLimit(sim.ap.profile, sim.world.clearance(b.x, b.y)) + 2) * KN && ph === 'cruise') this.speeding += T;
     for (const v of sim.traffic.list) {
       const dx = b.x - v.x, dy = b.y - v.y, R = v.len / 2 + 130; if (dx * dx + dy * dy > R * R) continue; const s = sim.separation(v); if (sim.moored) continue; if (s < this.minSep) this.minSep = s; this.seen.set(v.id, Math.min(this.seen.get(v.id) ?? 1e9, s - NEAR_MISS[v.kind]));
       const want = v.kind === 'log' ? 8 : v.kind === 'whale' ? 91 : v.kind === 'ship' ? gapWant * 2.4 : v.kind === 'moored' || v.kind === 'kayak' ? 24 : gapWant; if (s < want) this.crowding += T * (1 - s / want);
@@ -86,7 +86,7 @@ export class Gym {
     const full = this.route((R() * ROUTES) | 0, held), m = full.length / 2, secs = 45 + R() * 20, want = cruise * secs;
     // Start somewhere along the route: near its harbour end for `harbour`, anywhere for the rest.
     const span = Math.min(m - 12, Math.ceil(want / 10) + 12), first = kind === 'harbour' ? (R() < 0.5 ? 4 : Math.max(0, m - span - 2)) : (R() * Math.max(1, m - span - 2)) | 0; path = full.slice(2 * first);
-    const h = Math.atan2(path[4] - path[0], path[5] - path[1]), v0 = Math.min(cruise, zoneLimit(w.clearance(path[0], path[1])) * KN); Object.assign(sim.boat, { x: path[0], y: path[1], h: (h + 6.28318) % 6.28318, vx: Math.sin(h) * v0, vy: Math.cos(h) * v0 });
+    const h = Math.atan2(path[4] - path[0], path[5] - path[1]), v0 = Math.min(cruise, paceLimit(profile, w.clearance(path[0], path[1])) * KN); Object.assign(sim.boat, { x: path[0], y: path[1], h: (h + 6.28318) % 6.28318, vx: Math.sin(h) * v0, vy: Math.cos(h) * v0 });
     sim.setDestination({ mode: 'hold', name: '', x: full[2 * m - 2], y: full[2 * m - 1] }); sim.engage(); const ap = sim.ap, P = ap.path!;
     const add = (k: Kind, px: number, py: number, hd: number, k1: number, straight: boolean) => {
       if (w.clearance(px, py) < 22 || !w.reachable(px, py) || Math.hypot(px - path[0], py - path[1]) < (k === 'ship' ? 330 : 55 + (SIZE_OF[k]?.[0] ?? 10) / 2)) return false; const [len, beam, c] = SIZE_OF[k] ?? [10, 3.2, 0], spd = c * k1;

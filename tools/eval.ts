@@ -15,7 +15,7 @@ type Arm = 'old' | 'unpractised' | 'new';
 type Job = { group: Group; n: number; held: boolean } | { trip: number };
 type Row = Outcome & { group: string; n: number; arm: Arm; km: number };
 const arg = (k: string, d: string) => { const i = process.argv.indexOf(`--${k}`); return i < 0 ? d : process.argv[i + 1]; };
-const PROFILES: ProfileName[] = ['Drift', 'Chill', 'Standard', 'Hurry'];
+const PROFILES: ProfileName[] = ['Sloth', 'Chill', 'Standard', 'Hurry'];
 
 if (!isMainThread) {
   const { files, arms } = workerData as { files: string[]; arms: Arm[] }, world = loadWorld(), gym = new Gym(world), w = files.length ? newborn() : SHIPPED;

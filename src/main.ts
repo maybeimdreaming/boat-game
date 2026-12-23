@@ -120,7 +120,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   let sound = store.get('sound') !== 'off', volume = clamp(Number(store.get('volume') ?? 0.7), 0, 1);
   const setSnd = (on: boolean) => { sound = on; setSound(on); store.set('sound', on ? 'on' : 'off'); $('bvol').classList.toggle('off', !on); $('volw').setAttribute('d', on ? 'M14.5 9a4.5 4.5 0 0 1 0 6M17 6.500a8 8 0 0 1 0 11'.replace('.500', '.5') : 'M15 9.5l5 5M20 9.5l-5 5'); };
   const setVol = (v: number) => { volume = clamp(Math.round(v * 10) / 10, 0, 1); store.set('volume', String(volume)); setVolume(volume); if (volume && !sound) setSnd(true); }, bumpVol = (d: number) => { setVol(volume + d); chime.tap(); alerts.show('Volume', `${Math.round(volume * 100)}%`, 'plain', 900); };
-  setAmbient(flag('ambient')); setVolume(volume); setRate(rate); setSnd(sound); setProfile(names.find((p) => p === store.get('profile')) ?? 'Standard');
+  setAmbient(flag('ambient')); setVolume(volume); setRate(rate); setSnd(sound); setProfile(names.find((p) => p === (store.get('profile') ?? '').replace('Drift', 'Sloth')) ?? 'Standard');
 
   // ---- destinations ----
   const near = (m: number) => (m < 185 ? `${Math.round(m / 10) * 10} m` : `${(m / 1852).toFixed(1)} nmi`), far = (x: number, y: number) => Math.hypot(x - sim.boat.x, y - sim.boat.y);
@@ -198,7 +198,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   // ---- controls panel ----
   const panel = new Panel($('controls'), [
     { icon: 'helm', name: 'Self-Driving', draw: (p) => {
-      p.head('Speed Profile'); p.seg(names.map((n) => [n, n] as const), () => ap.profile, (v) => { setProfile(v); p.redraw(); }); p.note({ Drift: 'Slow and unhurried, with the widest gaps to other boats.', Chill: 'Gentle speed and early, soft braking.', Standard: 'A balanced pace for getting across the bay.', Hurry: 'The fastest legal pace, with closer passes and firmer braking.' }[ap.profile]);
+      p.head('Speed Profile'); p.seg(names.map((n) => [n, n] as const), () => ap.profile, (v) => { setProfile(v); p.redraw(); }); p.note({ Sloth: 'Slow and unhurried, inside the limit, with the widest gaps to other boats.', Chill: 'Keeps to the limit, with gentle speed and early, soft braking.', Standard: 'A balanced pace that goes a touch over the limit, as most people do.', Hurry: 'As fast as is safe for the water around you, whatever the sign says. You pay for any tickets.' }[ap.profile]);
       const top = PROFILES[ap.profile].kn, set = p.head('Top speed', `${Math.round(ap.cruiseKn)} kn`); p.slider('Top speed in knots', 4, top, 1, Math.round(ap.cruiseKn), (v) => { setCap(v); set(`${v} kn`); });
       p.head('On screen'); p.toggle('Vessel labels', 'Name, distance and speed of boats being tracked', () => flag('labels'), (v) => { setFlag('labels', v); showFlags(); }); p.toggle('Close-range sensing', 'Points on piers and walls when moving slowly', () => flag('sensing'), (v) => { setFlag('sensing', v); showFlags(); });
     } },
