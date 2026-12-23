@@ -48,8 +48,8 @@ export class Decals {
         float rr(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
         void main() { vec2 sz = vI.yz; float a = 0.0, k = vI.x; vec3 c = vC.rgb * 1.3 / uEx; vec2 p = vU * sz * 0.5;
           if (k < 0.5) { // Something tracked: light corners joined by a hairline, glowing softly inward.
-            float d = rr(p, sz * 0.5 - 0.5, min(sz.x, sz.y) * 0.30), e = max(fwidth(d), 0.02), t = max(0.11, e * 0.7); vec2 c2 = sz * 0.5 - abs(p); float cn = smoothstep(1.0, 0.55, max(c2.x / (sz.x * 0.34), c2.y / (sz.y * 0.20))), ln = smoothstep(t + e, t - e * 0.2, abs(d)), th = smoothstep(t * 2.6 + e, t * 2.2, abs(d + t));
-            a = max(ln * 0.42, th * cn) + step(d, 0.0) * (0.05 + 0.24 * exp(d * 0.85)); }
+            float d = rr(p, sz * 0.5 - 0.5, min(sz.x, sz.y) * 0.30), e = max(fwidth(d), 0.02), t = max(0.055, e * 0.75); vec2 c2 = sz * 0.5 - abs(p); float cn = smoothstep(1.0, 0.55, max(c2.x / (sz.x * 0.34), c2.y / (sz.y * 0.20))), ln = smoothstep(t + e, t - e * 0.2, abs(d)), th = smoothstep(t * 2.0 + e, t * 1.7, abs(d + t));
+            a = max(ln * 0.42, th * cn) + step(d, 0.0) * (0.04 + 0.22 * exp(d * 1.1)); }
           else if (k < 1.5) { // Where it will be: arrowheads running along its course, fading with time.
             float y = vU.y * 0.5 + 0.5, x = abs(vU.x), pp = max(sz.x * 0.75, 3.0), f = fract((p.y + abs(p.x) * 0.9) / pp - uTime * 0.7), ef = min(fwidth(p.y) / pp * 1.5, 0.3), ch = smoothstep(0.0, 0.06 + ef, f) * smoothstep(0.42 + ef, 0.36, f); a = pow(1.0 - y, 1.15) * smoothstep(0.0, 0.05, y) * (smoothstep(1.0, 0.80, x) * (0.16 + 0.52 * ch) + smoothstep(0.82, 0.94, x) * smoothstep(1.0, 0.96, x) * 0.25); }
           else if (k < 2.5) { // The berth: a ghost of the boat lying in it, brackets that breathe, and light sweeping in.
