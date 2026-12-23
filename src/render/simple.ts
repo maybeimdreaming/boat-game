@@ -84,7 +84,7 @@ export class SimpleView implements View {
       const d = Math.hypot(v.x - pose.x, v.y - pose.y), range = v.kind === 'ship' ? 5000 : v.kind === 'ferry' ? 3000 : v.kind === 'log' ? 420 : 1700; let e = this.vessels.get(v.id);
       if (d > range) { if (e) e.g.visible = false; continue; }
       const f = ap.focus?.id === v.id;
-      if (!e || e.focus !== f) { if (e) this.scene.remove(e.g); const M = v.kind === 'log' ? [this.m.amber, this.m.amber] : f ? [this.m.focus, this.m.focusD] : [this.m.ghost, this.m.ghostD]; e = { g: vessel(v.kind, v.len, v.beam, M[0], M[1]), v, focus: f }; this.vessels.set(v.id, e); this.scene.add(e.g); }
+      if (!e || e.focus !== f) { if (e) { this.scene.remove(e.g); e.g.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); }); } const M = v.kind === 'log' ? [this.m.amber, this.m.amber] : f ? [this.m.focus, this.m.focusD] : [this.m.ghost, this.m.ghostD]; e = { g: vessel(v.kind, v.len, v.beam, M[0], M[1]), v, focus: f }; this.vessels.set(v.id, e); this.scene.add(e.g); }
       const x = v.x + v.vx * lead, y = v.y + v.vy * lead, big = v.kind === 'ship' ? 0 : v.kind === 'ferry' ? 0.3 : 0.8, z = H(x, y) * big; e.g.visible = true; e.g.position.set(x, v.kind === 'whale' ? Math.sin(t * 0.25 + v.id) * 1.1 - 0.5 : z, -y); e.g.rotation.set(big ? (H(x + Math.sin(v.h) * 4, y + Math.cos(v.h) * 4) - z) * 0.12 : 0, -v.h, v.kind === 'sailboat' ? 0.16 : 0, 'YXZ');
     }
     for (const a of this.aids) { const d = Math.hypot(a.x - pose.x, a.y - pose.y); a.g.visible = d < a.r; if (a.g.visible && a.b) { a.g.position.y = H(a.x, a.y) * 0.8; a.g.rotation.z = Math.sin(t * 1.3 + a.x) * 0.07 * sea; } }

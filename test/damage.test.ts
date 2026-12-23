@@ -85,3 +85,7 @@ test('damaged, she slows down and makes for a dock', () => {
 });
 test('with damage off nothing hurts and no trip ends', () => { const sim = intoPier(24, 90); sim.harm = 0; sim.charge = 0.001; run(sim, 40); assert.equal(sim.over, null); assert.equal(sim.body.hull, 1); assert.ok(sim.charge > 0); });
 test('one blow is counted once and lands on the side it hit', () => { const b = sound(); assert.equal(strike(b, 1000, 'bow', 1, false), 0); strike(b, 60_000, 'port', 1, false); assert.ok(b.port > 0.2 && b.starboard === 0 && b.motors === 1); strike(b, 60_000, 'stern', 1, false); assert.ok(b.motors < 0.85 && b.steering < 0.9); });
+test('she cannot climb the shore, even with damage off', () => {
+  const sim = calm(); sim.harm = 0; let at: [number, number] | null = null; for (let x = -9000; x < 9000 && !at; x += 90) for (let y = -8000; y < 8000 && !at; y += 90) { const d = (k: number) => world.depth(x, y + k); if (d(0) > 3 && d(20) > 2.5 && d(160) < -0.2 && d(400) < -3 && world.structDist(x, y + 100, 25) >= 25) at = [x, y]; }
+  put(sim, ...at!, 0, 10); sim.manual.throttle = 1; run(sim, 400); const h = -world.depth(sim.boat.x, sim.boat.y); assert.ok(h < 2.5, `${h.toFixed(1)} m up the hill`); sim.manual.throttle = -0.6; const y = sim.boat.y; run(sim, 60); assert.ok(sim.boat.y < y - 2, 'backs off again');
+});
