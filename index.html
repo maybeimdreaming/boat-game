@@ -7,7 +7,7 @@
   <meta name="description" content="A self-driving boat on real ocean map data." />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon-180.png" />
   <link rel="preload" href="./data/sfbay.bin" as="fetch" crossorigin />
   <link rel="preload" href="./data/sfbay.json" as="fetch" crossorigin />
   <title>Sock Boy's Boat Adventure</title>
@@ -54,7 +54,7 @@
         <div id="left">
           <div id="row"><div id="gear" aria-label="Gear"><b data-g="P">P</b><b data-g="R">R</b><b data-g="N">N</b><b data-g="D">D</b></div><div id="batt"><i><b id="bfill"></b></i><span id="bpct">100%</span></div><button id="cash" aria-label="Money, charging and repairs"></button><button id="cond" hidden aria-label="Boat condition"><b id="condv"></b></button></div>
           <div id="hero"><div><div id="speed">0</div><div id="unit">KN</div></div><div id="next" hidden><svg id="nexti" viewBox="0 0 24 24"><path id="nextp" d="" /></svg><div><b id="nextd"></b><span id="nextn"></span></div></div></div>
-          <button id="start">Start Self-Driving</button>
+          <button id="start">Start Self-Driving</button><button id="tie" hidden></button>
           <button id="mode"><b id="sd">Self-Driving</b><span><u id="prof">Standard</u><svg><use href="#i-down"/></svg></span></button>
           <em id="zone">Harbor</em>
           <div id="streak"><b id="stv">0.0 nmi</b><span>Streak</span></div>

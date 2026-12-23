@@ -16,6 +16,7 @@ A boat that drives itself across the real San Francisco Bay. Pick a destination;
 | Space or F | Start self-driving, or take over |
 | W A S D or arrows | Throttle and rudder (this also takes over) |
 | Q, E | Side thrusters |
+| T | Tie up at the berth beside you, or drop the anchor |
 | M | Full-screen satellite map or chart |
 | K | Calm Mode: just the water, the time and the arrival |
 | H | Horn |
@@ -49,13 +50,14 @@ Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&
   - `post.ts`: corner shading, bloom, tone curve and grading
   - Phones get a lighter version, and resolution drops automatically if frames run slow
 - `src/ui/` holds the map, alerts, Controls panel, trip figures and sounds, and `mind.ts`, which draws every way ahead the driver is weighing; `src/main.ts` joins them up.
+- `src/sim/moor.ts` is tying up and anchoring by hand, and `src/sim/save.ts` writes a trip down so a reload carries on where it was. Links that set up a trip of their own (`from`, `to` or `seed`) leave the saved one alone.
 - `test/` runs self-driving trips with no graphics and fails on any contact or grounding, and checks how the hull floats. `npm test` for the normal set, `SOAK=4 npm test` for many more conditions.
 
 ## Damage, and how a trip can end
 
 Contact uses the real outline of each hull ([src/sim/contact.ts](src/sim/contact.ts)): a pointed bow, full sides and the swim platform, against piers, walls, rocks, buoys and every other vessel. A hit shares out momentum by weight, so she slides along a wall, knocks a log aside and stops dead against a ship. Touches under 0.6 knots are what fenders are for.
 
-Harder hits cost hull, motors and steering on the side they land ([src/sim/damage.ts](src/sim/damage.ts)). A side that is stove in lets water aboard, and the pumps only keep up with a small hole. A trip ends when she sinks, runs out of charge, sticks hard aground, loses her motors, or hits a person or a whale. Then you can be towed to the nearest harbour or start again from the last dock. Being tied up charges the battery and mends the damage.
+Harder hits cost hull, motors and steering on the side they land ([src/sim/damage.ts](src/sim/damage.ts)). A side that is stove in lets water aboard, and the pumps only keep up with a small hole. A trip ends when she sinks, runs out of charge, sticks hard aground, loses her motors, or hits a person or a whale. Then you can be towed to the nearest harbour or start again from the last dock. Being tied up charges the battery and mends the damage. If she is stuck but the trip is not over, the Boat page can call a tow.
 
 Self-driving will not leave without enough charge. Under way it slows down to save charge or to spare a damaged boat, and turns for the nearest dock if neither will do. The Boat page in Controls shows her condition and sets damage to Realistic, Forgiving or Off.
 

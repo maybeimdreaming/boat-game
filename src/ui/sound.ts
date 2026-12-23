@@ -26,6 +26,8 @@ function audio(): AudioContext | null {
 const level = () => { if (ctx && out) out.gain.setTargetAtTime(on ? vol : 0, ctx.currentTime, 0.04); };
 export const setSound = (v: boolean) => { on = v; level(); };
 export const setVolume = (v: number) => { vol = v; level(); };
+/** Silence while the page is out of sight. */
+export const hush = (v: boolean) => { if (ctx) void (v ? ctx.suspend() : ctx.resume()).catch(() => { /* the next touch wakes it */ }); };
 export const setAmbient = (v: boolean) => { bedOn = v; };
 
 function tone(freq: number, at: number, len: number, gain = 0.12, type: OscillatorType = 'sine') {

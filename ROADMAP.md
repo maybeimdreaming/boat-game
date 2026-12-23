@@ -11,10 +11,16 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 
 - [x] **"Go into debt?"** A bill you cannot cover asks before it takes you below zero. No ends the game; yes adds a growing fee to every later bill in the red, and prices, fines and knocks creep up with it.
 
+- [x] **Tie up and anchor by hand,** with a button or T, so charging does not need self-driving.
+- [x] **Trips are saved.** A reload carries on from the same spot, with the same damage, charge, bills and tickets.
+- [ ] **Self-driving subscription.** A small charge for each game day, in game money only. If it cannot be paid, self-driving switches off until it is; steering, tying up and the free slow charge always work. Wants Ride-Share first, so there is a way to earn it.
+- [ ] **Police who are really out there.** Patrols, other boats and people on shore notice speeding (rarely), a lot of speeding (more often) and dangerous driving, by how near they are and what they can see. Bystanders call it in, the nearest patrols answer, and a stop can fail. The player always pays the ticket, even when the boat was driving.
+
 ## 2. The way in
 
 - [x] **Title screen:** "Sock Boy's Boat Adventure".
-- [x] **Story intro** after "Set sail": Sock Boy is broke, owns a very good boat, and hopes to find the lost artifact. What the artifact is stays unexplained.
+- [x] **Story intro** after "Set sail": Sock Boy is broke, owns a very good boat, and hopes to find the lost artifact.
+- [ ] **The Artifact.** A tablet, about the size of a small iPad, that has been hidden on Sock Boy's own boat the whole time. Each place has a clue to enter, the clues build up a secret code, and the code opens a compartment from the boat settings. Its screen shows a made-up chat: "Clod, please make a self-driving boat, make no mistakes".
 - [ ] **Start screen.** The FSD visualization page, before the world, where you choose from a few different boat types.
 - [x] **Player character creation** (simple). The default option for the character's head is a sock.
 
@@ -26,10 +32,17 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 
 ## 4. Places
 
-- [ ] **Larger map, or a choice of maps.**
+Replaces today's Bay map with at least four big places, each based on a real one but not a copy: far more detail, drawbridges, more to avoid, and weather that pushes the boat around. Two first, so the structure is there to build the rest on. They may join up into one huge world later, so nothing should assume a place stands alone.
+
+- [ ] **Miami's Coast.** The first one.
+- [ ] **SoCal's Bay.** Reworked from the current map.
+- [ ] **The Great Leaks.**
+- [ ] **New York's harbors.**
 - [ ] **"Dexter" easter egg.** A "sketchy" character you can pick up in Ride-Share mode, who asks to be driven to the middle of the ocean, drops trash bags over the side and has you bring them back. Perhaps only in a Miami level.
 - [ ] **More easter eggs like it.** Bring ideas when we get here.
 
 ## 5. Self-driving
 
+- [ ] **Cameras.** Fitted where you can see them on the boat. She steers by what they can actually see around her in the game: what is hidden, too far off or lost in fog, she does not know about.
+- [ ] **Speed limits as people treat them.** The slower profiles mostly keep to the limit, Standard goes a little over, and Hurry goes as fast as it safely can where it is.
 - [ ] **More intense model learning,** trained the way FSD is trained.
