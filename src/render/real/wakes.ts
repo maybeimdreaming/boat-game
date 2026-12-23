@@ -1,6 +1,7 @@
 // The water around the boat, simulated on the GPU as real deep-water waves: each hull presses down with its own weight,
 // and the surface answers. Long waves travel faster than short ones, which is what folds a wake into its V shape.
 import * as THREE from 'three';
+import { U } from './atmosphere.ts';
 
 const MAX = 8, SIZE = 480, F1 = SIZE.toFixed(1);
 /** Weights that turn differences at doubling scales into the deep-water restoring force (fitted to within 13% from 2 m to 140 m waves). */
@@ -18,9 +19,9 @@ export class Wakes {
       return `{ vec4 e = ${s(1, 0)}, w = ${s(-1, 0)}, n = ${s(0, 1)}, s = ${s(0, -1)}, m = ${i ? s(0, 0) : 'c'}; f += ${k.toFixed(6)} * dot(4.0 * m - e - w - n - s, vec4(1.0, 0.0, 0.0, 1.0));${i ? '' : ' visc = e.g + w.g + n.g + s.g - 4.0 * c.g; spread = (e.b + w.b + n.b + s.b) * 0.25; g = vec2(e.r - w.r, n.r - s.r);'} }`; }).join('\n');
     // Channels: height, vertical speed, foam, and how deep hulls press here.
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uP: { value: null }, uShift: { value: new THREE.Vector2() }, uO: { value: this.origin }, uA: { value: v4() }, uC: { value: v4() }, uN: { value: 0 }, uDt: { value: 1 / 30 }, uTx: { value: 1 / n } },
+      uniforms: { uP: { value: null }, uShift: { value: new THREE.Vector2() }, uO: { value: this.origin }, uA: { value: v4() }, uC: { value: v4() }, uN: { value: 0 }, uDt: { value: 1 / 30 }, uTx: { value: 1 / n }, uNoise: U.uNoise, uT: U.uT },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: `precision highp float; varying vec2 vUv; uniform sampler2D uP; uniform vec2 uShift, uO; uniform vec4 uA[${MAX}], uC[${MAX}]; uniform int uN; uniform float uDt, uTx;
+      fragmentShader: `precision highp float; varying vec2 vUv; uniform sampler2D uP; uniform vec2 uShift, uO; uniform vec4 uA[${MAX}], uC[${MAX}]; uniform int uN; uniform float uDt, uTx, uT; uniform sampler2D uNoise;
         // Hull footprint: square stern, pointed bow. l is x forward, y starboard.
         float foot(vec2 l, vec2 half_) { float t = l.x / half_.x, w = half_.y * (t > 0.0 ? 1.0 - t * t * 0.95 : 1.0); return smoothstep(1.0, 0.80, abs(t)) * smoothstep(w + 0.5, w - 0.5, abs(l.y)); }
         void main() {
@@ -29,13 +30,16 @@ export class Wakes {
           if (any(lessThan(u, vec2(0.0))) || any(greaterThan(u, vec2(1.0)))) { c = vec4(0.0); f = visc = spread = 0.0; g = vec2(0.0); }
           c.g = (c.g - 9.81 * f * uDt + visc * 0.022) * exp(-uDt * 0.045); c.r = (c.r + c.g * uDt) * exp(-uDt * 0.03);
           // Foam: thick white water breaks up fast, thin streaks linger for a long time.
-          float foam = mix(c.b, spread, 0.08); foam *= exp(-uDt * (0.045 + 0.42 * foam * foam)); float steep = length(g) / (2.0 * ${F1} * uTx); foam += uDt * 2.6 * smoothstep(0.24, 0.55, steep);
+          float foam = mix(c.b, spread, 0.035); foam *= exp(-uDt * (0.040 + 0.50 * foam * foam)); float steep = length(g) / (2.0 * ${F1} * uTx); foam += uDt * 2.2 * smoothstep(0.24, 0.55, steep) * (1.0 - foam);
           vec2 p = uO + (vUv - 0.5) * ${F1}; float press = 0.0;
           for (int i = 0; i < ${MAX}; i++) { if (i >= uN) break; vec4 A = uA[i], C = uC[i]; vec2 h = C.xy, d = p - A.xy; if (dot(d, d) > (h.x + 14.0) * (h.x + 14.0)) continue;
             float sn = sin(A.z), cs = cos(A.z), sp = A.w, k = clamp(sp / 9.0, 0.0, 1.0); vec2 l = vec2(dot(d, vec2(sn, cs)), dot(d, vec2(cs, -sn)));
             press = max(press, foot(l, h) * C.z);
-            foam += uDt * k * k * 7.0 * smoothstep(h.y * 1.05, 0.3, abs(l.y)) * smoothstep(3.0, 0.0, abs(l.x + h.x + 0.8));
-            float side = abs(l.y) - h.y * clamp(1.0 - pow(max(l.x / h.x, 0.0), 2.0), 0.0, 1.0); foam += uDt * k * k * 3.4 * smoothstep(1.1, 0.0, abs(side - 0.5)) * smoothstep(h.x * 0.62, h.x * 0.1, abs(l.x));
+            // The screws leave ropes of froth: each streak keeps its place across the wake, so it draws out into long lines astern.
+            float str = textureLod(uNoise, vec2(l.y * 0.105 + 0.31, uT * 0.035 + float(i) * 0.37), 0.0).r * 0.6 + textureLod(uNoise, vec2(l.y * 0.031, uT * 0.31 + float(i) * 0.7), 0.0).g * 0.4, jets = exp(-pow((abs(l.y) - h.y * 0.42) / (h.y * 0.34), 2.0));
+            float wash = (0.16 + 0.95 * pow(k, 0.8)) * smoothstep(0.06, 0.22, k) * mix(jets, 1.0, 0.35 + 0.5 * k) * smoothstep(0.20, 0.62, str + 0.10 + 0.25 * k) * smoothstep(h.y * (1.0 + 0.25 * k), h.y * 0.55, abs(l.y)) * smoothstep(1.7, 0.2, abs(l.x + h.x + 0.9));
+            float bow = clamp(l.x / h.x, 0.0, 1.0), side = abs(l.y) - h.y * (1.0 - pow(bow, 2.0)), peel = k * k * smoothstep(0.9, 0.0, abs(side - 0.35 - 0.5 * k)) * smoothstep(h.x * 0.80, h.x * 0.15, abs(l.x)) * (0.35 + 0.75 * str);
+            foam += (max(foam, max(wash, peel)) - foam) * (1.0 - exp(-uDt * 13.0));
             foam += uDt * C.w * 9.0 * smoothstep(2.6, 0.4, abs(side - 0.8)) * smoothstep(-0.1, 0.35, l.x / h.x) * smoothstep(1.1, 0.8, l.x / h.x); }
           vec2 q = abs(vUv - 0.5) * 2.0; float edge = smoothstep(1.0, 0.90, max(q.x, q.y)); gl_FragColor = vec4(clamp(c.r, -2.5, 2.5) * edge, clamp(c.g, -9.0, 9.0) * edge, clamp(foam, 0.0, 1.05) * edge, press); }`,
       depthTest: false, depthWrite: false,
@@ -53,7 +57,7 @@ export class Wakes {
     let sx = (ox - this.origin.x) / SIZE, sy = (oy - this.origin.y) / SIZE; this.origin.set(ox, oy);
     const from = list.map((h) => { const p = this.last.get(h.id); return p && Math.hypot(p[0] - h.x, p[1] - h.y) < 60 ? p : ([h.x, h.y, h.h] as [number, number, number]); });
     for (let k = 1; k <= steps; k++) {
-      list.forEach((h, i) => { const p = from[i], b = k / steps, dh = Math.atan2(Math.sin(h.h - p[2]), Math.cos(h.h - p[2])); u.uA.value[i].set(p[0] + (h.x - p[0]) * b, p[1] + (h.y - p[1]) * b, p[2] + dh * b, h.spd); u.uC.value[i].set(h.len / 2, h.beam / 2, h.len > 100 ? 1.7 : h.len > 24 ? 0.75 : h.len > 6 ? 0.34 : 0.1, h.slam ?? 0); });
+      list.forEach((h, i) => { const p = from[i], b = k / steps, dh = Math.atan2(Math.sin(h.h - p[2]), Math.cos(h.h - p[2])); u.uA.value[i].set(p[0] + (h.x - p[0]) * b, p[1] + (h.y - p[1]) * b, p[2] + dh * b, h.spd); u.uC.value[i].set(h.len / 2, h.beam / 2, h.len > 100 ? 1.7 : h.len > 24 ? 0.75 : h.len > 6 ? 0.34 + 0.34 * Math.min(1, Math.max(0, (h.spd - 2) / 6)) : 0.1, h.slam ?? 0); });
       u.uP.value = this.a.texture; u.uShift.value.set(sx, sy); sx = sy = 0; r.setRenderTarget(this.b); r.render(this.scene, this.cam); [this.a, this.b] = [this.b, this.a];
     }
     this.last.clear(); for (const h of list) this.last.set(h.id, [h.x, h.y, h.h]); r.setRenderTarget(prev);
