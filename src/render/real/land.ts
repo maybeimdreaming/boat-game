@@ -34,6 +34,12 @@ interface Cell { x: number; y: number; r: number; inst: THREE.InstancedMesh | nu
 export class Land {
   readonly group = new THREE.Group(); private terrain: Terrain; private cells: Cell[] = []; private q: number; private palmy = false; private lamps: THREE.ShaderMaterial; private traffic: THREE.Points; private bridges: THREE.Group; private solid: THREE.Object3D[] = [];
   /** Everything standing on the shore big enough to throw a shadow you would notice. */
+  private swapped: Cell[] = []; private small: THREE.Object3D[] = [];
+  /** Simplifies the shore while it is drawn in the water: plain trees for detailed ones, and nothing small when `few`. Call again with `on` false afterwards. */
+  mirror(on: boolean, few: boolean) {
+    if (on) { for (const c of this.cells) if (c.near[0]?.visible && c.trees) { this.swapped.push(c); c.trees.visible = true; c.trees.count = c.nt; c.trees.layers.set(0); for (const m of c.near) m.visible = false; } if (few) for (const [m] of this.props) if (m.visible) { m.visible = false; this.small.push(m); } }
+    else { for (const c of this.swapped) { c.trees!.visible = false; for (const m of c.near) m.visible = true; } for (const m of this.small) m.visible = true; this.swapped.length = this.small.length = 0; }
+  }
   casters(): THREE.Object3D[] { const l = [this.terrain.group, ...this.solid]; for (const c of this.cells) { for (const o of [c.inst, c.trees, ...c.near]) if (o) l.push(o); for (const e of c.extra) if (e instanceof THREE.Object3D) l.push(e); } return l.filter((o) => o.visible); }
 
   constructor(w: World, c: CityData, photo: THREE.Texture, low: boolean) {

@@ -15,7 +15,7 @@ export class Ripples {
   constructor(n: number, waves: number, aniso: number) {
     const R = rng(41), P2 = Math.PI * 2; this.rt = new THREE.WebGLRenderTarget(n, n, { count: 3, type: THREE.HalfFloatType, format: THREE.RGBAFormat, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: aniso, depthBuffer: false });
     TILES.forEach((L, t) => {
-      const list: typeof this.w = [], [lo, hi] = BAND[t], used = new Set<string>(); let sum = 0;
+      const list: typeof this.w = [], [lo, top] = BAND[t], hi = n < 512 ? top * 0.62 : top /* a small tile can't hold the finest waves: they would show as a weave */, used = new Set<string>(); let sum = 0;
       for (let i = 0, guard = 0; i < waves && guard < 4000; guard++) {
         // Even steps in log wavelength, spread about the wind; the shortest waves run every which way.
         const f = (i + R()) / waves, m = lo * Math.pow(hi / lo, f), a = (R() + R() + R() - 1.5) * (t === 0 ? 1.5 : t === 1 ? 1.2 : 0.95) + 0.04, x = Math.round(Math.cos(a) * m), y = Math.round(Math.sin(a) * m), key = `${x},${y}`; if ((!x && !y) || used.has(key)) continue; used.add(key); i++;

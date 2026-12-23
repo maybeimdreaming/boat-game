@@ -56,7 +56,7 @@ export class Prep {
   }
   ocean: Ocean | null = null;
   /** Builds the sea as soon as the map is in, so its shader, the largest, is ready before the land is. */
-  sea(w: World): Ocean { if (!this.ocean) { const low = this.wn === 384; this.ocean = new Ocean(w, { reflect: !low, rings: low ? 110 : 190, seg: low ? 140 : 260, full: !low }); this.scene.add(this.ocean.mesh); void this.compile(); } return this.ocean; }
+  sea(w: World): Ocean { if (!this.ocean) { const low = this.wn === 384; this.ocean = new Ocean(w, { reflect: low ? 4 : 6, rings: low ? 110 : 190, seg: low ? 140 : 260, full: !low }); this.scene.add(this.ocean.mesh); void this.compile(); } return this.ocean; }
   /** Makes the first draw with every shader so far, small and out of sight. Call it when the page is about to wait or work for a while: the graphics process needs that long. */
   async warm() { await Promise.race([this.compile(), new Promise((ok) => setTimeout(ok, 6000))]); this.draw(); this.scene.remove(this.samples); }
   /** Starts compiling everything in the scene; resolves when that is done. */
@@ -108,7 +108,7 @@ export class RealView implements View {
   }
   private posing = false; private riders: Riders; /** Who is waiting, and who is aboard. */ rides: Rides | null = null;
   setCam(m: CamMode) { if (m === this.mode) return; this.mode = m; this.orbit = this.tilt = 0; this.zoom = 1; this.blend = 0; }
-  resize(w: number, h: number) { this.size = [w, h]; this.r.setPixelRatio(this.scale); this.r.setSize(w, h, false); const W = Math.floor(w * this.scale), H = Math.floor(h * this.scale); this.post.resize(W, H); this.ocean.resize(W * 0.5, H * 0.5); this.cam.aspect = w / h; this.cam.fov = w < h ? 60 : 48; this.cam.setViewOffset(w, h, 0, w < h ? h * 0.16 : h < 520 ? h * 0.15 : Math.min(h * 0.07, 70), w, h); /* keeps the boat clear of the bottom cards */ this.r.shadowMap.needsUpdate = true; }
+  resize(w: number, h: number) { this.size = [w, h]; this.r.setPixelRatio(this.scale); this.r.setSize(w, h, false); const W = Math.floor(w * this.scale), H = Math.floor(h * this.scale); this.post.resize(W, H); this.ocean.resize(W * (this.wn === 384 ? 0.36 : 0.5), H * (this.wn === 384 ? 0.36 : 0.5)); this.cam.aspect = w / h; this.cam.fov = w < h ? 60 : 48; this.cam.setViewOffset(w, h, 0, w < h ? h * 0.16 : h < 520 ? h * 0.15 : Math.min(h * 0.07, 70), w, h); /* keeps the boat clear of the bottom cards */ this.r.shadowMap.needsUpdate = true; }
   drag(dx: number, dy: number) { this.orbit = wrap(this.orbit - dx * 0.005); this.tilt = clamp(this.tilt + dy * 0.004, -0.25, 1.15); this.touch = this.clock; }
 
   private camera(p: Pose, dt: number) {
@@ -186,7 +186,7 @@ export class RealView implements View {
 
     // ---- draw ----
     const r = this.r; { const k = 95 * clamp(sp / 9, 0, 1); this.back.lerp(this.v2.set(-sh * k, -ch * k), this.first ? 1 : 1 - Math.exp(-dt * 0.6)); } /* most of the patch trails behind, where the wake is */ this.shade.update(r, () => this.land.casters(), p.x, -p.y, U.uKey.value, this.first); this.wakes.step(r, rate > 0 ? Math.min(dt * Math.min(rate, 4), 0.1) : 0, p.x + this.back.x, p.y + this.back.y, hulls); this.ocean.update(p.x, p.y, p.h, t, this.wakes, this.wn, this.yacht.accent.clone().multiplyScalar(0.05 + 0.85 * night), [p.z + 0.02, p.pitch, p.roll], sp); for (const o of this.scene.children) if (o.visible) o.updateMatrixWorld(); r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = true;
-    for (const o of tiny) o.visible = false; this.ocean.reflect(r, this.scene, this.cam); for (const o of tiny) o.visible = true; /* specks in the water's reflection */ r.setRenderTarget(this.post.main); r.setClearColor(0, 1); r.clear(); r.render(this.scene, this.cam); this.post.shafts(this.cam, U.uSun.value, this.v3.copy(U.uSunC.value).multiplyScalar(0.065), clamp((at.alt + 3) / 4, 0, 1) * clamp((26 - at.alt) / 16, 0, 1) * (1 - at.murk)); this.post.finish(r, this.cam, at.exposure, 0.055 + night * 0.06, this.clock); this.first = false;
+    const few = this.wn === 384; if (few && this.scale < 0.95) this.ocean.still = true; for (const o of tiny) o.visible = false; this.land.mirror(true, few); this.ocean.reflect(r, this.scene, this.cam); this.land.mirror(false, few); for (const o of tiny) o.visible = true; /* specks in the water's reflection */ r.setRenderTarget(this.post.main); r.setClearColor(0, 1); r.clear(); r.render(this.scene, this.cam); this.post.shafts(this.cam, U.uSun.value, this.v3.copy(U.uSunC.value).multiplyScalar(0.065), clamp((at.alt + 3) / 4, 0, 1) * clamp((26 - at.alt) / 16, 0, 1) * (1 - at.murk)); this.post.finish(r, this.cam, at.exposure, 0.055 + night * 0.06, this.clock); this.first = false;
     if (++this.seen > 0 && document.visibilityState === 'visible' && this.sharp.tick(dt)) { this.scale = this.sharp.scale; this.resize(...this.size); }
   }
   private v = new THREE.Vector3(); private v3 = new THREE.Vector3(); private v2 = new THREE.Vector2();
