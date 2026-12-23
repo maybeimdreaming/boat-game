@@ -75,7 +75,7 @@ export class Ocean {
           // Facets that face away are hidden at low angles, so what is seen leans toward the eye.
           float nv = dot(N, V), nt = 0.5 * (nv + sqrt(nv * nv + 0.0016 + 1.7 * sv * sv)); N = normalize(N + V * (nt - nv)); nv = clamp(nt, 0.01, 1.0);
           float F = 0.02 + 0.98 * pow(1.0 - nv, 5.0 * exp(-2.69 * sv)) / (1.0 + 22.7 * pow(sv, 1.5));
-          vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.012 + sv * 0.35; R = normalize(R); float lod = 2.2 + log2(1.0 + sg * 30.0); vec4 ck = clouds(R, lod); ck *= 0.85; vec3 sky = skyBase(R) * (1.0 - ck.a) + ck.rgb;
+          vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.012 + sv * 0.35; R = normalize(R); float lod = 2.2 + log2(1.0 + sg * 30.0); vec4 ck = clouds(R, lod); ck *= 0.85 * clearSky(R); vec3 sky = skyBase(R) * (1.0 - ck.a) + ck.rgb;
           #ifdef REFLECT
           { float far = mix(7.0, 900.0, smoothstep(20.0, 420.0, L)); vec3 P0 = vec3(vP.x, 0.0, vP.z), Rl = reflect(-V, N); Rl.y = max(Rl.y, 0.004); vec4 pa = uRM * vec4(P0 + normalize(Rl - vec3(0.0, min(sv * 1.3, Rl.y * 0.95), 0.0)) * far, 1.0), pb = uRM * vec4(P0 + normalize(Rl + vec3(0.0, sv * 1.5, 0.0)) * far, 1.0);
             if (pa.w > 0.0 && pb.w > 0.0) { vec2 ua = pa.xy / pa.w, ub = pb.xy / pb.w; ub = ua + (ub - ua) * min(1.0, 0.30 / max(length(ub - ua), 1e-4)); float j = texture2D(uNoise, gl_FragCoord.xy / 256.0).a, lr = clamp(log2(max(length(ub - ua) * float(textureSize(uRefl, 0).y) / float(REFLECT + 1), 1.0)), 0.0, 4.0); vec4 a = vec4(0.0);

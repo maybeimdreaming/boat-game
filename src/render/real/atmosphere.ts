@@ -54,6 +54,8 @@ vec3 skyFull(vec3 d) {
   float sd = max(dot(d, uSun), 0.0); c += uSunC * (9.0 * smoothstep(0.99986, 0.99994, sd) + 0.55 * pow(sd, 2600.0) + 0.10 * pow(sd, 260.0)) * uDisc;
   return c * (1.0 - k.a) + k.rgb;
 }
+// How clear the air is all the way out along a direction. The haze lies low, so in fog the sky goes first at the horizon, and towers fade into it.
+float clearSky(vec3 d) { return exp(-uHaze * 240.0 * smoothstep(0.0004, 0.0026, uHaze) / max(d.y, 0.02)); } // thin haze leaves the clouds alone
 // The summer fog bank: a low layer that pours in through the Golden Gate and thins out over the bay.
 float bank(vec3 p) { float y = -p.z, west = smoothstep(-4350.0, -6900.0, p.x) * smoothstep(500.0, -700.0, y) + smoothstep(-7200.0, -9500.0, p.x) * smoothstep(-900.0, 600.0, y); if (west < 0.01) return 0.0;
   float n = texture2D(uNoise, p.xz / 5200.0 + uT * vec2(0.0011, 0.0002)).r * 0.65 + texture2D(uNoise, p.xz / 1500.0 + uT * vec2(0.0021, 0.0)).r * 0.35, top = 18.0 + 135.0 * n * west; return west * smoothstep(top + 28.0, top - 22.0, p.y) * smoothstep(0.22, 0.55, n + west * 0.25); }
@@ -90,9 +92,9 @@ export class Atmosphere {
     U.uNoise.value = noiseTexture(); this.clouds = new Clouds(r, U, low);
     const vs = 'varying vec3 vD; void main() { vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }';
     const mat = (body: string) => new THREE.ShaderMaterial({ uniforms: U, vertexShader: vs, fragmentShader: `varying vec3 vD; ${SKY_GLSL}\n void main() { vec3 d = normalize(vD); ${body} }`, side: THREE.BackSide, depthWrite: false, depthTest: true });
-    const g = new THREE.SphereGeometry(1, 48, 24); this.dome = new THREE.Mesh(g, mat('vec3 c = d.y < 0.0 ? skyBase(vec3(d.x, 0.0, d.z)) : skyFull(d); vec4 fb = fogBank(cameraPosition, d, 12000.0); c = mix(c, uAmb * vec3(0.03, 0.10, 0.13), smoothstep(-0.03, -0.08, d.y)); gl_FragColor = vec4(mix(c, fb.rgb, fb.a * 0.8), 1.0);')); this.dome.frustumCulled = false; this.dome.renderOrder = 100;
+    const g = new THREE.SphereGeometry(1, 48, 24); this.dome = new THREE.Mesh(g, mat('vec3 c = d.y < 0.0 ? skyBase(vec3(d.x, 0.0, d.z)) : mix(skyBase(normalize(vec3(d.x, d.y + 0.015, d.z))), skyFull(d), clearSky(d)); vec4 fb = fogBank(cameraPosition, d, 12000.0); c = mix(c, uAmb * vec3(0.03, 0.10, 0.13), smoothstep(-0.03, -0.08, d.y)); gl_FragColor = vec4(mix(c, fb.rgb, fb.a * 0.8), 1.0);')); this.dome.frustumCulled = false; this.dome.renderOrder = 100;
     // The reflection probe sees sky above and dark water below.
-    const e = new THREE.Mesh(g, mat('vec3 s = skyBase(d); vec4 k = clouds(d, 1.0); s = s * (1.0 - k.a) + k.rgb; vec3 w = skyBase(normalize(vec3(d.x, 0.25, d.z))) * 0.22 + uAmb * vec3(0.01, 0.035, 0.05); gl_FragColor = vec4(mix(w, s, smoothstep(-0.03, 0.03, d.y)), 1.0);')); e.frustumCulled = false; this.envScene.add(e); this.pm = new THREE.PMREMGenerator(r);
+    const e = new THREE.Mesh(g, mat('vec3 s = skyBase(d); vec4 k = clouds(d, 1.0) * clearSky(d); s = s * (1.0 - k.a) + k.rgb; vec3 w = skyBase(normalize(vec3(d.x, 0.25, d.z))) * 0.22 + uAmb * vec3(0.01, 0.035, 0.05); gl_FragColor = vec4(mix(w, s, smoothstep(-0.03, 0.03, d.y)), 1.0);')); e.frustumCulled = false; this.envScene.add(e); this.pm = new THREE.PMREMGenerator(r);
   }
   /** 0 under a fair sky to 1 beneath solid grey, how far anyone can see in metres, and a flash of lightning dying away. */
   murk = 0; sight = Infinity; bolt = 0; private envMurk = 0; private grey = new THREE.Vector3();
