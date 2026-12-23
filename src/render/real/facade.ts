@@ -17,7 +17,7 @@ const HEAD = /* glsl */ `
   float h1(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   vec2 landUv(vec2 p) { return vec2(p.x / (2.0 * uSize.x) + 0.5, 0.5 - p.y / (2.0 * uSize.y)); }
   vec3 paint(float k) { // San Francisco stucco and clapboard: mostly white and cream, then pastels, then brick
-    return k < 0.20 ? vec3(0.80, 0.78, 0.72) : k < 0.36 ? vec3(0.79, 0.72, 0.57) : k < 0.46 ? vec3(0.77, 0.61, 0.34) : k < 0.55 ? vec3(0.45, 0.58, 0.66) : k < 0.63 ? vec3(0.50, 0.61, 0.47) : k < 0.72 ? vec3(0.76, 0.51, 0.40) : k < 0.79 ? vec3(0.72, 0.56, 0.54) : k < 0.88 ? vec3(0.46, 0.21, 0.135) : k < 0.94 ? vec3(0.34, 0.37, 0.40) : vec3(0.60, 0.53, 0.43); }
+    return k < 0.20 ? vec3(0.80, 0.78, 0.72) : k < 0.36 ? vec3(0.79, 0.72, 0.57) : k < 0.46 ? vec3(0.77, 0.61, 0.34) : k < 0.52 ? vec3(0.42, 0.53, 0.56) : k < 0.59 ? vec3(0.50, 0.58, 0.44) : k < 0.70 ? vec3(0.78, 0.53, 0.40) : k < 0.79 ? vec3(0.74, 0.62, 0.50) : k < 0.88 ? vec3(0.46, 0.21, 0.135) : k < 0.94 ? vec3(0.34, 0.37, 0.40) : vec3(0.60, 0.53, 0.43); }
   vec3 cladding(float k) { // towers: glass, granite, bronze, white concrete
     return k < 0.22 ? vec3(0.16, 0.22, 0.27) : k < 0.40 ? vec3(0.54, 0.50, 0.43) : k < 0.52 ? vec3(0.30, 0.215, 0.165) : k < 0.68 ? vec3(0.64, 0.62, 0.57) : k < 0.80 ? vec3(0.14, 0.24, 0.26) : k < 0.90 ? vec3(0.43, 0.33, 0.25) : vec3(0.30, 0.31, 0.33); }
 `;
@@ -63,7 +63,7 @@ export function facade(uLand: Record<string, THREE.IUniform>, low: boolean): THR
         { vec2 m = abs((f - lo) / (hi - lo) - vec2(0.5, 0.62)); float bars = max(smoothstep(0.035 / bay * 3.0, 0.0, m.x - 0.004), smoothstep(0.03, 0.0, m.y - 0.004) * (1.0 - curtain)); pane *= 1.0 - bars * fade * near * (1.0 - shop); }
         float mean = (hi.x - lo.x) * (hi.y - lo.y); pane = mix(mean, pane, fade) * full; outer = mix(mean, outer, fade) * full;
         vec3 wall = paint(k.x); wall = mix(wall, vec3(dot(wall, vec3(0.33))), 0.04 + 0.16 * k.y); wall = mix(wall, cladding(k.x), tall * 0.94); wall = mix(wall, mix(vec3(0.74, 0.70, 0.60), vec3(0.52, 0.60, 0.58), step(0.6, k.y)), quay); vec3 trim = mix(vec3(0.84, 0.82, 0.77), wall * 0.52, step(0.70, k.y));
-        float grime = texture2D(uNoise, vec2(vB.x / 6.0 + id * 9.0, vB.y / 23.0)).g; wall *= 0.80 + 0.36 * grime; wall *= mix(1.0, 0.80 + 0.2 * smoothstep(0.03, 0.10, abs(fract(vB.y * 3.4) - 0.5)), exp(-pd / 60.0) * step(0.5, k.y) * low_);
+        wall *= mix(vec3(1.06, 1.0, 0.89), vec3(1.0), tall); float grime = texture2D(uNoise, vec2(vB.x / 6.0 + id * 9.0, vB.y / 23.0)).g; wall *= 0.80 + 0.36 * grime; wall *= mix(1.0, 0.80 + 0.2 * smoothstep(0.03, 0.10, abs(fract(vB.y * 3.4) - 0.5)), exp(-pd / 60.0) * step(0.5, k.y) * low_);
         // Bay windows: alternate bays lean out, so their cheeks catch the light differently.
         float bw = step(0.42, fract(id * 41.3)) * low_ * (1.0 - shop) * (1.0 - quay) * step(1.0, c.y) * step(0.5, fract(c.x * 0.5 + 0.25)) * step(H, 22.0) * fade; bayTilt = bw * (smoothstep(0.84, 0.88, f.x) - smoothstep(0.16, 0.12, f.x)); wall *= 1.0 - 0.10 * bw * step(0.02, abs(bayTilt)); wall *= 1.0 - 0.30 * low_ * step(1.0, c.y) * (1.0 - step(1.5, c.y)) * bw * smoothstep(0.12, 0.0, f.y);
         // Floor lines, a cornice along the top, and the shadow it throws.

@@ -45,7 +45,7 @@ export function seaWalls(w: World, edges: Edge[], cell = 1500): { x: number; y: 
   const D = 8.5, T = WALL + 0.55, make = (list: Edge[]) => {
     const p = new Float32Array(list.length * 90), e = new Float32Array(list.length * 60); let o = 0, q = 0;
     for (const g of list) {
-      if (w.structDist((g.ax + g.bx) / 2, (g.ay + g.by) / 2, 6) < 0.5) continue; const r0 = g.s, r1 = g.s + Math.hypot(g.bx - g.ax, g.by - g.ay), ha = w.height(g.ax + g.anx * D, g.ay + g.any * D), hb = w.height(g.bx + g.bnx * D, g.by + g.bny * D), ta = Math.max(WALL, ha + 0.12), tb = Math.max(WALL, hb + 0.12);
+      if (w.structDist((g.ax + g.bx) / 2, (g.ay + g.by) / 2, 8) < 4) continue; const r0 = g.s, r1 = g.s + Math.hypot(g.bx - g.ax, g.by - g.ay), ha = w.height(g.ax + g.anx * D, g.ay + g.any * D), hb = w.height(g.bx + g.bnx * D, g.by + g.bny * D), ta = Math.max(WALL, ha + 0.12), tb = Math.max(WALL, hb + 0.12);
       const A = (d: number, y: number) => { p[o++] = g.ax + g.anx * d; p[o++] = y; p[o++] = -(g.ay + g.any * d); }, B = (d: number, y: number) => { p[o++] = g.bx + g.bnx * d; p[o++] = y; p[o++] = -(g.by + g.bny * d); };
       const quad = (d0: number, a0: number, b0: number, d1: number, a1: number, b1: number, part: number) => { A(d0, a0); B(d0, b0); B(d1, b1); A(d0, a0); B(d1, b1); A(d1, a1); for (const r of [r0, r1, r1, r0, r1, r0]) { e[q++] = r; e[q++] = part; } };
       quad(0, -1.6, -1.6, 0, T, T, 0); quad(0, T, T, 0.45, T, T, 1); quad(0.45, T, T, 0.45, WALL, WALL, 1); quad(0.45, WALL, WALL, D, ta, tb, 2); quad(D, ta, tb, D + 0.3, Math.min(ta, ha) - 0.6, Math.min(tb, hb) - 0.6, 1);
