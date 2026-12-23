@@ -60,6 +60,14 @@ Turn on Ride-Share on the Boat page and people waiting at the docks ask for a li
 
 Self-driving costs $6 of game money for each game day, after three free ones ([src/sim/subscription.ts](src/sim/subscription.ts)). It never borrows. If it can't be paid, she finishes the trip or ride she is on and then it switches off until there is money again.
 
+## The hunt
+
+There is something hidden aboard. The Artifact page keeps the notes you find, and the Boat page has a lock. **Spoilers are in [src/sim/clues/](src/sim/clues), so play it first.**
+
+- `src/sim/hunt.ts` is the rules and what gets saved. `src/sim/clues.ts` lists the places that take part.
+- To give a new place a clue, add `src/sim/clues/<place>.ts` and list it in `clues.ts` once players can go there. The code grows by three digits. Anything already found is kept, and a compartment that has been opened stays open.
+- `src/ui/hunt.ts` and `src/ui/tablet.ts` are the pages and the tablet's screen; `src/render/real/artifact.ts` is the compartment in the dash.
+
 ## Speed limits and the patrol
 
 The limit is set by how close the shore is. By hand you can go as fast as you like, and each self-driving profile has its own idea of it ([paceLimit](src/sim/autopilot.ts)): Sloth and Chill keep to it, Standard goes a touch over, and Hurry goes as fast as still lets her stop before whatever is nearest.

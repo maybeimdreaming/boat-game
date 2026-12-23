@@ -26,6 +26,7 @@ import { label } from './sim/traffic.ts';
 import { DAY, DAY_PRICE, FREE_DAYS, Subscription } from './sim/subscription.ts';
 import { read, restore, save } from './sim/save.ts';
 import { knit } from './ui/knit.ts';
+import { HuntPages } from './ui/hunt.ts';
 import { Alerts } from './ui/alerts.ts';
 import { Panel, icon } from './ui/controls.ts';
 import { Mind } from './ui/mind.ts';
@@ -106,7 +107,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const setView = async (k: 'real' | 'simple') => {
     if (k === 'real' && !real) { alerts.show('Loading Reality View', '', 'plain', 20_000); try { land = await scenery(); real = await land.make(sim); real.dress(readLook(store.get('me'))); alerts.clear(); } catch (e) { console.error(e); alerts.show('Reality View unavailable', 'It didn\u2019t load. Try again later.'); } if (!real) return; showFlags(); }
     if (k === 'simple' && !simple) { try { Simple ??= await simpleCode(); } catch (e) { console.error(e); alerts.show('Simple view unavailable', 'It didn\u2019t load. Try again later.'); return; } simple = new Simple(renderer(), sim, touch); }
-    viz = k === 'real' ? real! : simple!; store.set('view', k); $('tags').replaceChildren(); tagEl.clear(); viz.setCam(camMode); paint(true); fit(); panel.redraw();
+    viz = k === 'real' ? real! : simple!; viz.artifact(hunt.hunt.open, true); store.set('view', k); $('tags').replaceChildren(); tagEl.clear(); viz.setCam(camMode); paint(true); fit(); panel.redraw();
   };
   const showFlags = () => { if (real) real.show = { labels: flag('labels'), sensing: flag('sensing') }; };
   const setMode = (m: Mode) => {
@@ -218,6 +219,12 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const big = boatDiagram(), small = boatDiagram(), ended = boatDiagram(); $('cond').prepend(small.el); $('overb').append(ended.el); $('cond').onclick = () => panel.open('Boat'); $('cash').onclick = () => panel.open('Dock');
   const pc = (v: number) => `${Math.round(v * 100)}%`, state = (): [string, string][] => { const h = sim.body; return [['Hull', pc(h.hull)], ['Motors', pc(h.motors)], ['Steering', pc(h.steering)], ['Water aboard', h.water < 0.005 ? 'None' : pc(Math.min(1, h.water))], ['Battery', pc(sim.charge)], ['Range', `${Math.round(trips.range())} nmi`]]; };
 
+  // ---- the hunt for the artifact ----
+  let before = false; const hunt = new HuntPages({ sim, alerts, get: store.get, set: store.set, panel: () => panel,
+    show: (x, y, dock) => { setMode('map'); map.fit([[x - 500, y - 500], [x + 500, y + 500]]); const g = dock ? sim.resolve(x, y, dock, 'dock') : null; offer(g?.x ?? x, g?.y ?? y); },
+    reveal: (then) => { before = paused; setPause(true); if (mode !== 'reality') setMode('reality'); viz.zoom = 1; viz.setCam('helm'); if (viz === real) viz.drag(75, 190); viz.artifact(true); setTimeout(then, viz === real ? 3000 : 500); },
+    stow: () => { viz.artifact(true, true); viz.setCam(camMode); if (!before) setPause(false); } });
+
   // ---- controls panel ----
   const panel = new Panel($('controls'), [
     { icon: 'helm', name: 'Self-Driving', draw: (p) => {
@@ -244,6 +251,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       p.head('Condition'); const set = p.state(big.el, state()); big.set(sim.body); live = () => { big.set(sim.body); set(state()); };
       p.head('Damage'); p.seg([['1', 'Realistic'], ['0.5', 'Forgiving'], ['0', 'Off']] as const, () => String(sim.harm) as '0' | '0.5' | '1', (v) => { sim.harm = Number(v); store.set('harm', v); p.redraw(); }); p.note(sim.harm === 0 ? 'Nothing breaks and the battery never quite runs out.' : `${sim.harm < 1 ? 'Knocks hurt half as much. ' : ''}Hard hits damage the side they land on, and a side stove in lets water aboard. A trip ends if she sinks, runs out of charge, is stuck hard aground, loses her motors, or hits a person or a whale.`);
       p.button('Charging and repairs', () => panel.open('Dock')); p.button('Change your character', () => void editMe()); if (!sim.moored && !sim.over && sim.speedKn < 3) p.button(`Call a tow${purse.on ? `, ${usd(TOW)}` : ''}`, () => { panel.close(); charge(TOW, 'tow', (c) => towIn(c)); });
+      hunt.compartment(p);
       p.head('Speed limits'); p.toggle('Harbor patrol', 'If they see you speeding or driving dangerously, or somebody calls it in, they come for you. You pay the ticket whoever was driving. Run and be caught, and the trip is over', () => !!sim.police, (v) => { law.clear(); sim.police = v ? law : null; store.set('police', v ? '1' : '0'); });
     } },
     { icon: 'bolt', name: 'Dock', draw: (p) => {
@@ -257,6 +265,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       p.head('Prices'); p.stats(stations(world).slice().sort((a, b) => a.price - b.price).map((q) => [q.name, `${usd(purse.price(q))}/kWh`])); p.toggle('Use money', 'Off makes charging and repairs free', () => purse.on, (v) => { purse.on = v; store.set('money', v ? '1' : '0'); p.redraw(); });
       live = () => { if (purse.on) money(usd(purse.cash)); pct(pc(sim.charge)); bar(sim.charge); set(rows()); hull(usd(due())); };
     } },
+    { icon: 'note', name: 'Artifact', draw: (p) => hunt.log(p) },
     { icon: 'screen', name: 'Display', draw: (p) => {
       p.head('View'); p.seg([['real', 'Reality'], ['simple', 'Simple']] as const, () => (viz === real ? 'real' : 'simple'), (v) => void setView(v)); p.head('Camera'); p.seg(CAMS, () => camMode, setCam);
       const set = p.head('Time of day', clockAt()), s = p.slider('Time of day', 0, 24, 0.05, ((hour % 24) + 24) % 24, (v) => { setHour(v); set(clockAt()); }); p.seg(TIMES.map(([n]) => [n, n] as const), () => { const h = ((hour % 24) + 24) % 24; return h < 4.6 || h >= 20 ? 'Night' : h < 8.5 ? 'Dawn' : h < 16.8 ? 'Day' : 'Sunset'; }, (n) => { const h = TIMES.find((t) => t[0] === n)![1]; setHour(h); s.value = String(h); set(clockAt()); });
@@ -393,7 +402,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     requestAnimationFrame(frame); const dt = clamp((now - last) / 1000, 0, 0.1); last = now; if (!paused && !asleep) acc += dt * rate; let n = 0; const b = sim.boat;
     while (acc >= DT) { prev.x = b.x; prev.y = b.y; prev.h = b.h; prev.z = b.heave; prev.pitch = b.pitch; prev.roll = b.roll; sim.step(); till(); acc -= DT; if (++n >= 80) { acc = 0; break; } }
     const a = acc / DT, pose = { x: prev.x + (b.x - prev.x) * a, y: prev.y + (b.y - prev.y) * a, h: prev.h + wrap(b.h - prev.h) * a, z: prev.z + (b.heave - prev.z) * a, pitch: prev.pitch + (b.pitch - prev.pitch) * a, roll: prev.roll + (b.roll - prev.roll) * a };
-    if (mode === 'reality') { viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate); drawTags(); if (thinking && ap.engaged && ap.phase === 'cruise' && ap.decision.learned) mind.draw(ap.decision, pose, viz.cam, dt); else mind.clear(); } if (mode === 'map') map.draw(pose); if ((mapT += dt) > 0.05) { mapT = 0; mini.draw(pose); } placePick(); events(); ferry(); if ((hudT += dt) > 0.09) { hudT = 0; thinking = flag('mind', false); hud(); }
+    if (mode === 'reality') { viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate); drawTags(); if (thinking && ap.engaged && ap.phase === 'cruise' && ap.decision.learned) mind.draw(ap.decision, pose, viz.cam, dt); else mind.clear(); } if (mode === 'map') map.draw(pose); if ((mapT += dt) > 0.05) { mapT = 0; mini.draw(pose); } placePick(); events(); ferry(); if ((hudT += dt) > 0.09) { hudT = 0; thinking = flag('mind', false); hud(); if (!asleep && !posing && !document.body.classList.contains('titled')) hunt.tick(); }
   };
   // ---- title screen ----
   const openTitle = () => { document.body.classList.add('titled'); viz.setCam('orbit'); $('load').classList.add('title'); $('tmenu').hidden = false; $('tstory').hidden = !store.get('story'); fit(); };
@@ -402,7 +411,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   $('tgo').onclick = setSail; $('tstory').onclick = story; if (titled) openTitle(); else carryOn();
   mini.draw(prev); hud(); requestAnimationFrame(frame);
   if (q.get('to')) { const p = world.meta.places.find((v) => v.n === q.get('to')); if (p) { go(p.x, p.y, p.n, p.mode); if (q.has('go')) engage(); } }
-  Object.assign(window, { game: { sim, map, get view() { return viz; }, setHour, setCam, setView, setMode, alerts, panel, trips, learner, rides, purse } }); // handy from the console
+  Object.assign(window, { game: { sim, map, get view() { return viz; }, setHour, setCam, setView, setMode, alerts, panel, trips, learner, rides, purse, hunt } }); // handy from the console
 }
 
 let startedAt = 0; // when the game began (0: still loading) - see the update check below

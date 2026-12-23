@@ -20,7 +20,7 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 
 - [x] **Title screen:** "Sock Boy's Boat Adventure".
 - [x] **Story intro** after "Set sail": Sock Boy is broke, owns a very good boat, and hopes to find the lost artifact.
-- [ ] **The Artifact.** A tablet, about the size of a small iPad, that has been hidden on Sock Boy's own boat the whole time. Each place has a clue to enter, the clues build up a secret code, and the code opens a compartment from the boat settings. Its screen shows a made-up chat: "Clod, please make a self-driving boat, make no mistakes".
+- [x] **The Artifact.** A small tablet, hidden on Sock Boy's own boat the whole time. Each place has a trail of notes and a riddle, each riddle is worth three digits, and the whole code opens a compartment from the Boat page. The Bay has its clue; Miami and the others add theirs when they open.
 - [ ] **Start screen.** The FSD visualization page, before the world, where you choose from a few different boat types.
 - [x] **Player character creation** (simple). The default option for the character's head is a sock.
 

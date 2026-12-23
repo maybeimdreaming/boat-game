@@ -5,7 +5,7 @@ const PAGES: [string, string][] = [
   ['You are Sock Boy.', 'Until last Tuesday, you had a life\u2019s savings. Now you have a boat.'],
   ['She\u2019s electric, she\u2019s beautiful, and she drives herself.', `You signed before the salesman had finished his sentence. That leaves you with a full battery and $${START_CASH}.`],
   ['So you need work.', 'Power costs money, and so do dents. But plenty of people want to cross this bay, and you own the nicest way to do it. Carry passengers, keep her off the rocks, and mind the speed limit.'],
-  ['And then there\u2019s the artifact.', 'It\u2019s lost, it\u2019s out there somewhere, and whoever finds it will be rich beyond their wildest dreams. Nobody can tell you what it looks like.'],
+  ['And then there\u2019s the artifact.', 'It\u2019s lost, it\u2019s out there somewhere, and whoever finds it will be rich beyond their wildest dreams. Nobody can tell you what it looks like, but somebody has been leaving notes about it.'],
   ['One day, you\u2019ll find it.', 'Today, you could use some gas money. Not that she takes gas.'],
 ];
 

@@ -73,6 +73,7 @@ export class SimpleView implements View {
   }
   setHour(h: number) { const t = sunAt(h)[1] > 0.1 ? DAY : NIGHT; if (t !== this.th) this.theme(t); }
   private shake = 0; jolt(_x: number, _y: number, k: number) { this.shake = Math.max(this.shake, k); }
+  artifact() { /* her cabin is solid here, so there is nothing to see */ }
   setCam(m: CamMode) { this.mode = m; this.orbit = this.tilt = 0; }
   resize(w: number, h: number) { this.renderer.setPixelRatio(this.pr); this.renderer.setSize(w, h, false); this.cam.aspect = w / h; this.cam.fov = w < h ? 58 : 46; this.cam.setViewOffset(w, h, 0, Math.min(h * 0.1, 90), w, h); /* keeps the boat clear of the bottom cards */ }
   drag(dx: number, dy: number) { this.orbit = wrap(this.orbit - dx * 0.006); this.tilt = clamp(this.tilt + dy * 0.004, -0.35, 1.1); this.lastTouch = performance.now() / 1000; }

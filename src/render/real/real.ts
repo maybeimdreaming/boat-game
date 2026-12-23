@@ -93,6 +93,7 @@ export class RealView implements View {
   private shake = 0;
   /** Changes what the skipper looks like. */
   dress(l: Look) { this.yacht.skipper.dress(l); }
+  artifact(found: boolean, now = false) { this.yacht.artifact.set(found, now); }
   jolt(x: number, y: number, k: number) {
     this.shake = Math.max(this.shake, k); const b = this.sim.boat; for (let n = Math.floor(30 + k * 330); n > 0 && this.drops.length < 2350; n--) { const a = Math.random() * 6.283, v = (0.6 + Math.random() * 3.4) * (0.4 + k), fine = Math.random() < 0.8; this.drops.push([x + Math.cos(a) * 0.5, 0.15, y + Math.sin(a) * 0.5, Math.cos(a) * v + b.vx * 0.5, (1.4 + Math.random() * 5.5) * (0.35 + k * 0.9), Math.sin(a) * v + b.vy * 0.5, 0, 0.6 + Math.random() * 0.9, Math.random(), Math.random(), fine ? 0.05 + Math.random() * 0.1 : 0.4 + Math.random() * 0.9]); }
   }
@@ -121,7 +122,7 @@ export class RealView implements View {
   render(p: Pose, lead: number, dt: number, rate: number) {
     const { sim } = this, b = sim.boat, ap = sim.ap, w = sim.world, t = sim.t + lead, env = sim.env(), sea = env.sea, sp = Math.hypot(b.vx, b.vy), H = (x: number, y: number) => waveHeight(x, y, t, sea * w.shelter(x, y)), sh = Math.sin(p.h), ch = Math.cos(p.h); this.clock += dt; setWaves(t, sea);
     const at = this.atmo; at.update(this.first ? 0 : dt, this.clock, this.scene); this.scene.environmentIntensity = at.envK * 0.62; const night = U.uNight.value, stopping = ap.engaged && ap.phase === 'cruise' && (ap.target < 0.3 || ap.braking); uOver.uEx.value = at.exposure; uOver.uTime.value = this.clock;
-    const o = this.yacht.group; o.position.set(p.x, p.z + 0.02, -p.y); o.rotation.set(p.pitch, -p.h, -p.roll, 'YXZ'); o.updateMatrixWorld(); this.yacht.update(this.clock, dt, night, stopping ? AMBER : ap.engaged ? BLUE : WARM, b.rudder); at.sun.target.position.set(p.x, 1, -p.y); at.sun.position.copy(at.sun.target.position).addScaledVector(U.uKey.value, 45);
+    const o = this.yacht.group; o.position.set(p.x, p.z + 0.02, -p.y); o.rotation.set(p.pitch, -p.h, -p.roll, 'YXZ'); o.updateMatrixWorld(); this.yacht.update(this.clock, dt, night, stopping ? AMBER : ap.engaged ? BLUE : WARM, b.rudder); this.yacht.artifact.update(this.clock, dt); at.sun.target.position.set(p.x, 1, -p.y); at.sun.position.copy(at.sun.target.position).addScaledVector(U.uKey.value, 45);
     this.camera(p, dt); const px = this.size[1] * this.scale / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); this.land.update(this.pos.x, -this.pos.z, this.first ? 5000 : 4, px); for (const d of [this.spray, this.lidar, this.flash]) d.px.value = px;
 
     // ---- other vessels ----

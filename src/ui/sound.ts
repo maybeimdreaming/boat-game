@@ -44,6 +44,10 @@ export const chime = {
   shanty() { [[392, 0], [523, 0.18], [523, 0.36], [659, 0.54], [587, 0.72], [523, 0.90], [587, 1.08], [784, 1.44]].forEach(([f, t], i) => { tone(f, t, i === 7 ? 1.1 : 0.32, 0.10, 'triangle'); tone(f / 2, t, 0.3, 0.05); }); tone(131, 0, 0.5, 0.09); tone(196, 0.72, 0.5, 0.08); tone(131, 1.44, 1.1, 0.09); },
   /** One wail of a siren, quieter the further off, `k` 0..1. */
   siren(k: number) { const c = on ? audio() : null; if (!c) return; const t = c.currentTime, o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900 + 1500 * k; o.type = 'sawtooth'; o.frequency.setValueAtTime(560, t); o.frequency.exponentialRampToValueAtTime(1250, t + 0.75); o.frequency.exponentialRampToValueAtTime(560, t + 1.9); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.012 + 0.05 * k * k, t + 0.12); g.gain.setValueAtTime(0.012 + 0.05 * k * k, t + 1.7); g.gain.linearRampToValueAtTime(0, t + 1.95); o.connect(f).connect(g).connect(out!); o.start(t); o.stop(t + 2); },
+  /** Something small and loose, knocking about in a box. */
+  rattle() { [0, 0.07, 0.11, 0.24, 0.29, 0.43].forEach((t, i) => tone(i % 2 ? 310 : 235, t, 0.045, 0.09 - i * 0.008, 'square')); },
+  /** A lock letting go. */
+  latch() { tone(160, 0, 0.07, 0.16, 'square'); tone(90, 0.09, 0.22, 0.2); },
   tap() { tone(1200, 0, 0.05, 0.04); },
   /** A blow to the hull: a boom and a crunch, `k` 0..1. */
   crash(k: number) {

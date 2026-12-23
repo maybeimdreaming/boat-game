@@ -1,0 +1,65 @@
+// The hunt for the lost artifact: notes found out in the world, riddles answered in the log, and a code for a compartment nobody mentioned.
+import { CLUES } from './clues.ts';
+import type { Lead, PlaceClue, Where } from './clues.ts';
+import type { Sim } from './sim.ts';
+
+export interface SavedHunt { v: 1; notes: Record<string, number>; solved: string[]; open: boolean; rattles: number }
+export type HuntEvent = { type: 'note'; clue: PlaceClue; lead: Lead } | { type: 'rattle' };
+const PART = 3, DOCK = 450, SETTLE = 6, RATTLES = 3, RATTLE_KN = 14, TRIES = 3, WAIT = 20;
+const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\b(an?|the|its|it is|im|i am)\b/g, '').replace(/\s+/g, '');
+
+export class Hunt {
+  readonly clues: readonly PlaceClue[]; open = false;
+  private notes: Record<string, number> = {}; private solved = new Set<string>(); private rattles = 0; private shook = false; private tied = 0; private misses = 0; private until = 0;
+  constructor(clues: readonly PlaceClue[] = CLUES) { this.clues = clues; }
+
+  /** What this map knows, or null if nobody here has heard of it. */
+  here(map: string): PlaceClue | null { return this.clues.find((c) => c.map === map) ?? null; }
+  isSolved(c: PlaceClue) { return this.solved.has(c.id); }
+  /** The notes found so far, oldest first, and where to look for the next one. */
+  found(c: PlaceClue): Lead[] { return c.leads.slice(0, this.isSolved(c) ? c.leads.length : this.notes[c.id] ?? 0); }
+  next(c: PlaceClue): Lead | null { return c.leads[this.found(c).length] ?? null; }
+  /** Every part of the code, in order, with null for the ones still to be earned. */
+  parts(): { clue: PlaceClue; digits: string | null }[] { return this.clues.map((clue) => ({ clue, digits: this.isSolved(clue) ? clue.digits : null })); }
+  get length() { return this.clues.length * PART; }
+  get complete() { return this.clues.every((c) => this.isSolved(c)); }
+
+  /** Looks around. Call it now and then as the boat moves; `t` is the simulation's own clock. */
+  step(sim: Sim): HuntEvent | null {
+    this.tied = sim.moored ? this.tied || sim.t : 0; if (sim.over) return null;
+    const c = this.here(sim.world.meta.name), lead = c && this.next(c);
+    if (c && lead && this.reached(sim, lead.at)) { this.notes[c.id] = this.found(c).length + 1; return { type: 'note', clue: c, lead }; }
+    // Something loose under the dash, for those who listen: once a session at first, and again when the whole code is in hand.
+    if (!this.open && !this.shook && sim.speedKn > RATTLE_KN) { this.shook = true; if (this.rattles < RATTLES || this.complete) { this.rattles++; return { type: 'rattle' }; } }
+    return null;
+  }
+  private reached(sim: Sim, at: Where): boolean {
+    if (!('dock' in at)) return Math.hypot(sim.boat.x - at.x, sim.boat.y - at.y) <= at.r;
+    const p = sim.world.meta.places.find((q) => q.n === at.dock); return !!p && !!sim.moored && sim.t - this.tied >= SETTLE && Math.hypot(sim.moored.x - p.x, sim.moored.y - p.y) <= DOCK;
+  }
+
+  /** Tries an answer to a place's riddle, once all its notes are in. */
+  answer(c: PlaceClue, text: string): boolean {
+    if (this.isSolved(c)) return true; const a = plain(text); if (this.next(c) || !a || !c.answers.some((v) => plain(v) === a)) return false;
+    this.solved.add(c.id); if (this.complete) this.shook = false; return true;
+  }
+  /** Seconds before the lock listens again, after a few wrong codes in a row. `now` is in seconds. */
+  jammed(now: number) { return Math.max(0, Math.ceil(this.until - now)); }
+  /** Tries the lock. The right code opens it for good, however it was come by. */
+  unlock(code: string, now: number): boolean {
+    if (this.open) return true; if (this.jammed(now)) return false;
+    if (code === this.clues.map((c) => c.digits).join('')) { this.open = true; return true; }
+    if (++this.misses >= TRIES) { this.misses = 0; this.until = now + WAIT; } return false;
+  }
+
+  save(): SavedHunt { return { v: 1, notes: { ...this.notes }, solved: [...this.solved], open: this.open, rattles: this.rattles }; }
+  /** Picks up what `save` wrote. Anything missing or damaged counts as not found yet; places this version doesn't know are kept for one that does. */
+  load(text: string | null): this {
+    try {
+      const s = JSON.parse(text ?? '') as Partial<SavedHunt>; if (s?.v !== 1) return this;
+      for (const [k, n] of Object.entries(s.notes ?? {})) if (Number.isInteger(n) && n > 0) this.notes[k] = n;
+      if (Array.isArray(s.solved)) for (const k of s.solved) if (typeof k === 'string') this.solved.add(k);
+      this.open = s.open === true; this.rattles = Number.isInteger(s.rattles) ? Math.max(0, s.rattles!) : 0;
+    } catch { /* nothing saved, or not ours */ } return this;
+  }
+}

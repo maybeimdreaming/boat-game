@@ -24,6 +24,10 @@ export class Rows {
   }
   /** A picture of the boat with figures beside it. */
   state(pic: Element, rows: [string, string][]) { const d = el('div', 'state'); d.append(pic); this.body.append(d); const set = this.stats(rows); d.append(this.body.lastElementChild!); return set; }
+  /** Anything a page builds for itself. */
+  add(e: Element) { this.body.append(e); }
+  /** Puts the keyboard at the top of the page. */
+  focus() { this.body.tabIndex = -1; this.body.focus({ preventScroll: true }); }
   link(text: string, href: string) { const a = el('a', 'btn', text); a.href = href; a.target = '_blank'; a.rel = 'noopener'; this.body.append(a); }
   button(text: string, go: () => void) { const b = el('button', 'btn', text); b.onclick = go; this.body.append(b); }
 }
