@@ -10,6 +10,8 @@ const PAL = {
 
 export class ChartMap {
   onPick: (x: number, y: number) => void = () => {};
+  /** People waiting to be picked up. `ask` marks a request without an answer yet, which pulses. */
+  waiting: () => readonly { at: { x: number; y: number }; ask: boolean }[] = () => [];
   /** Pixels at the bottom covered by cards; the map centres itself in what is left. */
   pad = 0; private photo: CanvasImageSource | null = null; sat = false;
   x = 0; y = 0; scale = 0.06; follow = true; private sim: Sim; private c: HTMLCanvasElement; private g: CanvasRenderingContext2D; private w = 1; private h = 1; private dpr = 1; private pal = PAL.day; private base = document.createElement('canvas'); private bx = 0; private by = 0; private bs = 0; private stale = true; private rebuildAt = 0; private ptr = new Map<number, [number, number]>(); private moved = 0; private pinch = 0; private fitted = false; private mini: boolean;
@@ -71,6 +73,11 @@ export class ChartMap {
     if (ap.goal) { const a = X(ap.goal.x), b = Y(ap.goal.y); used.push([a, b - 12, 16]); g.fillStyle = pal.path; g.beginPath(); g.arc(a, b - 17, 9, Math.PI * 0.86, Math.PI * 0.14); g.lineTo(a, b); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(a, b - 17, 3.6, 0, 7); g.fill(); }
     for (const p of sim.world.meta.places) if (vis(p.x, p.y)) { g.fillStyle = pal.text; g.beginPath(); g.arc(X(p.x), Y(p.y), 3, 0, 7); g.fill(); g.strokeStyle = pal.halo; g.lineWidth = 3; put(p.n, p.x, p.y - 15 / this.scale, pal.text); }
     if (this.scale > 0.045) for (const l of sim.world.meta.labels) if (vis(l.x, l.y)) put(l.n, l.x, l.y, l.k === 'water' ? pal.water : pal.text, l.k === 'water');
+    }
+    // Off the edge, the marker stays on the rim to show which way they are.
+    for (const { at, ask } of this.waiting()) {
+      const R = this.mini ? 8 : 13, m = R + 4, low = this.h - this.pad, x0 = X(at.x), y0 = Y(at.y) - (this.mini ? 0 : 30), a = clamp(x0, m, this.w - m), b = clamp(y0, m, Math.max(m, low - m)), k = R / 13; g.save(); g.translate(a, b); if (ask) { const t = (now / 1400) % 1; g.globalAlpha = 0.5 * (1 - t); g.fillStyle = '#ff9f2e'; g.beginPath(); g.arc(0, 0, R * (1 + t * 0.9), 0, 7); g.fill(); g.globalAlpha = 1; }
+      g.scale(k, k); g.fillStyle = '#ff9f2e'; g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.beginPath(); g.arc(0, 0, 13, 0, 7); g.fill(); g.stroke(); if (!this.mini && a === x0 && b === y0) { g.beginPath(); g.moveTo(-5, 12.5); g.lineTo(0, 21); g.lineTo(5, 12.5); g.fill(); } g.fillStyle = '#1a1206'; g.beginPath(); g.arc(0, -4, 3.6, 0, 7); g.fill(); g.beginPath(); g.arc(0, 7, 6.6, Math.PI, 0); g.fill(); g.restore();
     }
     g.save(); g.translate(X(pose.x), Y(pose.y)); g.rotate(pose.h); g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 6; g.fillStyle = '#fff'; g.beginPath(); g.arc(0, 0, 12, 0, 7); g.fill(); g.shadowBlur = 0; g.fillStyle = pal.own; g.beginPath(); g.moveTo(0, -8); g.lineTo(5.6, 6.4); g.lineTo(0, 3.4); g.lineTo(-5.6, 6.4); g.fill(); g.restore();
   }

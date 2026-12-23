@@ -1,20 +1,22 @@
 import fs from 'node:fs';
 import zlib from 'node:zlib';
-import { Planner } from '../src/sim/planner.ts';
+import { Planner, tolls } from '../src/sim/planner.ts';
 import { Sim } from '../src/sim/sim.ts';
 import type { SimOpts } from '../src/sim/sim.ts';
 import { findBerths } from '../src/sim/berths.ts';
+import { placeInfo } from '../src/places.ts';
 import { unpack } from '../src/sim/world.ts';
 import type { Meta, World } from '../src/sim/world.ts';
 
 const dir = new URL('../public/data/', import.meta.url);
-export function loadWorld(): World {
-  const meta: Meta = JSON.parse(fs.readFileSync(new URL('sfbay.json', dir), 'utf8'));
-  return unpack(meta, new Uint8Array(zlib.gunzipSync(fs.readFileSync(new URL('sfbay.bin', dir)))));
+/** Any place by its name in src/places.json. The Bay unless told otherwise. */
+export function loadWorld(id = 'sfbay'): World {
+  const meta: Meta = JSON.parse(fs.readFileSync(new URL(`${id}.json`, dir), 'utf8'));
+  return unpack(meta, new Uint8Array(zlib.gunzipSync(fs.readFileSync(new URL(`${id}.bin`, dir)))));
 }
-let planner: Planner | null = null;
-export function makeSim(world: World, o: Omit<SimOpts, 'plan'> = {}, start = 'Sausalito'): Sim {
-  planner ??= new Planner(world); const p = planner;
+const planners = new WeakMap<World, Planner>();
+export function makeSim(world: World, o: Omit<SimOpts, 'plan'> = {}, start = placeInfo(world.meta.id).start): Sim {
+  let p = planners.get(world)!; if (!p) planners.set(world, (p = new Planner({ w: world.w, h: world.h, dx: world.dx, dy: world.dy, clear: world.clear, toll: tolls(world) })));
   const sim = new Sim(world, { ...o, plan: (a, b, c, d) => p.plan(a, b, c, d) });
   const s = world.meta.places.find((q) => q.n === start)!; sim.startAtBerth(findBerths(world, s.x, s.y, 450, 1)[0]); return sim;
 }

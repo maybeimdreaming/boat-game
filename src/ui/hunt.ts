@@ -18,18 +18,23 @@ export interface HuntHost {
 
 export class HuntPages {
   readonly hunt: Hunt; private o: HuntHost; private hint = ''; private draft = ''; private wrong = ''; private pad = false; private typed = ''; private last = -9; private busy = false;
-  constructor(o: HuntHost) { this.o = o; this.hunt = new Hunt().load(o.get('hunt')); }
+  constructor(o: HuntHost) { this.o = o; this.hunt = new Hunt().load(o.get('hunt')); queueMicrotask(() => this.dot()); }
   private keep() { this.o.set('hunt', JSON.stringify(this.hunt.save())); }
+
+  /** A dot on the boat button and the page's tab while there is something new to read. */
+  private dot() { const on = this.hunt.news, b = document.getElementById('bboat')!; b.classList.toggle('news', on); b.setAttribute('aria-label', on ? 'Controls, something new on the Artifact page' : 'Controls'); for (const t of document.querySelectorAll('#ctabs button')) if (t.textContent === 'Artifact') t.classList.toggle('news', on); }
 
   /** Called with the readouts, a few times a second. */
   tick() {
-    const t = this.o.sim.t; if (t - this.last < 0.3 && t >= this.last) return; this.last = t; const e = this.hunt.step(this.o.sim); if (!e) return; this.keep();
+    const t = this.o.sim.t; if (t - this.last < 0.3 && t >= this.last) return; this.last = t; const e = this.hunt.step(this.o.sim); if (!e) return; this.keep(); this.dot();
     if (e.type === 'rattle') { chime.rattle(); this.o.alerts.show('Something rattles', this.hunt.complete ? 'It\u2019s coming from under the dash' : 'It stops when you slow down', 'plain', 4200); return; }
+    if (e.type === 'card') { chime.notice(); this.o.alerts.show('Somebody left you a card', 'It mentions an artifact. It\u2019s on the Artifact page', 'blue', 8000); return; }
     this.hint = ''; chime.notice(); this.o.alerts.show('You found a note', this.hunt.next(e.clue) ? 'It\u2019s in the Artifact log' : 'That\u2019s the last one here. The riddle is in the Artifact log', 'blue', 6500); const p = this.o.panel(); if (p.isOpen && p.tab === 'Artifact') p.redraw();
   }
 
   /** The Artifact page: what is known here, what to do next, and how much of the code there is. */
   log(p: Panel) {
+    if (this.hunt.read()) { this.keep(); this.dot(); }
     const h = this.hunt, c = h.here(this.o.sim.world.meta.name), known = h.parts().filter((q) => q.digits).length;
     if (h.open) { p.head('The lost artifact', 'Found'); p.note('It was aboard the whole time.'); p.button('Look at the artifact', () => this.look()); } else { p.head('The lost artifact', h.complete ? 'Whole code found' : undefined); p.note('Whoever hid it left notes behind, and a number in pieces: one piece for each place.'); }
     if (!c) p.note('Nobody around here has heard of it. Try somewhere else.');

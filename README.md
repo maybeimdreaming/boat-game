@@ -28,7 +28,7 @@ Drag the view to look around; scroll or pinch to zoom. On a phone, a stick and t
 
 Tap the water, in the view or on the map, to send the boat there. Near a harbour, white arrows mark open berths: tap one to dock there instead.
 
-The boat button on the bottom bar opens Controls: speed profile, top speed, learning, view, camera, time of day, sound, trips and shortcuts. The clock runs with the game, so the light changes as you travel. Tap the dots on the left-hand card for trip and energy figures.
+The boat button on the bottom bar opens Controls: speed profile, top speed, learning, view, camera, length of the day, sound, trips and shortcuts. The clock runs with the game, so the light changes as you travel. Tap the dots on the left-hand card for trip and energy figures.
 
 Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&cam=chase`
 
@@ -57,7 +57,7 @@ Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&
 
 ## Ride-Share and the subscription
 
-People waiting at the docks ask for a lift ([src/sim/rides.ts](src/sim/rides.ts)). Most trips are shared: up to four people or groups, six seats in all, each dropped at a dock of their own and paying on the way off. Fares go by distance, party size, how far off they are and how busy it is, with a little off for sharing. The first three trips are short hops, and longer ones follow. Turn requests down, or let them lapse, and they come less often until you take one. Bumps, tickets, rolling and lateness cost stars, and stars decide the tip. It works with self-driving or by hand.
+People waiting at the docks ask for a lift ([src/sim/rides.ts](src/sim/rides.ts)). Most trips are shared: up to four people or groups, six seats in all, each dropped at a dock of their own and paying on the way off. Requests come from her own dock and from others nearby, and while she is out with room to spare a dock close to her route can ask too. The map marks where they are waiting. Nobody aboard is taken far out of their way. At a stop, somebody new may take the empty seats if the battery allows, up to twice a trip. Fares go by distance, party size, how far off they are and how busy it is, with a little off for sharing. The first three trips are short hops, and longer ones follow. Turn requests down, or let them lapse, and they come less often until you take one. Bumps, tickets, rolling and lateness cost stars, and stars decide the tip. It works with self-driving or by hand.
 
 Self-driving costs $35 of game money for each game day, about what one passenger or small group pays, after three free ones ([src/sim/subscription.ts](src/sim/subscription.ts)). It never borrows. If it can't be paid, she finishes the trip or ride she is on and then it switches off until there is money again.
 
@@ -89,7 +89,7 @@ Contact uses the real outline of each hull ([src/sim/contact.ts](src/sim/contact
 
 Harder hits cost hull, motors and steering on the side they land ([src/sim/damage.ts](src/sim/damage.ts)). A side that is stove in lets water aboard, and the pumps only keep up with a small hole. A trip ends when she sinks, runs out of charge, sticks hard aground, loses her motors, or hits a person or a whale. Then you can be towed to the nearest harbour or start again from the last dock. Being tied up charges the battery and mends the damage. If she is stuck but the trip is not over, the Boat page can call a tow.
 
-Self-driving will not leave without enough charge. Under way it slows down to save charge or to spare a damaged boat, and turns for the nearest dock if neither will do. The Boat page in Controls shows her condition and sets damage to Realistic, Forgiving or Off.
+Self-driving will not leave without enough charge. Under way it slows down to save charge or to spare a damaged boat, and turns for the nearest dock if neither will do. The Boat page in Controls shows her condition.
 
 Ideas for what comes next are in [ROADMAP.md](ROADMAP.md).
 
@@ -105,7 +105,23 @@ Some rules are fixed and never learned: slow for the posted limit, stop for anyt
     node tools/train.ts --ship .train/judge.best.json .train/berth.best.json --version 2
     nice node tools/eval.ts --trips 120 --split                             # old against new on runs never used in practice
 
-## Map data
+## Places
+
+The game loads one place at a time. `src/places.json` lists them, and the title screen offers the ones marked ready; `?place=<id>` opens any of them. Each has five files in `public/data/`, fetched only when somebody sails there and kept for later without a connection.
+
+New places are drawn in code, not taken from charts. A drawing in `tools/places/` puts land, canals, channels, bridges, docks and streets on a canvas with the tools in `tools/kit/`, and one command turns it into the files and the list entry, with nothing in the game to change:
+
+    node tools/bake-place.ts test-cove                       # needs ImageMagick for the picture of the ground
+    node tools/bake-place.ts test-cove --check --preview /tmp/cove.png   # only look at it, and check a boat can use it
+
+- `tools/kit/shape.ts`: curves, islands, and the canvas that turns shapes into a height grid
+- `tools/kit/build.ts`: piers, marinas, bridges, streets, buildings, buoys, and the picture seen from above
+- `tools/kit/place.ts`: tide, swell, ferry routes, the checks, and writing the files
+- `tools/places/test-cove.ts` is the smallest example, 2.5 km across with one drawbridge
+
+A place can set its look (`tropic` has pale sand, clear water, palms and pastel buildings) and its usual wind. Every place is on the same 10 m grid and says where it lies in one shared frame (`at`), so places could be joined later.
+
+## Map data of the Bay
 
 Everything is built from public data, and the results are committed in `public/data/`:
 

@@ -43,6 +43,8 @@ export class Sim implements Host {
   shore = { charge: 1, fast: true, mend: 1, quick: true };
   /** Multiplies what a knock does to her. */
   tough = 1;
+  /** What share of the usual power she uses. */
+  drain = 1;
   /** Off while the self-driving is not paid for. */
   selfDriving = true;
   /** The harbor patrol, when there is one. */
@@ -54,7 +56,7 @@ export class Sim implements Host {
 
   constructor(world: World, o: SimOpts) {
     this.world = world; this.weather = o.weather ? new Weather(world, o.seed ?? 1) : null; this.bridges = new Bridges(world); this.plan = o.plan; const seed = o.seed ?? 1, R = rng(seed * 77 + 5);
-    this.traffic = new Traffic(world, seed, o.density ?? 1); this.hazards = o.hazards ? new Hazards(world, this.traffic, seed, o.hazards) : null; this.tide = o.tide ?? R(); this.wind = o.wind ?? 4 + R() * 5; this.windDir = 1.4 + (R() - 0.5) * 0.6; // blowing toward the east, as it mostly does
+    this.traffic = new Traffic(world, seed, o.density ?? 1); this.hazards = o.hazards ? new Hazards(world, this.traffic, seed, o.hazards) : null; this.tide = o.tide ?? R(); this.wind = o.wind ?? 4 + R() * 5; this.windDir = (world.meta.climate?.dir ?? 1.4) + (R() - 0.5) * 0.6; // blowing toward the east, as it mostly does
     this.boat = newBoat(0, 0, 0); this._env.shelter = (x, y) => world.shelter(x, y); this._env.wake = (x, y) => this.wakeAt(x, y); this.ap = new Autopilot(this); this.updateEnv();
   }
 
@@ -109,7 +111,7 @@ export class Sim implements Host {
   }
   private nameNear(x: number, y: number, kind: string): string {
     let best = '', d = kind === 'dock' ? 600 : 900;
-    for (const p of [...this.world.meta.places, ...this.world.meta.labels.filter((l) => l.k === 'water' || kind === 'dock')]) { const q = Math.hypot(p.x - x, p.y - y); if (q < d && p.n !== 'San Francisco Bay') { d = q; best = p.n; } }
+    for (const p of [...this.world.meta.places, ...this.world.meta.labels.filter((l) => l.k === 'water' || kind === 'dock')]) { const q = Math.hypot(p.x - x, p.y - y); if (q < d && p.n !== this.world.meta.name) { d = q; best = p.n; } }
     return best || 'Dropped pin';
   }
   setDestination(g: Goal | null) { this.diverted = false; this.saveKn = 99; this.ap.setGoal(g); }
@@ -145,14 +147,14 @@ export class Sim implements Host {
     if (this.fouled > 0 && (this.fouled -= dt) <= 0) this.emit('info', 'Propeller clear');
     const x0 = b.x, y0 = b.y, whole = push === 1 && turn === 1; stepBoat(b, whole ? c : { throttle: clamp(c.throttle, -0.6, 1) * push, rudder: clamp(c.rudder, -1, 1) * turn, sway: c.sway * power, yaw: c.yaw * power }, this._env, dt, extra); this.contacts(dt);
     if (this.aground > 1.5 && this.world.depth(b.x, b.y) < this.world.depth(x0, y0)) { b.x = x0; b.y = y0; } // that far up is dry land: she can slide off it, never climb it
-    this.charge = Math.max(this.harm ? 0 : 0.01, this.charge - (Math.abs(b.throttle) + 0.02) * dt * USE); // about 29 nmi of range at Standard speed
+    this.charge = Math.max(this.harm ? 0 : 0.01, this.charge - (Math.abs(b.throttle) + 0.02) * dt * USE * this.drain); // about 29 nmi of range at Standard speed
     const v = Math.hypot(b.vx, b.vy) * dt; this.stats.distance += v; if (this.ap.engaged) { this.stats.selfDriven += v; this.streak += v; }
     this.watch(dt);
   }
 
   // ---- what can end a trip ----
   /** Share of the battery it takes to cover `metres` at `kn`, with something in hand for wind, current and slowing down. */
-  chargeFor(metres: number, kn: number): number { const u = Math.max(1, kn * KN); return (metres * (surgeDrag(u) / F_MAX + 0.02) * USE * 1.15) / u; }
+  chargeFor(metres: number, kn: number): number { const u = Math.max(1, kn * KN); return (metres * (surgeDrag(u) / F_MAX + 0.02) * USE * 1.15 * this.drain) / u; }
   /** True while the self-driving holds still for the patrol. */
   get pulledOver() { const p = this.police; return !!p && this.ap.engaged && !this.moored && (p.state === 'chase' || p.state === 'ticket'); }
   /** Out of money, and no more to be had. This one counts even with damage turned off. */

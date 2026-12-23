@@ -1,5 +1,5 @@
 // The Controls panel: tabs down the side, plain settings on the right.
-export interface Tab { icon: string; name: string; draw(p: Panel): void }
+export interface Tab { icon: string; name: string; /** Left out of the list while this says so. */ hidden?(): boolean; draw(p: Panel): void }
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 export const icon = (id: string) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', `#i-${id}`); s.append(u); return s; };
 
@@ -35,12 +35,15 @@ export class Panel extends Rows {
   private root: HTMLElement; private nav: HTMLElement; private tabs: Tab[]; private cur = 0; onToggle: (open: boolean) => void = () => {};
   constructor(root: HTMLElement, tabs: Tab[]) {
     super(root.querySelector('#cbody')!); this.root = root; this.nav = root.querySelector('#ctabs')!; this.tabs = tabs;
-    tabs.forEach((t, i) => { const b = el('button'); b.append(icon(t.icon), t.name); b.onclick = () => { this.cur = i; this.redraw(); this.body.scrollTop = 0; }; this.nav.append(b); });
+    tabs.forEach((t, i) => { const b = el('button'); b.append(icon(t.icon), t.name); b.onclick = () => { this.letGo(); this.cur = i; this.redraw(); this.body.scrollTop = 0; }; this.nav.append(b); });
     root.querySelector<HTMLElement>('#cclose')!.onclick = () => this.close();
   }
   get tab() { return this.tabs[this.cur].name; }
   get isOpen() { return !this.root.hidden; }
-  open(name?: string) { if (name) this.cur = Math.max(0, this.tabs.findIndex((t) => t.name === name)); this.root.hidden = false; this.redraw(); this.onToggle(true); }
-  close() { if (this.root.hidden) return; this.root.hidden = true; this.onToggle(false); }
-  redraw() { if (this.root.hidden) return; const at = this.body.scrollTop; [...this.nav.children].forEach((b, i) => b.classList.toggle('on', i === this.cur)); this.nav.children[this.cur].scrollIntoView({ block: 'nearest', inline: 'center' }); this.body.replaceChildren(); this.tabs[this.cur].draw(this); this.body.scrollTop = at; }
+  open(name?: string) { this.letGo(); if (name) this.cur = Math.max(0, this.tabs.findIndex((t) => t.name === name)); this.root.hidden = false; this.redraw(); this.onToggle(true); }
+  /** A box that must not be drawn again while it's being typed in, if there is one. */
+  private get typing() { const a = document.activeElement; return a instanceof HTMLInputElement && a.classList.contains('code') && this.body.contains(a) ? a : null; }
+  private letGo() { this.typing?.blur(); }
+  close() { if (this.root.hidden) return; this.letGo(); this.root.hidden = true; this.onToggle(false); }
+  redraw() { if (this.root.hidden || this.typing) return; const at = this.body.scrollTop; [...this.nav.children].forEach((b, i) => { b.classList.toggle('on', i === this.cur); (b as HTMLElement).hidden = !!this.tabs[i].hidden?.(); }); this.nav.children[this.cur].scrollIntoView({ block: 'nearest', inline: 'center' }); this.body.replaceChildren(); this.tabs[this.cur].draw(this); this.body.scrollTop = at; }
 }
