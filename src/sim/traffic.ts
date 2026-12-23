@@ -1,6 +1,6 @@
 // Everything else on the water: ferries and ships on planned routes, wandering small craft, drifting debris, moored boats.
 import { World, clamp, wrap } from './world.ts';
-import type { TrafficRoute } from './world.ts';
+import type { Busy, TrafficRoute } from './world.ts';
 
 export type Kind = 'ferry' | 'ship' | 'sailboat' | 'powerboat' | 'kayak' | 'whale' | 'log' | 'moored' | 'patrol' | 'swimmer' | 'pot' | 'container' | 'dredger' | 'tug' | 'barge' | 'towline' | 'jetski' | 'mark';
 /** Lies there or trails along with nobody aboard, so it sees nothing and minds nothing. */
@@ -60,7 +60,8 @@ export class Traffic {
         mk(kind, x, y); i++;
       }
     };
-    spots('sailboat', 48, 90, 250); spots('powerboat', 16, 120, 250); spots('kayak', 10, 30, 110); spots('whale', 3, 240, 250); spots('log', 60, 60, 250);
+    const room = { sailboat: [90, 250], powerboat: [120, 250], kayak: [30, 110], whale: [240, 250], log: [60, 250] } as const;
+    for (const { k, n, at } of w.meta.busy ?? [{ k: 'sailboat', n: 48 }, { k: 'powerboat', n: 16 }, { k: 'kayak', n: 10 }, { k: 'whale', n: 3 }, { k: 'log', n: 60 }] as Busy[]) spots(k, n, room[k][0], room[k][1], at);
     for (const p of w.meta.places) if (p.moored || (p.mode === 'anchor' && /Richardson|Clipper/.test(p.n))) spots('moored', p.moored ?? 14, 40, 250, [p.x, p.y, 420], 75);
   }
 

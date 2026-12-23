@@ -22,6 +22,9 @@ export interface Span { n: string; w: number; p: number[] }
 export interface Road { n: string; half: number; lanes: number[]; p: number[]; h?: number[] }
 export interface Label { n: string; x: number; y: number; k: 'land' | 'water' }
 export interface TrafficRoute { k: 'ferry' | 'ship'; n: string; p: number[] }
+/** So many boats of a kind, all over the place or within `at[2]` metres of a spot. */
+export interface Busy { k: 'sailboat' | 'powerboat' | 'kayak' | 'whale' | 'log'; n: number; at?: [number, number, number] }
+export interface Sight { k: 'lighthouse' | 'crane' | 'hut'; x: number; y: number; a?: number }
 export interface Meta {
   /** The place's name in src/places.json. Missing on the first map, the Bay. */ id?: string;
   /** The middle of this map in one frame shared by every place, metres east and north, in whole tiles of 640 m, so that places could one day be joined. */ at?: [number, number];
@@ -32,6 +35,7 @@ export interface Meta {
   structures: Structure[]; navaids: Navaid[]; hazards: Hazard[]; bridges: Bridge[]; places: Place[]; labels: Label[];
   anchorages: { n: string; p: number[] }[]; routes: TrafficRoute[]; attribution: string;
   drawbridges?: Drawbridge[]; /** What the weather is usually like; weather.ts has the defaults. */ climate?: Partial<Climate>; /** How much there is to steer round besides boats, or where; hazards.ts has the usual amounts. */ wild?: Wild;
+  /** Who is out on the water; traffic.ts has the usual crowd. */ busy?: Busy[]; /** Landmarks drawn from a model; render/sights.ts has them. `a` is where each faces, radians from east. */ sights?: Sight[];
 }
 export interface Seg { ax: number; ay: number; bx: number; by: number; r: number; s: Structure }
 /** The opening span of a drawbridge as something solid, for as long as `shut` is true. bridges.ts works it. */

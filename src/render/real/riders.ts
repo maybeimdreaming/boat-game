@@ -1,4 +1,4 @@
-// The Ride-Share party: waiting on the dock, stepping aboard one after another, sitting down, and walking away at the other end.
+// Schlooper's riders: waiting on the dock, stepping aboard one after another, sitting down, and walking away at the other end.
 import * as THREE from 'three';
 import type { Party, Rides, Ride } from '../../sim/rides.ts';
 import type { Sim } from '../../sim/sim.ts';

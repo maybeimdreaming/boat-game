@@ -6,7 +6,7 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 
 - [x] **Refuelling stations at docking areas.** The boat is electric, so these are charging stations.
 - [x] **In-game economy.** Refuelling costs money, and damage can be repaired at the stations for a fee. Ride-shares pay more depending on passenger count, distance and so on.
-- [x] **Passenger pick-ups and drop-offs.** Ride-Share, always on, with higher quality character models. Most trips are shared: a few people and groups, each going to a dock of their own and paying when they get off, and new people can take the empty seats at stops along the way or ask from docks nearby while she is out. The first few trips are short hops; longer ones come later. Fares go by distance, party size, how far away they are and how busy it is, and a smooth trip earns a tip. Works with self-driving or by hand.
+- [x] **Passenger pick-ups and drop-offs.** Schlooper, the ride app on the boat's screen, always on, with higher quality character models. Most trips are shared: a few people and groups, each going to a dock of their own and paying when they get off, and new people can take the empty seats at stops along the way or ask from docks nearby while she is out. The first few trips are short hops; longer ones come later. Fares go by distance, party size, how far away they are and how busy it is, and a smooth trip earns a tip. Works with self-driving or by hand.
 - [x] **Boat police.** They come after you for going over the speed limit, and it can be a fail state if they catch up to you.
 
 - [x] **"Go into debt?"** A bill you cannot cover asks before it takes you below zero. No ends the game; yes adds a growing fee to every later bill in the red, and prices, fines and knocks creep up with it. In debt the dock gives its slow free charge, and only charges fast on credit if you ask.
@@ -37,11 +37,11 @@ Replaces today's Bay map with at least four big places, each based on a real one
 - [x] **Drawbridges.** Any place can have them (`drawbridges` in its map file). They open to the horn or keep a timetable, stay up for whoever is underneath, and the self-driving calls ahead, waits and goes through. Two are on today's map, with a dock at China Basin behind one.
 - [x] **Weather that changes on the way.** Fair, breezy, grey, rain and fog come and go, and squalls and fog banks drift across the map. It pushes the hull, builds the sea, and cuts how far people and the cameras can see, so the self-driving slows to suit. A place can set its own habits (`climate` in its map file). Pick one under Display, or let it change.
 - [x] **More to steer round.** Swimmers off the beaches, strings of crab pots that foul the propeller, a dinghy race, jet skis, a tug with a barge on a long line, a dredger and lost containers. The cameras have to spot them like anything else. A place says how many, or exactly where (`wild` in its map file).
-- [ ] **Miami's Coast.** The first one.
+- [x] **Miami's Coast.** The first one, 23 by 26 km: a beach city on a barrier island, a shallow bay full of sandbars, a river and canals with low bridges, a port, keys, mangroves and a reef. 13 harbours, 8 anchorages and 18 drawbridges, all drawn in code with the kit in `tools/kit/`.
 - [ ] **SoCal's Bay.** Reworked from the current map.
 - [ ] **The Great Leaks.**
 - [ ] **New York's harbors.**
-- [ ] **"Dexter" easter egg.** A "sketchy" character you can pick up in Ride-Share mode, who asks to be driven to the middle of the ocean, drops trash bags over the side and has you bring them back. Perhaps only in a Miami level.
+- [ ] **"Dexter" easter egg.** A "sketchy" character you can pick up through Schlooper, who asks to be driven to the middle of the ocean, drops trash bags over the side and has you bring them back. Perhaps only in a Miami level.
 - [ ] **More easter eggs like it.** Bring ideas when we get here.
 
 ## 5. Self-driving

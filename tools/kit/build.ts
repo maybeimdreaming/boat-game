@@ -1,5 +1,5 @@
 // What stands on the canvas: piers, jetties, bridges, streets, buildings, and the picture of the ground seen from above.
-import type { Drawbridge, Hazard, Navaid, Road, Span, Structure } from '../../src/sim/world.ts';
+import type { Drawbridge, Hazard, Navaid, Road, Sight, Span, Structure } from '../../src/sim/world.ts';
 import { CELL, Canvas, along, clamp, inside, lengthOf, noise, rng, smooth } from './shape.ts';
 import type { Pt } from './shape.ts';
 
@@ -30,7 +30,7 @@ export interface District {
 const WHITE: RGB[] = [[214, 210, 200], [196, 190, 180], [178, 172, 164], [222, 214, 198], [160, 158, 156]], TILE: RGB[] = [[176, 116, 88], [160, 104, 80], [200, 190, 172], [186, 176, 160], [140, 134, 128], [208, 204, 196]];
 
 export class Builder {
-  readonly c: Canvas; readonly structures: Structure[] = []; readonly navaids: Navaid[] = []; readonly hazards: Hazard[] = []; readonly spans: Span[] = []; readonly drawbridges: Drawbridge[] = []; readonly roads: Road[] = []; readonly buildings: Building[] = [];
+  readonly c: Canvas; readonly structures: Structure[] = []; readonly navaids: Navaid[] = []; readonly hazards: Hazard[] = []; readonly spans: Span[] = []; readonly drawbridges: Drawbridge[] = []; readonly roads: Road[] = []; readonly sights: Sight[] = []; readonly buildings: Building[] = [];
   readonly pic: Picture; /** 0 other, 1 built-up, 2 forest, 3 shrub, 4 grass, 5 open developed, 6 wooded, on 20 m cells. */ readonly cover: Uint8Array; readonly cw: number; readonly ch: number; private taken: Uint8Array; private tw: number;
   constructor(c: Canvas, picture = 4096) { this.c = c; this.pic = new Picture(c, picture); this.cw = c.w / 2; this.ch = c.h / 2; this.cover = new Uint8Array(this.cw * this.ch); this.tw = c.w * 2; this.taken = new Uint8Array(this.tw * c.h * 2); this.ground(); }
 
@@ -53,10 +53,11 @@ export class Builder {
 
   // ---- what is where, on a 5 m grid ----
   private spot(x: number, y: number) { const i = Math.floor((x + this.c.halfX) / 5), j = Math.floor((this.c.halfY - y) / 5); return i < 0 || j < 0 || i >= this.tw || j >= this.c.h * 2 ? -1 : j * this.tw + i; }
-  private mark(p: readonly Pt[], half: number) { for (const q of along(p, 4, false, 0)) for (let o = -half; o <= half; o += 4) { const k = this.spot(q.x - q.ty * o, q.y + q.tx * o); if (k >= 0) this.taken[k] = 1; } }
+  private mid(x: number, y: number): Pt { return [(Math.floor((x + this.c.halfX) / 5) + 0.5) * 5 - this.c.halfX, this.c.halfY - (Math.floor((this.c.halfY - y) / 5) + 0.5) * 5]; }
+  private mark(p: readonly Pt[], half: number) { for (const q of along(p, 4, false, 0)) for (let o = -half; o <= half; o += 4) { const X = q.x - q.ty * o, Y = q.y + q.tx * o, k = this.spot(X, Y), [mx, my] = this.mid(X, Y); if (k >= 0 && Math.abs((my - q.y) * q.tx - (mx - q.x) * q.ty) <= half) this.taken[k] = 1; } }
   /** Keeps buildings out of an outline. */
-  reserve(p: readonly Pt[]) { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of p) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } for (let y = y0; y <= y1; y += 5) for (let x = x0; x <= x1; x += 5) if (inside(p, x, y)) { const k = this.spot(x, y); if (k >= 0) this.taken[k] = 1; } }
-  private clear(x: number, y: number, w: number, l: number, a: number, back: number): boolean { const c = Math.cos(a), s = Math.sin(a), nu = Math.ceil(w / 8), nv = Math.ceil(l / 8); for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const u = (i / nu - 0.5) * w, v = (j / nv - 0.5) * l, X = x + u * c - v * s, Y = y + u * s + v * c, k = this.spot(X, Y); if (k < 0 || this.taken[k] || this.c.shoreDist(X, Y) < back) return false; } return Math.abs(x) < this.c.halfX - 40 && Math.abs(y) < this.c.halfY - 40; }
+  reserve(p: readonly Pt[]) { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of p) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } [x0, y1] = this.mid(x0, y1); for (let y = y1; y >= y0; y -= 5) for (let x = x0; x <= x1; x += 5) if (inside(p, x, y)) { const k = this.spot(x, y); if (k >= 0) this.taken[k] = 1; } }
+  private clear(x: number, y: number, w: number, l: number, a: number, back: number): boolean { const c = Math.cos(a), s = Math.sin(a), nu = Math.ceil(w / 8), nv = Math.ceil(l / 8); for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const u = (i / nu - 0.5) * w, v = (j / nv - 0.5) * l, X = x + u * c - v * s, Y = y + u * s + v * c, K = 1 - 5 / Math.max(w, l, 10), k = this.spot(x + (X - x) * K, y + (Y - y) * K); if (k < 0 || this.taken[k] || this.c.shoreDist(X, Y) < back) return false; } return Math.abs(x) < this.c.halfX - 40 && Math.abs(y) < this.c.halfY - 40; }
 
   // ---- buildings ----
   /** Puts up one building if there is room. `w` runs across, `l` along the direction `a`. */
@@ -123,6 +124,8 @@ export class Builder {
   // ---- marks ----
   /** Red and green marks in pairs along a channel, red to starboard coming in from the first point. */
   buoys(p: readonly Pt[], half: number, every: number, o: { beacons?: boolean; from?: number; name?: string } = {}) { let i = 1; for (const q of along(p, every, false, o.from ?? every / 2)) { for (const [side, k] of [[-1, 'red'], [1, 'green']] as const) { const x = q.x - q.ty * half * side, y = q.y + q.tx * half * side; if (this.c.shoreDist(x, y) > -14) continue; this.navaids.push({ k, b: o.beacons ? 0 : 1, x: r1(x), y: r1(y), n: `${o.name ?? 'Channel'} ${k === 'red' ? i * 2 : i * 2 - 1}` }); } i++; } }
+  /** A landmark with a model of its own, and the ground it stands on kept clear. */
+  sight(k: Sight['k'], x: number, y: number, a = 0) { this.sights.push({ k, x: r1(x), y: r1(y), a: Math.round(a * 1000) / 1000 }); }
   mark1(k: Navaid['k'], x: number, y: number, n: string, buoy = false) { this.navaids.push({ k, b: buoy ? 1 : 0, x: r1(x), y: r1(y), n }); }
   rock(x: number, y: number, r = 5, awash = false, k: Hazard['k'] = 'rock') { this.hazards.push({ k, x: r1(x), y: r1(y), r, awash: awash ? 1 : 0 }); }
 }
