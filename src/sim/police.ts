@@ -4,6 +4,7 @@ import { KN, zoneLimit } from './autopilot.ts';
 import type { Sim } from './sim.ts';
 import { isThing, rng } from './traffic.ts';
 import type { Vessel } from './traffic.ts';
+import { BOATS, Raid } from './raid.ts';
 import { clamp, wrap } from './world.ts';
 
 const AWAY = 1e7, TOP = 18.5, SLACK = 3, STOPPED = 3 * KN, UNITS = 12, PATCH = 1500;
@@ -28,15 +29,23 @@ export class Police {
   get fine() { return Math.round((25 + this.worst) * (1 + 0.15 * Math.min(3, this.tickets)) * this.strict / 5) * 5; }
   /** 1 as a rule; higher means bigger fines and less patience. */ strict = 1;
   get gap() { return this.away; } private away = AWAY;
+  /** Several of them at once, come for somebody aboard. Nobody is stopped for anything else meanwhile. */ raid: Raid | null = null;
+  /** The nearest few drop everything and surround her. */
+  surround(sim: Sim) { if (!this.rnd) this.post(sim); this.stand(); const b = sim.boat, far = (u: Vessel) => Math.hypot(u.x - b.x, u.y - b.y); this.raid = new Raid(sim, this.units.slice().sort((p, q) => far(p) - far(q)).slice(0, BOATS)); }
+  /** Whether she may not move until they say so. */
+  get holding() { return !!this.raid?.holds; }
+  /** Whether this one has its blue lights on. */
+  lit(v: Vessel) { return this.raid ? this.raid.has(v) : v === this.v && (this.state === 'called' || this.state === 'chase' || this.state === 'ticket'); }
   /** Takes them all off the water. They start their rounds afresh the next time they are asked to step. */
-  clear() { for (const v of this.units) Object.assign(v, { x: AWAY, y: AWAY, spd: 0, vx: 0, vy: 0, turn: 0, px: 0, py: 0, halt: 0 }); this.beats.clear(); this.rnd = null; this.stand(); }
+  clear() { for (const v of this.units) Object.assign(v, { x: AWAY, y: AWAY, spd: 0, vx: 0, vy: 0, turn: 0, px: 0, py: 0, halt: 0 }); this.beats.clear(); this.rnd = null; this.raid = null; this.stand(); }
   /** Lets you go, and goes back to its rounds. */
   private stand() { this.state = 'off'; this.heat = this.worst = this.writing = this.t = this.lost = this.grab = 0; this.warned = false; this.away = AWAY; this.risk = 0; }
 
   step(sim: Sim, dt: number) {
     const b = sim.boat, w = sim.world, sp = Math.hypot(b.vx, b.vy), last = this.crumbs.at(-1);
     if (!last || Math.hypot(last[0] - b.x, last[1] - b.y) > 12) { if (last && Math.hypot(last[0] - b.x, last[1] - b.y) > 200) this.crumbs.length = 0; this.crumbs.push([b.x, b.y]); if (this.crumbs.length > 160) this.crumbs.shift(); }
-    if (!this.rnd) this.post(sim); if (this.wanted) { this.wanted = false; this.waiting(sim); } for (const u of this.units) if (u !== this.v || this.state === 'off') this.round(sim, u, dt);
+    if (!this.rnd) this.post(sim); if (this.wanted) { this.wanted = false; this.waiting(sim); } for (const u of this.units) if ((u !== this.v || this.state === 'off') && !this.raid?.has(u)) this.round(sim, u, dt);
+    if (this.raid) { this.away = this.raid.gap(sim); this.hits = sim.stats.collisions; if (!this.raid.step(sim, dt)) { for (const { v } of this.raid.posts) this.beats.delete(v.id); this.raid = null; this.away = AWAY; this.rest = 60; } return; }
     // What she is doing that anyone could object to. It counts the same whoever is driving.
     const lim = zoneLimit(w.clearance(b.x, b.y)), over = sp / KN - lim, about = !sim.over && !sim.moored, bad = about && over > SLACK; this.heat = bad ? Math.min(20, this.heat + dt * Math.min(3, over / 6)) : Math.max(0, this.heat - dt * 0.3); if (bad) this.worst = Math.max(this.worst, over); else if (!this.heat && this.state === 'off') { this.worst = 0; this.warned = false; }
     const hits = sim.stats.collisions; if (hits > this.hits && about) this.risk = 6; this.hits = hits; this.risk = Math.max(0, this.risk - dt); if (about && sp > 11 * KN && sim.traffic.list.some((o) => !isThing(o.kind) && o.kind !== 'patrol' && Math.abs(o.x - b.x) < 60 && Math.abs(o.y - b.y) < 60 && Math.hypot(o.x - b.x, o.y - b.y) < o.len / 2 + 14)) this.risk = Math.max(this.risk, 3);

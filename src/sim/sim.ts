@@ -117,7 +117,7 @@ export class Sim implements Host {
   setDestination(g: Goal | null) { this.diverted = false; this.saveKn = 99; this.ap.setGoal(g); }
   engage(): boolean {
     this.tying = null;
-    if (this.over || this.ap.engaged || !this.ap.goal) return false; if (!this.selfDriving) { this.emit('unpaid', 'Self-driving is not paid for'); return false; }
+    if (this.over || this.ap.engaged || !this.ap.goal || this.police?.holding) return false; if (!this.selfDriving) { this.emit('unpaid', 'Self-driving is not paid for'); return false; }
     if (this.moored && this.harm) {
       const g = this.ap.goal, d = this.ap.path ? this.ap.path.length : Math.hypot(g.x - this.boat.x, g.y - this.boat.y) * 1.25; if (this.chargeFor(d, 8) > this.charge - 0.05) { this.emit('wait', `Charge to ${Math.min(100, Math.ceil(this.chargeFor(d, 8) * 100 + 6))}% to reach ${g.name}`); return false; }
       if (crippled(this.body)) { this.emit('wait', 'Too damaged to leave. Repairs are under way'); return false; }
@@ -130,11 +130,11 @@ export class Sim implements Host {
   step() {
     const dt = DT, b = this.boat, hurt = this.body; this.t += dt;
     if ((this.tEnv -= dt) <= 0) { this.tEnv = 0.2; const news = this.weather?.step(0.2, b.x, b.y); if (news) this.emit('weather', news); this.updateEnv(); } this._env.t = this.t;
-    this.bridges.step(this, dt); this.traffic.step(dt, b); this.hazards?.step(dt, b, this.eyes.light); this.police?.step(this, dt); this.eyes.step(this.world, b, this.traffic.list, dt); const pulled = this.pulledOver;
-    const m = this.manual, active = !this.over && Math.abs(m.throttle) + Math.abs(m.rudder) + Math.abs(m.sway) > 0.05;
+    this.bridges.step(this, dt); this.traffic.step(dt, b); this.hazards?.step(dt, b, this.eyes.light); this.police?.step(this, dt); this.eyes.step(this.world, b, this.traffic.list, dt); const pulled = this.pulledOver, held = !!this.police?.holding;
+    const m = this.manual, active = !this.over && !held && Math.abs(m.throttle) + Math.abs(m.rudder) + Math.abs(m.sway) > 0.05;
     if (active) { if (this.ap.engaged) this.disengage(); if (this.moored) this.castOff(); if (this.anchor) this.weighAnchor(); this.tying = null; }
     if (this.tying && !this.over) { stepBoat(b, idle(), this._env, dt); if (haul(b, this.tying, HAUL * dt)) { const to = this.tying; this.tying = null; this.secureLines(to); this.ap.setGoal(null); this.emit('arrived', `Docked at ${this.nameNear(to.x, to.y, 'dock')}`); } return; }
-    const c: Controls = this.over ? idle() : this.ap.engaged ? (pulled ? { throttle: clamp(-(b.vx * Math.sin(b.h) + b.vy * Math.cos(b.h)) * 0.35, -0.6, 0), rudder: 0, sway: 0, yaw: clamp(-b.r * 3, -1, 1) } : this.ap.step(dt)) : { ...m, yaw: m.rudder * 0.8 };
+    const c: Controls = this.over ? idle() : held || this.ap.engaged ? (held || pulled ? { throttle: clamp(-(b.vx * Math.sin(b.h) + b.vy * Math.cos(b.h)) * 0.35, -0.6, 0), rudder: 0, sway: 0, yaw: clamp(-b.r * 3, -1, 1) } : this.ap.step(dt)) : { ...m, yaw: m.rudder * 0.8 };
     if (this.moored) { { const S = this.shore; if (this.charge < S.charge) this.charge = Math.min(S.charge, this.charge + dt / (S.fast ? 420 : 1500)); } if (this.charge > this.warned + 0.05) this.warned = this.charge; mend(hurt, dt * (this.shore.quick ? 1 : 0.4), this.shore.mend); this.stuckT = this.flatT = 0; const x = b.x, y = b.y, h = b.h; stepBoat(b, idle(), this._env, dt); b.x = x; b.y = y; b.h = h; b.vx = b.vy = b.r = 0; return; }
     const extra: Extra = { fx: 0, fy: 0, n: 0 };
     if (this.anchor && !this.ap.engaged) {
@@ -147,7 +147,7 @@ export class Sim implements Host {
     if (this.fouled > 0 && (this.fouled -= dt) <= 0) this.emit('info', 'Propeller clear');
     const x0 = b.x, y0 = b.y, whole = push === 1 && turn === 1; stepBoat(b, whole ? c : { throttle: clamp(c.throttle, -0.6, 1) * push, rudder: clamp(c.rudder, -1, 1) * turn, sway: c.sway * power, yaw: c.yaw * power }, this._env, dt, extra); this.contacts(dt);
     if (this.aground > 1.5 && this.world.depth(b.x, b.y) < this.world.depth(x0, y0)) { b.x = x0; b.y = y0; } // that far up is dry land: she can slide off it, never climb it
-    this.charge = Math.max(this.harm ? 0 : 0.01, this.charge - (Math.abs(b.throttle) + 0.02) * dt * USE * this.drain); // about 29 nmi of range at Standard speed
+    this.charge = Math.max(this.harm ? 0 : 0.01, this.charge - (Math.abs(b.throttle) + 0.02) * dt * USE * (held ? 0 : this.drain)); // about 29 nmi of range at Standard speed
     const v = Math.hypot(b.vx, b.vy) * dt; this.stats.distance += v; if (this.ap.engaged) { this.stats.selfDriven += v; this.streak += v; }
     this.watch(dt);
   }

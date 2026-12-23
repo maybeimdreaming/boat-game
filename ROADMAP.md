@@ -41,7 +41,7 @@ Replaces today's Bay map with at least four big places, each based on a real one
 - [ ] **SoCal's Bay.** Reworked from the current map. Drawn from scratch with the kit, because in the end no place should use outside map data; the Bay is the last one that does.
 - [ ] **The Great Leaks.**
 - [ ] **New York's harbors.**
-- [ ] **"Dexter" easter egg.** A "sketchy" character you can pick up through Schlooper, who asks to be driven to the middle of the ocean, drops trash bags over the side and has you bring them back. Perhaps only in a Miami level.
+- [x] **The sketchy passenger.** Somebody who now and then asks Schlooper for a ride from a dock near a police station, wherever a place has one. How it goes is in `src/sim/deckster.ts`, which is all spoilers.
 - [ ] **More easter eggs like it.** Bring ideas when we get here.
 
 ## 5. Self-driving
