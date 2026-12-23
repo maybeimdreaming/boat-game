@@ -1,0 +1,57 @@
+import * as THREE from 'three';
+import { World } from '../sim/world.ts';
+import { WAVES } from '../sim/physics.ts';
+import type { Theme } from './theme.ts';
+
+/** Animated sea surface: a disc that follows the camera target, displaced by the same waves the hull feels. */
+export class Water {
+  readonly mesh: THREE.Mesh; private mat: THREE.ShaderMaterial;
+
+  constructor(w: World) {
+    // Half-resolution height texture: tints shallows and draws depth contours.
+    const tw = w.w >> 1, th = w.h >> 1, d = new Uint16Array(tw * th);
+    for (let r = 0; r < th; r++) for (let c = 0; c < tw; c++) {
+      const i = r * 2 * w.w + c * 2; d[r * tw + c] = THREE.DataUtils.toHalfFloat((w.z[i] + w.z[i + 1] + w.z[i + w.w] + w.z[i + w.w + 1]) / 40);
+    }
+    const tex = new THREE.DataTexture(d, tw, th, THREE.RedFormat, THREE.HalfFloatType);
+    tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
+
+    const rings = 110, seg = 128, pos: number[] = [0, 0, 0], idx: number[] = [];
+    for (let i = 1; i <= rings; i++) { const R = 1.5 * i + 0.9 * Math.pow(i, 1.0) + 9000 * Math.pow(i / rings, 6.5); for (let k = 0; k < seg; k++) { const a = ((k + (i & 1) * 0.5) / seg) * Math.PI * 2; pos.push(Math.cos(a) * R, 0, Math.sin(a) * R); } }
+    for (let k = 0; k < seg; k++) idx.push(0, 1 + ((k + 1) % seg), 1 + k);
+    for (let i = 0; i < rings - 1; i++) for (let k = 0; k < seg; k++) { const a = 1 + i * seg + k, b = 1 + i * seg + ((k + 1) % seg), c = a + seg, e = b + seg; idx.push(a, b, c, b, e, c); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+
+    const f = (v: number) => v.toFixed(5);
+    const wave = WAVES.map(([dir, l, a, c]) => `{ vec2 k = vec2(${f(Math.sin(dir))}, ${f(Math.cos(dir))}) * ${f((2 * Math.PI) / l)}; float p = dot(k, q) - ${f((2 * Math.PI * c) / l)} * uT; float a = ${f(a)} * uSea * smoothstep(${f(l * 26)}, ${f(l * 7)}, dist); h += a * sin(p); n += k * a * cos(p); }`).join('\n');
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { uT: { value: 0 }, uSea: { value: 1 }, uO: { value: new THREE.Vector2() }, uZ: { value: tex }, uHalf: { value: new THREE.Vector2(w.halfX, w.halfY) }, cW: { value: new THREE.Color() }, cS: { value: new THREE.Color() }, cL: { value: new THREE.Color() }, cF: { value: new THREE.Color() }, uFar: { value: 5200 }, uNight: { value: 0 } },
+      vertexShader: `uniform float uT, uSea; uniform vec2 uO; varying vec2 vQ; varying vec3 vN; varying float vD; varying vec3 vV;
+        void main() { vec2 q = uO + vec2(position.x, -position.z); float dist = length(position.xz), h = 0.0; vec2 n = vec2(0.0);
+          ${wave}
+          vQ = q; vD = dist; vN = normalize(vec3(-n.x, 1.0, n.y)); vec4 wp = modelMatrix * vec4(position.x, h, position.z, 1.0); vV = cameraPosition - wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
+      fragmentShader: `precision highp float; uniform sampler2D uZ; uniform vec2 uHalf; uniform vec3 cW, cS, cL, cF; uniform float uFar, uT, uSea, uNight; varying vec2 vQ; varying vec3 vN; varying float vD; varying vec3 vV;
+        float line(float z, float at, float w) { float d = abs(z - at) / max(fwidth(z), 1e-4); return 1.0 - smoothstep(w, w + 1.0, d); }
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+        void main() { vec2 uv = vec2(vQ.x / (2.0 * uHalf.x) + 0.5, 0.5 - vQ.y / (2.0 * uHalf.y)); float z = texture2D(uZ, uv).r;
+          vec3 c = mix(cW, cS, smoothstep(-9.0, -0.8, z));
+          float near = 1.0 - smoothstep(500.0, 2200.0, vD);
+          float l = max(line(z, -1.9, 0.6), 0.55 * max(line(z, -5.0, 0.3), max(line(z, -10.0, 0.3), line(z, -20.0, 0.3))));
+          c = mix(c, cL, l * 0.55 * near);
+          float rp = noise(vQ * 0.55 + vec2(uT * 0.5, uT * 0.2)) - noise(vQ * 0.55 + vec2(0.7, 0.4) + vec2(uT * 0.5, uT * 0.2));
+          vec3 n = normalize(vN + vec3(rp, 0.0, rp * 0.6) * mix(0.16, 0.30, uNight) * (1.0 - smoothstep(60.0, 420.0, vD)));
+          vec3 v = normalize(vV); float fres = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+          float lit = dot(n, normalize(vec3(-0.5, 0.75, -0.35)));
+          c *= mix(0.82 + 0.24 * lit, 0.2 + 1.12 * lit, uNight); c = mix(c, cF, fres * 0.5);
+          c += pow(max(dot(n, normalize(v + normalize(vec3(-0.5, 0.75, -0.35)))), 0.0), 90.0) * mix(0.22, 0.30, uNight);
+          c = mix(c, cF, smoothstep(uFar * 0.12, uFar, vD));
+          gl_FragColor = vec4(c, 1.0); 
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false;
+  }
+  theme(t: Theme) { const u = this.mat.uniforms; u.cW.value.set(t.water); u.cS.value.set(t.shallow); u.cL.value.set(t.line); u.cF.value.set(t.sky); u.uNight.value = t.name === 'night' ? 1 : 0; }
+  update(x: number, y: number, t: number, sea: number) { const u = this.mat.uniforms; this.mesh.position.set(x, 0, -y); u.uO.value.set(x, y); u.uT.value = t % 3600; u.uSea.value = sea; }
+}

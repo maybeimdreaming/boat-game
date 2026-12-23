@@ -1,0 +1,66 @@
+// The chart panel: a 2D map drawn from the same elevation grid the boat uses. Drag, pinch, wheel, tap to set a destination.
+import { clamp } from '../sim/world.ts';
+import type { Sim } from '../sim/sim.ts';
+
+const PAL = {
+  day: { deep: [170, 199, 217], shoal: [205, 222, 230], flat: [214, 226, 219], low: [240, 240, 236], high: [226, 229, 222], pier: '#8d979e', text: '#5b6670', water: '#4e748c', halo: 'rgba(255,255,255,.75)', path: '#2467f4', ghost: '#7a858e', own: '#2467f4', bridge: '#8d979e' },
+  night: { deep: [20, 30, 39], shoal: [31, 45, 56], flat: [38, 50, 54], low: [44, 48, 52], high: [54, 59, 64], pier: '#7d8790', text: '#aab4bc', water: '#6f91a8', halo: 'rgba(14,17,20,.7)', path: '#4a8bff', ghost: '#8c98a2', own: '#4a8bff', bridge: '#8c98a2' },
+};
+
+export class ChartMap {
+  onPick: (x: number, y: number) => void = () => {};
+  /** Pixels at the bottom covered by cards; the map centres itself in what is left. */
+  pad = 0;
+  x = 0; y = 0; scale = 0.06; follow = true; private sim: Sim; private c: HTMLCanvasElement; private g: CanvasRenderingContext2D; private w = 1; private h = 1; private dpr = 1; private pal = PAL.day; private base = document.createElement('canvas'); private bx = 0; private by = 0; private bs = 0; private stale = true; private rebuildAt = 0; private ptr = new Map<number, [number, number]>(); private moved = 0; private pinch = 0; private fitted = false; private mini: boolean;
+
+  constructor(c: HTMLCanvasElement, sim: Sim, mini = false) {
+    this.c = c; this.mini = mini; this.sim = sim; this.g = c.getContext('2d')!; if (mini) return;
+    c.addEventListener('pointerdown', (e) => { try { c.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ } this.ptr.set(e.pointerId, [e.offsetX, e.offsetY]); if (this.ptr.size === 1) this.moved = 0; this.pinch = this.span(); });
+    c.addEventListener('pointermove', (e) => {
+      const p = this.ptr.get(e.pointerId); if (!p) return; const dx = e.offsetX - p[0], dy = e.offsetY - p[1]; this.moved += Math.hypot(dx, dy); this.ptr.set(e.pointerId, [e.offsetX, e.offsetY]);
+      if (this.moved > 6) { this.follow = false; this.x -= dx / this.scale / this.ptr.size; this.y += dy / this.scale / this.ptr.size; }
+      if (this.ptr.size === 2) { const s = this.span(); if (this.pinch) this.zoomAt(s / this.pinch, this.w / 2, this.h / 2); this.pinch = s; this.moved = 99; }
+    });
+    const up = (e: PointerEvent) => { const had = this.ptr.delete(e.pointerId); if (had && e.type === 'pointerup' && this.moved <= 6 && !this.ptr.size) this.onPick(...this.world(e.offsetX, e.offsetY)); this.pinch = 0; };
+    c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+    c.addEventListener('wheel', (e) => { e.preventDefault(); this.zoomAt(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); }, { passive: false });
+  }
+  private span() { const p = [...this.ptr.values()]; return p.length === 2 ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 0; }
+  zoomAt(f: number, px: number, py: number) { const [wx, wy] = this.world(px, py); this.scale = clamp(this.scale * f, 0.025, 3); if (!this.follow) { const [nx, ny] = this.world(px, py); this.x += wx - nx; this.y += wy - ny; } this.rebuildAt = performance.now() + 90; }
+  zoomBy(f: number) { this.zoomAt(f, this.w / 2, (this.h - this.pad) / 2); }
+  private world(px: number, py: number): [number, number] { return [this.x + (px - this.w / 2) / this.scale, this.y - (py - (this.h - this.pad) / 2) / this.scale]; }
+  theme(n: 'day' | 'night') { this.pal = PAL[n]; this.stale = true; }
+  resize(w: number, h: number, dpr: number) { if (w < 2 || h < 2) return; this.w = w; this.h = h; this.dpr = dpr; this.c.width = Math.round(w * dpr); this.c.height = Math.round(h * dpr); this.stale = true; if (!this.fitted) { this.fitted = true; this.scale = this.mini ? 0.07 : clamp(Math.max(w, h) / 13000, 0.03, 0.2); } }
+  /** Frames a whole trip. */
+  fit(pts: [number, number][], pad = 70) { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (const [x, y] of pts) { a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); } this.follow = false; this.x = (a + b) / 2; this.y = (c + d) / 2; this.scale = clamp(Math.min((this.w - pad * 2) / Math.max(200, b - a), Math.max(60, this.h - this.pad - pad * 2) / Math.max(200, d - c)), 0.025, 1); this.stale = true; }
+
+  private rebuild() {
+    const w = this.sim.world, over = 1.35, W = Math.ceil(this.w * over), H = Math.ceil(this.h * over + this.pad), img = new ImageData(W, H), d = img.data, p = this.pal; this.base.width = W; this.base.height = H; this.bx = this.x; this.by = this.y; this.bs = this.scale; const st = 1 / this.scale, e = Math.max(12, st);
+    for (let j = 0, i = 0; j < H; j++) { const y = this.y - (j - H / 2) * st; for (let k = 0; k < W; k++, i += 4) {
+      const x = this.x + (k - W / 2) * st; let c: number[], m = 1, z = -30; if (w.inside(x, y)) z = w.height(x, y); 
+      if (z > 0) { const t = Math.min(1, z / 120); m = clamp(1 + (w.height(x + e, y - e) - z) / e * -0.32, 0.86, 1.08); c = [p.low[0] + (p.high[0] - p.low[0]) * t, p.low[1] + (p.high[1] - p.low[1]) * t, p.low[2] + (p.high[2] - p.low[2]) * t]; }
+      else if (z > -1.9) c = p.flat; else { const t = clamp((-z - 1.9) / 14, 0, 1); c = [p.shoal[0] + (p.deep[0] - p.shoal[0]) * t, p.shoal[1] + (p.deep[1] - p.shoal[1]) * t, p.shoal[2] + (p.deep[2] - p.shoal[2]) * t]; }
+      d[i] = c[0] * m; d[i + 1] = c[1] * m; d[i + 2] = c[2] * m; d[i + 3] = 255; } }
+    this.base.getContext('2d')!.putImageData(img, 0, 0); this.stale = false;
+  }
+
+  draw(pose: { x: number; y: number; h: number }) {
+    const { g, sim, pal } = this, now = performance.now(), ap = sim.ap; if (this.follow) { this.x = pose.x; this.y = pose.y; }
+    const margin = (0.35 / 2) * 0.95; if (this.stale || Math.abs(this.x - this.bx) * this.bs > this.w * margin || Math.abs(this.y - this.by) * this.bs > this.h * margin || (this.bs !== this.scale && now > this.rebuildAt)) this.rebuild();
+    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.imageSmoothingEnabled = true; const X = (x: number) => (x - this.x) * this.scale + this.w / 2, Y = (y: number) => (this.y - y) * this.scale + (this.h - this.pad) / 2, k = this.scale / this.bs, bw = this.base.width * k, bh = this.base.height * k;
+    g.fillStyle = `rgb(${pal.deep})`; g.fillRect(0, 0, this.w, this.h); g.drawImage(this.base, X(this.bx) - bw / 2, Y(this.by) - bh / 2, bw, bh);
+    const vis = (x: number, y: number, m = 40) => { const a = X(x), b = Y(y); return a > -m && b > -m && a < this.w + m && b < this.h + m; }; g.lineCap = g.lineJoin = 'round';
+    if (this.scale > 0.05) { g.strokeStyle = pal.pier; g.beginPath(); for (const s of sim.world.segs) if (s.s.k !== 'ruin' && vis(s.ax, s.ay)) { g.moveTo(X(s.ax), Y(s.ay)); g.lineTo(X(s.bx), Y(s.by)); } g.lineWidth = clamp(3 * this.scale, 0.7, 5); g.stroke(); }
+    g.strokeStyle = pal.bridge; g.lineWidth = clamp(24 * this.scale, 1.5, 12); for (const b of sim.world.meta.bridges) { g.beginPath(); b.deck.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.stroke(); }
+    if (this.scale > 0.12) for (const a of sim.world.meta.navaids) if ((a.k === 'red' || a.k === 'green') && vis(a.x, a.y)) { g.fillStyle = a.k === 'red' ? '#d33b32' : '#1f9a56'; g.beginPath(); g.arc(X(a.x), Y(a.y), 2.6, 0, 7); g.fill(); }
+    if (ap.path) { const p = ap.path; g.strokeStyle = pal.path; g.lineWidth = 5; g.globalAlpha = ap.engaged ? 1 : 0.6; g.beginPath(); g.moveTo(X(pose.x), Y(pose.y)); for (let s = ap.s + 10, st = Math.max(10, 3 / this.scale); s < p.length; s += st) { const [x, y] = p.at(s); g.lineTo(X(x), Y(y)); } const [ex, ey] = p.at(p.length); g.lineTo(X(ex), Y(ey)); g.stroke(); g.globalAlpha = 1; }
+    if (!this.mini) {
+    g.font = '500 11px Inter, system-ui, sans-serif'; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = pal.halo; const used: number[][] = [], put = (t: string, x: number, y: number, col: string, italic = false) => { const a = X(x), b = Y(y), hw = t.length * 3.2 + 6; if (used.some((u) => Math.abs(u[0] - a) < u[2] + hw && Math.abs(u[1] - b) < 17)) return; used.push([a, b, hw]); g.font = `${italic ? 'italic ' : ''}500 11px Inter, system-ui, sans-serif`; g.strokeText(t, a, b); g.fillStyle = col; g.fillText(t, a, b); };
+    for (const v of sim.traffic.list) { if (v.kind === 'log' || v.kind === 'moored' && this.scale < 0.15 || !vis(v.x, v.y)) continue; const s = v.kind === 'ship' ? 8 : v.kind === 'ferry' ? 6 : 3.6; g.save(); g.translate(X(v.x), Y(v.y)); g.rotate(v.h); g.fillStyle = ap.focus === v ? pal.path : pal.ghost; g.globalAlpha = 0.85; g.beginPath(); g.moveTo(0, -s); g.lineTo(s * 0.55, s * 0.8); g.lineTo(-s * 0.55, s * 0.8); g.fill(); g.restore(); }
+    if (ap.goal) { const a = X(ap.goal.x), b = Y(ap.goal.y); used.push([a, b - 12, 16]); g.fillStyle = pal.path; g.beginPath(); g.arc(a, b - 17, 9, Math.PI * 0.86, Math.PI * 0.14); g.lineTo(a, b); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(a, b - 17, 3.6, 0, 7); g.fill(); }
+    for (const p of sim.world.meta.places) if (vis(p.x, p.y)) { g.fillStyle = pal.text; g.beginPath(); g.arc(X(p.x), Y(p.y), 3, 0, 7); g.fill(); g.strokeStyle = pal.halo; g.lineWidth = 3; put(p.n, p.x, p.y - 15 / this.scale, pal.text); }
+    if (this.scale > 0.045) for (const l of sim.world.meta.labels) if (vis(l.x, l.y)) put(l.n, l.x, l.y, l.k === 'water' ? pal.water : pal.text, l.k === 'water');
+    }
+    g.save(); g.translate(X(pose.x), Y(pose.y)); g.rotate(pose.h); g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 6; g.fillStyle = '#fff'; g.beginPath(); g.arc(0, 0, 12, 0, 7); g.fill(); g.shadowBlur = 0; g.fillStyle = pal.own; g.beginPath(); g.moveTo(0, -8); g.lineTo(5.6, 6.4); g.lineTo(0, 3.4); g.lineTo(-5.6, 6.4); g.fill(); g.restore();
+  }
+}

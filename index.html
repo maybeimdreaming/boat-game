@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#0b0d12" />
+  <meta name="description" content="A self-driving boat on real ocean map data." />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <title>Boat Game</title>
+</head>
+<body>
+  <main id="app">
+    <section id="drive" aria-label="Driving view">
+      <canvas id="viz"></canvas>
+      <div id="shade"></div>
+      <div id="left">
+        <div id="row"><div id="gear" aria-label="Gear"><b data-g="P">P</b><b data-g="R">R</b><b data-g="N">N</b><b data-g="D">D</b></div><div id="batt"><i><b id="bfill"></b></i><span id="bpct">100%</span></div></div>
+        <div id="hero"><div><div id="speed">0</div><div id="unit">KN</div></div><div id="next" hidden><svg id="nexti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path id="nextp" d="" /></svg><div><b id="nextd"></b><span id="nextn"></span></div></div></div>
+        <button id="mode"><b id="sd">Self-Driving</b><span><u id="prof">Standard</u> <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span><em id="zone">Harbor</em></button>
+        <div id="streak"><b id="stv">0.0 nmi</b><span>Streak</span></div>
+        <div id="limit" hidden><small>SPEED<br>LIMIT</small><b id="limitv">8</b></div>
+        <div id="lamps"><svg id="lnav" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-label="Navigation lights on"><path d="M13 6a6 6 0 0 1 0 12zM2 8h7M2 12h7M2 16h7"/></svg><svg id="lanc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-label="Anchor down"><path d="M12 8v13M5 13a7 7 0 0 0 14 0M8.5 11h7"/><circle cx="12" cy="5" r="2.5"/></svg></div>
+      </div>
+      <div id="right"><span id="clock"></span><span>Depth <b id="depth">0 m</b></span><span>Wind <svg id="windA" viewBox="0 0 16 16"><path d="M8 1l5 13-5-3-5 3z" fill="currentColor"/></svg><b id="wind">0</b></span><span>Current <svg id="curA" viewBox="0 0 16 16"><path d="M8 1l5 13-5-3-5 3z" fill="currentColor"/></svg><b id="cur">0</b></span></div>
+      <div id="alert" role="alert" hidden></div>
+      <div id="touch" hidden><div id="stick"><i></i></div><div id="thr"><button data-s="-1" aria-label="Thruster to port">&#8592;</button><button data-s="1" aria-label="Thruster to starboard">&#8594;</button></div></div>
+      <div id="summary" hidden></div>
+    </section>
+    <section id="nav" aria-label="Map" hidden>
+      <canvas id="map"></canvas>
+      <div id="search"><button id="where"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg><span>Where to?</span></button><ul id="places" hidden></ul></div>
+      <div id="mapbtn"><button id="recent" aria-label="Center on boat"><svg viewBox="0 0 16 16"><path d="M8 1l5 13-5-3-5 3z" fill="currentColor"/></svg></button><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">&minus;</button></div>
+      <p id="credit">NOAA data. Not for navigation.</p>
+    </section>
+    <footer id="dock">
+      <div id="corner"><button id="bmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14s4.5-4.200 4.5-7.5a4.5 4.5 0 0 0-9 0C7.5 9.800 12 14 12 14zM6 13l-3 7h18l-3-7"/></svg><span>Map</span></button><button id="btheme" aria-label="Switch day and night"><svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z" fill="currentColor"/></svg></button></div>
+      <div id="now" class="card">
+        <button id="thumb" aria-label="Open map"><canvas id="mini"></canvas></button>
+        <div id="say" role="status"><b id="stat"></b><span id="det"></span></div>
+        <div id="prog"><i id="progv"></i></div>
+        <div id="ctl"><button id="slow" aria-label="Slow time down"><svg viewBox="0 0 24 24"><path d="M12 5v14L3 12zM21 5v14l-9-7z" fill="currentColor"/></svg></button><button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path id="pausep" d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor"/></svg></button><button id="fast" aria-label="Speed time up"><svg viewBox="0 0 24 24"><path d="M12 5v14l9-7zM3 5v14l9-7z" fill="currentColor"/></svg></button><span id="ratev">1&times;</span><button id="bset" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4v9M5 17v3M12 4v3M12 11v9M19 4v10M19 18v2M3 15h4M10 9h4M17 16h4"/></svg></button><button id="bfind" aria-label="Find a destination"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button></div>
+        <div id="settings" class="card" hidden><p>Driving profile</p><div id="profs"></div><p>Top speed <b id="capv"></b></p><input id="cap" type="range" min="4" max="27" aria-label="Top speed in knots" /><div id="setrow"><button id="bsound">Sound on</button><button id="binst" hidden>Install app</button></div></div>
+      </div>
+      <div id="trip" class="card"><div id="tinfo"><b id="tat"></b><b id="tleft"></b><span id="tname"></span><span id="tbat"></span></div><div id="tbtn"><button id="go"></button><button id="tend">End Trip</button></div></div>
+    </footer>
+  </main>
+  <div id="load"><div><p id="lmsg">Loading San Francisco Bay</p><i><b id="lbar"></b></i></div></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

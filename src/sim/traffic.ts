@@ -37,7 +37,7 @@ export class Traffic {
         mk(kind, x, y); i++;
       }
     };
-    spots('sailboat', 26, 90, 250); spots('powerboat', 9, 120, 250); spots('kayak', 10, 30, 110); spots('whale', 3, 240, 250); spots('log', 60, 60, 250);
+    spots('sailboat', 48, 90, 250); spots('powerboat', 16, 120, 250); spots('kayak', 10, 30, 110); spots('whale', 3, 240, 250); spots('log', 60, 60, 250);
     for (const p of w.meta.places) if (p.mode === 'anchor' && /Richardson|Clipper/.test(p.n)) spots('moored', 14, 40, 250, [p.x, p.y, 420], 75);
   }
 

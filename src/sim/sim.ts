@@ -13,11 +13,12 @@ import type { Berth } from './berths.ts';
 export interface SimEvent { t: number; type: string; msg: string }
 export interface SimOpts { seed?: number; density?: number; tide?: number; wind?: number; plan: PlanFn }
 export const DT = 1 / 30;
+const USE = 1 / 2600; // battery fraction per second at full throttle
 
 export class Sim implements Host {
   readonly world: World; readonly boat: Boat; readonly traffic: Traffic; readonly ap: Autopilot; readonly plan: PlanFn;
   t = 0; events: SimEvent[] = []; moored: Berth | null = null; anchor: { x: number; y: number; horiz: number; depth: number } | null = null;
-  manual: Controls = idle();
+  manual: Controls = idle(); charge = 1; streak = 0;
   stats = { distance: 0, selfDriven: 0, interventions: 0, collisions: 0, groundings: 0, minSep: Infinity, minSepKind: '' };
   tide: number; wind: number; private windDir: number; private _env: Env = { cx: 0, cy: 0, wx: 0, wy: 0, t: 0, sea: 1 }; private tEnv = 0; private hitAt = -99; private groundAt = -99;
 
@@ -66,7 +67,7 @@ export class Sim implements Host {
     if (this.ap.engaged || !this.ap.goal) return false; const m = this.moored, a = !!this.anchor; this.manual = idle();
     const ok = this.ap.engage(m, a); if (ok) this.emit('engage', 'Self-driving on'); return ok;
   }
-  disengage(why = 'You took over') { if (!this.ap.engaged) return; this.ap.disengage(); this.stats.interventions++; this.emit('disengage', why); }
+  disengage(why = 'You took over') { if (!this.ap.engaged) return; this.ap.disengage(); this.stats.interventions++; this.streak = 0; this.emit('disengage', why); }
 
   step() {
     const dt = DT, b = this.boat; this.t += dt;
@@ -75,14 +76,15 @@ export class Sim implements Host {
     const m = this.manual, active = Math.abs(m.throttle) + Math.abs(m.rudder) + Math.abs(m.sway) > 0.05;
     if (active) { if (this.ap.engaged) this.disengage(); if (this.moored) this.castOff(); if (this.anchor) this.weighAnchor(); }
     const c = this.ap.engaged ? this.ap.step(dt) : { ...m, yaw: m.rudder * 0.8 };
-    if (this.moored) { const x = b.x, y = b.y, h = b.h; stepBoat(b, idle(), this._env, dt); b.x = x; b.y = y; b.h = h; b.vx = b.vy = b.r = 0; return; }
+    if (this.moored) { this.charge = Math.min(1, this.charge + dt / 900); const x = b.x, y = b.y, h = b.h; stepBoat(b, idle(), this._env, dt); b.x = x; b.y = y; b.h = h; b.vx = b.vy = b.r = 0; return; }
     const ox = b.x, oy = b.y, extra = { fx: 0, fy: 0, n: 0 };
     if (this.anchor && !this.ap.engaged) {
       const bx = b.x + Math.sin(b.h) * 5.5, by = b.y + Math.cos(b.h) * 5.5, dx = this.anchor.x - bx, dy = this.anchor.y - by, d = Math.hypot(dx, dy), over = d - this.anchor.horiz * 0.9;
       if (over > 0) { const F = Math.min(26_000, over * 2600), fx = (dx / d) * F - b.vx * 2500, fy = (dy / d) * F - b.vy * 2500; extra.fx = fx; extra.fy = fy; extra.n = (fx * Math.cos(b.h) - fy * Math.sin(b.h)) * 5.5; }
     }
     stepBoat(b, c, this._env, dt, extra); this.contacts(ox, oy);
-    const v = Math.hypot(b.vx, b.vy) * dt; this.stats.distance += v; if (this.ap.engaged) this.stats.selfDriven += v;
+    this.charge = Math.max(0.01, this.charge - (Math.abs(b.throttle) + 0.02) * dt * USE); // about 35 nmi of range at cruise
+    const v = Math.hypot(b.vx, b.vy) * dt; this.stats.distance += v; if (this.ap.engaged) { this.stats.selfDriven += v; this.streak += v; }
   }
 
   private contacts(ox: number, oy: number) {
