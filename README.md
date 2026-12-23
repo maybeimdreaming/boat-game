@@ -58,7 +58,7 @@ Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&
 
 Turn on Ride-Share on the Boat page and people waiting at the docks ask for a lift ([src/sim/rides.ts](src/sim/rides.ts)). Fares go by distance, party size, how far off they are and how busy it is. The first three rides are short hops, and longer ones follow. Bumps, tickets, rolling and lateness cost stars, and stars decide the tip. It works with self-driving or by hand.
 
-Self-driving costs $6 of game money for each game day, after three free ones ([src/sim/subscription.ts](src/sim/subscription.ts)). It never borrows. If it can't be paid, she finishes the trip or ride she is on and then it switches off until there is money again.
+Self-driving costs $35 of game money for each game day, about what one short ride pays, after three free ones ([src/sim/subscription.ts](src/sim/subscription.ts)). It never borrows. If it can't be paid, she finishes the trip or ride she is on and then it switches off until there is money again.
 
 ## The hunt
 

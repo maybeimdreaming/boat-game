@@ -1,9 +1,9 @@
-// The self-driving subscription: a little of the game's own money for each game day, and what happens when it isn't there.
+// The self-driving subscription: a real bite of the game's own money for each game day, about what one short ride pays, and what happens when it isn't there.
 import type { Sim } from './sim.ts';
 import type { Purse } from './stations.ts';
 
 /** Dollars for one day, how long a day is in seconds of play, and how many come free with the boat. */
-export const DAY_PRICE = 6, DAY = 1440, FREE_DAYS = 3;
+export const DAY_PRICE = 35, DAY = 1440, FREE_DAYS = 3;
 export class Subscription {
   /** Seconds left of what is paid for. */ left = FREE_DAYS * DAY; /** Carry on paying at the end of each day. */ renew = true;
   /** Paid up to here, and only seeing out the trip she is on. */ grace = false; private told = false;
