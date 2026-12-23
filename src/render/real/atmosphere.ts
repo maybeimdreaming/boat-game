@@ -22,11 +22,11 @@ const KEYS: [number, Key][] = [
 export const U = {
   ...uShade,
   uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Vector3() }, uZen: { value: new THREE.Vector3() }, uHor: { value: new THREE.Vector3() }, uHorS: { value: new THREE.Vector3() }, uAmb: { value: new THREE.Vector3() }, uCl: { value: new THREE.Vector3() }, uCd: { value: new THREE.Vector3() },
-  uHaze: { value: 0 }, uStars: { value: 0 }, uGlowK: { value: 1 }, uNight: { value: 0 }, uT: { value: 0 }, uNoise: { value: null as THREE.Texture | null }, uSkyA: { value: null as THREE.Texture | null }, uSkyB: { value: null as THREE.Texture | null }, uSkyK: { value: 0 }, uDisc: { value: 1 }, uKey: { value: new THREE.Vector3(0, 1, 0) }, uFog: { value: 1 }, uMoon: { value: new THREE.Vector3(0, 1, 0) }, uTurn: { value: new THREE.Matrix3() }, uMurk: { value: 0 }, /** 0 for the Bay's colours and buildings, 1 for a warm coast's. */ uLook: { value: 0 },
+  uHaze: { value: 0 }, uStars: { value: 0 }, uGlowK: { value: 1 }, uNight: { value: 0 }, uT: { value: 0 }, uNoise: { value: null as THREE.Texture | null }, uSkyA: { value: null as THREE.Texture | null }, uSkyB: { value: null as THREE.Texture | null }, uSkyK: { value: 0 }, uCloudLod: { value: 0.4 }, uDisc: { value: 1 }, uKey: { value: new THREE.Vector3(0, 1, 0) }, uFog: { value: 1 }, uMoon: { value: new THREE.Vector3(0, 1, 0) }, uTurn: { value: new THREE.Matrix3() }, uMurk: { value: 0 }, /** 0 for the Bay's colours and buildings, 1 for a warm coast's. */ uLook: { value: 0 },
 };
 
 export const SKY_GLSL = /* glsl */ `
-uniform vec3 uSun, uSunC, uZen, uHor, uHorS, uAmb, uCl, uCd, uKey, uMoon; uniform mat3 uTurn; uniform float uLook, uFog, uHaze, uStars, uGlowK, uNight, uT, uDisc; uniform sampler2D uNoise, uSkyA, uSkyB; uniform float uSkyK;
+uniform vec3 uSun, uSunC, uZen, uHor, uHorS, uAmb, uCl, uCd, uKey, uMoon; uniform mat3 uTurn; uniform float uLook, uFog, uHaze, uStars, uGlowK, uNight, uT, uDisc; uniform sampler2D uNoise, uSkyA, uSkyB; uniform float uSkyK, uCloudLod;
 ${COVER_GLSL}
 ${SHADE_GLSL}
 // How much sun reaches a point between the clouds.
@@ -39,7 +39,7 @@ vec3 skyBase(vec3 d) {
 // The marched clouds: rgb already weighted by cover, and cover in w. Higher lod blurs them, as rough water does.
 vec4 clouds(vec3 d, float lod) {
   if (d.y < 0.004) return vec4(0.0);
-  vec2 u = vec2(atan(d.x, d.z) * 0.15915494 + 0.5, sqrt(d.y)); vec4 k = mix(textureLod(uSkyA, u, max(lod, 0.4)), textureLod(uSkyB, u, max(lod, 0.4)), uSkyK);
+  vec2 u = vec2(atan(d.x, d.z) * 0.15915494 + 0.5, sqrt(d.y)); vec4 k = mix(textureLod(uSkyA, u, max(lod, uCloudLod)), textureLod(uSkyB, u, max(lod, uCloudLod)), uSkyK);
   if (lod < 1.0) { vec2 p = d.xz / (d.y + 0.22); float n = texture2D(uNoise, p * 0.62).g + texture2D(uNoise, p * 1.7).g * 0.6 - 0.8, a = clamp(k.b + n * 0.75 * k.b * (1.0 - k.b), 0.0, 1.0); k *= a / max(k.b, 1e-3); }
   float m = max(dot(d, uSun), 0.0), thin = 1.0 - k.b; vec3 c = uCl * k.r * (1.12 + 0.55 * smoothstep(0.30, 0.0, uSun.y) + 1.6 * pow(m, 9.0) * (0.35 + thin) + 2.2 * pow(m, 60.0) * thin) + uCd * k.g;
   float f = smoothstep(0.004, 0.10, d.y); return vec4(c, k.b) * f;
@@ -88,7 +88,7 @@ export class Atmosphere {
   readonly dome: THREE.Mesh; readonly sun = new THREE.DirectionalLight(0xffffff, 1); readonly hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
   exposure = 1; hour = 18.4; private to = 18.4; private pm: THREE.PMREMGenerator; private envScene = new THREE.Scene(); private env: THREE.WebGLRenderTarget | null = null; private envAt = -99; private envHour = -1; envK = 1; alt = 0; private r: THREE.WebGLRenderer; private clouds: Clouds; private fresh = true; private turn = new THREE.Matrix4();
 
-  constructor(r: THREE.WebGLRenderer, low = false) { this.r = r;
+  constructor(r: THREE.WebGLRenderer, low = false) { this.r = r; U.uCloudLod.value = low ? 1.0 : 0.4;
     U.uNoise.value = noiseTexture(); this.clouds = new Clouds(r, U, low);
     const vs = 'varying vec3 vD; void main() { vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }';
     const mat = (body: string) => new THREE.ShaderMaterial({ uniforms: U, vertexShader: vs, fragmentShader: `varying vec3 vD; ${SKY_GLSL}\n void main() { vec3 d = normalize(vD); ${body} }`, side: THREE.BackSide, depthWrite: false, depthTest: true });
