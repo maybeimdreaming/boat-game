@@ -6,14 +6,14 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 
 - [x] **Refuelling stations at docking areas.** The boat is electric, so these are charging stations.
 - [x] **In-game economy.** Refuelling costs money, and damage can be repaired at the stations for a fee. Ride-shares pay more depending on passenger count, distance and so on.
-- [x] **Passenger pick-ups and drop-offs.** "Enable Ride-Share mode" in the boat settings, with higher quality character models. The first few rides are short hops; longer ones come later. Fares go by distance, party size, how far away they are and how busy it is, and a smooth trip earns a tip. Works with self-driving or by hand.
+- [x] **Passenger pick-ups and drop-offs.** "Enable Ride-Share mode" in the boat settings, with higher quality character models. Most trips are shared: a few people and groups, each going to a dock of their own and paying when they get off. The first few trips are short hops; longer ones come later. Fares go by distance, party size, how far away they are and how busy it is, and a smooth trip earns a tip. Works with self-driving or by hand.
 - [x] **Boat police.** They come after you for going over the speed limit, and it can be a fail state if they catch up to you.
 
 - [x] **"Go into debt?"** A bill you cannot cover asks before it takes you below zero. No ends the game; yes adds a growing fee to every later bill in the red, and prices, fines and knocks creep up with it. In debt the dock gives its slow free charge, and only charges fast on credit if you ask.
 
 - [x] **Tie up and anchor by hand,** with a button or T, so charging does not need self-driving.
 - [x] **Trips are saved.** A reload carries on from the same spot, with the same damage, charge, bills and tickets.
-- [x] **Self-driving subscription.** $35 for each game day, about what one short ride pays, after three free ones, in game money only and never on credit. If it cannot be paid she finishes the trip or the ride she is on, then self-driving switches off until it can be; steering, tying up and the free slow charge always work.
+- [x] **Self-driving subscription.** $35 for each game day, about what one passenger or small group pays, after three free ones, in game money only and never on credit. If it cannot be paid she finishes the trip or the ride she is on, then self-driving switches off until it can be; steering, tying up and the free slow charge always work.
 - [x] **Police who are really out there.** Patrols, other boats and people on shore notice speeding (rarely), a lot of speeding (more often) and dangerous driving, by how near they are and what they can see. Bystanders call it in, the nearest patrols answer, and a stop can fail. The player always pays the ticket, even when the boat was driving.
 
 ## 2. The way in

@@ -1,4 +1,4 @@
-// The self-driving subscription: a real bite of the game's own money for each game day, about what one short ride pays, and what happens when it isn't there.
+// The self-driving subscription: a real bite of the game's own money for each game day, about what one party pays, and what happens when it isn't there.
 import type { Sim } from './sim.ts';
 import type { Purse } from './stations.ts';
 

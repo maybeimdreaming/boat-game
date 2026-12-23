@@ -1,6 +1,6 @@
 // The Ride-Share party: waiting on the dock, stepping aboard one after another, sitting down, and walking away at the other end.
 import * as THREE from 'three';
-import type { Rides, Ride } from '../../sim/rides.ts';
+import type { Party, Rides, Ride } from '../../sim/rides.ts';
 import type { Sim } from '../../sim/sim.ts';
 import type { Berth } from '../../sim/berths.ts';
 import type { World } from '../../sim/world.ts';
@@ -9,7 +9,7 @@ import { Person } from './people.ts';
 import { SEATS } from './yacht.ts';
 
 const SOLE = 0.68, SIDE = 1.44, HIPS = 0.90, PACE = 1.25, V = new THREE.Vector3(), W = new THREE.Vector3();
-interface Rider { who: Person; /** Metres walked along the way aboard, or back. */ d: number; wait: number; seat: number; jx: number; jz: number; turn: number; way: THREE.Vector3[]; state: 'dock' | 'on' | 'seated' | 'off' | 'gone' }
+interface Rider { who: Person; of: Party; /** Metres walked along the way aboard, or back. */ d: number; wait: number; seat: number; jx: number; jz: number; turn: number; way: THREE.Vector3[]; /** Has been told that this is their stop. */ told: boolean; state: 'dock' | 'on' | 'seated' | 'off' | 'gone' }
 export class Riders {
   /** People standing on something fixed. */ readonly group = new THREE.Group(); private boat: THREE.Object3D; private all: Rider[] = []; private of: Ride | null = null; private berth: Berth | null = null; private t = -1; private deck: (w: World, b: Berth) => number;
   constructor(boat: THREE.Object3D, deck: (w: World, b: Berth) => number) { this.boat = boat; this.deck = deck; }
@@ -18,7 +18,7 @@ export class Riders {
   update(rides: Rides | null, sim: Sim, p: Pose, w: World) {
     const dt = this.t < 0 ? 0.016 : Math.min(0.25, Math.max(0, sim.t - this.t)); this.t = sim.t; const r = rides?.ride ?? null, on = r && r.leg !== 'offer' ? r : null;
     if (this.of && on !== this.of) { if (this.all.some((q) => q.state === 'off') && !on) { this.walk(sim, dt); return; } this.drop(); }
-    if (!on) return; if (!this.of) { this.of = on; this.all = on.people.map((l, i) => ({ who: new Person(l), d: 0, wait: i * 1.5, seat: 1 + (i % 6), jx: ((i * 7) % 5) * 0.13, jz: ((i * 3) % 4) * 0.12, turn: 0, way: [], state: 'dock' as const })); for (const q of this.all) q.who.stance = 'stand'; }
+    if (!on) return; if (!this.of) { this.of = on; this.all = on.parties.filter((q) => !q.out || on.leg === 'leave').flatMap((q) => q.people.map((l) => ({ l, q }))).map(({ l, q }, i) => ({ who: new Person(l), of: q, told: false, d: 0, wait: i * 1.5, seat: 1 + (i % 6), jx: ((i * 7) % 5) * 0.13, jz: ((i * 3) % 4) * 0.12, turn: 0, way: [], state: 'dock' as const })); for (const q of this.all) q.who.stance = 'stand'; }
     const g = sim.ap.goal, b = sim.moored ?? (g?.mode === 'dock' ? g.berth : null);
     if (on.leg === 'pickup' || on.leg === 'board') {
       if (on.leg === 'pickup') { const here = g?.mode === 'dock' && Math.hypot(g.x - on.from.x, g.y - on.from.y) < 600 ? g.berth : null; if (here && here !== this.berth) this.berth = here; } else if (sim.moored) this.berth = b; if (!this.berth) return;
@@ -26,7 +26,7 @@ export class Riders {
       this.all.forEach((q, i) => { if (q.state !== 'dock') return; const along = 1.1 + i * 0.85, off = 3.75 + q.jx, x = c.x + sh * along - c.ox * off, y = c.y + ch * along - c.oy * off; if (q.who.mesh.parent !== this.group) this.group.add(q.who.mesh); q.who.mesh.position.set(x, z, -y); const face = Math.atan2(p.x - x, p.y - y); q.who.mesh.rotation.y = -(far < 160 ? face : Math.atan2(c.ox, c.oy)); q.who.stance = i === 0 && far < 110 && far > 9 ? 'wave' : 'stand'; q.who.gaze = far < 160 ? 0 : (i % 2 ? 0.7 : -0.7); });
       if (on.leg === 'board') for (const q of this.all) if (q.state === 'dock' && on.t > q.wait + 1) this.start(q, true, p, c, z);
     } else if (on.leg === 'ride') { for (const q of this.all) if (q.state === 'dock') this.sit(q); }
-    else if (on.leg === 'leave' && sim.moored) { this.berth = sim.moored; const z = this.deck(w, sim.moored); for (const q of this.all) if (q.state === 'seated' && on.t > q.wait + 0.8) this.start(q, false, p, sim.moored, z); }
+    else if (on.leg === 'leave' && sim.moored) { this.berth = sim.moored; const z = this.deck(w, sim.moored); let n = 0; for (const q of this.all) { if (q.state === 'dock') this.sit(q); if (q.of.out && !q.told) { q.told = true; q.wait = n++ * 1.5; } if (q.told && q.state === 'seated' && on.t > q.wait + 0.8) this.start(q, false, p, sim.moored, z); } }
     this.walk(sim, dt);
   }
 
@@ -38,6 +38,8 @@ export class Riders {
     q.way = way; q.d = 0; q.state = aboard ? 'on' : 'off'; q.who.stance = 'walk'; q.who.gaze = 0; this.boat.add(q.who.mesh); q.who.mesh.position.copy(way[0]); const a = way[1]; q.turn = Math.atan2(-(a.x - way[0].x), -(a.z - way[0].z)); q.who.mesh.rotation.y = q.turn;
   }
   private sit(q: Rider) { const s = SEATS[q.seat]; this.boat.add(q.who.mesh); q.state = 'seated'; q.who.stance = 'sit'; q.who.seat(...s); q.turn = s[3]; }
+  /** On the dock now, and staying there when the boat leaves for the next stop. */
+  private ashore(q: Rider) { const o = this.boat.localToWorld(V.set(0, 0, 0)).clone(), a = this.boat.localToWorld(W.set(0, 0, -1)).sub(o); for (const v of q.way) this.boat.localToWorld(v); this.boat.localToWorld(q.who.mesh.position); q.turn += Math.atan2(-a.x, -a.z); q.who.mesh.rotation.y = q.turn; this.group.add(q.who.mesh); }
   private walk(sim: Sim, dt: number) {
     const ease = 1 - Math.exp(-dt * 7);
     for (const q of this.all) {
@@ -45,6 +47,7 @@ export class Riders {
       if (q.state === 'on' || q.state === 'off') {
         q.d += PACE * dt; let left = q.d, i = 0; for (; i < q.way.length - 1; i++) { const n = q.way[i].distanceTo(q.way[i + 1]); if (left <= n) { V.lerpVectors(q.way[i], q.way[i + 1], left / n); break; } left -= n; }
         if (i >= q.way.length - 1) { if (q.state === 'on') { q.state = 'seated'; q.who.stance = 'sit'; } else { q.state = 'gone'; m.visible = false; } } else { m.position.copy(V); const a = q.way[i], c = q.way[i + 1], want = Math.atan2(-(c.x - a.x), -(c.z - a.z)); q.turn += Math.atan2(Math.sin(want - q.turn), Math.cos(want - q.turn)) * ease; m.rotation.y = q.turn; speed = PACE; }
+        if (q.state === 'off' && i >= q.way.length - 3 && m.parent === this.boat) this.ashore(q);
       } else if (q.state === 'seated') { const s = SEATS[q.seat], h = q.who.look.height; W.set(s[0], s[1] + (0.075 - HIPS) * h, s[2]); m.position.lerp(W, ease); q.turn += Math.atan2(Math.sin(s[3] - q.turn), Math.cos(s[3] - q.turn)) * ease; m.rotation.y = q.turn; q.who.gaze = Math.sin(sim.t * 0.13 + q.seat * 2) * 0.6; }
       if (q.state !== 'gone') q.who.update(dt, speed, 0, q.state === 'seated' ? sim.boat.roll : 0);
     }

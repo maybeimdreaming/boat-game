@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadWorld, makeSim } from './load.ts';
-import { OFFER, Rides, fareFor, partyName, reachOf, type Ride } from '../src/sim/rides.ts';
+import { CREW, OFFER, Rides, fareFor, heads, listed, partyName, reachOf, stops, waiting, worth, type Ride } from '../src/sim/rides.ts';
 import { DT } from '../src/sim/sim.ts';
 import { stations } from '../src/sim/stations.ts';
 
@@ -12,21 +12,33 @@ const until = (x: ReturnType<typeof set>, want: string, sec: number) => { const 
 
 test('fares rise with distance and with the size of the party', () => { assert.ok(fareFor(4, 2) > fareFor(2, 2)); assert.ok(fareFor(4, 5) > fareFor(4, 2) * 1.5); assert.ok(fareFor(4, 2, 1.5) > fareFor(4, 2)); assert.equal(partyName({ name: 'Ada', people: [1, 2, 3] as never }), 'Ada and 2 others'); assert.equal(partyName({ name: 'Ada', people: [1] as never }), 'Ada'); });
 test('nobody asks for a lift until Ride-Share is on, and an offer runs out', () => { const x = set(1); x.rides.on = false; assert.deepEqual(until(x, 'offer', 40), ['never offer']); x.rides.on = true; assert.deepEqual(until(x, 'offer', 60), ['offer']); assert.deepEqual(until(x, 'gone', OFFER + 2), ['gone']); assert.equal(x.rides.ride, null); });
-test('every offer joins two different harbours, fits aboard and pays', () => { const { sim, rides } = set(5); for (let i = 0; i < 120; i++) { rides.ride = null; while (!rides.ride) rides.step(sim, 1); const r = rides.ride as unknown as Ride; assert.notEqual(r.from.n, r.to.n); assert.ok(r.people.length >= 1 && r.people.length <= 6); assert.ok(r.fare >= 20 && r.fare < 500, `${r.fare}`); } });
+/** Cuts an offer down to one party bound for one place. */
+const only = (r: Ride, from: string, to: string) => { const at = (n: string) => world.meta.places.find((p) => p.n === n)!; r.from = at(from); r.to = at(to); r.parties.length = 1; r.parties[0].to = r.to; };
+test('most trips carry several parties to different docks, all within the seats and all paying', () => {
+  const { sim, rides } = set(5); rides.count = 10; let shared = 0, apart = 0; for (let i = 0; i < 200; i++) {
+    rides.ride = null; while (!rides.ride) rides.step(sim, 1); const r = rides.ride as unknown as Ride; if (r.parties.length > 1) shared++; if (stops(r).length > 1) apart++; assert.ok(heads(r.parties) >= 1 && heads(r.parties) <= CREW); assert.equal(r.to, r.parties[0].to); assert.equal(new Set(r.parties.map((p) => p.name)).size, r.parties.length);
+    for (const p of r.parties) { assert.notEqual(p.to.n, r.from.n); assert.ok(p.people.length >= 1); assert.ok(p.fare >= 15 && p.fare < 400, `${p.fare}`); } assert.equal(stops(r).length, r.parties.filter((p, k) => p.to !== r.parties[k - 1]?.to).length, 'each dock is visited once');
+  } assert.ok(shared > 130 && shared < 185, `${shared}`); assert.ok(apart > 110, `${apart}`); assert.equal(listed(['Ada', 'Ben', 'Cleo']), 'Ada, Ben and Cleo');
+});
 test('the boat fetches a party, takes them across and is paid with a tip', () => {
-  const x = set(3); until(x, 'offer', 60); const r = x.rides.ride!, said: string[] = []; r.from = world.meta.places.find((p) => p.n === 'Alcatraz Landing')!; r.to = world.meta.places.find((p) => p.n === 'Pier 39')!; x.rides.accept(x.sim); assert.ok(x.sim.ap.engaged); said.push(...until(x, 'paid', 2400));
+  const x = set(3); until(x, 'offer', 60); only(x.rides.ride!, 'Alcatraz Landing', 'Pier 39'); x.rides.accept(x.sim); assert.ok(x.sim.ap.engaged); const said = until(x, 'paid', 2400);
   assert.deepEqual(said.filter((s) => s !== 'chat'), ['boarding', 'aboard', 'paid']); const p = x.rides.last!; assert.equal(p.to, 'Pier 39'); assert.ok(p.stars >= 4, `${p.stars}`); assert.ok(p.tip > 0); assert.equal(x.rides.total, p.fare + p.tip); assert.equal(x.rides.count, 1);
 });
+test('a shared trip calls at each dock in turn, and everyone pays where they get off', () => {
+  const x = set(5); until(x, 'offer', 60); const r = x.rides.ride!; while (r.parties.length < 2) r.parties.push({ ...r.parties[0], name: 'Zed' }); r.parties.length = 2; const [a, b] = r.parties, at = (n: string) => world.meta.places.find((p) => p.n === n)!; r.from = at('Pier 39'); r.to = a.to = at('Alcatraz Landing'); b.to = at('Ferry Building'); const due = worth(r.parties); x.rides.accept(x.sim);
+  assert.ok(until(x, 'paid', 1500).includes('paid')); const first = x.rides.last!; assert.deepEqual([first.to, first.fare, x.rides.count], ['Alcatraz Landing', a.fare, 0]); assert.deepEqual(waiting(r), [b]); assert.ok(x.rides.busy);
+  assert.deepEqual(until(x, 'next', 30), ['next']); assert.equal(x.sim.ap.goal!.name, 'Ferry Building'); assert.ok(x.sim.ap.engaged); assert.ok(until(x, 'paid', 2400).includes('paid')); const second = x.rides.last!; assert.equal(second.to, 'Ferry Building'); assert.equal(first.fare + second.fare, due); assert.equal(x.rides.count, 1); assert.equal(x.rides.busy, false); assert.equal(x.rides.total, due + first.tip + second.tip);
+});
 test('a rough trip costs stars and the tip, and a cancelled one pays nothing', () => {
-  const x = set(4); until(x, 'offer', 60); x.rides.ride!.from = world.meta.places.find((p) => p.n === 'Pier 39')!; x.rides.ride!.to = world.meta.places.find((p) => p.n === 'Alcatraz Landing')!; x.rides.accept(x.sim); assert.ok(until(x, 'aboard', 40).includes('aboard')); const r = x.rides.ride!; x.sim.stats.collisions += 2; x.sim.body.hull = 0.75; x.rides.step(x.sim, 1 / 30); assert.ok(r.stars < 3, `${r.stars}`);
+  const x = set(4); until(x, 'offer', 60); only(x.rides.ride!, 'Pier 39', 'Alcatraz Landing'); x.rides.accept(x.sim); assert.ok(until(x, 'aboard', 40).includes('aboard')); const r = x.rides.ride!; x.sim.stats.collisions += 2; x.sim.body.hull = 0.75; x.rides.step(x.sim, 1 / 30); assert.ok(r.parties[0].stars < 3, `${r.parties[0].stars}`);
   x.rides.cancel(x.sim); assert.ok(r.void); assert.ok(until(x, 'left', 2000).includes('left')); assert.equal(x.rides.total, 0); assert.ok(x.rides.rating < 5);
 });
 test('the first rides are short hops from where you are, and longer ones come later', () => {
-  const { sim, rides } = set(6), len = () => { rides.ride = null; while (!rides.ride) rides.step(sim, 1); return rides.ride as unknown as Ride; }; for (let i = 0; i < 40; i++) { const r = len(); assert.equal(r.from.n, 'Pier 39'); assert.ok(r.nmi < 1.8, `${r.nmi}`); assert.equal(r.away, 0); }
-  assert.ok(reachOf(4) > reachOf(0)); rides.count = 10; let far = 0; for (let i = 0; i < 80; i++) far = Math.max(far, len().nmi); assert.ok(far > 4, `${far}`);
+  const { sim, rides } = set(6), len = () => { rides.ride = null; while (!rides.ride) rides.step(sim, 1); return rides.ride as unknown as Ride; }; for (let i = 0; i < 40; i++) { const r = len(); assert.equal(r.from.n, 'Pier 39'); for (const p of r.parties) assert.ok(p.nmi < 1.8, `${p.nmi}`); assert.ok(r.parties.length <= 2); assert.equal(r.away, 0); }
+  assert.ok(reachOf(4) > reachOf(0)); rides.count = 10; let far = 0; for (let i = 0; i < 80; i++) far = Math.max(far, ...len().parties.map((p) => p.nmi)); assert.ok(far > 4, `${far}`);
 });
 test('it can all be done by hand, with self-driving switched off', () => {
-  const x = set(7); x.sim.selfDriving = false; until(x, 'offer', 60); x.rides.accept(x.sim); assert.equal(x.sim.ap.engaged, false); assert.ok(until(x, 'aboard', 40).includes('aboard')); const r = x.rides.ride!; assert.equal(x.sim.ap.engaged, false); assert.equal(x.sim.ap.goal!.name, r.to.n); assert.equal(x.rides.astray(x.sim), null);
+  const x = set(7); x.sim.selfDriving = false; until(x, 'offer', 60); only(x.rides.ride!, 'Pier 39', 'Alcatraz Landing'); x.rides.accept(x.sim); assert.equal(x.sim.ap.engaged, false); assert.ok(until(x, 'aboard', 40).includes('aboard')); const r = x.rides.ride!; assert.equal(x.sim.ap.engaged, false); assert.equal(x.sim.ap.goal!.name, r.to.n); assert.equal(x.rides.astray(x.sim), null);
   // Somewhere else first: the way back is offered, and nobody is taken there without being asked.
   x.sim.startAtBerth(stations(world).find((s) => s.name !== r.to.n && s.name !== r.from.n)!.berths[0]); x.sim.setDestination(null); assert.deepEqual(until(x, 'paid', 30).filter((s) => s !== 'chat'), ['never paid']); assert.equal(x.rides.astray(x.sim)!.n, r.to.n); x.rides.back(x.sim); assert.equal(x.sim.ap.goal!.name, r.to.n); assert.equal(x.sim.ap.engaged, false);
   x.sim.startAtBerth(stations(world).find((s) => s.name === r.to.n)!.berths[0]); assert.ok(until(x, 'paid', 5).includes('paid')); assert.ok(!/driving/i.test(x.rides.last!.said));
