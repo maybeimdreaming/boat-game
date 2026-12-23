@@ -12,6 +12,7 @@ import type { CamMode, Pose, View } from './view.ts';
 import { sunAt } from './view.ts';
 import { clay, navaid, ownBoat, vessel } from './models.ts';
 import { round } from './real/shapes.ts';
+import { BridgeModel } from './drawbridge.ts';
 
 const SPREAD = 1.9; // how much wider than the band its soft glow reaches
 /** A strip laid along the water surface. The path glows, with crisp rims and a slow pulse; the wake is feathered. */
@@ -47,7 +48,7 @@ export class SimpleView implements View {
   private hemi = new THREE.HemisphereLight(0xffffff, 0x9aa4ad, 1.5); private sun = new THREE.DirectionalLight(0xffffff, 2);
   private m = { body: clay(), glass: clay({ color: 0x22272d }), deck: clay({ color: 0xb9aa94 }), ghost: clay(), ghostD: clay(), focus: clay(), focusD: clay(), pier: clay(), bridge: clay(), gate: clay(), red: clay({ color: 0xd33b32 }), green: clay({ color: 0x1f9a56 }), yellow: clay({ color: 0xe2b007 }), white: clay({ color: 0xf2f2f2 }), mixed: clay({ color: 0xb06a60 }), amber: clay(), rock: clay() };
   private ringMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }); private blueMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false });
-  private vessels = new Map<number, { g: THREE.Group; v: Vessel; focus: boolean }>(); private aids: { g: THREE.Object3D; x: number; y: number; b: boolean; r: number }[] = []; private dome: THREE.Mesh; private domeU = { a: { value: new THREE.Color() }, b: { value: new THREE.Color() } }; private swing: THREE.Mesh; private chain: THREE.Line; private trail: number[][] = []; private th: Theme = DAY;
+  private vessels = new Map<number, { g: THREE.Group; v: Vessel; focus: boolean }>(); private aids: { g: THREE.Object3D; x: number; y: number; b: boolean; r: number }[] = []; private dome: THREE.Mesh; private domeU = { a: { value: new THREE.Color() }, b: { value: new THREE.Color() } }; private swing: THREE.Mesh; private chain: THREE.Line; private spans: BridgeModel[]; private trail: number[][] = []; private th: Theme = DAY;
   spots: View['spots'] = []; pin: View['pin'] = null; orbit = 0; tilt = 0; zoom = 1; private lastTouch = -9; private yaw = 0; private dist = 40; private hgt = 18; private ahead = 14; private first = true; private pr: number; private mode: CamMode = 'chase';
 
   constructor(renderer: THREE.WebGLRenderer, sim: Sim, low: boolean) {
@@ -57,6 +58,7 @@ export class SimpleView implements View {
     // A quiet studio backdrop: the horizon carries the light, the sky falls away above it.
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: true, uniforms: this.domeU, vertexShader: 'varying vec3 vD; void main() { vD = position; gl_Position = (projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0)).xyww; }', fragmentShader: 'uniform vec3 a, b; varying vec3 vD; void main() { float h = max(normalize(vD).y, 0.0), n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453); gl_FragColor = vec4(mix(a, b, 1.0 - exp(-h * 5.5)), 1.0);\n#include <colorspace_fragment>\ngl_FragColor.rgb += (n - 0.5) / 180.0; }' })); this.dome.frustumCulled = false; this.dome.renderOrder = -5; this.scene.add(this.dome);
     this.scene.add(this.water.mesh, this.terrain.group, buildStructures(w, this.m.pier), buildBridges(w, this.m.bridge, this.m.gate), this.own, this.ghost, this.pathFar.mesh, this.pathNear.mesh, this.wake.mesh, this.hemi, this.sun);
+    this.spans = sim.bridges.list.map((b) => new BridgeModel(b, { steel: this.m.bridge, road: this.m.focus, stone: this.m.pier, glass: this.m.glass, stripe: this.m.white })); for (const s of this.spans) this.scene.add(s.group);
     for (const a of w.meta.navaids) { const g = navaid(!!a.b, this.m[a.k], this.m.pier); this.aids.push({ g, x: a.x, y: a.y, b: !!a.b, r: 1800 }); }
     const ring = new THREE.RingGeometry(0.82, 1, 28).rotateX(-Math.PI / 2), rock = new THREE.DodecahedronGeometry(1, 0);
     for (const h of w.meta.hazards) { const g = new THREE.Group(), q = new THREE.Mesh(ring, this.ringMat); q.scale.setScalar(h.r + 2); q.position.y = 0.5; q.renderOrder = 2; g.add(q); if (h.awash) { const k = new THREE.Mesh(rock, this.m.rock); k.scale.set(h.r * 0.6, 1.5, h.r * 0.5); g.add(k); } this.aids.push({ g, x: h.x, y: h.y, b: false, r: 420 }); }
@@ -90,6 +92,8 @@ export class SimpleView implements View {
       const x = v.x + v.vx * lead, y = v.y + v.vy * lead, big = v.kind === 'ship' ? 0 : v.kind === 'ferry' ? 0.3 : 0.8, z = H(x, y) * big; e.g.visible = true; e.g.position.set(x, v.kind === 'whale' ? Math.sin(t * 0.25 + v.id) * 1.1 - 0.5 : z, -y); e.g.rotation.set(big ? (H(x + Math.sin(v.h) * 4, y + Math.cos(v.h) * 4) - z) * 0.12 : 0, -v.h, v.kind === 'sailboat' ? 0.16 : 0, 'YXZ');
     }
     for (const a of this.aids) { const d = Math.hypot(a.x - pose.x, a.y - pose.y); a.g.visible = d < a.r; if (a.g.visible && a.b) { a.g.position.y = H(a.x, a.y) * 0.8; a.g.rotation.z = Math.sin(t * 1.3 + a.x) * 0.07 * sea; } }
+
+    for (const s of this.spans) s.update(now);
 
     // Path ribbon: the locally planned trajectory in solid blue, the rest of the route fading out ahead of it.
     const near: number[][] = [], far: number[][] = [], rb = ap.ribbon, stopping = ap.engaged && (sim.ap.target < 0.3 || ap.braking);

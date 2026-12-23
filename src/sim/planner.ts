@@ -1,8 +1,16 @@
 // Global route planner: A* over the clearance grid, then shortcutting and smoothing.
-import { MAX_CLEAR } from './world.ts';
+import { MAX_CLEAR, segDist } from './world.ts';
+import type { World } from './world.ts';
 
-export interface Grid { w: number; h: number; dx: number; dy: number; clear: Uint8Array }
+export interface Grid { w: number; h: number; dx: number; dy: number; clear: Uint8Array; /** What it costs to pass through a cell on top of the distance, in cells: the wait at a drawbridge. */ toll?: Uint8Array }
 export interface PlanOpts { minClear?: number; comfort?: number; weight?: number }
+
+/** Makes a drawbridge worth about 500 m of going round. Null where there are none. */
+export function tolls(w: World): Uint8Array | undefined {
+  if (!w.gates.length) return undefined; const t = new Uint8Array(w.w * w.h);
+  for (const { g } of w.gates) for (let r = w.row(Math.max(g.ay, g.by) + 9); r <= w.row(Math.min(g.ay, g.by) - 9); r++) for (let c = w.col(Math.min(g.ax, g.bx) - 9); c <= w.col(Math.max(g.ax, g.bx) + 9); c++) if (c >= 0 && r >= 0 && c < w.w && r < w.h && segDist(w.cx(c), w.cy(r), g.ax, g.ay, g.bx, g.by) < 9) t[r * w.w + c] = 25;
+  return t;
+}
 
 const penalty = (c: number, comfort: number) => { const t = c >= comfort ? 0 : 1 - c / comfort; return t * t * 7; };
 
@@ -37,9 +45,11 @@ export class Planner {
     return c < 0 || r < 0 || c >= w || r >= h ? 0 : clear[r * w + c];
   }
 
+  private tollAt(x: number, y: number) { const { w, h, dx, dy, toll } = this.g, c = Math.floor((x + (w * dx) / 2) / dx), r = Math.floor(((h * dy) / 2 - y) / dy); return c < 0 || r < 0 || c >= w || r >= h ? 0 : toll![r * w + c]; }
+
   /** Returns a flat [x,y,...] path at ~10 m spacing, or null when there is no way through. */
   plan(sx: number, sy: number, gx: number, gy: number, o: PlanOpts = {}): number[] | null {
-    const { w, h, dx, dy, clear } = this.g, minC = o.minClear ?? 10, comfort = Math.min(MAX_CLEAR, o.comfort ?? 130), W = o.weight ?? 1.05;
+    const { w, h, dx, dy, clear, toll } = this.g, minC = o.minClear ?? 10, comfort = Math.min(MAX_CLEAR, o.comfort ?? 130), W = o.weight ?? 1.05;
     const hx = (w * dx) / 2, hy = (h * dy) / 2;
     const snap = (x: number, y: number) => {
       const c = Math.floor((x + hx) / dx), r = Math.floor((hy - y) / dy);
@@ -70,7 +80,7 @@ export class Planner {
       const c0 = this.cost[i];
       for (let k = 0; k < 8; k++) {
         const j = i + D[k]; if (this.done[j] || clear[j] < minC) continue;
-        const c = c0 + L[k] * pen[clear[j]];
+        let c = c0 + L[k] * pen[clear[j]]; if (toll) c += toll[j];
         if (c < this.cost[j]) { this.cost[j] = c; this.from[j] = k; this.push(j, c + heur(j)); }
       }
     }
@@ -86,8 +96,8 @@ export class Planner {
   private lineCost(a: number[], b: number[], minC: number, comfort: number) {
     const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / 6)); let s = 0;
     for (let k = 1; k <= n; k++) {
-      const c = this.at(a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n);
-      if (c < minC) return Infinity; s += 1 + penalty(c, comfort);
+      const x = a[0] + ((b[0] - a[0]) * k) / n, y = a[1] + ((b[1] - a[1]) * k) / n, c = this.at(x, y);
+      if (c < minC) return Infinity; s += 1 + penalty(c, comfort) + (this.g.toll ? this.tollAt(x, y) : 0);
     }
     return (s * L) / n;
   }

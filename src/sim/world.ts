@@ -10,7 +10,7 @@ export interface Bridge { n: string; w: number; deck: number[][]; towers: number
 export interface Drawbridge {
   n: string; a: [number, number]; b: [number, number];
   /** Width of the road, and the height under it when shut, both in metres. Anything lower than that goes under without waiting; the player needs 5.5. */ w: number; clear: number;
-  /** One leaf hinged at `a`, two leaves meeting in the middle, a span that goes straight up, or one that turns on its middle. */ k: 'bascule' | 'double' | 'lift' | 'swing';
+  /** One leaf hinged at `a`, two leaves meeting in the middle, a span that goes straight up, or one that swings aside round `a`. */ k: 'bascule' | 'double' | 'lift' | 'swing';
   /** Seconds between openings, for one that keeps a timetable, and how far into that it starts. Without `every` it opens to the horn. */ every?: number; phase?: number;
 }
 export interface Place { n: string; x: number; y: number; mode: 'dock' | 'anchor'; sub: string }
@@ -23,6 +23,8 @@ export interface Meta {
   drawbridges?: Drawbridge[];
 }
 export interface Seg { ax: number; ay: number; bx: number; by: number; r: number; s: Structure }
+/** The opening span of a drawbridge as something solid, for as long as `shut` is true. bridges.ts works it. */
+export interface Gate { d: Drawbridge; g: Seg; shut: boolean }
 
 export const BOAT = { length: 12.5, beam: 4, draft: 1.1, airDraft: 5 } as const;
 /** Water shallower than this is treated as blocked by the route planner. */
@@ -52,6 +54,8 @@ export class World {
   /** 1 where a cell is connected to the open bay for this boat. */
   readonly reach: Uint8Array;
   readonly segs: Seg[] = [];
+  /** Not part of the clearance grid, so routes may be planned through them. */
+  readonly gates: Gate[] = [];
   private hash = new Map<number, Seg[]>();
 
   /** `done` holds the clearance and reach grids when a worker has already worked them out. */
@@ -66,6 +70,9 @@ export class World {
         this.addSeg({ ax: s.p[2 * i], ay: s.p[2 * i + 1], bx: s.p[2 * j], by: s.p[2 * j + 1], r: s.r, s });
       }
     }
+    for (const d of meta.drawbridges ?? []) this.gates.push({ d, shut: true, g: { ax: d.a[0], ay: d.a[1], bx: d.b[0], by: d.b[1], r: d.w / 2, s: { k: 'lowbridge', r: d.w / 2, h: d.clear + 1.2, c: 0, p: [...d.a, ...d.b] } } });
+    // The pier at each end of the span, standing just clear of the opening.
+    for (const { d } of this.gates) { const L = Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]) || 1, tx = (d.b[0] - d.a[0]) / L, ty = (d.b[1] - d.a[1]) / L, w = d.w / 2; for (const [[x, y], k] of [[d.a, -1], [d.b, 1]] as const) { const cx = x + tx * k * 2.4, cy = y + ty * k * 2.4, p = [cx + ty * w, cy - tx * w, cx - ty * w, cy + tx * w]; this.addSeg({ ax: p[0], ay: p[1], bx: p[2], by: p[3], r: 1.8, s: { k: 'pylon', r: 1.8, h: d.clear, c: 0, p } }); } }
     this.clear = done?.clear ?? this.buildClearance();
     this.reach = done?.reach ?? this.buildReach();
   }
@@ -88,6 +95,7 @@ export class World {
       const a = this.hash.get((j + 5000) * 10000 + i + 5000);
       if (a) yield* a;
     }
+    for (const { g, shut } of this.gates) if (shut && segDist(x, y, g.ax, g.ay, g.bx, g.by) - g.r < rad) yield g;
   }
 
   /** Metres from a point to the nearest structure surface, up to `rad`. */

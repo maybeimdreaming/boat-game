@@ -8,6 +8,8 @@ import { F_MAX, INERTIA, MASS, RUDDER_K, SWAY_MAX, YAW_MAX, idle, surgeDrag, swa
 import type { Boat, Controls, Env } from './physics.ts';
 import { foresee, label } from './traffic.ts';
 import type { Eyes } from './cameras.ts';
+import { HEADROOM, HEARD, SHORT } from './bridges.ts';
+import type { Bridges, Draw } from './bridges.ts';
 import type { Vessel } from './traffic.ts';
 import type { AnchorSpot, Berth } from './berths.ts';
 import { solidsNear } from './contact.ts';
@@ -29,7 +31,7 @@ export const PROFILES: Record<ProfileName, { kn: number; gap: number; brake: num
 };
 export type PlanFn = (sx: number, sy: number, gx: number, gy: number) => number[] | null | Promise<number[] | null>;
 export interface Host {
-  world: World; boat: Boat; /** What the cameras make out. The driver has no other way to know who is about. */ eyes: Eyes; env(): Env; plan: PlanFn;
+  world: World; boat: Boat; /** What the cameras make out. The driver has no other way to know who is about. */ eyes: Eyes; bridges: Bridges; horn(): boolean; env(): Env; plan: PlanFn;
   secureLines(b: Berth): void; dropAnchor(depth: number, horiz: number): void; weighAnchor(): void; castOff(): void;
   emit(type: string, msg: string): void;
 }
@@ -134,7 +136,7 @@ export class Autopilot {
     // How to arrive: decided once, from the wind and current at the berth.
     this.hand = HAND_DOCK.handOver; this.endV = HAND_DOCK.endSpeed; if (this.brain && this.goal?.mode === 'dock') { const D = this.feelDock(1, 20, 0, this.goal.berth, 0); this.hand = D.handOver; this.endV = D.endSpeed; }
     this.pc = this.feelPace();
-    this.path = new Path(this.clearOf(p)); this.s = this.path.project(this.host.boat.x, this.host.boat.y)[0]; this.lastD = 0;
+    this.path = new Path(this.clearOf(p)); this.s = this.path.project(this.host.boat.x, this.host.boat.y)[0]; this.lastD = 0; this.draws = this.host.bridges.along(this.path); this.waiting = null; this.blew = 0;
     // Speed the whole route allows: zone limits, corner speed, then a backward pass so braking starts in time.
     const n = Math.ceil(this.path.length / 10) + 1, v = new Float32Array(n), w = this.host.world, brake = PROFILES[this.profile].brake;
     for (let i = 0; i < n; i++) {
@@ -145,7 +147,19 @@ export class Autopilot {
     for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * brake * Math.min(this.pc.brake, HAND_PACE.brake) * 10));
     this.prof = v;
   }
-  private vmax(s: number) { const f = clamp(s / 10, 0, this.prof.length - 1.001), i = f | 0; return this.prof[i] + (this.prof[Math.min(i + 1, this.prof.length - 1)] - this.prof[i]) * (f - i); }
+  /** The drawbridges on the route. One she cannot get under yet is a stop line a little short of it, until it is fully open. */
+  private draws: { b: Draw; s: number }[] = []; private blew = 0; /** The bridge she is lying off. */ waiting: Draw | null = null; private lying = false;
+  private stopLine(s: number): number {
+    let v = 99; for (const { b, s: at } of this.draws) { const room = at - SHORT - b.d.w / 2 - s; if (room < -SHORT || (b.state === 'open' && b.fits(HEADROOM))) continue; v = Math.min(v, room < 1 ? 0 : Math.sqrt(2 * 0.6 * PROFILES[this.profile].brake * HAND_PACE.brake * (room - 1))); } return v;
+  }
+  /** Asks the next bridge to open in good time, and says whether she is stopped for it. */
+  private mindBridges(sp: number) {
+    const next = this.draws.find((d) => d.s > this.s + 4); this.waiting = null; if (!next || (next.b.state === 'open' && next.b.fits(HEADROOM))) return; const { boat } = this.host, far = Math.hypot(next.b.x - boat.x, next.b.y - boat.y), left = next.s - this.s;
+    if ((this.blew -= 0.1) <= 0 && far < HEARD - 30 && left < 60 + Math.max(sp, 4) * 45 && !next.b.d.every && (next.b.state === 'shut' || next.b.state === 'closing') && !next.b.asked) { this.blew = 20; this.host.horn(); }
+    if (left < SHORT + next.b.d.w / 2 + 30 + sp * 8) this.waiting = next.b;
+  }
+  private vmax(s: number) { return this.draws.length ? Math.min(this.routeSpeed(s), this.stopLine(s)) : this.routeSpeed(s); }
+  private routeSpeed(s: number) { const f = clamp(s / 10, 0, this.prof.length - 1.001), i = f | 0; return this.prof[i] + (this.prof[Math.min(i + 1, this.prof.length - 1)] - this.prof[i]) * (f - i); }
 
   step(dt: number): Controls {
     if (!this.engaged || !this.goal) return this.controls;
@@ -216,8 +230,8 @@ export class Autopilot {
       else if (g.mode === 'anchor') this.phase = 'anchor-approach'; else { this.phase = 'hold'; this.host.emit('arrived', 'On station, holding position'); }
       return;
     }
-    if (this.tPlan <= 0) { this.tPlan = 0.25; this.localPlan(); }
-    const was = this.stuck; this.stuck = sp < 0.5 ? this.stuck + 0.1 : 0; if (was < 15 && this.stuck >= 15) this.host.emit('recommend', 'Boat is waiting for a clear way ahead');
+    this.mindBridges(sp); const held = this.lying = this.waiting !== null && this.vmax(this.s) < 0.5; if (this.tPlan <= 0) { this.tPlan = 0.25; this.localPlan(); }
+    const was = this.stuck; this.stuck = sp < 0.5 && !held ? this.stuck + 0.1 : 0; if (was < 15 && this.stuck >= 15) this.host.emit('recommend', 'Boat is waiting for a clear way ahead');
     // A wide side-step takes a while at low speed, so the learned driver only counts itself lost when it stops getting closer.
     const astray = Math.abs(this.offset - this.lastD), closing = this.brain !== null && astray < this.kept - 0.02; this.kept = astray; this.lost = astray > 60 && !closing ? this.lost + 0.1 : 0; if (this.brain && this.s > this.clearS + 300) { this.clearS = this.s; this.replans = 0; }
     if (this.stuck > 30 || this.lost > 12) {
@@ -235,22 +249,23 @@ export class Autopilot {
       // Waiting is only safe while nothing is bearing down on the spot: if something is, get out of its way.
       if (this.evade(sp)) { this.still = null; this.braking = sp > 0.8 && this.blocked(sp); if (this.braking) this.controls.throttle = this.controls.throttle > 0 ? -0.6 : 0.4; return; }
       // Waiting for a clear way: hold this spot rather than drifting onto something.
-      if (this.factor === 0 && sp < 0.8) { this.still ??= [boat.x, boat.y, boat.h]; const [x, y, h] = this.still; if (Math.hypot(x - boat.x, y - boat.y) > 25) this.still = [boat.x, boat.y, boat.h]; this.target = 0; const t = this.target; this.pose(x, y, h, 0.6); this.target = t; return; }
+      if ((this.factor === 0 || held) && sp < 0.8) { this.still ??= [boat.x, boat.y, boat.h]; const [x, y, h] = this.still; if (Math.hypot(x - boat.x, y - boat.y) > 25) this.still = [boat.x, boat.y, boat.h]; if (held) this.sayBridge(); this.target = 0; const t = this.target; this.pose(x, y, h, 0.6); this.target = t; return; }
       if (this.still) { this.still = null; this.ix = this.iy = 0; }
     }
     this.drive(Math.hypot(wx, wy) * clamp(Math.cos(err) * 1.25 - 0.1, 0.05, 1), err);
     // Independent of the planner: if the current motion would reach something solid before we could stop, stop.
     this.braking = sp > 0.8 && this.blocked(sp);
     if (this.braking) { this.controls.throttle = -0.6; this.status = 'Braking'; this.detail = 'Obstruction ahead'; return; }
-    if (!this.focus) {
+    if (!this.focus && this.waiting) this.sayBridge(); else if (!this.focus) {
       const g = this.goal!, m = this.remaining, lim = zoneLimit(world.clearance(boat.x, boat.y));
       this.status = m < 250 ? (g.mode === 'dock' ? 'Approaching the dock' : 'Approaching anchorage') : lim < 40 ? 'Slow zone' : 'Following route'; this.detail = m < 250 ? g.name : lim < 40 ? `Limit ${lim} kn near shore` : '';
     }
   }
+  private sayBridge() { const b = this.waiting!, t = b.wait; this.status = `Waiting for ${b.d.n}`; this.detail = b.state === 'opening' ? 'Opening now' : b.state === 'closing' ? 'It is coming down' : t === null ? 'Asking it to open' : `Opens in ${t < 90 ? `${Math.max(5, Math.round(t / 5) * 5)} s` : `${Math.round(t / 60)} min`}`; }
   private flee: { a: number; ahead: boolean; from: Vessel } | null = null; private fleeT = 0;
   /** A hard rule outside the network. While she waits, checks who would come too close if she stayed, and moves clear of them: bow first, or sideways and astern on the thrusters. */
   private evade(sp: number): boolean {
-    const { boat, world, eyes } = this.host; if ((this.factor > 0 && !this.boxed) || sp > (this.flee ? 6 : 4)) { this.flee = null; return false; }
+    const { boat, world, eyes } = this.host; if ((this.factor > 0 && !this.boxed && !this.lying) || sp > (this.flee ? 6 : 4)) { this.flee = null; return false; }
     this.fleeT -= 0.1;
     if (this.fleeT <= 0) {
       this.fleeT = 0.5; const near = eyes.list.filter((v) => v.kind !== 'log' && Math.hypot(v.x - boat.x, v.y - boat.y) < v.len / 2 + 60 + v.spd * 45);

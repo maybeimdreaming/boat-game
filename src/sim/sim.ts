@@ -11,6 +11,7 @@ import type { Body, FailKind, Failure, Zone } from './damage.ts';
 import { Traffic, label, rng } from './traffic.ts';
 import type { Kind, Vessel } from './traffic.ts';
 import type { Police } from './police.ts';
+import { Bridges } from './bridges.ts';
 import { Eyes } from './cameras.ts';
 import { Autopilot, KN, PROFILES, hullPoints } from './autopilot.ts';
 import type { Goal, Host, PlanFn } from './autopilot.ts';
@@ -28,7 +29,7 @@ const USE = 1 / 2600; // battery fraction per second at full throttle
 const WEIGHT: Record<Kind, number> = { ferry: 190_000, ship: 60_000_000, sailboat: 5500, powerboat: 3200, kayak: 130, whale: 28_000, log: 850, moored: 6500, patrol: 5200 };
 
 export class Sim implements Host {
-  readonly world: World; readonly boat: Boat; readonly traffic: Traffic; readonly eyes = new Eyes(); readonly ap: Autopilot; readonly plan: PlanFn;
+  readonly world: World; readonly boat: Boat; readonly traffic: Traffic; readonly eyes = new Eyes(); readonly bridges: Bridges; readonly ap: Autopilot; readonly plan: PlanFn;
   t = 0; events: SimEvent[] = []; moored: Berth | null = null; anchor: { x: number; y: number; horiz: number; depth: number } | null = null;
   manual: Controls = idle(); charge = 1; streak = 0;
   stats = { distance: 0, selfDriven: 0, interventions: 0, collisions: 0, groundings: 0, failures: 0, minSep: Infinity, minSepKind: '' };
@@ -50,7 +51,7 @@ export class Sim implements Host {
   tide: number; wind: number; private windDir: number; private _env: Env = { cx: 0, cy: 0, wx: 0, wy: 0, t: 0, sea: 1 }; private tEnv = 0; private hitAt = -99; private groundAt = -99;
 
   constructor(world: World, o: SimOpts) {
-    this.world = world; this.plan = o.plan; const seed = o.seed ?? 1, R = rng(seed * 77 + 5);
+    this.world = world; this.bridges = new Bridges(world); this.plan = o.plan; const seed = o.seed ?? 1, R = rng(seed * 77 + 5);
     this.traffic = new Traffic(world, seed, o.density ?? 1); this.tide = o.tide ?? R(); this.wind = o.wind ?? 4 + R() * 5; this.windDir = 1.4 + (R() - 0.5) * 0.6; // blowing toward the east, as it mostly does
     this.boat = newBoat(0, 0, 0); this._env.shelter = (x, y) => world.shelter(x, y); this._env.wake = (x, y) => this.wakeAt(x, y); this.ap = new Autopilot(this); this.updateEnv();
   }
@@ -75,6 +76,8 @@ export class Sim implements Host {
 
   emit(type: string, msg: string, hit?: SimEvent['hit']) { this.events.push(hit ? { t: this.t, type, msg, hit } : { t: this.t, type, msg }); if (this.events.length > 200) this.events.splice(0, 100); }
   secureLines(b: Berth) { this.moored = this.home = b; this.anchor = null; const o = this.boat; o.vx = o.vy = o.r = 0; }
+  /** One long blast, which is how a drawbridge is asked to open. Returns true if one heard it. */
+  horn(): boolean { const b = this.bridges.horn(this.boat.x, this.boat.y); this.emit('horn', !b ? '' : b.d.every && b.state === 'shut' ? `${b.d.n} keeps a timetable` : b.d.n); return !!b; }
   castOff() { this.moored = null; }
   /** Where she could tie up by hand from here, or null. */
   tieSpot(): Berth | null { return this.over || this.moored || this.ap.engaged || this.tying ? null : tieSpot(this.world, this.boat, this.traffic.list); }
@@ -122,7 +125,7 @@ export class Sim implements Host {
   step() {
     const dt = DT, b = this.boat, hurt = this.body; this.t += dt;
     if ((this.tEnv -= dt) <= 0) { this.tEnv = 0.2; this.updateEnv(); } this._env.t = this.t;
-    this.traffic.step(dt, b); this.police?.step(this, dt); this.eyes.step(this.world, b, this.traffic.list, dt); const pulled = this.pulledOver;
+    this.bridges.step(this, dt); this.traffic.step(dt, b); this.police?.step(this, dt); this.eyes.step(this.world, b, this.traffic.list, dt); const pulled = this.pulledOver;
     const m = this.manual, active = !this.over && Math.abs(m.throttle) + Math.abs(m.rudder) + Math.abs(m.sway) > 0.05;
     if (active) { if (this.ap.engaged) this.disengage(); if (this.moored) this.castOff(); if (this.anchor) this.weighAnchor(); this.tying = null; }
     if (this.tying && !this.over) { stepBoat(b, idle(), this._env, dt); if (haul(b, this.tying, HAUL * dt)) { const to = this.tying; this.tying = null; this.secureLines(to); this.ap.setGoal(null); this.emit('arrived', `Docked at ${this.nameNear(to.x, to.y, 'dock')}`); } return; }
@@ -198,7 +201,7 @@ export class Sim implements Host {
     const b = this.boat, w = this.world; let me: Shape | null = null; const hull = () => (me ??= outline(b)), seen = new Set<Seg>();
     for (const g of w.near(b.x, b.y, REACH + 3)) {
       if (seen.has(g)) continue; seen.add(g); if (segDist(b.x, b.y, g.ax, g.ay, g.bx, g.by) - g.r > REACH) continue;
-      const t = hullToLine(hull(), g.ax, g.ay, g.bx, g.by, g.r, b.x, b.y); if (t.gap < 0) { const k = g.s.k; this.collide(t, k === 'pylon' ? 'a bridge pier' : k === 'wall' ? 'a sea wall' : k === 'ruin' ? 'old pilings' : k === 'lowbridge' ? 'a low bridge' : 'a pier', k === 'pier' || k === 'ruin' ? 1 : 1.3, null, false, dt); me = null; }
+      const t = hullToLine(hull(), g.ax, g.ay, g.bx, g.by, g.r, b.x, b.y); if (t.gap < 0) { const k = g.s.k; this.collide(t, k === 'pylon' ? 'a bridge pier' : k === 'wall' ? 'a sea wall' : k === 'ruin' ? 'old pilings' : k === 'lowbridge' ? (w.gates.some((q) => q.g === g) ? 'a shut drawbridge' : 'a low bridge') : 'a pier', k === 'pier' || k === 'ruin' ? 1 : 1.3, null, false, dt); me = null; }
     }
     for (const q of solidsNear(w, b.x, b.y, REACH + 6)) { if (Math.hypot(q.x - b.x, q.y - b.y) - q.r > REACH) continue; const t = hullToDisc(hull(), q.x, q.y, q.r); if (t.gap < 0) { this.collide(t, q.what, q.kind === 'rock' ? 1.6 : 0.7, null, q.kind === 'rock', dt); me = null; } }
     for (const v of this.traffic.list) {

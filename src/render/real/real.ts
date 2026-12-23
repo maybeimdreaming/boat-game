@@ -14,7 +14,8 @@ import { label } from '../../sim/traffic.ts';
 import type { Vessel } from '../../sim/traffic.ts';
 import { Sharpness } from '../view.ts';
 import type { CamMode, Pose, View } from '../view.ts';
-import { Atmosphere, U } from './atmosphere.ts';
+import { Atmosphere, U, air } from './atmosphere.ts';
+import { BridgeModel } from '../drawbridge.ts';
 import { FAR, Land, boulderMaterial, pierMaterial, setLandmarks, uLand } from './land.ts';
 import { groundMaterial } from './ground.ts';
 import { wallMaterial } from './shore.ts';
@@ -71,7 +72,7 @@ const PLATFORM = 0.46;
 export class RealView implements View {
   readonly cam = new THREE.PerspectiveCamera(48, 1, 0.8, 26_000); readonly scene: THREE.Scene; readonly atmo: Atmosphere; zoom = 1; tags: Tag[] = []; scale: number; spots: View['spots'] = []; pin: View['pin'] = null; show = { labels: true, sensing: true }; turn: { x: number; y: number; h: number; d: number } | null = null;
   private r: THREE.WebGLRenderer; private sim: Sim; private land: Land; private ocean: Ocean; private wakes: Wakes; private wn: 768 | 384; private post: Post; private yacht: Yacht; private prep: Prep; private splash = new Splash(); private back = new THREE.Vector2(); private near = new Ribbon(190, 4, true); private far = new Ribbon(190, 3, false); private decals = new Decals(320); private spray = new Drops(2400); private lidar = new Dots(1400, true); private beam = beacon(); private sign = turnSign(); private glow = 0; private helmT = 0; private wasSp = 0; readonly moor: Moorings;
-  private vessels = new Map<number, THREE.Group>(); private aids: { g: THREE.Group; x: number; y: number; b: boolean; c: number; per: number }[] = []; private flash: Dots; private gulls: THREE.InstancedMesh; private drops: number[][] = [];
+  private vessels = new Map<number, THREE.Group>(); private aids: { g: THREE.Group; x: number; y: number; b: boolean; c: number; per: number }[] = []; private flash: Dots; private spans: BridgeModel[] = []; private gulls: THREE.InstancedMesh; private drops: number[][] = [];
   private mode: CamMode = 'chase'; private yaw = 0; private orbit = 2.3; private tilt = 0; private touch = -3.5; /* opens on a sweep round the boat */ private pos = new THREE.Vector3(); private look = new THREE.Vector3(); private first = true; private clock = 0; private size: [number, number] = [1, 1]; private sharp: Sharpness; private seen = 0; private tiny: THREE.Object3D[] = []; private lidarT = 0; private roll = 0; private blend = 1;
 
   constructor(r: THREE.WebGLRenderer, sim: Sim, city: CityData, photo: THREE.Texture, low: boolean, prep: Prep) {
@@ -79,6 +80,7 @@ export class RealView implements View {
     this.wn = prep.wn; this.wakes = prep.wakes; this.post = prep.post; this.ocean = prep.sea(w); setLandmarks(w); this.land = new Land(w, city, photo, low); this.land.update(sim.boat.x, sim.boat.y, 5000, 900);
     this.flash = new Dots(200, true); const fm = this.flash.pts.material as THREE.ShaderMaterial; fm.uniforms.uEx = uOver.uEx; fm.uniforms.uPx = this.flash.px; fm.blending = THREE.AdditiveBlending; fm.fragmentShader = 'varying vec4 vC; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vC.rgb * 3.0, vC.a * exp(-r * r * 6.0)); }';
     this.moor = new Moorings(this.yacht.cleats, this.yacht.bow, w); this.yacht.group.add(this.moor.anchor); this.riders = new Riders(this.yacht.group, (q, b) => this.moor.deck(q, b)); this.scene.add(this.riders.group);
+    { const m = (color: number, roughness: number, metalness = 0) => air(new THREE.MeshStandardMaterial({ color, roughness, metalness }), 'plain'); if (sim.bridges.list.length) { const skin = { steel: m(0x5f7f8c, 0.5, 0.35), road: m(0x3a3d40, 0.95), stone: m(0x9b9a92, 0.9), glass: m(0x0d141a, 0.1, 0.3), stripe: m(0xe9e6da, 0.7) }; this.spans = sim.bridges.list.map((b) => new BridgeModel(b, skin)); for (const s of this.spans) this.scene.add(s.group); } }
     // Gulls: two bent wings, flapped in the vertex shader.
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.32, 0.62, 0.1, 0, 0, 0, 0.22, 0.62, 0.1, 0, 1.15, 0, 0.18, 0, 0, 0.22, 0, 0, -0.32, 0, 0, 0.22, -0.62, 0.1, 0, -0.62, 0.1, 0, 0, 0, 0.22, -1.15, 0, 0.18], 3)); gg.computeVertexNormals(); const gm = new THREE.MeshLambertMaterial({ color: 0xf2f2f0, side: THREE.DoubleSide }); gm.onBeforeCompile = (q) => { q.uniforms.uT = U.uT; q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;').replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat ph = float(gl_InstanceID); transformed.y += abs(position.x) * 0.5 * sin(uT * (6.0 + mod(ph, 3.0)) + ph) * smoothstep(-0.3, 0.5, sin(uT * 0.4 + ph * 2.0));'); }; this.gulls = new THREE.InstancedMesh(gg, gm, 16); this.gulls.frustumCulled = false;
     for (const a of w.meta.navaids) { const g = prep.aidOf(a.k, !!a.b); g.position.set(a.x, 0, -a.y); g.visible = false; this.aids.push({ g, x: a.x, y: a.y, b: !!a.b, c: a.k === 'red' ? 0 : a.k === 'green' ? 1 : a.k === 'yellow' ? 2 : 3, per: 2.5 + ((Math.abs(a.x) * 7) % 3) }); this.scene.add(g); }
@@ -138,6 +140,8 @@ export class RealView implements View {
 
     // ---- aids to navigation ----
     const fl = this.flash; fl.begin(); for (const a of this.aids) { const d = Math.hypot(a.x - p.x, a.y - p.y); a.g.visible = d < 2600; if (d > 6000) continue; if (a.g.visible && d > 500) tiny.push(a.g); const z = a.b ? H(a.x, a.y) * 0.85 : 0; if (a.g.visible && a.b) { a.g.position.y = z; a.g.rotation.set(Math.sin(t * 1.1 + a.y) * 0.08 * sea, 0, Math.sin(t * 1.3 + a.x) * 0.09 * sea); } const on = (this.clock + a.x) % a.per < 0.55 ? 1 : 0; if (night > 0.05 && on) { const c = [[1, 0.08, 0.05], [0.05, 1, 0.4], [1, 0.75, 0.15], [1, 1, 1]][a.c]; fl.put(a.x, z + (a.b ? 4.05 : 5.4), -a.y, clamp(d / 260, 1.3, 16), c[0], c[1], c[2], night * clamp(1.4 - d / 6000, 0, 1)); } } fl.end();
+
+    for (const s of this.spans) { s.group.visible = Math.hypot(s.group.position.x - p.x, -s.group.position.z - p.y) < 4500; if (s.group.visible) s.update(this.clock); }
 
     // ---- the plan ----
     const nr: number[][] = [], fr: number[][] = [], rb = ap.ribbon; let s0 = 0;

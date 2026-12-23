@@ -19,7 +19,7 @@ A boat that drives itself across the real San Francisco Bay. Pick a destination;
 | T | Tie up at the berth beside you, or drop the anchor |
 | M | Full-screen satellite map or chart |
 | K | Calm Mode: just the water, the time and the arrival |
-| H | Horn |
+| H | Horn, which also asks a drawbridge to open |
 | C | Change camera: chase, helm, cinematic, overhead |
 | V | Switch between the reality and simple views |
 | P, comma, period | Pause, slow time down, speed time up |

@@ -34,6 +34,7 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 
 Replaces today's Bay map with at least four big places, each based on a real one but not a copy: far more detail, drawbridges, more to avoid, and weather that pushes the boat around. Two first, so the structure is there to build the rest on. They may join up into one huge world later, so nothing should assume a place stands alone.
 
+- [x] **Drawbridges.** Any place can have them (`drawbridges` in its map file). They open to the horn or keep a timetable, stay up for whoever is underneath, and the self-driving calls ahead, waits and goes through. Two are on today's map, with a dock at China Basin behind one.
 - [ ] **Miami's Coast.** The first one.
 - [ ] **SoCal's Bay.** Reworked from the current map.
 - [ ] **The Great Leaks.**
