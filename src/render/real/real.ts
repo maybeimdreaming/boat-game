@@ -102,7 +102,7 @@ export class RealView implements View {
   }
   /** Brings the skipper out onto the swim platform for a close look, `x`, `y` being how far off centre to stand as a share of the picture. */
   portrait(on: boolean, x = 0, y = 0) {
-    const s = this.yacht.skipper, w = this.size[0], h = this.size[1]; if (on !== this.posing) { this.posing = on; this.orbit = on ? 0.35 : 0; this.tilt = 0; this.first = true; this.touch = this.clock; } if (!on) { s.seat(...SEATS[0]); s.mesh.rotation.y = 0; this.resize(w, h); return; }
+    const s = this.yacht.skipper, w = this.size[0], h = this.size[1]; if (on !== this.posing) { this.posing = on; this.orbit = on ? 0.35 : 0; this.tilt = 0; this.first = true; this.touch = on ? this.clock : this.clock - 9; /* so the slow sweep at a dock starts from where it should, not with a lurch a few seconds later */ } if (!on) { s.seat(...SEATS[0]); s.mesh.rotation.y = 0; this.resize(w, h); return; }
     s.mesh.position.set(0, PLATFORM, 6.72); this.cam.setViewOffset(w, h, -x * w, -y * h, w, h);
   }
   private posing = false; private riders: Riders; /** Who is waiting, and who is aboard. */ rides: Rides | null = null;

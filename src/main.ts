@@ -22,7 +22,7 @@ import { FREE_CHARGE, FREE_MEND, Purse, START_CASH, TOW, chargeCost, repairCost,
 import { drawCharacter, fresh } from './ui/character.ts';
 import { OFFER, Rides, heads, listed, partyName, waiting, worth } from './sim/rides.ts';
 import { readLook } from './sim/look.ts';
-import { tellStory } from './ui/story.ts';
+import { Lens, tellStory } from './ui/story.ts';
 import { CAMERAS } from './sim/cameras.ts';
 import { Police } from './sim/police.ts';
 import { WISHES } from './sim/weather.ts';
@@ -357,7 +357,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   $('tme').onclick = () => void editMe(); $('medone').onclick = doneMe; $('mereset').onclick = () => { Object.assign(me, fresh()); real?.dress(me); store.set('me', JSON.stringify(me)); chime.tap(); drawCharacter($('mebody'), me, (l) => { chime.tap(); real!.dress(l); store.set('me', JSON.stringify(l)); }); };
   $('me').addEventListener('keydown', (e) => { if (e.key === 'Escape') doneMe(); e.stopPropagation(); });
 
-  const fit = () => { const r = stage.getBoundingClientRect(), D = Math.min(devicePixelRatio, 2); if (r.width > 1 && r.height > 1) viz.resize(r.width, r.height); aimMe(); if (mode === 'map') { const portrait = innerWidth < innerHeight && innerWidth <= 700; map.pad = clamp(r.bottom - (portrait ? $('corner') : $('side')).getBoundingClientRect().top + 8, 0, r.height * 0.6); map.resize(r.width, r.height, D); } const c = miniC.parentElement!.getBoundingClientRect(); mini.resize(c.width, c.height, D); };
+  const lens = new Lens(() => viz, () => stage.getBoundingClientRect());
+  const fit = () => { const r = stage.getBoundingClientRect(), D = Math.min(devicePixelRatio, 2); if (r.width > 1 && r.height > 1) viz.resize(r.width, r.height); aimMe(); lens.fit(); if (mode === 'map') { const portrait = innerWidth < innerHeight && innerWidth <= 700; map.pad = clamp(r.bottom - (portrait ? $('corner') : $('side')).getBoundingClientRect().top + 8, 0, r.height * 0.6); map.resize(r.width, r.height, D); } const c = miniC.parentElement!.getBoundingClientRect(); mini.resize(c.width, c.height, D); };
   const ro = new ResizeObserver(fit); ro.observe(stage); ro.observe(miniC.parentElement!); showFlags(); map.setPhoto((land?.photo.image as CanvasImageSource | undefined) ?? null, flag('sat')); $('sat').hidden = !land; $('sat').classList.toggle('on', map.sat); void setView(real ? 'real' : 'simple'); setCam(CAMS.find((c) => c[0] === q.get('cam'))?.[0] ?? 'chase'); if (q.get('mode') === 'map' || q.get('mode') === 'calm') setMode(q.get('mode') as Mode);
 
   // ---- controller ----
@@ -459,7 +460,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   };
   // ---- title screen ----
   const openTitle = () => { document.body.classList.add('titled'); viz.setCam('orbit'); $('load').classList.add('title'); $('tmenu').hidden = false; $('tstory').hidden = !store.get('story'); fit(); };
-  const story = () => { $('load').classList.add('telling'); tellStory($('story'), () => chime.tap(), () => { store.set('story', '1'); $('story').hidden = true; $('load').classList.remove('telling'); setSail(); }); };
+  const story = () => { $('load').classList.add('telling'); tellStory($('story'), (p, first) => { lens.aim(p.shot); if (!first) chime.tap(); }, () => { lens.aim(null); store.set('story', '1'); $('story').hidden = true; $('load').classList.remove('telling'); setSail(); }); };
   const setSail = () => { if (!document.body.classList.contains('titled')) return; if (!store.get('story')) { story(); return; } chime.shanty(); document.body.classList.remove('titled'); $('load').classList.add('done'); viz.setCam(camMode); fit(); carryOn(); hud(); };
   $('tgo').onclick = setSail; $('tstory').onclick = story; choosePlace($('tplace'), $('places2'), here, () => chime.tap()); if (titled) openTitle(); else carryOn();
   mini.draw(prev); hud(); requestAnimationFrame(frame);
