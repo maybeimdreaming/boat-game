@@ -8,30 +8,32 @@ import type { CityData } from './land.ts';
 export interface Edge { ax: number; ay: number; bx: number; by: number; anx: number; any: number; bnx: number; bny: number; kind: 0 | 1 | 2; s: number; run: number } // kind: 0 sand, 1 rock, 2 sea wall; n points inland; s: metres along shoreline number `run`
 /** Traces the shoreline through the height grid (marching squares), with normals shared between neighbours. */
 export function trace(w: World, c: CityData, mask: Uint8Array): Edge[] {
-  const W = w.w, H = w.h, z = w.z, L = 0.5, nx = new Map<number, [number, number]>(), segs: [number, number, number, number, number, number, number][] = [], X = (q: number) => (q + 0.5) * w.dx - w.halfX, Y = (r: number) => w.halfY - (r + 0.5) * w.dy;
-  const pt = [0, 0], cut = (i: number, r: number, q: number, e: number) => { let k: number; if (e === 0 || e === 2) { const j = e ? i + W : i, a = z[j], b = z[j + 1]; pt[0] = X(q + (L - a) / (b - a)); pt[1] = Y(e ? r + 1 : r); k = j * 2; } else { const j = e === 1 ? i + 1 : i, a = z[j], b = z[j + W]; pt[0] = X(e === 1 ? q + 1 : q); pt[1] = Y(r + (L - a) / (b - a)); k = j * 2 + 1; } return k; };
-  for (let r = 1; r < H - 2; r++) for (let q = 1, i = r * W + 1, p = (z[i] > 0 ? 1 : 0) | (z[i + W] > 0 ? 8 : 0); q < W - 2; q++, i++) {
+  // Shared crossing points, by grid edge: position, summed normal, and the (at most two) segments that meet there.
+  const W = w.w, H = w.h, z = w.z, L = 0.5, id = new Map<number, number>(), vx: number[] = [], vy: number[] = [], nx: number[] = [], ny: number[] = [], l0: number[] = [], l1: number[] = [], sa: number[] = [], sb: number[] = [], ox = 0.5 * w.dx - w.halfX, oy = w.halfY - 0.5 * w.dy;
+  const cut = (i: number, r: number, q: number, e: number) => { const flat = e === 0 || e === 2, j = e === 2 ? i + W : e === 1 ? i + 1 : i, k = j * 2 + (flat ? 0 : 1); let v = id.get(k); if (v === undefined) { const a = z[j], b = z[flat ? j + 1 : j + W], t = (L - a) / (b - a); id.set(k, (v = vx.length)); vx.push((flat ? q + t : e === 1 ? q + 1 : q) * w.dx + ox); vy.push(oy - (flat ? (e ? r + 1 : r) : r + t) * w.dy); nx.push(0); ny.push(0); l0.push(-1); l1.push(-1); } return v; };
+  for (let r = 1; r < H - 2; r++) for (let q = 1, i = r * W + 1, p = (z[i] > 0 ? 1 : 0) | (z[i + W] > 0 ? 8 : 0), end = r * W + W - 2; i < end; q++, i++) {
     const m = p | (z[i + 1] > 0 ? 2 : 0) | (z[i + W + 1] > 0 ? 4 : 0); p = ((m & 2) >> 1) | ((m & 4) << 1); if (m === 0 || m === 15) continue;
-    for (const [e0, e1] of CASES[m]) { const k0 = cut(i, r, q, e0), x0 = pt[0], y0 = pt[1], k1 = cut(i, r, q, e1), x1 = pt[0], y1 = pt[1], l = Math.hypot(x1 - x0, y1 - y0); if (l < 0.05) continue; let px = -(y1 - y0) / l, py = (x1 - x0) / l; if (w.height((x0 + x1) / 2 + px * 2, (y0 + y1) / 2 + py * 2) < w.height((x0 + x1) / 2 - px * 2, (y0 + y1) / 2 - py * 2)) { px = -px; py = -py; } for (const k of [k0, k1]) { const n = nx.get(k); if (n) { n[0] += px * l; n[1] += py * l; } else nx.set(k, [px * l, py * l]); } segs.push([x0, y0, x1, y1, k0, k1, 0]); }
+    const gx = z[i + 1] + z[i + W + 1] - z[i] - z[i + W], gy = z[i] + z[i + 1] - z[i + W] - z[i + W + 1], C = CASES[m]; for (let k = 0; k < C.length; k += 2) { const a = cut(i, r, q, C[k]), b = cut(i, r, q, C[k + 1]), n = sa.length; let px = vy[a] - vy[b], py = vx[b] - vx[a]; if (px * gx + py * gy < 0) { px = -px; py = -py; } sa.push(a); sb.push(b); for (const v of [a, b]) { nx[v] += px; ny[v] += py; if (l0[v] < 0) l0[v] = n; else l1[v] = n; } }
   }
   // Round off the stair-steps of the 10 m grid, never moving a point out into water deep enough to float a boat.
-  const link = new Map<number, number[]>(); segs.forEach((g, i) => { for (const k of [g[4], g[5]]) { const l = link.get(k); if (l) l.push(i); else link.set(k, [i]); } });
-  for (let pass = 0; pass < 2; pass++) { const to: [number, number, number][] = []; for (const [k, l] of link) { if (l.length !== 2) continue; const g = segs[l[0]], h = segs[l[1]], ag = g[4] === k, ah = h[4] === k, x = ag ? g[0] : g[2], y = ag ? g[1] : g[3], X1 = x * 0.4 + ((ag ? g[2] : g[0]) + (ah ? h[2] : h[0])) * 0.3, Y1 = y * 0.4 + ((ag ? g[3] : g[1]) + (ah ? h[3] : h[1])) * 0.3; if (w.height(X1, Y1) > -0.8) to.push([k, X1, Y1]); } for (const [k, x, y] of to) for (const i of link.get(k)!) { const g = segs[i]; if (g[4] === k) { g[0] = x; g[1] = y; } else { g[2] = x; g[3] = y; } } }
-  const built = (x: number, y: number) => { const q = Math.floor(((x + w.halfX) / (2 * w.halfX)) * c.cw), r = Math.floor(((w.halfY - y) / (2 * w.halfY)) * c.ch), i = r * c.cw + q; return mask[i] ? 1 : c.cover[i] === 5 ? 0.6 : 0; }, out: Edge[] = [];
+  const N = vx.length, other = (n: number, v: number) => (sa[n] === v ? sb[n] : sa[n]); for (let pass = 0; pass < 2; pass++) { const X = vx.slice(), Y = vy.slice(); for (let v = 0; v < N; v++) { if (l1[v] < 0) continue; const a = other(l0[v], v), b = other(l1[v], v), x = X[v] * 0.4 + (X[a] + X[b]) * 0.3, y = Y[v] * 0.4 + (Y[a] + Y[b]) * 0.3; if (w.height(x, y) > -0.8) { vx[v] = x; vy[v] = y; } } }
+  for (let v = 0; v < N; v++) { const l = Math.hypot(nx[v], ny[v]) || 1; nx[v] /= l; ny[v] /= l; }
+  const built = (x: number, y: number) => { const q = Math.floor(((x + w.halfX) / (2 * w.halfX)) * c.cw), r = Math.floor(((w.halfY - y) / (2 * w.halfY)) * c.ch), i = r * c.cw + q; return mask[i] ? 1 : c.cover[i] === 5 ? 0.6 : 0; }, out: Edge[] = [], done = new Uint8Array(sa.length);
   // Follow each shoreline end to end, so pavements and lamps are spaced along it.
-  const order: [number, number, number][] = []; let run = 0;
-  for (let i0 = 0; i0 < segs.length; i0++) { if (segs[i0][6]) continue; let i = i0, d = 0; run++; while (i >= 0) { const g = segs[i]; g[6] = 1; order.push([i, d, run]); d += Math.hypot(g[2] - g[0], g[3] - g[1]); i = -1; for (const j of link.get(g[5])!) if (!segs[j][6]) { const n = segs[j]; if (n[4] !== g[5]) segs[j] = [n[2], n[3], n[0], n[1], n[5], n[4], 0]; i = j; break; } } }
-  for (const [i, s0, rn] of order) { const [ax, ay, bx, by, k0, k1] = segs[i];
-    const a = nx.get(k0)!, b = nx.get(k1)!, la = Math.hypot(a[0], a[1]) || 1, lb = Math.hypot(b[0], b[1]) || 1, mx = (ax + bx) / 2, my = (ay + by) / 2, ux = a[0] / la + b[0] / lb, uy = a[1] / la + b[1] / lb, u = Math.hypot(ux, uy) || 1; let sum = 0; for (const d of [3, 9, 18, 32]) sum += built(mx + (ux / u) * d, my + (uy / u) * d); const rise = w.height(mx + (ux / u) * 11, my + (uy / u) * 11);
-    out.push({ ax, ay, bx, by, anx: a[0] / la, any: a[1] / la, bnx: b[0] / lb, bny: b[1] / lb, kind: sum >= 2 && rise < 7 && rise > 0.5 ? 2 : rise > 1.7 ? 1 : 0, s: s0, run: rn });
+  for (let i0 = 0, run = 0; i0 < sa.length; i0++) {
+    if (done[i0]) continue; run++; for (let i = i0, a = sa[i0], d = 0; i >= 0 && !done[i]; ) {
+      done[i] = 1; const b = other(i, a), ax = vx[a], ay = vy[a], bx = vx[b], by = vy[b], mx = (ax + bx) / 2, my = (ay + by) / 2, ux = nx[a] + nx[b], uy = ny[a] + ny[b], u = Math.hypot(ux, uy) || 1, ex = ux / u, ey = uy / u; let sum = 0; for (let k = 0; k < 4; k++) sum += built(mx + ex * REACH[k], my + ey * REACH[k]); const rise = w.height(mx + ex * 11, my + ey * 11);
+      out.push({ ax, ay, bx, by, anx: nx[a], any: ny[a], bnx: nx[b], bny: ny[b], kind: sum >= 2 && rise < 7 && rise > 0.5 ? 2 : rise > 1.7 ? 1 : 0, s: d, run }); d += Math.hypot(bx - ax, by - ay); a = b; i = l0[b] === i ? l1[b] : l0[b];
+    }
   }
   return out;
 }
-const CASES: [number, number][][] = [[], [[3, 0]], [[0, 1]], [[3, 1]], [[1, 2]], [[3, 0], [1, 2]], [[0, 2]], [[3, 2]], [[2, 3]], [[0, 2]], [[0, 1], [2, 3]], [[1, 2]], [[3, 1]], [[0, 1]], [[3, 0]], []];
+const REACH = [3, 9, 18, 32];
+const CASES: number[][] = [[], [3, 0], [0, 1], [3, 1], [1, 2], [3, 0, 1, 2], [0, 2], [3, 2], [2, 3], [0, 2], [0, 1, 2, 3], [1, 2], [3, 1], [0, 1], [3, 0], []];
 
 export const WALL = 2.0;
 /** Sea walls with a parapet and a paved walk behind, one mesh per map cell, made when the boat first comes near. */
-export function seaWalls(w: World, edges: Edge[], cell = 1500): { x: number; y: number; make: () => THREE.Mesh | null }[] {
+export function seaWalls(w: World, edges: Edge[], cell = 1500): { mat: THREE.Material; cells: { x: number; y: number; make: () => THREE.Mesh | null }[] } {
   const mat = air(new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide }), 'seawall', (s) => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aE; varying vec2 vE;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvE = aE;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vE;').replace('#include <map_fragment>', `
@@ -52,14 +54,13 @@ export function seaWalls(w: World, edges: Edge[], cell = 1500): { x: number; y: 
     }
     if (!o) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p.slice(0, o), 3)); g.setAttribute('aE', new THREE.BufferAttribute(e.slice(0, q), 2)); g.computeVertexNormals(); g.computeBoundingSphere(); const m = new THREE.Mesh(g, mat); m.receiveShadow = true; return m;
   };
-  return [...by].map(([k, l]) => ({ x: ((k % 100) + 0.5) * cell - w.halfX, y: (Math.floor(k / 100) + 0.5) * cell - w.halfY, make: () => make(l) }));
+  return { mat, cells: [...by].map(([k, l]) => ({ x: ((k % 100) + 0.5) * cell - w.halfX, y: (Math.floor(k / 100) + 0.5) * cell - w.halfY, make: () => make(l) })) };
 }
 
-/** Boulders heaped along steep natural shores. Returns instance matrices by map cell. */
-export function boulders(w: World, edges: Edge[], R: () => number, dens: number, cell = 900): Map<number, number[]> {
-  const by = new Map<number, number[]>(); for (const g of edges) {
-    if (g.kind !== 1) continue; const mx = (g.ax + g.bx) / 2, my = (g.ay + g.by) / 2, k = Math.floor((my + w.halfY) / cell) * 100 + Math.floor((mx + w.halfX) / cell); let e = by.get(k); if (!e) by.set(k, (e = [])); const l = Math.hypot(g.bx - g.ax, g.by - g.ay);
-    for (let n = Math.floor((l / 2.1) * dens + R()); n > 0; n--) { const u = R(), v = R(), d = 0.2 + v * v * 6.5, x = g.ax + (g.bx - g.ax) * u + (g.anx + (g.bnx - g.anx) * u) * d, y = g.ay + (g.by - g.ay) * u + (g.any + (g.bny - g.any) * u) * d, z = w.height(x, y); if (z < 0 || w.structDist(x, y, 9) < 6) continue; const s = 0.45 + R() * R() * 1.5, a = R() * 6.28, ca = Math.cos(a), sa = Math.sin(a), sx = s * (0.8 + R() * 0.7), sz = s * (0.8 + R() * 0.5), sy = s * (0.55 + R() * 0.5); e.push(ca * sx, 0, -sa * sx, 0, (R() - 0.5) * 0.5 * sy, sy, (R() - 0.5) * 0.5 * sy, 0, sa * sz, 0, ca * sz, 0, x, z + s * 0.08, -y, 1); }
-  }
-  return by;
+/** Boulders heaped along steep natural shores, as instance matrices made cell by cell when first needed. */
+export function boulders(w: World, edges: Edge[], R: () => number, dens: number, cell = 900): { x: number; y: number; make: () => number[] }[] {
+  const by = new Map<number, Edge[]>(); for (const g of edges) if (g.kind === 1) { const k = Math.floor((g.ay + w.halfY) / cell) * 100 + Math.floor((g.ax + w.halfX) / cell), l = by.get(k); if (l) l.push(g); else by.set(k, [g]); }
+  const make = (l: Edge[]) => { const e: number[] = []; for (const g of l) { const len = Math.hypot(g.bx - g.ax, g.by - g.ay);
+    for (let n = Math.floor((len / 2.1) * dens + R()); n > 0; n--) { const u = R(), v = R(), d = 0.2 + v * v * 6.5, x = g.ax + (g.bx - g.ax) * u + (g.anx + (g.bnx - g.anx) * u) * d, y = g.ay + (g.by - g.ay) * u + (g.any + (g.bny - g.any) * u) * d, z = w.height(x, y); if (z < 0 || w.structDist(x, y, 9) < 6) continue; const s = 0.45 + R() * R() * 1.5, a = R() * 6.28, ca = Math.cos(a), sa = Math.sin(a), sx = s * (0.8 + R() * 0.7), sz = s * (0.8 + R() * 0.5), sy = s * (0.55 + R() * 0.5); e.push(ca * sx, 0, -sa * sx, 0, (R() - 0.5) * 0.5 * sy, sy, (R() - 0.5) * 0.5 * sy, 0, sa * sz, 0, ca * sz, 0, x, z + s * 0.08, -y, 1); } } return e; };
+  return [...by].map(([k, l]) => ({ x: ((k % 100) + 0.5) * cell - w.halfX, y: (Math.floor(k / 100) + 0.5) * cell - w.halfY, make: () => make(l) }));
 }
