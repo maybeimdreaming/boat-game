@@ -24,7 +24,7 @@ export interface Label { n: string; x: number; y: number; k: 'land' | 'water' }
 export interface TrafficRoute { k: 'ferry' | 'ship'; n: string; p: number[] }
 /** So many boats of a kind, all over the place or within `at[2]` metres of a spot. */
 export interface Busy { k: 'sailboat' | 'powerboat' | 'kayak' | 'whale' | 'log'; n: number; at?: [number, number, number] }
-export interface Sight { k: 'lighthouse' | 'crane' | 'hut'; x: number; y: number; a?: number }
+export interface Sight { k: 'lighthouse' | 'crane' | 'hut' | 'police'; x: number; y: number; a?: number; /** The dock it stands by, for a police station: a name from `places`. */ dock?: string }
 export interface Meta {
   /** The place's name in src/places.json. Missing on the first map, the Bay. */ id?: string;
   /** The middle of this map in one frame shared by every place, metres east and north, in whole tiles of 640 m, so that places could one day be joined. */ at?: [number, number];

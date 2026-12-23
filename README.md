@@ -125,7 +125,7 @@ New places are drawn in code, not taken from charts. A drawing in `tools/places/
 - `tools/kit/place.ts`: tide, swell, ferry routes, the checks, and writing the files
 - `tools/places/test-cove.ts` is the smallest example, 2.5 km across with one drawbridge. `tools/places/flamingo.ts` is the full-sized one
 
-A place can set its look (`tropic` has pale sand, clear water, palms and pastel buildings) and the crowd on the water (`busy`), and stand lighthouses, harbour cranes and lifeguard huts on its shore (`sights`). Every place is on the same 10 m grid and says where it lies in one shared frame (`at`), so places could be joined later.
+A place can set its look (`tropic` has pale sand, clear water, palms and pastel buildings) and the crowd on the water (`busy`), and stand lighthouses, harbour cranes, lifeguard huts and police stations on its shore (`sights`; a police station names the `dock` it stands by). Every place is on the same 10 m grid and says where it lies in one shared frame (`at`), so places could be joined later.
 
 ## Map data of the Bay
 
