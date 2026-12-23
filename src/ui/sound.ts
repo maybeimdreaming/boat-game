@@ -60,6 +60,8 @@ export const chime = {
   fanfare() { [[523, 0], [659, 0.1], [784, 0.2], [1047, 0.3], [784, 0.46], [1047, 0.58], [1319, 0.72]].forEach(([f, t], i) => { tone(f, t, i === 6 ? 1.3 : 0.24, 0.13, 'triangle'); tone(f / 2, t, i === 6 ? 1.1 : 0.2, 0.07); }); },
   /** Another right step, a little higher each time. */
   step(n: number) { tone([523, 587, 659, 784][n] ?? 784, 0, 0.16, 0.09, 'triangle'); },
+  /** Somebody has sent a text. */
+  text() { tone(988, 0, 0.09, 0.05); tone(1319, 0.08, 0.18, 0.05); },
   tap() { tone(1200, 0, 0.05, 0.04); },
   /** A blow to the hull: a boom and a crunch, `k` 0..1. */
   crash(k: number) {

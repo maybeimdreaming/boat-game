@@ -24,11 +24,17 @@ const FIRST = 2, REST = 2, CHANCE = 0.25;
 export const HEAVE = 6, EACH = 2.8, AFTER = 5;
 /** Close enough to the spot, in metres, and slow enough to work, in m/s. */
 const NEAR = 150, SLOW = 4 * KN;
-const gap = (p: { x: number; y: number }, q: { x: number; y: number }) => Math.hypot(p.x - q.x, p.y - q.y), quote = (s: string) => `\u201c${s}\u201d`;
-const OUT = ['Don\u2019t mind the bags.', 'Same as last time. Different water.', 'Does this boat keep a trip history?', 'You never ask. I like that about you.', 'Last one for a while, I think.'];
-const DUMP = ['Yard waste.', 'More yard waste. Big yard.', 'Look at the horizon. Isn\u2019t it nice?', 'These ones are recycling.', 'Nearly done.'];
-const BACK = ['Much better. Home, please.', 'Funny how a boat rides higher sometimes.', 'If anyone asks, we saw a turtle.', 'You have a very forgettable face. That\u2019s a compliment.'];
-const REVIEW = ['Quiet captain. Quiet boat. Quiet water. Five stars.', 'I was never here, and it was lovely.', 'Goes where you ask and looks the other way.', 'Good legroom. Even better luggage room.'];
+const gap = (p: { x: number; y: number }, q: { x: number; y: number }) => Math.hypot(p.x - q.x, p.y - q.y);
+// What he texts, trip by trip: each list runs from the first errand to the last there can be. He is polite, a little too casual, and never quite answers the question nobody asked.
+const HELLO: readonly ((bags: string) => string)[] = [(n) => `Just me and ${n} bags. I\u2019ve got them, thanks.`, () => 'That\u2019s a police station. Huh. Lovely building.', () => 'Please don\u2019t lift that one. Or the others.', () => 'If anyone asks, I was home all evening.', () => 'Me again. New hoodie.'];
+const PIN = ['I dropped a pin. It looks like nothing because it is nothing.', 'New pin. Same idea, different nothing.', 'Pin\u2019s in. Don\u2019t bother zooming in.', 'One more pin. I\u2019m running out of ocean.', 'You know how this goes. Pin\u2019s in.'];
+const OUT = ['Do you fish? I don\u2019t fish. I just really like it out here.', 'What do I do? Waste management. Freelance.', 'Does this app keep a trip history? Asking for me.', 'Do the cameras on this thing record, or do they just look?', 'I\u2019ve been thinking about taking up golf instead.'];
+const DUMP = ['It\u2019s yard waste. I have a lot of yard.', 'Old clothes, mostly.', 'There\u2019s a nice view off the other side, if you\u2019re looking for one.', 'It\u2019s all biodegradable. I looked it up.', 'That\u2019s the last of it. The freezer\u2019s finally empty.'];
+const BACK = ['I feel lighter already. Home, please.', 'Nice whale. We should both remember seeing a whale.', 'She rides higher on the way back. Funny, that.', 'Same time next week? Don\u2019t write that down.'];
+const REVIEW = ['Nice boat, quiet captain. Didn\u2019t ask about the bags, so I won\u2019t bring them up either.', 'Took me to the middle of nowhere and back, exactly as requested.', 'Plenty of room for luggage. Even more on the way home.', 'I\u2019d recommend it to a friend, if he could keep it to himself.'];
+/** And on the last one: as they close in, once they are alongside, and a while after they have gone. */
+const COPS = 'Are those friends of yours?', ALONGSIDE = 'For the record, I\u2019ve never seen this boat before.', CUSTODY = 'They gave me one message and I\u2019m using it on you. Five stars. I can\u2019t pay you, though.';
+const COUNT = ['no', 'one', 'two', 'three', 'four', 'five'];
 
 /** The docks with a police station in plain sight. */
 export function watched(w: World): Place[] {
@@ -47,7 +53,7 @@ export function nowhere(w: World, from: Place, reach: number, R: () => number): 
 
 export class Deckster {
   /** Errands he has paid for, how many it takes before somebody notices, and whether they have. */
-  done = 0; limit: number; caught = false; /** What has just happened, in words. */ news: News = { title: '', sub: '', tone: 'plain', ms: 0 }; /** What is in the water, or on its way there. */ bags: Bag[] = [];
+  done = 0; limit: number; caught = false; /** What the driving display says when it goes wrong. */ news: News = { title: '', sub: '', tone: 'plain', ms: 0 }; /** What is in the water, or on its way there. */ bags: Bag[] = [];
   private last = -REST; private R: () => number; private kept = ''; private drill = false;
   /** `text` is what `save` wrote, and `drill` how many errands to pretend are behind him. */
   constructor(R: () => number = Math.random, text: string | null = null, drill: string | null = null) {
@@ -62,7 +68,9 @@ export class Deckster {
   /** Whether the patrol will be there this time. With the patrol switched off nobody ever is. */
   private due(sim: Sim) { return this.done >= this.limit && !!sim.police; }
   private pick<T>(a: readonly T[]) { return a[Math.min(this.done, a.length - 1)]; }
-  private say(title: string, sub: string = NAME, tone: News['tone'] = 'plain', ms = 5200): 'said' { this.news = { title, sub, tone, ms }; return 'said'; }
+  /** What he texts as he gets on. */
+  hello(o: Errand) { return this.pick(HELLO)(COUNT[o.bags] ?? String(o.bags)); }
+  private send(rides: Rides, text: string, note?: string): 'said' { rides.text({ who: NAME, text, note }); return 'said'; }
 
   /** Whether he is the next to ask for a ride. */
   find(sim: Sim, rides: Rides): Ride | null {
@@ -79,24 +87,24 @@ export class Deckster {
   step(sim: Sim, r: Ride, rides: Rides, dt: number): 'said' | 'dump' | 'bag' | 'bust' | 'taken' | 'paid' | null {
     const o = r.odd!, b = sim.boat, d = gap(b, o.spot), sp = Math.hypot(b.vx, b.vy), m = sim.moored; o.t += dt;
     if (o.stage === 'out') {
-      if (!o.said && o.t > 2) { o.said = 1; return this.say('He types something into your GPS', `${SPOT}, ${((d * 1.12) / 1852).toFixed(1)} nmi out to sea`); }
-      if (o.said === 1 && !m && d < gap(o.home, o.spot) * 0.6) { o.said = 2; return this.say(quote(this.pick(OUT))); }
+      if (!o.said && o.t > 2) { o.said = 1; return this.send(rides, this.pick(PIN), `${SPOT}, ${((d * 1.12) / 1852).toFixed(1)} nmi out to sea`); }
+      if (o.said === 1 && !m && d < gap(o.home, o.spot) * 0.6) { o.said = 2; return this.send(rides, this.pick(OUT)); }
       const there = d < NEAR && (!sim.ap.engaged || sim.ap.phase === 'hold'); r.say = there && sp >= SLOW ? 'Stop the boat here' : undefined; if (there && sp < SLOW) { this.turn(o, 'dump'); r.say = 'Hold her still a minute'; return 'dump'; }
       rides.carryOn(sim, r, o.spot); return null;
     }
     if (o.stage === 'dump') {
       r.say = 'Hold her still a minute'; if (sp > SLOW * 1.4) { o.t -= dt; return null; } // not while she is rushing along
-      if (o.gone < o.bags && o.t > HEAVE + EACH * o.gone) { this.toss(sim, o); return 'bag'; } if (o.gone && !o.said) { o.said = 1; return this.say(quote(this.pick(DUMP))); }
+      if (o.gone < o.bags && o.t > HEAVE + EACH * o.gone) { this.toss(sim, o); return 'bag'; } if (o.gone && !o.said) { o.said = 1; return this.send(rides, this.pick(DUMP)); }
       if (o.gone < o.bags || o.t < HEAVE + EACH * (o.bags - 1) + AFTER) return null;
-      if (this.due(sim)) { this.turn(o, 'bust'); r.say = 'Stay where you are'; sim.ap.disengage(); sim.setDestination(null); sim.police!.surround(sim); this.say('Harbor patrol', 'Engines off. Everybody stay where you are', 'red', 7000); return 'bust'; }
+      if (this.due(sim)) { this.turn(o, 'bust'); r.say = 'Stay where you are'; sim.ap.disengage(); sim.setDestination(null); sim.police!.surround(sim); this.news = { title: 'Harbor patrol', sub: 'Engines off. Captain, stay put. You in the hoodie, don\u2019t move', tone: 'red', ms: 7000 }; return 'bust'; }
       this.turn(o, 'back'); r.say = undefined; const p = r.parties[0], self = r.drive || sim.ap.engaged; r.from = o.home; r.to = p.to = o.home; r.way = [o.home]; p.due = r.clock + est(sim, gap(b, o.home), 1); r.drive = self; rides.sail(sim, o.home); return null;
     }
     if (o.stage === 'bust') {
-      r.say = 'Stay where you are'; const raid = sim.police?.raid; if (raid?.holds) { if (raid.phase === 'aboard' && !o.said) { o.said = 1; return this.say(quote('I would like to change my review.')); } return null; }
-      if (raid) raid.prisoner = r.parties[0].people[0]; this.caught = true; rides.ride = null; rides.rest = 90; this.say(`${REAL} is in custody`, `No fare, no tip. They left you here with ${Math.round(sim.charge * 100)}% battery`, 'blue', 9000); return 'taken';
+      r.say = 'Stay where you are'; const raid = sim.police?.raid; if (raid?.holds) { if (raid.phase === 'aboard' && o.said < 2) { o.said = 2; return this.send(rides, ALONGSIDE); } if (!o.said && o.t > 9) { o.said = 1; return this.send(rides, COPS); } return null; }
+      if (raid) raid.prisoner = r.parties[0].people[0]; this.caught = true; rides.ride = null; rides.rest = 90; this.news = { title: `${REAL} is in custody`, sub: `No fare, no tip, and ${Math.round(sim.charge * 100)}% battery to get home on`, tone: 'blue', ms: 9000 }; rides.text({ who: REAL, text: CUSTODY, after: 20 }); return 'taken';
     }
     if (m && gap(m, o.home) < 560) { const tip = o.tip, text = REVIEW[this.done % REVIEW.length]; this.done++; const e = rides.tipped(r, r.parties[0], tip, text, 'No questions asked'); this.last = rides.count; return e; }
-    if (!o.said && o.t > 5) { o.said = 1; return this.say(quote(BACK[this.done % BACK.length])); } rides.carryOn(sim, r, o.home); return null;
+    if (!o.said && o.t > 5) { o.said = 1; return this.send(rides, BACK[this.done % BACK.length]); } rides.carryOn(sim, r, o.home); return null;
   }
   private turn(o: Errand, s: Errand['stage']) { o.stage = s; o.t = 0; o.said = 0; }
   /** Over the starboard side, a little way off and never quite in the same place. */
