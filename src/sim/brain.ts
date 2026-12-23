@@ -9,7 +9,7 @@
 /** What the judge sees of one candidate trajectory, rolled 45 s ahead. All are roughly 0..1. */
 export const JUDGE = [
   'slowing', 'side-step', 'change of side-step', 'change of speed', 'tight room', 'near shore', 'closeness', 'crossing ahead of a bow', 'port side of oncoming',
-  'closeness of all vessels', 'closest pass', 'debris', 'ship', 'how soon', 'closing speed', 'overtaking', 'progress lost', 'braking', 'swerve', 'starboard', 'slowing at speed', 'closeness while moving',
+  'closeness of all vessels', 'closest pass', 'debris', 'ship', 'how soon', 'closing speed', 'overtaking', 'progress lost', 'braking', 'swerve', 'starboard', 'slowing at speed', 'closeness while moving', 'waiting too long',
 ] as const;
 /** What the pace head sees. */
 export const PACE_IN = ['speed', 'cruise speed', 'current ahead', 'cross current', 'wind ahead', 'cross wind', 'open water', 'bend ahead'] as const;
@@ -33,14 +33,16 @@ const PK = Object.keys(PACE) as (keyof typeof PACE)[], DK = Object.keys(DOCK) as
 const J1 = NJ, J2 = J1 + HJ * (NJ + 1), P0 = J2 + HJ, P1 = P0 + HP * (NP + 1), D0 = P1 + PK.length * (HP + 1), D1 = D0 + HD * (ND + 1);
 /** How many weights the whole network has. */
 export const SIZE = D1 + DK.length * (HD + 1);
+/** Hidden units in the judge. */
+export const HIDDEN = HJ;
 /** Which weights belong to which head: [from, to). */
 export const HEADS = { judge: [0, P0], pace: [P0, D0], dock: [D0, SIZE] } as const;
 /** The hand-written cost, expressed as the judge's linear weights. */
-const HAND = [9, 2.8, 2, 0.5, 5, 2, 16, 6, 2.5];
+const HAND = [9, 2.8, 2, 0.5, 5, 2, 16, 6, 2.5], PATIENCE = 6;
 
 /** A network that drives exactly like the hand-written rules: hidden layers are random but not yet connected to the output. */
 export function newborn(seed = 7): Float32Array {
-  const w = new Float32Array(SIZE); w.set(HAND); let a = seed;
+  const w = new Float32Array(SIZE); w.set(HAND); w[NJ - 1] = PATIENCE; let a = seed; // the last is new: the hand-written rules could wait for ever
   const R = () => { a = (Math.imul(a, 1103515245) + 12345) & 0x7fffffff; return a / 0x7fffffff - 0.5; };
   for (let i = J1; i < J2; i++) w[i] = R() * 2; for (let i = P0; i < P1; i++) w[i] = R() * 2; for (let i = D0; i < D1; i++) w[i] = R() * 2; return w;
 }

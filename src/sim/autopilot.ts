@@ -49,6 +49,8 @@ export class Autopilot {
   brain: Brain | null = awaken(SHIPPED, SHIPPED_VERSION);
   /** The latest choice, with every candidate considered. */
   readonly decision: Decision = { id: 0, learned: false, n: 0, chosen: 0, offset: new Float32Array(NC), factor: new Float32Array(NC), score: new Float32Array(NC), blocked: new Uint8Array(NC), confidence: 0, xy: new Float32Array(NC * N_ROLL * 2), len: new Uint8Array(NC) };
+  /** For practice only: take this candidate instead of the best one, if it is clear. */
+  tryOut = -1;
   private pc: Pace = HAND_PACE; private berth: Berth | null = null; private pin = new Float32Array(8); private din = new Float32Array(11);
   private host: Host; private prof = new Float32Array(0); private lastD = 0; private factor = 1; private tPlan = 0; private tCtl = 0; private tPhase = 0;
   private stuck = 0; private lost = 0; braking = false; private replans = 0; private seq = 0; private hd = 0; private ix = 0; private iy = 0; private slide = 0; private ax = 0; private ay = 0;
@@ -79,7 +81,7 @@ export class Autopilot {
   disengage() { this.engaged = false; this.phase = 'idle'; this.status = 'Manual control'; this.detail = ''; this.controls = idle(); this.ribbon = []; this.focus = null; this.seq++; }
 
   private start(moored: Berth | null = null, anchored = false) {
-    const { boat } = this.host; this.stuck = 0; this.ix = this.iy = 0; this.lastD = 0; this.still = null; this.clearS = 0;
+    const { boat } = this.host; this.stuck = 0; this.ix = this.iy = 0; this.lastD = 0; this.still = null; this.clearS = this.slow = 0;
     if (moored) {
       this.phase = 'undock'; this.status = 'Casting off'; this.detail = 'Clearing the dock'; this.hd = boat.h; this.tPhase = 0;
       this.ax = moored.x + moored.ox * moored.off; this.ay = moored.y + moored.oy * moored.off; this.slide = 0; this.berth = moored; this.host.castOff();
@@ -120,7 +122,7 @@ export class Autopilot {
   private setPath(p: number[]) {
     this.findRocks(); this.clearS = 0;
     // How to arrive: decided once, from the wind and current at the berth.
-    this.hand = HAND_DOCK.handOver; this.endV = HAND_DOCK.endSpeed; if (this.brain && this.goal?.mode === 'dock') { this.berth = this.goal.berth; this.hd = this.host.boat.h; const D = this.feelDock(1, 20, 0); this.hand = D.handOver; this.endV = D.endSpeed; }
+    this.hand = HAND_DOCK.handOver; this.endV = HAND_DOCK.endSpeed; if (this.brain && this.goal?.mode === 'dock') { const D = this.feelDock(1, 20, 0, this.goal.berth, 0); this.hand = D.handOver; this.endV = D.endSpeed; }
     this.pc = this.feelPace();
     this.path = new Path(this.clearOf(p)); this.s = this.path.project(this.host.boat.x, this.host.boat.y)[0]; this.lastD = 0;
     // Speed the whole route allows: zone limits, corner speed, then a backward pass so braking starts in time.
@@ -161,7 +163,7 @@ export class Autopilot {
         const real = (boat.x - b.x) * b.ox + (boat.y - b.y) * b.oy, side = Math.abs((boat.x - b.x) * b.oy - (boat.y - b.y) * b.ox);
         const D = this.feelDock(2, real, side);
         // The set-point slides toward the pier and waits if the hull lags or drifts out of line.
-        if (side < 1.4 && Math.abs(real - this.slide) < 2.5) this.slide = Math.max(0, this.slide - (this.slide > D.ease ? D.fast : D.slow));
+        if (side < 1.4 && Math.abs(real - this.slide) < 2.5) this.slide = Math.max(0, this.slide - (this.slide > D.ease ? D.fast : this.slide > 1.2 ? D.slow : Math.min(D.slow, HAND_DOCK.slow))); // the last metre is never faster than the hand-set touch speed
         this.pose(b.x + b.ox * this.slide, b.y + b.oy * this.slide, this.hd, 0.9, D); this.status = 'Docking'; this.detail = `${Math.max(0, real).toFixed(1)} m to go`;
         if (this.slide === 0 && Math.hypot(boat.x - b.x, boat.y - b.y) < 0.55 && Math.abs(wrap(this.hd - boat.h)) < 0.06) { this.host.secureLines(b); this.arrive(`Docked at ${g.name}`); }
         break;
@@ -251,9 +253,9 @@ export class Autopilot {
     x[0] = Math.hypot(boat.vx, boat.vy) / 14; x[1] = (this.cruiseKn * KN) / 14; x[2] = (e.cx * sh + e.cy * ch) / 1.5; x[3] = Math.abs(e.cx * ch - e.cy * sh) / 1.5; x[4] = (e.wx * sh + e.wy * ch) / 12; x[5] = Math.abs(e.wx * ch - e.wy * sh) / 12;
     x[6] = world.clearance(boat.x, boat.y) / 250; x[7] = p && p.length > 60 ? Math.min(1.5, p.curvature(clamp(this.s + 40, 15, p.length - 15)) * 60) : 0; return B.pace(x);
   }
-  private feelDock(stage: 0 | 1 | 2, dist: number, side: number): DockSet {
-    const B = this.brain, b = this.berth; if (!B || !b) return HAND_DOCK; const { boat } = this.host, e = this.host.env(), x = this.din;
-    x[0] = x[1] = x[2] = 0; x[stage] = 1; x[3] = dist / 20; x[4] = side / 2; x[5] = Math.min(1.5, Math.abs(wrap(this.hd - boat.h))); x[6] = Math.hypot(boat.vx, boat.vy); x[7] = e.cx * b.ox + e.cy * b.oy; x[8] = Math.abs(e.cx * b.oy - e.cy * b.ox);
+  private feelDock(stage: 0 | 1 | 2, dist: number, side: number, b = this.berth, turn = Math.abs(wrap(this.hd - this.host.boat.h))): DockSet {
+    const B = this.brain; if (!B || !b) return HAND_DOCK; const { boat } = this.host, e = this.host.env(), x = this.din;
+    x[0] = x[1] = x[2] = 0; x[stage] = 1; x[3] = dist / 20; x[4] = side / 2; x[5] = Math.min(1.5, turn); x[6] = Math.hypot(boat.vx, boat.vy); x[7] = e.cx * b.ox + e.cy * b.oy; x[8] = Math.abs(e.cx * b.oy - e.cy * b.ox);
     x[9] = (e.wx * b.ox + e.wy * b.oy) / 12; x[10] = Math.abs(e.wx * b.oy - e.wy * b.ox) / 12; return B.dock(x);
   }
 
@@ -261,7 +263,8 @@ export class Autopilot {
   /** Charted rocks and wrecks near the boat, which structures and depth alone do not show. Only the learned driver looks. */
   private findRocks() { const { boat, world } = this.host; this.rocks = this.brain ? world.meta.hazards.filter((q) => Math.abs(q.x - boat.x) < 700 && Math.abs(q.y - boat.y) < 700) : []; }
   private rockDist(x: number, y: number, m: number): number { for (const q of this.rocks) { const d = Math.hypot(q.x - x, q.y - y) - q.r * 0.5; if (d < m) m = d; } return m; }
-  private feats = new Float32Array(NC * NF); private roll = new Float64Array(N_ROLL * 7); private span = new Int16Array(MAX_OBS * 2); private ob = new Float64Array(MAX_OBS * 2); private still: [number, number, number] | null = null; private kept = 0; private hand = HAND_DOCK.handOver; private endV = HAND_DOCK.endSpeed; private clearS = 0;
+  /** What the judge saw of each candidate at the last decision, JUDGE.length numbers each. */
+  readonly feats = new Float32Array(NC * NF); private roll = new Float64Array(N_ROLL * 7); private span = new Int16Array(MAX_OBS * 2); private ob = new Float64Array(MAX_OBS * 2); private still: [number, number, number] | null = null; private kept = 0; private hand = HAND_DOCK.handOver; private endV = HAND_DOCK.endSpeed; private clearS = 0; private slow = 0;
   /** The learned local planner: rolls every side-step and speed 45 s ahead, throws out those that would hit something, and lets the brain pick from the rest. */
   private think(B: Brain) {
     this.pc = this.feelPace();
@@ -269,7 +272,7 @@ export class Autopilot {
     this.findRocks(); const swift = Math.max(sp, cruise);
     const reachOf = (v: Vessel, gap: number) => v.len / 2 + Math.max(1.5 * gap + v.beam / 2 + OWN_R, v.spd > 0.8 ? 40 + v.spd * 9 : 0), gapOf = (k: Vessel['kind']) => (k === 'log' ? 14 : k === 'moored' || k === 'kayak' ? 24 : k === 'whale' ? 91 : k === 'ship' ? P.gap * 2.4 : P.gap * 1.3);
     const obs: Vessel[] = []; for (const v of traffic.list) { const far = Math.hypot(v.x - boat.x, v.y - boat.y); if (obs.length < MAX_OBS && far < (v.kind === 'log' ? 320 : 1000) + v.len / 2 && far < reachOf(v, gapOf(v.kind)) + 175 + (swift + v.spd) * 46) obs.push(v); }
-    const span = this.span;
+    const span = this.span; this.slow = sp < 0.35 * Math.min(this.vmax(this.s), cruise) && this.factor < 1 ? this.slow + 0.25 : Math.max(0, this.slow - 0.5); const tired = clamp((this.slow - 6) / 25, 0, 1.5);
     obs.forEach((o, i) => { ob[2 * i] = Math.sin(o.h); ob[2 * i + 1] = Math.cos(o.h); });
     let threat: Vessel | null = null, tSep = Infinity, far1 = 1, c = 0, anyClear = false; F.fill(0);
     for (const f of PACES) {
@@ -309,13 +312,14 @@ export class Autopilot {
         }
         F[o] = 1 - f; F[o + 1] = Math.abs(d) / 100; F[o + 2] = Math.abs(d - this.lastD) / 100; F[o + 3] = f !== this.factor ? 1 : 0; F[o + 4] = room / 10; F[o + 5] = shore / 100; F[o + 6] = near; F[o + 7] = bow;
         F[o + 8] = threat && d < -5 && Math.abs(wrap(threat.h - boat.h)) > 2.5 ? 1 : 0; F[o + 9] = Math.min(3, sum); F[o + 10] = tight; F[o + 11] = log; F[o + 12] = ship;
-        F[o + 13] = near * soon; F[o + 14] = near * close; F[o + 15] = near * over; F[o + 16] = 1 - gone / far1; F[o + 17] = Math.min(1.5, ask / 8); F[o + 18] = Math.min(3, Math.abs(d - this.offset) / len); F[o + 19] = d / 100; F[o + 20] = ((1 - f) * cruise) / 14; F[o + 21] = near * mov;
+        F[o + 13] = near * soon; F[o + 14] = near * close; F[o + 15] = near * over; F[o + 16] = 1 - gone / far1; F[o + 17] = Math.min(1.5, ask / 8); F[o + 18] = Math.min(3, Math.abs(d - this.offset) / len); F[o + 19] = d / 100; F[o + 20] = ((1 - f) * cruise) / 14; F[o + 21] = near * mov; F[o + 22] = (1 - f) * tired;
         D.offset[c] = d; D.factor[c] = f; D.len[c] = K; D.blocked[c] = worst > 0 ? 1 : 0; D.score[c] = B.score(F, o) + worst; if (!worst) anyClear = true; c++;
       }
     }
     // Hard rule, outside the network: a trajectory that hits something is out while any clear one exists. If none is clear, the hand-written cost decides.
     let best = -1; const cost = (i: number) => { if (anyClear) return D.blocked[i] ? Infinity : D.score[i]; const o = i * NF; return D.score[i] - B.score(F, o) + F[o] * 9 + F[o + 1] * 2.8 + F[o + 2] * 2 + F[o + 6] * 16 + F[o + 7] * 6; };
     let bc = Infinity; for (let i = 0; i < c; i++) { const q = cost(i); if (q < bc) { bc = q; best = i; } } if (best < 0) best = NC - OFFSETS.length;
+    if (this.tryOut >= 0 && !D.blocked[this.tryOut]) best = this.tryOut;
     const bd = D.offset[best], bf = PACES[(best / OFFSETS.length) | 0]; let all = 0, same = 0; for (let i = 0; i < c; i++) if (!anyClear || !D.blocked[i]) { const e = Math.exp(bc - cost(i)); all += e; if (D.factor[i] === D.factor[best] && Math.abs(D.offset[i] - bd) <= 15) same += e; }
     D.id++; D.learned = true; D.n = c; D.chosen = best; D.confidence = all > 0 ? same / all : 0;
     this.lastD = bd; this.factor = bf; this.ribbon = [boat.x, boat.y]; this.ribbonSpeed = [sp]; let v = sp, s = this.s;
