@@ -17,6 +17,8 @@ import { clay, navaid, ownBoat, vessel } from './models.ts';
 import { round } from './real/shapes.ts';
 import { BridgeModel } from './drawbridge.ts';
 import { Rain } from './rain.ts';
+import { Bags } from './bags.ts';
+import type { Rides } from '../sim/rides.ts';
 import { REACH, RIDE } from './hazards.ts';
 import { isSmall } from '../sim/traffic.ts';
 
@@ -64,6 +66,7 @@ export class SimpleView implements View {
     // A quiet studio backdrop: the horizon carries the light, the sky falls away above it.
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: true, uniforms: this.domeU, vertexShader: 'varying vec3 vD; void main() { vD = position; gl_Position = (projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0)).xyww; }', fragmentShader: 'uniform vec3 a, b; varying vec3 vD; void main() { float h = max(normalize(vD).y, 0.0), n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453); gl_FragColor = vec4(mix(a, b, 1.0 - exp(-h * 5.5)), 1.0);\n#include <colorspace_fragment>\ngl_FragColor.rgb += (n - 0.5) / 180.0; }' })); this.dome.frustumCulled = false; this.dome.renderOrder = -5; this.scene.add(this.dome);
     this.scene.add(this.water.mesh, this.terrain.group, buildStructures(w, this.m.pier), buildBridges(w, this.m.bridge, this.m.gate), batch(spanDecks(w), this.m.bridge), sights(w, { white: this.m.white, dark: this.m.glass, red: this.m.red, steel: this.m.bridge, wood: this.m.deck, blue: this.m.focus, teal: this.m.pier, pink: this.m.pier, yellow: this.m.yellow }).group, this.own, this.ghost, this.pathFar.mesh, this.pathNear.mesh, this.wake.mesh, this.hemi, this.sun, this.rain.mesh);
+    this.bags = new Bags(this.m.glass, this.own); this.scene.add(this.bags.group);
     this.spans = sim.bridges.list.map((b) => new BridgeModel(b, { steel: this.m.bridge, road: this.m.focus, stone: this.m.pier, glass: this.m.glass, stripe: this.m.white })); for (const s of this.spans) this.scene.add(s.group);
     for (const a of w.meta.navaids) { const g = navaid(!!a.b, this.m[a.k], this.m.pier); this.aids.push({ g, x: a.x, y: a.y, b: !!a.b, r: 1800 }); }
     const ring = new THREE.RingGeometry(0.82, 1, 28).rotateX(-Math.PI / 2), rock = new THREE.DodecahedronGeometry(1, 0);
@@ -78,6 +81,7 @@ export class SimpleView implements View {
     this.ringMat.color.set(t.amber); this.blueMat.color.set(t.path); this.wake.color.set(t.name === 'day' ? 0xffffff : 0x8fa3b2); this.hemi.intensity = t.amb; this.sun.intensity = t.sun; this.first = true;
   }
   setHour(h: number) { const t = sunAt(h)[1] > 0.1 ? DAY : NIGHT; if (t !== this.th) this.theme(t); }
+  private bags: Bags; rides: Rides | null = null;
   private shake = 0; jolt(_x: number, _y: number, k: number) { this.shake = Math.max(this.shake, k); }
   artifact() { /* her cabin is solid here, so there is nothing to see */ }
   setCam(m: CamMode) { this.mode = m; this.orbit = this.tilt = 0; }
@@ -106,7 +110,7 @@ export class SimpleView implements View {
     }
     for (const a of this.aids) { const d = Math.hypot(a.x - pose.x, a.y - pose.y); a.g.visible = d < a.r; if (a.g.visible && a.b) { a.g.position.y = H(a.x, a.y) * 0.8; a.g.rotation.z = Math.sin(t * 1.3 + a.x) * 0.07 * sea; } }
 
-    for (const s of this.spans) s.update(now);
+    for (const s of this.spans) s.update(now); this.bags.update(this.rides, t, H);
 
     // Path ribbon: the locally planned trajectory in solid blue, the rest of the route fading out ahead of it.
     const near: number[][] = [], far: number[][] = [], rb = ap.ribbon, stopping = ap.engaged && (sim.ap.target < 0.3 || ap.braking);

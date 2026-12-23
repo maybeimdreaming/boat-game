@@ -67,6 +67,8 @@ People waiting at the docks ask for a lift ([src/sim/rides.ts](src/sim/rides.ts)
 
 Everyone leaves a review when they get off ([src/sim/reviews.ts](src/sim/reviews.ts)). Stars go for a pickup later than they were told, a trip longer than the estimate, bumps, tickets and rolling, and each review lists its reasons. The estimate goes by the pace you have set, and grows when somebody joins at a stop. Tips go by stars, with more for an early pickup, an early arrival and a smooth ride, and up to 60% of the fare for beating the estimate by a good stretch. Estimates never go by a pace quicker than Standard, so Hurry is what earns that, and picking a faster profile on the way brings the estimate forward. A good rating brings requests sooner and more busy fares, and a poor one brings fewer people. Cancelling with people aboard earns one star.
 
+A place with a police station by one of its docks may bring out one more kind of passenger. **Spoilers are in [src/sim/deckster.ts](src/sim/deckster.ts).**
+
 Self-driving costs $35 of game money for each game day, about what one passenger or small group pays, after three free ones ([src/sim/subscription.ts](src/sim/subscription.ts)). It never borrows. If it can't be paid, she finishes the trip or ride she is on and then it switches off until there is money again.
 
 ## The hunt

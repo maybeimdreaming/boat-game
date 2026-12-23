@@ -46,6 +46,8 @@ export const chime = {
   siren(k: number) { const c = on ? audio() : null; if (!c) return; const t = c.currentTime, o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900 + 1500 * k; o.type = 'sawtooth'; o.frequency.setValueAtTime(560, t); o.frequency.exponentialRampToValueAtTime(1250, t + 0.75); o.frequency.exponentialRampToValueAtTime(560, t + 1.9); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.012 + 0.05 * k * k, t + 0.12); g.gain.setValueAtTime(0.012 + 0.05 * k * k, t + 1.7); g.gain.linearRampToValueAtTime(0, t + 1.95); o.connect(f).connect(g).connect(out!); o.start(t); o.stop(t + 2); },
   /** Something small and loose, knocking about in a box. */
   rattle() { [0, 0.07, 0.11, 0.24, 0.29, 0.43].forEach((t, i) => tone(i % 2 ? 310 : 235, t, 0.045, 0.09 - i * 0.008, 'square')); },
+  /** Something heavy going into the water. */
+  plop() { tone(170, 0.62, 0.16, 0.22); tone(88, 0.68, 0.34, 0.2); tone(420, 0.84, 0.07, 0.05); },
   /** A lock letting go. */
   latch() { tone(160, 0, 0.07, 0.16, 'square'); tone(90, 0.09, 0.22, 0.2); },
   /** Thunder, `k` 0..1 for how near: a crack when it is close, a long roll when it is not, and later the further off it was. */

@@ -76,9 +76,9 @@ function build(o: Look): THREE.BufferGeometry {
   if (o.head === 'sock') sockHead(b, o); else personHead(b, o); hat(b, o); return b.geometry();
 }
 
-export type Stance = 'stand' | 'sit' | 'steer' | 'walk' | 'wave' | 'lean';
+export type Stance = 'stand' | 'sit' | 'steer' | 'walk' | 'wave' | 'lean' | 'heave';
 /** Joint angles for each stance: chest lean, head nod, then upper arm (forward, out), forearm, thigh (forward, out), shin. */
-const REST: Record<Stance, number[]> = { stand: [0, 0, 0.06, 0.10, 0.18, 0, 0.03, 0], walk: [0.04, 0, 0, 0.09, 0.35, 0, 0.02, 0], wave: [0, 0, 0.06, 0.10, 0.18, 0, 0.03, 0], sit: [-0.10, 0.06, 0.42, 0.10, 0.95, 1.50, 0.10, -1.46], lean: [-0.20, 0.08, 0.10, 1.05, 0.55, 1.50, 0.13, -1.40], steer: [0.07, -0.05, 0.86, 0.02, 0.72, 1.46, 0.10, -1.30] };
+const REST: Record<Stance, number[]> = { heave: [0.34, 0.16, 1.25, 0.14, 0.30, 0.10, 0.06, -0.12], stand: [0, 0, 0.06, 0.10, 0.18, 0, 0.03, 0], walk: [0.04, 0, 0, 0.09, 0.35, 0, 0.02, 0], wave: [0, 0, 0.06, 0.10, 0.18, 0, 0.03, 0], sit: [-0.10, 0.06, 0.42, 0.10, 0.95, 1.50, 0.10, -1.46], lean: [-0.20, 0.08, 0.10, 1.05, 0.55, 1.50, 0.13, -1.40], steer: [0.07, -0.05, 0.86, 0.02, 0.72, 1.46, 0.10, -1.30] };
 const UP = new THREE.Vector3(0.03, ELBOW - SHOULDER, 0), LOW = new THREE.Vector3(0.008, 0.80 - ELBOW, -0.012), UPY = new THREE.Vector3(0, 1, 0), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3(), v5 = new THREE.Vector3(), v6 = new THREE.Vector3(), to = new THREE.Vector3(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), q3 = new THREE.Quaternion();
 /** From the figure's own frame to its chest's. */
 const chestwards = (p: THREE.Vector3, chest: THREE.Bone, hips: THREE.Bone) => p.sub(hips.position).sub(chest.position).applyQuaternion(q3.copy(chest.quaternion).invert());
