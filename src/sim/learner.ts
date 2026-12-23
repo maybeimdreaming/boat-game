@@ -3,6 +3,7 @@
 //   const learner = createLearner(sim.ap);              // loads any weights learned earlier and puts them in charge at once
 //   learner.onUpdate((l) => { ... });                   // about twice a second while practising, and on every change; returns an unsubscribe
 //   learner.start(); learner.stop();                    // practise in a background worker / stop. Safe to call twice
+//   learner.rest(true);  learner.rest(false);           // pause, keeping what has been measured so far / carry on
 //   learner.reset();                                    // forget everything learned here, back to the shipped model
 //
 //   learner.version   model number now driving. The shipped model's number, +1 for each better one found here
@@ -30,7 +31,7 @@ export interface LearnerOpts {
 export interface Learner {
   readonly version: number; readonly trips: number; readonly localTrips: number; readonly score: number; readonly history: readonly Milestone[]; readonly running: boolean; readonly doing: 'idle' | 'loading' | CoachNews['doing']; readonly progress: number;
   readonly last: { change: number; margin: number; adopted: boolean } | null; readonly error: string;
-  start(): void; stop(): void; reset(): void; onUpdate(f: (l: Learner) => void): () => void;
+  start(): void; stop(): void; /** Pauses practice while the page is hidden, and picks up where it was. */ rest(on: boolean): void; reset(): void; onUpdate(f: (l: Learner) => void): () => void;
 }
 const KEY = 'driver.learned';
 interface Saved { from: number; version: number; trips: number; score: number | null; w: string; history: Milestone[] }
@@ -60,6 +61,7 @@ export function createLearner(ap: { brain: Brain | null }, o: LearnerOpts = {}):
       };
       wk.postMessage({ type: 'start', data: o.data ?? new URL('./data/', document.baseURI).href, from: { w, version: s.version, trips: s.trips }, duty: Math.min(1, Math.max(0.05, o.duty ?? 0.5)) } satisfies ToWorker); tell();
     },
+    rest(on) { if (s.running) wk?.postMessage({ type: 'rest', on } satisfies ToWorker); },
     stop() { if (!s.running) return; halt(); save(); tell(); },
     reset() { const again = s.running; halt(); fresh(); try { store?.removeItem(KEY); } catch { /* nothing to forget */ } use(); if (again) api.start(); else tell(); },
     onUpdate(f) { subs.add(f); return () => subs.delete(f); },

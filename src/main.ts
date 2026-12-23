@@ -147,7 +147,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   // ---- learning ----
   // The driver keeps practising in a background worker while you play, and only takes on what tests better.
   const learner = createLearner(ap, { duty: 0.4 }), mind = new Mind($<HTMLCanvasElement>('mind')); let learned = learner.version, drawn = 0, brain = ap.brain, live: (() => void) | null = null; if (!flag('brain')) ap.brain = null;
-  const practise = () => { if (flag('learn', !phone) && flag('brain') && !document.hidden && q.get('learn') !== '0') learner.start(); else learner.stop(); }; setTimeout(practise, 15_000); document.addEventListener('visibilitychange', practise);
+  const practise = () => { if (!flag('learn', !phone) || !flag('brain') || q.get('learn') === '0') learner.stop(); else if (!document.hidden) { learner.start(); learner.rest(false); } else learner.rest(true); }; setTimeout(practise, 15_000); document.addEventListener('visibilitychange', practise);
   learner.onUpdate((l) => { brain = ap.brain ?? brain; if (!flag('brain')) ap.brain = null; if (l.version > learned) alerts.show('Self-driving improved', `Now on driver ${l.version}, learned on this ${phone ? 'phone' : 'computer'}`, 'blue', 4200); const fresh = l.version !== learned, now = performance.now(); learned = l.version; if (panel.isOpen && panel.tab === 'Learning') { if (fresh) panel.redraw(); else if (now - drawn > 400) { drawn = now; live?.(); } } });
   const count = (n: number) => n.toLocaleString('en-US'), DOING = { idle: 'Not practising', loading: 'Loading the bay', measuring: 'Measuring the current driver', practising: 'Practising', checking: 'Checking a new version' };
 
