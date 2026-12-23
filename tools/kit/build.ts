@@ -5,7 +5,7 @@ import type { Pt } from './shape.ts';
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
 export interface Building { x: number; y: number; w: number; l: number; a: number; h: number; /** A true outline, for the tall and the odd-shaped. */ p?: Pt[] | null }
-type RGB = readonly [number, number, number];
+export type RGB = readonly [number, number, number];
 /** A square picture of the whole place from above. */
 export class Picture {
   /** Width and height in dots. */ readonly s: number; readonly t: number; readonly rgb: Uint8Array; private kx: number; private ky: number; private c: Canvas;
@@ -26,6 +26,7 @@ export interface Kind { n: number; w: [number, number]; l: [number, number]; h: 
 export interface District {
   area: Pt[]; /** Which way the streets run, radians. */ turn?: number; /** Street spacing: across and along, with the width of the streets. */ block: [number, number]; street?: number; kinds: Kind[]; /** Share of plots built on. */ fill?: number;
   /** Changes with the distance from the water: multiplies heights near it. */ front?: { within: number; tall: number }; /** Keep this far back from the water. */ back?: number; ground?: 'town' | 'garden'; seed?: number;
+  /** Metres the streets wander off a straight grid. */ bend?: number; /** Leaves out any spot it says no to. */ only?: (x: number, y: number) => boolean; /** Colour of the ground, and of the low roofs. */ tint?: RGB; roofs?: RGB[];
 }
 const WHITE: RGB[] = [[214, 210, 200], [196, 190, 180], [178, 172, 164], [222, 214, 198], [160, 158, 156]], TILE: RGB[] = [[176, 116, 88], [160, 104, 80], [200, 190, 172], [186, 176, 160], [140, 134, 128], [208, 204, 196]];
 
@@ -49,7 +50,7 @@ export class Builder {
     const v = { forest: 2, park: 6, grass: 4, scrub: 3, paved: 1, sand: 0 }[k], col: RGB = ({ forest: [52, 78, 44], park: [84, 112, 60], grass: [120, 146, 78], scrub: [112, 118, 74], paved: [150, 147, 141], sand: [226, 212, 178] } as const)[k]; this.cells(p, (i, x, y) => { if (this.c.shoreDist(x, y) > 6) this.cover[i] = v; }); this.paintIn(p, col, a);
   }
   private cells(p: readonly Pt[], f: (i: number, x: number, y: number) => void) { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of p) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } const c = this.c; for (let r = Math.max(0, Math.floor((c.halfY - y1) / 20)); r <= Math.min(this.ch - 1, (c.halfY - y0) / 20); r++) for (let q = Math.max(0, Math.floor((x0 + c.halfX) / 20)); q <= Math.min(this.cw - 1, (x1 + c.halfX) / 20); q++) { const x = (q + 0.5) * 20 - c.halfX, y = c.halfY - (r + 0.5) * 20; if (inside(p, x, y)) f(r * this.cw + q, x, y); } }
-  private paintIn(p: readonly Pt[], col: RGB, a: number) { const { pic, c } = this, S = pic.s, N = pic.t; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of p) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } for (let j = Math.max(0, Math.floor(pic.py(y1))); j <= Math.min(N - 1, pic.py(y0)); j++) for (let i = Math.max(0, Math.floor(pic.px(x0))); i <= Math.min(S - 1, pic.px(x1)); i++) { const x = ((i + 0.5) / S) * 2 * c.halfX - c.halfX, y = c.halfY - ((j + 0.5) / N) * 2 * c.halfY, d = c.shoreDist(x, y); if (d < 8 || !inside(p, x, y)) continue; const m = 14 * noise(x, y, 30, 21, 2); pic.dot(i, j, [col[0] + m, col[1] + m, col[2] + m], a * smooth(8, 24, d)); } }
+  private paintIn(p: readonly Pt[], col: RGB, a: number, only?: (x: number, y: number) => boolean) { const { pic, c } = this, S = pic.s, N = pic.t; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of p) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } for (let j = Math.max(0, Math.floor(pic.py(y1))); j <= Math.min(N - 1, pic.py(y0)); j++) for (let i = Math.max(0, Math.floor(pic.px(x0))); i <= Math.min(S - 1, pic.px(x1)); i++) { const x = ((i + 0.5) / S) * 2 * c.halfX - c.halfX, y = c.halfY - ((j + 0.5) / N) * 2 * c.halfY, d = c.shoreDist(x, y); if (d < 8 || !inside(p, x, y) || (only && !only(x, y))) continue; const m = 14 * noise(x, y, 30, 21, 2); pic.dot(i, j, [col[0] + m, col[1] + m, col[2] + m], a * smooth(8, 24, d)); } }
 
   // ---- what is where, on a 5 m grid ----
   private spot(x: number, y: number) { const i = Math.floor((x + this.c.halfX) / 5), j = Math.floor((this.c.halfY - y) / 5); return i < 0 || j < 0 || i >= this.tw || j >= this.c.h * 2 ? -1 : j * this.tw + i; }
@@ -69,20 +70,33 @@ export class Builder {
   /** Lays out streets over an outline and builds along them. */
   district(d: District) {
     const R = rng(d.seed ?? 1), a = d.turn ?? 0, c = Math.cos(a), s = Math.sin(a), st = d.street ?? 11, [bu, bv] = d.block; let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9; for (const [x, y] of d.area) { const u = x * c + y * s, v = y * c - x * s; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
-    const at = (u: number, v: number): Pt => [u * c - v * s, u * s + v * c], ok = (x: number, y: number, m = 8) => this.c.shoreDist(x, y) > m && inside(d.area, x, y);
-    this.cells(d.area, (i, x, y) => { if (this.c.shoreDist(x, y) > 10) this.cover[i] = d.ground === 'garden' ? 5 : 1; }); this.paintIn(d.area, d.ground === 'garden' ? [104, 126, 72] : [158, 154, 146], d.ground === 'garden' ? 0.6 : 0.82);
-    const street = (p: Pt, q: Pt) => { let run: Pt[] = []; const end = () => { if (run.length > 1) { this.pic.line([run[0], run.at(-1)!], st / 2, [122, 120, 118], 0.9); this.mark([run[0], run.at(-1)!], st / 2 + 1); } run = []; }; const n = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 10); for (let k = 0; k <= n; k++) { const X = p[0] + ((q[0] - p[0]) * k) / n, Y = p[1] + ((q[1] - p[1]) * k) / n; if (ok(X, Y, 14)) run.push([X, Y]); else end(); } end(); };
-    const us: number[] = [], vs: number[] = []; for (let u = u0 + bu * 0.4; u < u1 + bu; u += bu) us.push(u); for (let v = v0 + bv * 0.4; v < v1 + bv; v += bv) vs.push(v); for (const u of us) street(at(u, v0), at(u, v1)); for (const v of vs) street(at(u0, v), at(u1, v));
+    const B = d.bend ?? 0, sd = (d.seed ?? 1) % 997, only = d.only, at = (U: number, V: number): Pt => { const u = B ? U + B * noise(U, V, 420, sd + 3, 2) : U, v = B ? V + B * noise(U + 7000, V, 420, sd + 4, 2) : V; return [u * c - v * s, u * s + v * c]; }, ok = (x: number, y: number, m = 8) => this.c.shoreDist(x, y) > m && inside(d.area, x, y) && (!only || only(x, y)), face = (U: number, V: number) => { if (!B) return a; const p = at(U, V - 7), q = at(U, V + 7); return Math.atan2(q[1] - p[1], q[0] - p[0]) - Math.PI / 2; };
+    this.cells(d.area, (i, x, y) => { if (this.c.shoreDist(x, y) > 10 && (!only || only(x, y))) this.cover[i] = d.ground === 'garden' ? 5 : 1; }); this.paintIn(d.area, d.tint ?? (d.ground === 'garden' ? [104, 126, 72] : [158, 154, 146]), d.ground === 'garden' ? 0.6 : 0.82, only);
+    const street = (p: Pt, q: Pt) => { const n = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 14); this.lane(Array.from({ length: n + 1 }, (_, k) => at(p[0] + ((q[0] - p[0]) * k) / n, p[1] + ((q[1] - p[1]) * k) / n)), st / 2, (x, y) => ok(x, y, 14)); };
+    const us: number[] = [], vs: number[] = []; for (let u = u0 + bu * 0.4; u < u1 + bu; u += bu) us.push(u); for (let v = v0 + bv * 0.4; v < v1 + bv; v += bv) vs.push(v); for (const u of us) street([u, v0 - B], [u, v1 + B]); for (const v of vs) street([u0 - B, v], [u1 + B, v]);
     const sum = d.kinds.reduce((t, k) => t + k.n, 0), pick = () => { let r = R() * sum; for (const k of d.kinds) if ((r -= k.n) < 0) return k; return d.kinds[0]; }, near = (r: [number, number]) => r[0] + (r[1] - r[0]) * R() * (0.4 + 0.6 * R());
     // Two rows of plots back to back in every block.
     for (const u of [us[0] - bu, ...us]) for (const v of [vs[0] - bv, ...vs]) for (const side of [0, 1]) {
       const deep = (bu - st) / 2; for (let t = st / 2 + 2; t < bv - st / 2 - 6; ) {
         const k = pick(), w = Math.min(near(k.w), deep - 3), l = Math.min(near(k.l), bv - st / 2 - t - 2), gap = 2 + R() * 3 + (k.green ?? 0) * l; if (l < k.l[0] * 0.6 || l < 5) break; const U = side ? u + bu - st / 2 - 3 - w / 2 : u + st / 2 + 3 + w / 2, V = v + t + l / 2, [x, y] = at(U, V); t += l + gap;
-        if (R() > (d.fill ?? 0.9) || !ok(x, y, 12)) continue; let h = near(k.h); const f = this.c.shoreDist(x, y); if (d.front && f < d.front.within) h *= 1 + (d.front.tall - 1) * smooth(d.front.within, d.front.within * 0.35, f); const roofs = k.roof ?? (h > 12 ? WHITE : TILE);
-        if (this.house(x, y, w, l, a, h, { roof: roofs[(R() * roofs.length) | 0], back: d.back ?? 10, tower: k.tower })) {
+        if (R() > (d.fill ?? 0.9) || !ok(x, y, 12)) continue; let h = near(k.h); const f = this.c.shoreDist(x, y); if (d.front && f < d.front.within) h *= 1 + (d.front.tall - 1) * smooth(d.front.within, d.front.within * 0.35, f); const roofs = k.roof ?? (h > 12 ? WHITE : d.roofs ?? TILE);
+        if (this.house(x, y, w, l, face(U, V), h, { roof: roofs[(R() * roofs.length) | 0], back: d.back ?? 10, tower: k.tower })) {
           const gu = side ? U - w / 2 - 5 : U + w / 2 + 5, g = at(gu, V); if (k.pool && R() < k.pool && ok(...g, 8)) this.pic.fill([at(gu - 2.4, V - 4), at(gu + 2.4, V - 4), at(gu + 2.4, V + 4), at(gu - 2.4, V + 4)], [70, 186, 206]); if (k.green) for (let i = 0; i < 3; i++) { const [X, Y] = at(U + (R() - 0.5) * (w + 12), V + l / 2 + gap * R()); if (ok(X, Y, 5)) this.pic.dot(Math.round(this.pic.px(X)), Math.round(this.pic.py(Y)), [58, 86, 46], 0.85); } }
       }
     }
+  }
+
+  /** Colours the ground of a garden suburb without laying anything out on it. */
+  ground2(p: readonly Pt[], tint: RGB, only?: (x: number, y: number) => boolean) { this.cells(p, (i, x, y) => { if (this.c.shoreDist(x, y) > 10 && (!only || only(x, y))) this.cover[i] = 5; }); this.paintIn(p, tint, 0.6, only); }
+  /** A small street: painted and kept clear, wherever it is on dry land and `only` agrees. */
+  lane(p: readonly Pt[], half: number, only?: (x: number, y: number) => boolean) {
+    let run: Pt[] = []; const end = () => { if (run.length > 1) { this.pic.line(run, half, [122, 120, 118], 0.9); this.mark(run, half + 1); } run = []; }; for (const q of along(p, 14, false, 0)) if (this.c.shoreDist(q.x, q.y) > 13 && (!only || only(q.x, q.y))) run.push([q.x, q.y]); else end(); if (run.length && p.length) { const z = p[p.length - 1]; if (this.c.shoreDist(...z) > 13 && (!only || only(...z))) run.push(z); } end();
+  }
+  /** A painted line on the ground that nothing has to keep clear of. */
+  stripe(p: readonly Pt[], half: number, col: RGB, only?: (x: number, y: number) => boolean) { let run: Pt[] = []; const end = () => { if (run.length > 1) this.pic.line(run, half, col, 0.7); run = []; }; for (const q of along(p, 22, false, 0)) if (this.c.shoreDist(q.x, q.y) > 13 && (!only || only(q.x, q.y))) run.push([q.x, q.y]); else end(); end(); }
+  /** One house in its garden. */
+  home(x: number, y: number, w: number, l: number, a: number, h: number, roof: RGB, k: Kind, back: number, R: () => number) {
+    if (!this.house(x, y, w, l, a, h, { roof, back })) return; const c = Math.cos(a), s = Math.sin(a), at = (u: number, v: number): Pt => [x + u * c - v * s, y + u * s + v * c]; if (k.pool && R() < k.pool * 0.7) { const u = w / 2 + 6; if (this.c.shoreDist(...at(u, 0)) > 8) this.pic.fill([at(u - 2.4, -4), at(u + 2.4, -4), at(u + 2.4, 4), at(u - 2.4, 4)], [70, 186, 206]); } if (k.green) for (let i = 0; i < 2; i++) { const [X, Y] = at((R() - 0.5) * (w + 16), l / 2 + 7 * R()); if (this.c.shoreDist(X, Y) > 5) this.pic.dot(Math.round(this.pic.px(X)), Math.round(this.pic.py(Y)), [58, 86, 46], 0.85); }
   }
 
   // ---- roads and bridges ----
@@ -114,10 +128,12 @@ export class Builder {
   /** A marina: a main dock running out from (x, y) in direction `a` (radians, anticlockwise from east) with finger docks both sides. */
   marina(x: number, y: number, a: number, long: number, o: { fingers?: number; every?: number; sides?: (1 | -1)[] } = {}) { const c = Math.cos(a), s = Math.sin(a), f = o.fingers ?? 17, e = o.every ?? 24, P = (u: number, v: number): Pt => [x + u * c - v * s, y + u * s + v * c]; this.pier([P(-6, 0), P(long, 0)], 1.8); for (let u = 26; u <= long; u += e) for (const q of o.sides ?? [1, -1]) this.pier([P(u, 0), P(u, q * f)], 1.1); if (o.fingers !== 0) this.pier([P(long, -f), P(long, f)], 1.5); }
   /** Private docks along a waterfront: short stages wherever there is depth and room for boats to pass. */
+  /** Private docks stay out of these circles: x, y and radius. For the way in to a harbour. */
+  readonly fairways: [number, number, number][] = [];
   docks(line: readonly Pt[], o: { every?: number; long?: number; closed?: boolean; chance?: number; seed?: number; room?: number } = {}): number {
     const R = rng(o.seed ?? 7), c = this.c, L = o.long ?? 13, z = this.ground_ ?? (this.ground_ = c.heights()), deep = (x: number, y: number) => -z[clamp(c.row(y), 0, c.h - 1) * c.w + clamp(c.col(x), 0, c.w - 1)] / 10; let n = 0;
     for (const q of along(line, o.every ?? 52, o.closed ?? true, 20)) { if (R() > (o.chance ?? 0.75)) continue; const d = c.shoreDist(q.x, q.y); if (Math.abs(d) > 9) continue; const [sx, sy] = c.seaward(q.x, q.y), x = q.x + sx * d, y = q.y + sy * d, far = o.room ?? 62; if (deep(x + sx * (L + 4), y + sy * (L + 4)) < 1.2 || c.shoreDist(x + sx * far, y + sy * far) > -18 || c.shoreDist(x + sx * (L + 14), y + sy * (L + 14)) > -L) continue;
-      const E: Pt = [x + sx * L, y + sy * L]; if (this.structures.some((s) => Math.hypot(s.p[0] - E[0], s.p[1] - E[1]) < 34)) continue; this.pier([[x - sx * 4, y - sy * 4], E], 1.1); if (R() < 0.6) this.pier([[E[0] - sy * 7, E[1] + sx * 7], [E[0] + sy * 7, E[1] - sx * 7]], 1.1); n++; } return n;
+      const E: Pt = [x + sx * L, y + sy * L]; if (this.fairways.some(([a, d, r]) => Math.hypot(a - E[0], d - E[1]) < r) || this.structures.some((s) => Math.hypot(s.p[0] - E[0], s.p[1] - E[1]) < 34)) continue; this.pier([[x - sx * 4, y - sy * 4], E], 1.1); if (R() < 0.6) this.pier([[E[0] - sy * 7, E[1] + sx * 7], [E[0] + sy * 7, E[1] - sx * 7]], 1.1); n++; } return n;
   }
   private ground_: Int16Array | null = null;
 
