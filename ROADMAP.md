@@ -9,11 +9,11 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 - [x] **Passenger pick-ups and drop-offs.** "Enable Ride-Share mode" in the boat settings, with higher quality character models. The first few rides are short hops; longer ones come later. Fares go by distance, party size, how far away they are and how busy it is, and a smooth trip earns a tip. Works with self-driving or by hand.
 - [x] **Boat police.** They come after you for going over the speed limit, and it can be a fail state if they catch up to you.
 
-- [x] **"Go into debt?"** A bill you cannot cover asks before it takes you below zero. No ends the game; yes adds a growing fee to every later bill in the red, and prices, fines and knocks creep up with it.
+- [x] **"Go into debt?"** A bill you cannot cover asks before it takes you below zero. No ends the game; yes adds a growing fee to every later bill in the red, and prices, fines and knocks creep up with it. In debt the dock gives its slow free charge, and only charges fast on credit if you ask.
 
 - [x] **Tie up and anchor by hand,** with a button or T, so charging does not need self-driving.
 - [x] **Trips are saved.** A reload carries on from the same spot, with the same damage, charge, bills and tickets.
-- [ ] **Self-driving subscription.** A small charge for each game day, in game money only. If it cannot be paid, self-driving switches off until it is; steering, tying up and the free slow charge always work. Wants Ride-Share first, so there is a way to earn it.
+- [x] **Self-driving subscription.** $6 for each game day after three free ones, in game money only and never on credit. If it cannot be paid she finishes the trip or the ride she is on, then self-driving switches off until it can be; steering, tying up and the free slow charge always work.
 - [x] **Police who are really out there.** Patrols, other boats and people on shore notice speeding (rarely), a lot of speeding (more often) and dangerous driving, by how near they are and what they can see. Bystanders call it in, the nearest patrols answer, and a stop can fail. The player always pays the ticket, even when the boat was driving.
 
 ## 2. The way in

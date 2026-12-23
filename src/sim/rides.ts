@@ -31,6 +31,8 @@ export class Rides {
   private pick<T>(a: readonly T[]) { return a[Math.min(a.length - 1, Math.floor(this.R() * a.length))]; }
   /** Something somebody might say here and now: not about a sock who isn't one, or a boat that drives itself when it didn't. */
   private remark(a: readonly string[], drive: boolean) { return this.pick(a.filter((s) => (this.sock || !/sock/i.test(s)) && (drive || !/driving/i.test(s)))); }
+  /** Somebody is counting on the boat. */
+  get busy() { const r = this.ride; return !!r && r.leg !== 'offer' && r.leg !== 'leave' && !r.void; }
   get aboard() { return !!this.ride && (this.ride.leg === 'ride' || this.ride.leg === 'leave'); }
 
   /** Moves things along by `dt` seconds of the sim and `wall` seconds of the player's own time. Returns what has just happened. */

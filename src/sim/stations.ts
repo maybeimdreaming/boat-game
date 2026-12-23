@@ -29,7 +29,7 @@ export class Purse {
   /** Plug in on arrival, and up to where. */ auto = true; limit = 1;
   /** How many bills have been paid with money that wasn't there. */ level = 0;
   /** A bill waiting for an answer. Nothing else is charged until it has one. */ ask: { n: number; fee: number; what: string; then: (paid: number) => void } | null = null;
-  repairing = false; /** Spent since tying up. */ power = 0; work = 0; private c = 0; private r = 0; private at: Berth | null = null; private credit = false;
+  repairing = false; /** Fast charging on credit, which the player has to ask for at each stop. */ lend = false; /** Spent since tying up. */ power = 0; work = 0; private c = 0; private r = 0; private at: Berth | null = null; private credit = false;
   /** What the next bill in the red costs on top. */
   get fee() { return 25 + 10 * Math.min(12, this.level); }
   /** 1 when solvent, creeping up with every debt: what prices, fines and knocks are multiplied by. */
@@ -44,11 +44,11 @@ export class Purse {
   /** The player's answer. False means the game is over. */
   answer(yes: boolean): boolean { const a = this.ask; this.ask = null; if (!a || !yes) return yes; this.cash -= a.n + a.fee; this.level++; a.then(a.n + a.fee); return true; }
   /** A new game. */
-  reset() { this.cash = START_CASH; this.level = 0; this.ask = null; this.credit = this.repairing = false; }
+  reset() { this.cash = START_CASH; this.level = 0; this.ask = null; this.credit = this.repairing = this.lend = false; }
   /** Called after every step of the sim. Returns what has just happened, if it is worth saying. */
   step(sim: Sim): 'charged' | 'repaired' | 'fee' | null {
     const m = sim.moored, S = sim.shore; if (!this.on) { S.charge = 1; S.fast = true; S.mend = 1; S.quick = true; this.at = m; return null; }
-    if (m !== this.at) { this.at = m; this.c = sim.charge; this.r = repairCost(sim.body); this.power = this.work = 0; this.repairing = this.credit = false; }
+    if (m !== this.at) { this.at = m; this.c = sim.charge; this.r = repairCost(sim.body); this.power = this.work = 0; this.repairing = this.credit = this.lend = false; }
     if (sim.over) { S.fast = S.quick = this.repairing = false; S.charge = S.mend = 0; this.c = sim.charge; this.r = repairCost(sim.body); return null; }
     if (!m) return null; const st = stationAt(sim.world, m.x, m.y); let said: 'charged' | 'repaired' | 'fee' | null = null;
     const dc = sim.charge - this.c, cost = repairCost(sim.body), dr = this.r - cost; this.c = sim.charge; this.r = cost;
@@ -59,7 +59,7 @@ export class Purse {
       this.cash = this.ask ? 0 : this.cash - p - q; this.power += p; this.work += q; // the last cent buys what it buys
     }
     if (S.fast && sim.charge >= this.limit - 1e-6 && dc > 0) said = 'charged'; if (this.repairing && cost <= 0) { this.repairing = false; said = 'repaired'; }
-    const pay = !!st && this.auto && !this.ask; S.fast = pay && sim.charge < this.limit; S.charge = pay ? Math.max(FREE_CHARGE, this.limit) : FREE_CHARGE; S.quick = this.repairing && !this.ask; S.mend = S.quick ? 1 : FREE_MEND; return said;
+    const pay = !!st && this.auto && !this.ask && (this.cash > 0 || this.credit || this.lend); S.fast = pay && sim.charge < this.limit; S.charge = pay ? Math.max(FREE_CHARGE, this.limit) : FREE_CHARGE; S.quick = this.repairing && !this.ask; S.mend = S.quick ? 1 : FREE_MEND; return said;
   }
   earn(n: number) { if (this.on) this.cash += n; }
   /** The excess on the insurance after losing the boat: always less than doing the work yourself, never nothing. */
