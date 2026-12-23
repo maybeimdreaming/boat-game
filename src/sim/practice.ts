@@ -25,7 +25,7 @@ export interface Outcome {
 }
 /** Hull-to-hull distance that counts as a near miss, metres. */
 export const NEAR_MISS: Record<Kind, number> = { log: 2, moored: 6, kayak: 12, sailboat: 10, powerboat: 10, ferry: 20, ship: 40, whale: 45, patrol: 4, swimmer: 15, pot: 2, container: 4, dredger: 15, tug: 15, barge: 15, towline: 12, jetski: 10, mark: 2 };
-const SIZE_OF: Partial<Record<Kind, [number, number, number]>> = { ferry: [40, 11, 14], ship: [290, 40, 5.5], sailboat: [11, 3.4, 2.8], powerboat: [9, 3, 8], kayak: [4.5, 0.8, 1.2], whale: [13, 3.5, 1.1], log: [5, 0.8, 0] };
+const SIZE_OF: Partial<Record<Kind, [number, number, number]>> = { ferry: [40, 11, 14], ship: [290, 40, 5.5], sailboat: [11, 3.4, 2.8], powerboat: [9, 3, 8], kayak: [4.5, 0.8, 1.2], whale: [13, 3.5, 1.1], log: [5, 0.8, 0], swimmer: [1.8, 0.6, 0], pot: [0.6, 0.6, 0], container: [6.1, 2.4, 0] };
 const NAMES: ProfileName[] = ['Sloth', 'Chill', 'Standard', 'Hurry'], ROUTES = 56;
 
 /** Watches a sim and keeps score. Used on practice runs and on full trips alike. */
@@ -40,7 +40,7 @@ export class Referee {
     this.y2 += b.r * b.r; this.ny++; if (sp > (paceLimit(sim.ap.profile, sim.world.clearance(b.x, b.y)) + 2) * KN && ph === 'cruise') this.speeding += T;
     for (const v of sim.traffic.list) {
       const dx = b.x - v.x, dy = b.y - v.y, R = v.len / 2 + 130; if (dx * dx + dy * dy > R * R) continue; const s = sim.separation(v); if (sim.moored) continue; if (s < this.minSep) this.minSep = s; this.seen.set(v.id, Math.min(this.seen.get(v.id) ?? 1e9, s - NEAR_MISS[v.kind]));
-      const want = v.kind === 'log' ? 8 : v.kind === 'whale' ? 91 : v.kind === 'ship' ? gapWant * 2.4 : v.kind === 'moored' || v.kind === 'kayak' ? 24 : gapWant; if (s < want) this.crowding += T * (1 - s / want);
+      const want = v.kind === 'log' || v.kind === 'pot' || v.kind === 'container' ? 8 : v.kind === 'swimmer' ? 30 : v.kind === 'whale' ? 91 : v.kind === 'ship' ? gapWant * 2.4 : v.kind === 'moored' || v.kind === 'kayak' ? 24 : gapWant; if (s < want) this.crowding += T * (1 - s / want);
       if (v.spd > 0.8) { const hx = Math.sin(v.h), hy = Math.cos(v.h), ahead = dx * hx + dy * hy - v.len / 2; if (ahead > 0 && ahead < 30 + v.spd * 6 && Math.abs(dx * hy - dy * hx) < v.beam / 2 + 12) this.bow += T; }
     }
     if (this.n % 18 === 1) { const u = b.vx * Math.sin(b.h) + b.vy * Math.cos(b.h), a = (u - this.u0) / 0.6; if (!Number.isNaN(a) && !Number.isNaN(this.a0)) { const j = (a - this.a0) / 0.6; this.j2 += j * j; this.nj++; } this.a0 = a; this.u0 = u; }
@@ -98,9 +98,11 @@ export class Gym {
     const meet = (rel: () => number, kinds: readonly Kind[]) => { for (let i = 0; i < 14; i++) { const k = pickOf(kinds), T = 10 + R() * 35, [px, py, tx, ty] = P.at(Math.min(P.length, v0 * T)), hd = Math.atan2(tx, ty) + rel(), k1 = 0.8 + R() * 0.4, sp = SIZE_OF[k]![2] * k1, late = (R() - 0.5) * 10, off = (R() - 0.5) * 40; if (add(k, px - Math.sin(hd) * sp * (T + late) + ty * off, py - Math.cos(hd) * sp * (T + late) - tx * off, hd, k1, R() < 0.6)) return; } };
     const near = () => { const [px, py, tx, ty] = P.at(Math.min(P.length, 60 + R() * want)), off = (R() - 0.5) * 400; return [px + ty * off, py - tx * off] as const; }, clutter = (c: number, kinds: readonly Kind[]) => { for (let i = 0; i < c; i++) { const [px, py] = near(); add(pickOf(kinds), px, py, R() * 6.283, 0.8 + R() * 0.4, R() < 0.3); } };
     const cross = () => (R() < 0.5 ? 1 : -1) * (0.7 + R() * 1.6), ahead = () => Math.PI + (R() - 0.5) * 0.6, along = () => (R() - 0.5) * 0.6, big: Kind[] = ['ferry', 'sailboat', 'powerboat', 'powerboat', 'ship', 'sailboat', 'whale'], small: Kind[] = ['sailboat', 'powerboat', 'kayak', 'sailboat', 'moored'];
+    // Half the time the cameras have something against them: the dark, or rain and fog. It has dice of its own, so the rest of the situation is the same either way.
+    const see = rng(n * 53 + (held ? 9 : 4)), q = see(); if (q < 0.25) sim.eyes.light = see() * 0.25; else if (q < 0.5) sim.eyes.sight = 260 + see() ** 2 * 1800;
     if (kind === 'crossing') { meet(cross, big); if (R() < 0.5) meet(cross, big); clutter(2, ['log', 'sailboat']); } else if (kind === 'head-on') { meet(ahead, ['ferry', 'powerboat', 'sailboat', 'ship']); if (R() < 0.4) meet(cross, big); }
     else if (kind === 'overtaking') { meet(along, ['sailboat', 'kayak', 'whale', 'ship', 'sailboat']); if (R() < 0.5) meet(ahead, ['powerboat', 'sailboat', 'ferry']); } else if (kind === 'busy') { meet(cross, big); meet(cross, ['sailboat', 'powerboat']); meet(ahead, ['ferry', 'powerboat', 'sailboat']); clutter(5 + ((R() * 7) | 0), ['sailboat', 'powerboat', 'log', 'kayak', 'moored']); }
-    else if (kind === 'debris') for (let i = 0; i < 7; i++) { const [px, py, tx, ty] = P.at(Math.min(P.length, 70 + R() * want)), off = (R() - 0.5) * 50; add('log', px + ty * off, py - tx * off, R() * 6.283, 0, false); } else { meet(ahead, small.slice(0, 3)); clutter(3, small); }
+    else if (kind === 'debris') for (let i = 0; i < 7; i++) { const [px, py, tx, ty] = P.at(Math.min(P.length, 70 + R() * want)), off = (R() - 0.5) * 50; add(see() < 0.5 ? 'log' : (['swimmer', 'pot', 'container', 'swimmer'] as const)[(see() * 4) | 0], px + ty * off, py - tx * off, R() * 6.283, 0, false); } else { meet(ahead, small.slice(0, 3)); clutter(3, small); }
     return { sim, kind, from: ap.s, dist: Math.min(want, P.length - ap.s - 60), limit: secs * 2.6 + 20 };
   }
 
