@@ -110,8 +110,8 @@ export class Ocean {
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 50;
   }
   /** Leaves the shore out of the water, for a machine that can't keep up. */
-  still = false; private blank = false;
-  resize(w: number, h: number) { this.refl?.setSize(Math.max(2, Math.round(w)), Math.max(2, Math.round(h))); }
+  still = false; private blank = false; /** Draw the reflection only every so many frames. It is looked up from where it was drawn, so it doesn't slip. */ every = 1; private turn = 0;
+  resize(w: number, h: number) { this.turn = 0; this.refl?.setSize(Math.max(2, Math.round(w)), Math.max(2, Math.round(h))); }
   hideInReflection(...o: THREE.Object3D[]) { this.hide.push(...o); }
 
   update(x: number, y: number, h: number, t: number, wk: Wakes, wn: number, accent: THREE.Color, att: [number, number, number], speed: number) {
@@ -119,7 +119,7 @@ export class Ocean {
   }
   /** Renders the scene mirrored in the plane of the sea. */
   reflect(r: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera) {
-    this.rip.update(r, this.t); if (!this.refl) return; if (this.still) { if (!this.blank) { this.blank = true; r.setRenderTarget(this.refl); r.setClearColor(0, 0); r.clear(); r.setRenderTarget(null); } return; } this.blank = false; const c = this.rcam, e = cam.matrixWorld.elements, p = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld), f = new THREE.Vector3(-e[8], -e[9], -e[10]), up = new THREE.Vector3(e[4], e[5], e[6]);
+    this.rip.update(r, this.t); if (!this.refl) return; if (this.still) { if (!this.blank) { this.blank = true; r.setRenderTarget(this.refl); r.setClearColor(0, 0); r.clear(); r.setRenderTarget(null); } return; } this.blank = false; if (this.turn++ % this.every) return; const c = this.rcam, e = cam.matrixWorld.elements, p = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld), f = new THREE.Vector3(-e[8], -e[9], -e[10]), up = new THREE.Vector3(e[4], e[5], e[6]);
     c.position.set(p.x, -p.y, p.z); c.up.set(up.x, -up.y, up.z).multiplyScalar(-1); c.lookAt(p.x + f.x, -p.y - f.y, p.z + f.z); c.projectionMatrix.copy(cam.projectionMatrix); c.projectionMatrixInverse.copy(cam.projectionMatrixInverse); c.near = cam.near; c.far = cam.far; c.updateMatrixWorld();
     (this.mat.uniforms.uRM.value as THREE.Matrix4).set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
     // Oblique near plane: drop everything below the surface.

@@ -49,10 +49,11 @@ Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&
   - `ocean.ts`, `wakes.ts`, `splash.ts`: the sea, moved by the same waves the hull feels, plus a wave simulation on the GPU for wakes and foam, and the water the bow throws
   - `clouds.ts`: the clouds; `ripples.ts`: the fine detail of the water surface
   - `land.ts`: aerial photo over real elevation, piers and bridges, drawn in a few batches; `facade.ts` and `ground.ts` for buildings and terrain up close, `shore.ts`, `streets.ts`, `trees.ts` and `landmarks.ts` for the rest
+  - `shade.ts`: sun shadows over the whole neighbourhood. The shore is drawn from straight above as a map of heights, then swept toward the sun a little each frame, and every lit surface and the sea look it up
   - `yacht.ts`, `vessels.ts`: the boats, built in code
   - `overlay.ts`: the planned path, tracked vessels, berth outline and close-range sensing
-  - `post.ts`: corner shading, bloom, tone curve and grading
-  - Phones get a lighter version, and resolution drops automatically if frames run slow
+  - `post.ts`: corner shading, bloom, shafts of light from a low sun, tone curve and grading
+  - Phones get a lighter version, and resolution drops automatically if frames run slow. A phone that still can't keep up stops drawing the shore in the water. Frame rate under Display shows how it is doing
 - `src/ui/` holds the map, alerts, Controls panel, trip figures and sounds, and `mind.ts`, which draws every way ahead the driver is weighing; `src/main.ts` joins them up.
 - `src/sim/moor.ts` is tying up and anchoring by hand, and `src/sim/save.ts` writes a trip down so a reload carries on where it was. Links that set up a trip of their own (`from`, `to` or `seed`) leave the saved one alone.
 - `test/` runs self-driving trips with no graphics and fails on any contact or grounding, and checks how the hull floats. `npm test` for the normal set, `SOAK=4 npm test` for many more conditions.
