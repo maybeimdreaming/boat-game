@@ -42,6 +42,7 @@ Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&
   - `planner.ts`: long-range route (A*), run in a web worker in the browser
   - `autopilot.ts`: local planning around traffic, path following, docking, anchoring, emergency braking
   - `cameras.ts`: the seven cameras the self-driving sees with. Other vessels reach the autopilot only through them
+  - `picture.ts` and `reader.ts`: the picture each camera takes, and finding other vessels in it from the pixels alone. Off until you turn it on under Controls, Cameras. Without it, `cameras.ts` works out what each camera could make out
   - `bridges.ts`: drawbridges, which open to a horn or a timetable; `weather.ts`: changing wind, sea, rain, fog and drifting squalls; `hazards.ts`: swimmers, crab pots, races, tows and the rest
   - `berths.ts`: finds places to dock or anchor from the charted piers and depths
 - `src/render/simple.ts` is the plain view. `src/render/real/` is the reality view:
@@ -82,7 +83,7 @@ There is something hidden aboard. The Artifact page keeps the notes you find, an
 
 The limit is set by how close the shore is. By hand you can go as fast as you like, and each self-driving profile has its own idea of it ([paceLimit](src/sim/autopilot.ts)): Sloth and Chill keep to it, Standard goes a touch over, and Hurry goes as fast as still lets her stop before whatever is nearest.
 
-Twelve patrol boats go about their rounds ([src/sim/police.ts](src/sim/police.ts)), each with a harbor to mind, where the limits are low. Nothing happens unless somebody notices: a patrol, another boat, or people near a harbour, each only so far off, less in the dark, and not through a hill. A little over the limit is mostly let go, a lot over is not, and near misses and knocks are what people report. Someone who is not a patrol calls it in, and the nearest patrol heads for where you were, which may be too late. You pay the ticket whoever was driving, and nobody bothers you again for ten minutes after one. In Hurry, expect to meet them on about one trip in three near busy harbors; the other modes are rarely troubled.
+Twelve or more patrol boats go about their rounds ([src/sim/police.ts](src/sim/police.ts)), more in a bigger place, one at each police station and the rest with a harbor to mind, where the limits are low. Nothing happens unless somebody notices: a patrol, another boat, or people near a harbour, each only so far off, less in the dark, and not through a hill. A little over the limit is mostly let go, a lot over is not, and near misses and knocks are what people report. Someone who is not a patrol calls it in, and the nearest patrol heads for where you were, which may be too late. You pay the ticket whoever was driving, and nobody bothers you again for ten minutes after one. In Hurry, expect to meet them on about one trip in three near busy harbors; the other modes are rarely troubled.
 
 ## Bridges, weather and things to steer round
 

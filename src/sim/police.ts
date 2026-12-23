@@ -7,7 +7,7 @@ import type { Vessel } from './traffic.ts';
 import { BOATS, Raid } from './raid.ts';
 import { clamp, wrap } from './world.ts';
 
-const AWAY = 1e7, TOP = 18.5, SLACK = 3, STOPPED = 3 * KN, UNITS = 12, PATCH = 1500;
+const AWAY = 1e7, TOP = 18.5, SLACK = 3, STOPPED = 3 * KN, FEWEST = 12, MOST = 28, PATCH = 1500;
 /** What there is to see: a little over the limit, a lot over it, or handling that puts people at risk. */
 export type Offence = 'speeding' | 'excess' | 'danger';
 /** Chance in each second that somebody right beside you takes notice and does something about it. Patrols are looking for it; other people mostly let it go. */
@@ -20,7 +20,8 @@ export class Police {
   /** Knots over the limit at the worst moment, and how many tickets there have been. */ worst = 0; tickets = 0;
   /** Counts how long she has been stopped for them, from 0 to 1. */ writing = 0;
   /** Every boat on patrol, and the one dealing with you, or the last that did. */
-  readonly units: Vessel[] = Array.from({ length: UNITS }, (_, i) => ({ id: PATROL + i, kind: 'patrol' as const, x: AWAY, y: AWAY, h: 0, spd: 0, vx: 0, vy: 0, len: 10, beam: 3.3, name: 'Harbor Patrol', seg: 0, dir: 1 as const, wait: 0, cruise: TOP, off: 0, seen: false }));
+  readonly units: Vessel[] = Array.from({ length: FEWEST }, (_, i) => Police.unit(i));
+  private static unit(i: number): Vessel { return { id: PATROL + i, kind: 'patrol' as const, x: AWAY, y: AWAY, h: 0, spd: 0, vx: 0, vy: 0, len: 10, beam: 3.3, name: 'Harbor Patrol', seg: 0, dir: 1 as const, wait: 0, cruise: TOP, off: 0, seen: false }; }
   v: Vessel = this.units[0]; /** 1 in full daylight, less in the dark, when everyone sees less. The game sets it. */ light = 1; /** 1 on a clear day, less when rain or fog hides you. The weather sets it. */ haze = 1; /** Set when a saved trip was left in the middle of a chase: they are waiting where you come back. */ wanted = false;
   /** What was seen, and who saw it. */ offence: Offence = 'speeding'; witness: 'patrol' | 'boat' | 'shore' = 'patrol'; private rnd: (() => number) | null = null; private look = 0; /** Seconds before anyone bothers with her again. */ private rest = 0; private route: number[] = []; private ask = 0; private jam = new Map<number, { t: number; a: number }>(); private risk = 0; private hits = 0; private seenAt: [number, number] = [0, 0]; private beats = new Map<number, [number, number]>();
   private warned = false; private crumbs: [number, number][] = []; private t = 0; private lost = 0; private grab = 0; private a = 0;
@@ -92,8 +93,10 @@ export class Police {
   private homes: { x: number; y: number }[] = [];
   /** Puts the patrols out on the water, one or two to a harbor and none too close. */
   private post(sim: Sim) {
-    const R = (this.rnd = rng((Math.abs(Math.round(sim.boat.x * 7 + sim.boat.y * 13)) + 11) | 0)), w = sim.world, b = sim.boat; this.hits = sim.stats.collisions; const docks = w.meta.places.filter((p) => p.mode === 'dock'), from = Math.floor(R() * docks.length); this.homes = this.units.map((_, i) => docks[(from + i) % docks.length]);
-    for (const [n, u] of this.units.entries()) { const at = this.homes[n]; for (let i = 0; i < 400; i++) { const a = R() * 6.283, s = Math.sqrt(R()) * PATCH, x = at.x + Math.sin(a) * s, y = at.y + Math.cos(a) * s; if (w.clearance(x, y) < 45 || !w.reachable(x, y) || Math.hypot(x - b.x, y - b.y) < 450 || this.units.some((o) => o !== u && Math.hypot(o.x - x, o.y - y) < 350)) continue; Object.assign(u, { x, y, h: R() * 6.283 }); break; } if (!sim.traffic.list.includes(u)) sim.traffic.list.push(u); }
+    const R = (this.rnd = rng((Math.abs(Math.round(sim.boat.x * 7 + sim.boat.y * 13)) + 11) | 0)), w = sim.world, b = sim.boat; this.hits = sim.stats.collisions; const docks = w.meta.places.filter((p) => p.mode === 'dock'), from = Math.floor(R() * docks.length), base = (w.meta.sights ?? []).filter((q) => q.k === 'police').map((q) => docks.find((p) => p.n === q.dock) ?? q);
+    // One at every police station, then one to a harbor for as many as a place this size needs.
+    const n = clamp(base.length + docks.length, FEWEST, MOST); while (this.units.length > n) this.units.pop(); while (this.units.length < n) this.units.push(Police.unit(this.units.length)); this.v = this.units[0]; this.homes = this.units.map((_, i) => base[i] ?? docks[(from + i - base.length) % docks.length]);
+    for (const [n, u] of this.units.entries()) { const at = this.homes[n]; for (let i = 0; i < 600; i++) { const a = R() * 6.283, s = Math.sqrt(R()) * PATCH * (1 + Math.max(0, i - 200) / 60), x = at.x + Math.sin(a) * s, y = at.y + Math.cos(a) * s; if (w.clearance(x, y) < 45 || !w.reachable(x, y) || Math.hypot(x - b.x, y - b.y) < 450 || this.units.some((o) => o !== u && Math.hypot(o.x - x, o.y - y) < 350)) continue; Object.assign(u, { x, y, h: R() * 6.283 }); break; } if (!sim.traffic.list.includes(u)) sim.traffic.list.push(u); }
   }
   private waiting(sim: Sim) {
     const b = sim.boat, u = this.units[0]; if (sim.moored || sim.over) return; for (const r of [330, 230, 430, 160]) for (let k = 0; k < 16; k++) { const a = b.h + Math.PI + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.39, x = b.x + Math.sin(a) * r, y = b.y + Math.cos(a) * r; if (sim.world.clearance(x, y) < 20 || !this.open(sim, x, y, b.x, b.y)) continue; Object.assign(u, { x, y, h: a + Math.PI, spd: 9 }); this.v = u; this.away = r; this.chase(sim); return; }
@@ -112,7 +115,7 @@ export class Police {
   private drive(sim: Sim, tx: number, ty: number, want: number, dt: number, v = this.v) {
     let aim = Math.atan2(tx - v.x, ty - v.y); if (want <= 0.1) aim = v.h;
     // Round other boats rather than through them.
-    for (const o of sim.traffic.list) { if (o === v) continue; const dx = o.x - v.x, dy = o.y - v.y, d = Math.hypot(dx, dy); if (d > o.len / 2 + 25 + v.spd * 4) continue; const off = wrap(Math.atan2(dx, dy) - aim); if (Math.abs(off) < 0.7) aim -= (off < 0 ? -1 : 1) * (0.8 - Math.abs(off)); }
+    for (const o of sim.traffic.list) { const dx = o.x - v.x, dy = o.y - v.y, near = o.len / 2 + 25 + v.spd * 4; if (dx > near || dx < -near || dy > near || dy < -near || o === v || dx * dx + dy * dy > near * near) continue; const off = wrap(Math.atan2(dx, dy) - aim); if (Math.abs(off) < 0.7) aim -= (off < 0 ? -1 : 1) * (0.8 - Math.abs(off)); }
     // Room ahead comes first: with the shore close under the bow, turn for the most open water on offer.
     const W = sim.world, room = (a: number) => Math.min(W.clearance(v.x + Math.sin(a) * 12, v.y + Math.cos(a) * 12), W.clearance(v.x + Math.sin(a) * 26, v.y + Math.cos(a) * 26)); if (want > 0.1 && room(aim) < 7) { let best = -Infinity, to = aim; for (let k = -7; k <= 8; k++) { const a = aim + (k * Math.PI) / 8, s = Math.min(30, room(a)) - Math.abs(k) * 1.2; if (s > best) { best = s; to = a; } } aim = to; }
     // Off duty with her, they give her room like anyone else.
@@ -120,7 +123,7 @@ export class Police {
     const j = this.jam.get(v.id); if (j) { aim = j.a; want = Math.min(4, Math.max(want, 3)); if ((j.t -= dt) <= 0) this.jam.delete(v.id); }
     const err = wrap(aim - v.h), top = j ? 0.7 : 0.55 * clamp(v.spd / 3, 0.3, 1); if (Math.abs(err) > 0.6) want = Math.min(want, 7); v.spd += clamp(want - v.spd, -3.2 * dt, 2.2 * dt); const turn = clamp(err * 1.6, -top, top); v.h = wrap(v.h + turn * dt); v.turn = turn;
     v.vx = Math.sin(v.h) * v.spd + (v.px ?? 0); v.vy = Math.cos(v.h) * v.spd + (v.py ?? 0); if (v.px || v.py) { const k = Math.exp(-dt / 2); v.px! *= k; v.py! *= k; }
-    const nx = v.x + v.vx * dt, ny = v.y + v.vy * dt; if (sim.world.clearance(nx, ny) > Math.min(4, sim.world.clearance(v.x, v.y) - 0.01)) { v.x = nx; v.y = ny; } else { // up against something: back out towards the most open water
+    const nx = v.x + v.vx * dt, ny = v.y + v.vy * dt; if (sim.world.clearance(nx, ny) >= Math.min(8.5, sim.world.clearance(v.x, v.y))) { v.x = nx; v.y = ny; } else { // up against something: back out towards the most open water
       v.spd *= 0.9; let best = -1, a = v.h; for (let k = 0; k < 16; k++) { const q = (k * Math.PI) / 8, s = Math.min(...[3, 9, 18].map((r) => W.clearance(v.x + Math.sin(q) * r, v.y + Math.cos(q) * r))); if (s > best) { best = s; a = q; } } this.jam.set(v.id, { t: 4, a });
     }
   }

@@ -1,13 +1,16 @@
 // The cameras the self-driving sees with. Each is fixed to the boat and looks one way, and the driver knows about another vessel
 // only while one of them can make it out: in the frame, big enough to recognise at that distance, lit well enough, and not behind land or a ship.
 // The chart tells her about shore, piers and depth, as a map does in a car. Everything that moves has to be seen.
+import { Painter } from './picture.ts';
+import type { Picture } from './picture.ts';
+import { Follower, read } from './reader.ts';
 import type { Kind, Vessel } from './traffic.ts';
 import type { World } from './world.ts';
 import { wrap } from './world.ts';
 
 /** `x` metres to starboard and `y` ahead of her middle, `z` above the water; which way it looks from the bow, and how wide, in radians. */
 export interface Camera { name: string; x: number; y: number; z: number; a: number; fov: number }
-const D = Math.PI / 180, PIXELS = 1280, NEED = 6, LOOK = 0.2, FAR = 6000;
+const D = Math.PI / 180, PIXELS = 1280, NEED = 6, LOOK = 0.2, ROUND = 0.25, FAR = 6000;
 export const CAMERAS: readonly Camera[] = [
   { name: 'Bow, far', x: 0.38, y: 0.89, z: 2.95, a: 0, fov: 35 * D }, { name: 'Bow, wide', x: -0.38, y: 0.89, z: 2.95, a: 0, fov: 120 * D },
   { name: 'Port, forward', x: -1.60, y: 0.3, z: 2.86, a: -60 * D, fov: 80 * D }, { name: 'Starboard, forward', x: 1.60, y: 0.3, z: 2.86, a: 60 * D, fov: 80 * D },
@@ -22,12 +25,21 @@ const TALL: Record<Kind, number> = { ferry: 12, ship: 38, sailboat: 13, powerboa
 const KEEP = (v: Vessel) => (v.spd < 0.3 ? 90 : 12);
 
 /** Something seen, as the driver believes it to be. */
-export interface Track { as: Vessel; /** The camera with the best view, how many pixels across, and how far off. */ cam: number; px: number; d: number; /** Seconds since any camera had it, 0 while one does. */ gone: number; /** Looks in a row, before it counts as real. */ looks: number }
+export interface Track { as: Vessel; /** The camera with the best view, how many pixels across, and how far off. */ cam: number; px: number; d: number; /** Seconds since any camera had it, 0 while one does. */ gone: number; /** Looks in a row, before it counts as real. */ looks: number; /** Where it is in that camera's picture. */ box?: [number, number, number, number] }
 export class Eyes {
   readonly tracks = new Map<number, Track>(); /** What the driver steers by. */ list: Vessel[] = []; /** 1 by day, down to 0 on a dark night. */ light = 1; /** Metres anyone can see through the rain and fog. The weather sets it. */ sight = Infinity; private t = 0;
+  /** Find other vessels by reading pictures. Off works out what each camera could see instead, which costs far less: phones, fast time and practice use that. */
+  pictures = false; private painter: Painter | null = null; private follower: Follower | null = null; private turn = 0; private was = false;
+  /** The latest picture from each camera, while pictures are on. */
+  get pics(): readonly Picture[] { return this.was && this.painter ? this.painter.pics : []; }
 
   sees(id: number) { const k = this.tracks.get(id); return !!k && k.looks > 1 && k.gone === 0; }
+  /** What the driver has for a given vessel, if anything. For drawing only: with pictures on it has no idea which of the game's boats it is looking at, so this goes by where they are. */
+  about(v: Vessel, o: { x: number; y: number }): Track | null { if (!this.was) return this.tracks.get(v.id) ?? null; let best: Track | null = null, m = Math.max(18, Math.hypot(v.x - o.x, v.y - o.y) * 0.12) + v.len / 2; for (const k of this.tracks.values()) { const d = Math.hypot(k.as.x - v.x, k.as.y - v.y); if (d < m) { m = d; best = k; } } return best; }
+  /** Whether something the driver is minding is this one of the game's boats. For drawing only. */
+  same(f: Vessel | null, v: Vessel, o: { x: number; y: number }) { return !!f && (this.was ? this.about(v, o)?.as.id === f.id : f.id === v.id); }
   step(w: World, o: { x: number; y: number; h: number }, others: readonly Vessel[], dt: number) {
+    if (this.pictures !== this.was) { this.was = this.pictures; this.tracks.clear(); this.list = []; this.follower = null; } if (this.pictures) { this.watch(w, o, others, dt); return; }
     // Between looks everything is carried on the way it was going.
     for (const k of this.tracks.values()) { const v = k.as, turn = (v.turn ?? 0) * dt; v.x += v.vx * dt; v.y += v.vy * dt; if (turn && v.spd > 0.05) { const c = Math.cos(turn), s = Math.sin(turn), vx = v.vx; v.vx = vx * c + v.vy * s; v.vy = v.vy * c - vx * s; v.h = wrap(v.h + turn); } }
     if ((this.t -= dt) > 0) return; this.t = LOOK; const lit = 0.35 + 0.65 * this.light, live = new Set<number>();
@@ -37,6 +49,12 @@ export class Eyes {
     }
     for (const [id, k] of this.tracks) if (!live.has(id)) { k.gone += LOOK; if (k.looks < 2 || k.gone > KEEP(k.as)) this.tracks.delete(id); }
     this.list = []; for (const k of this.tracks.values()) if (k.looks > 1) this.list.push(k.as);
+  }
+  /** One picture at a time, round all the cameras four times a second, each read as soon as it is taken. */
+  private watch(w: World, o: { x: number; y: number; h: number }, others: readonly Vessel[], dt: number) {
+    const F = (this.follower ??= new Follower()), P = (this.painter ??= new Painter(CAMERAS)); F.advance(dt); for (const k of F.leads.values()) k.gone += dt;
+    if ((this.t -= dt) <= 0) { this.t += ROUND / CAMERAS.length; if (this.t < -ROUND) this.t = 0; for (let n = 0; n < 2; n++) { const i = this.turn++ % CAMERAS.length; F.take(read(P.take(i, w, o, others, { light: this.light, clear: Math.min(9000, this.sight / 2.2) }), i, o, CAMERAS), i, o, (x, y) => w.depth(x, y) < 0.3); if (this.t > 0) break; this.t += ROUND / CAMERAS.length; } }
+    this.list = []; this.tracks.clear(); for (const [id, k] of F.leads) { if (k.gone > (k.looks < 5 ? 0.5 : Math.min(5, KEEP(k.as)) * Math.min(1, k.looks / 40 + 0.2))) { F.leads.delete(id); continue; } const d = Math.hypot(k.s[0] - o.x, k.s[1] - o.y); if (k.looks < 5 || Math.sqrt(Math.max(k.P[0], k.P[5])) > Math.max(12, d * 0.13)) continue; /* not sure enough of it to steer by */ this.list.push(k.as); this.tracks.set(id, { as: k.as, cam: k.cam, px: k.px, d: k.d, gone: k.gone < ROUND * 2 ? 0 : k.gone, looks: k.looks, box: k.box }); }
   }
   /** The camera with the clearest view of her: which, how many pixels across, how far off. */
   private best(w: World, o: { x: number; y: number; h: number }, others: readonly Vessel[], v: Vessel, lit: number): [number, number, number] | null {

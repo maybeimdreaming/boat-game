@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { BOAT, clamp, wrap } from '../sim/world.ts';
 import { waveHeight } from '../sim/physics.ts';
 import type { Sim } from '../sim/sim.ts';
+import { FOUND } from '../sim/reader.ts';
 import type { Vessel } from '../sim/traffic.ts';
 import { DAY, NIGHT } from './theme.ts';
 import type { Theme } from './theme.ts';
@@ -55,7 +56,7 @@ export class SimpleView implements View {
   private hemi = new THREE.HemisphereLight(0xffffff, 0x9aa4ad, 1.5); private sun = new THREE.DirectionalLight(0xffffff, 2);
   private m = { body: clay(), glass: clay({ color: 0x22272d }), deck: clay({ color: 0xb9aa94 }), ghost: clay(), ghostD: clay(), focus: clay(), focusD: clay(), pier: clay(), bridge: clay(), gate: clay(), red: clay({ color: 0xd33b32 }), green: clay({ color: 0x1f9a56 }), yellow: clay({ color: 0xe2b007 }), white: clay({ color: 0xf2f2f2 }), mixed: clay({ color: 0xb06a60 }), amber: clay(), rock: clay() };
   private ringMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }); private blueMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false });
-  private vessels = new Map<number, { g: THREE.Group; v: Vessel; focus: boolean }>(); private aids: { g: THREE.Object3D; x: number; y: number; b: boolean; r: number }[] = []; private dome: THREE.Mesh; private domeU = { a: { value: new THREE.Color() }, b: { value: new THREE.Color() } }; private swing: THREE.Mesh; private chain: THREE.Line; private spans: BridgeModel[]; private rain = new Rain(true); private murk = 0; private sight = 14_000; private grey = new THREE.Color(); private trail: number[][] = []; private th: Theme = DAY;
+  private vessels = new Map<number, { g: THREE.Group; v: Vessel; focus: boolean; kind: Vessel['kind'] }>(); private aids: { g: THREE.Object3D; x: number; y: number; b: boolean; r: number }[] = []; private dome: THREE.Mesh; private domeU = { a: { value: new THREE.Color() }, b: { value: new THREE.Color() } }; private swing: THREE.Mesh; private chain: THREE.Line; private spans: BridgeModel[]; private rain = new Rain(true); private murk = 0; private sight = 14_000; private grey = new THREE.Color(); private trail: number[][] = []; private th: Theme = DAY;
   spots: View['spots'] = []; pin: View['pin'] = null; orbit = 0; tilt = 0; zoom = 1; private lastTouch = -9; private yaw = 0; private dist = 40; private hgt = 18; private ahead = 14; private first = true; private pr: number; private mode: CamMode = 'chase';
 
   constructor(renderer: THREE.WebGLRenderer, sim: Sim, low: boolean) {
@@ -99,12 +100,12 @@ export class SimpleView implements View {
     this.own.position.set(pose.x, pose.z + 0.05, -pose.y); this.own.rotation.set(pose.pitch, -pose.h, -pose.roll, 'YXZ');
 
     // This view is what the driver knows, so other vessels are drawn only where a camera has them, or has just lost them.
-    for (const { id } of sim.traffic.list) { const k = sim.eyes.tracks.get(id); if (k && k.looks > 1) continue; const e = this.vessels.get(id); if (e) e.g.visible = false; }
+    for (const [id, e] of this.vessels) { const k = sim.eyes.tracks.get(id); if (k && k.looks > 1) continue; e.g.visible = false; if (!k && id >= FOUND) { this.scene.remove(e.g); this.vessels.delete(id); e.g.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); }); } }
     for (const v of sim.eyes.list) {
       const d = Math.hypot(v.x - pose.x, v.y - pose.y), range = REACH[v.kind] ? Math.min(5000, REACH[v.kind]!) : v.kind === 'ship' ? 5000 : v.kind === 'ferry' ? 3000 : v.kind === 'log' ? 420 : 1700; let e = this.vessels.get(v.id);
       if (d > range) { if (e) e.g.visible = false; continue; }
       const f = ap.focus?.id === v.id;
-      if (!e || e.focus !== f) { if (e) { this.scene.remove(e.g); e.g.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); }); } const M = v.kind === 'log' ? [this.m.amber, this.m.amber] : isSmall(v.kind) || v.kind === 'swimmer' ? [this.m.amber, this.m.focusD] : f ? [this.m.focus, this.m.focusD] : [this.m.ghost, this.m.ghostD]; e = { g: vessel(v.kind, v.len, v.beam, M[0], M[1]), v, focus: f }; if (isSmall(v.kind) || v.kind === 'swimmer') { const o = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 32).rotateX(-Math.PI / 2), this.ringMat); o.scale.setScalar(Math.max(2.4, v.len * 0.68)); o.position.y = 0.4; o.renderOrder = 2; e.g.add(o); } /* low in the water and easily missed */ this.vessels.set(v.id, e); this.scene.add(e.g); }
+      if (!e || e.focus !== f || e.kind !== v.kind) { if (e) { this.scene.remove(e.g); e.g.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); }); } const M = v.kind === 'log' ? [this.m.amber, this.m.amber] : isSmall(v.kind) || v.kind === 'swimmer' ? [this.m.amber, this.m.focusD] : f ? [this.m.focus, this.m.focusD] : [this.m.ghost, this.m.ghostD]; e = { g: vessel(v.kind, v.len, v.beam, M[0], M[1]), v, focus: f, kind: v.kind }; if (isSmall(v.kind) || v.kind === 'swimmer') { const o = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 32).rotateX(-Math.PI / 2), this.ringMat); o.scale.setScalar(Math.max(2.4, v.len * 0.68)); o.position.y = 0.4; o.renderOrder = 2; e.g.add(o); } /* low in the water and easily missed */ this.vessels.set(v.id, e); this.scene.add(e.g); }
       const x = v.x + v.vx * lead, y = v.y + v.vy * lead, big = RIDE[v.kind] ?? (v.kind === 'ship' ? 0 : v.kind === 'ferry' ? 0.3 : 0.8), z = H(x, y) * big; e.g.visible = true; e.g.position.set(x, v.kind === 'whale' ? Math.sin(t * 0.25 + v.id) * 1.1 - 0.5 : z, -y); e.g.rotation.set(big ? (H(x + Math.sin(v.h) * 4, y + Math.cos(v.h) * 4) - z) * 0.12 : 0, -v.h, v.kind === 'sailboat' ? 0.16 : 0, 'YXZ');
     }
     for (const a of this.aids) { const d = Math.hypot(a.x - pose.x, a.y - pose.y); a.g.visible = d < a.r; if (a.g.visible && a.b) { a.g.position.y = H(a.x, a.y) * 0.8; a.g.rotation.z = Math.sin(t * 1.3 + a.x) * 0.07 * sea; } }
