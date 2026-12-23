@@ -50,6 +50,16 @@ Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&
 - `src/ui/` holds the map, alerts, Controls panel, trip figures and sounds; `src/main.ts` joins them up.
 - `test/` runs self-driving trips with no graphics and fails on any contact or grounding, and checks how the hull floats. `npm test` for the normal set, `SOAK=4 npm test` for many more conditions.
 
+## How the driver learns
+
+The boat plans several dozen ways ahead four times a second. A small neural network (`src/sim/brain.ts`, 650 weights) scores them, and also sets corner speed, braking, look-ahead and how docking is handled, each within fixed limits. Rules outside the network throw out any way ahead that would hit something, and without usable weights the hand-written driver takes over. The weights in `src/sim/weights.ts` come from practice in short, hard situations (`src/sim/practice.ts`), and the game can go on practising in a background worker (`src/sim/learner.ts`).
+
+    nice node tools/train.ts --group sail --minutes 15 --out .train/sail    # practise under way
+    nice node tools/train.ts --lessons --from .train/sail.best.json --out .train/judge # play out the alternatives and learn from them
+    nice node tools/train.ts --group berth --minutes 8 --out .train/berth   # practise docking and leaving
+    node tools/train.ts --ship .train/judge.best.json .train/berth.best.json --version 2
+    nice node tools/eval.ts --trips 120 --split                             # old against new on runs never used in practice
+
 ## Map data
 
 Everything is built from public data, and the results are committed in `public/data/`:

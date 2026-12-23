@@ -48,7 +48,7 @@ export class Referee {
   get nearMisses() { let n = 0; for (const v of this.seen.values()) if (v < 0) n++; return n; }
   finish(kind: Kind2, time: number, ok: boolean, takeovers: number): Outcome {
     const { sim } = this, collisions = sim.stats.collisions - this.c0, groundings = sim.stats.groundings - this.g0, jerk = Math.sqrt(this.j2 / Math.max(1, this.nj)), yaw = Math.sqrt(this.y2 / Math.max(1, this.ny)), dock = ok && !Number.isNaN(this.touch), nearMisses = this.nearMisses;
-    const cost = time / 8 + 40 * (collisions + groundings + (ok ? 0 : 1)) + 5 * nearMisses + 0.3 * this.crowding + 0.25 * this.bow + (this.j2 * 0.6) * 0.12 + (this.y2 * 6 * DT) * 1.5 + 0.4 * this.speeding + (dock ? 80 * Math.max(0, this.touch - 0.24) : 0);
+    const cost = time / 8 + 40 * (collisions + groundings + (ok ? 0 : 1)) + 8 * nearMisses + 0.8 * this.crowding + 0.05 * Math.max(0, 70 - this.minSep) + 0.4 * this.bow + (this.j2 * 0.6) * 0.12 + (this.y2 * 6 * DT) * 1.5 + 0.4 * this.speeding + (dock ? 80 * Math.max(0, this.touch - 0.24) : 0);
     return { kind, profile: sim.ap.profile, cost, ok, time, collisions, groundings, takeovers, nearMisses, minSep: this.minSep, crowding: this.crowding, bow: this.bow, jerk, yaw, speeding: this.speeding, dockTime: dock ? this.dockTime : NaN, touch: dock ? this.touch : NaN };
   }
 }
