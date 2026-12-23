@@ -9,6 +9,7 @@ import { Person } from './people.ts';
 import { CAMERAS } from '../../sim/cameras.ts';
 import { Artifact } from './artifact.ts';
 import { SOCK_BOY } from '../../sim/look.ts';
+import { drawLock } from '../lockmark.ts';
 import type { Sim } from '../../sim/sim.ts';
 import type { Pose } from '../view.ts';
 
@@ -137,7 +138,8 @@ export class Yacht {
     const e = sim.env(), wx = e.wx - sim.boat.vx, wy = e.wy - sim.boat.vy, sh = Math.sin(p.h), ch = Math.cos(p.h), a = Math.atan2(wx * sh + wy * ch, wx * ch - wy * sh), q = Math.atan2(Math.sin(a - this.flag.rotation.y), Math.cos(a - this.flag.rotation.y)); this.flag.rotation.y += q * (1 - Math.exp(-dt * 2.5)); this.wind.value.x = Math.hypot(wx, wy);
   }
   /** The boat's own displays, seen from the helm: a radar chart to port, the self-driving view to starboard. */
-  drawHelm(kn: number, engaged: boolean, status: string, path: number[], p: Pose, near: { x: number; y: number; h?: number; len?: number; beam?: number }[], depth: number) {
+  drawHelm(kn: number, engaged: boolean, status: string, path: number[], p: Pose, near: { x: number; y: number; h?: number; len?: number; beam?: number }[], depth: number, lock = '') {
+    if (lock) { drawLock(this.helm.getContext('2d')!, 768, 432, lock, performance.now()); this.helmTex.needsUpdate = true; return; }
     const c = this.helm.getContext('2d')!, W = 768, H = 432, font = (w: number, s: number) => { c.font = `${w} ${s}px "Inter Variable", sans-serif`; }, s0 = Math.sin(p.h), c0 = Math.cos(p.h), rel = (x: number, y: number): [number, number] => [(x - p.x) * c0 - (y - p.y) * s0, (x - p.x) * s0 + (y - p.y) * c0]; c.setTransform(1, 0, 0, 1, 0, 0); c.textAlign = 'left'; c.lineCap = c.lineJoin = 'round';
     // Radar, bow up, with a sweep that leaves a trail.
     c.fillStyle = '#070b12'; c.fillRect(0, 0, W, H); const cx = 520, cy = 222, R = 188, k0 = R / 600, sw = performance.now() / 420; const disc = c.createRadialGradient(cx, cy, 10, cx, cy, R); disc.addColorStop(0, '#10233a'); disc.addColorStop(1, '#0a1422'); c.fillStyle = disc; c.beginPath(); c.arc(cx, cy, R, 0, 7); c.fill();
