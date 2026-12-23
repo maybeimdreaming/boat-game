@@ -25,15 +25,24 @@ export class Sim implements Host {
   constructor(world: World, o: SimOpts) {
     this.world = world; this.plan = o.plan; const seed = o.seed ?? 1, R = rng(seed * 77 + 5);
     this.traffic = new Traffic(world, seed, o.density ?? 1); this.tide = o.tide ?? R(); this.wind = o.wind ?? 4 + R() * 5; this.windDir = 1.4 + (R() - 0.5) * 0.6; // blowing toward the east, as it mostly does
-    this.boat = newBoat(0, 0, 0); this.ap = new Autopilot(this); this.updateEnv();
+    this.boat = newBoat(0, 0, 0); this._env.shelter = (x, y) => world.shelter(x, y); this._env.wake = (x, y) => this.wakeAt(x, y); this.ap = new Autopilot(this); this.updateEnv();
   }
 
   env() { return this._env; }
+  private wakers: Vessel[] = [];
+  /** The two arms of waves trailing behind passing vessels, which rock the boat as she crosses them. */
+  private wakeAt(x: number, y: number): number {
+    let z = 0; for (const v of this.wakers) {
+      const s = Math.hypot(v.vx, v.vy), hx = v.vx / s, hy = v.vy / s, back = v.len * 0.4 - (x - v.x) * hx - (y - v.y) * hy, side = Math.abs((x - v.x) * hy - (y - v.y) * hx); if (back < 4 || back > 520) continue;
+      const off = (side - v.beam / 2 - 0.3536 * back) / (4 + 0.09 * back); if (Math.abs(off) > 2.5) continue; const k = (9.81 * 1.5) / (s * s);
+      z += Math.min(0.55, v.beam * 0.045) * Math.min(1, s / 7) * Math.cbrt(30 / (30 + back)) * Math.exp(-off * off) * Math.sin(k * (back * 0.8165 + side * 0.5774));
+    } return z;
+  }
   private updateEnv() {
     const phase = Math.sin(this.tide * 2 * Math.PI + (this.t * 2 * Math.PI) / 44_712), [cx, cy] = this.world.peakCurrent(this.boat.x, this.boat.y), gust = 1 + 0.18 * Math.sin(this.t * 0.31) + 0.1 * Math.sin(this.t * 0.83 + 1);
     const w = this.wind * gust, e = this._env; e.cx = cx * phase; e.cy = cy * phase; e.wx = Math.sin(this.windDir) * w; e.wy = Math.cos(this.windDir) * w; e.t = this.t;
-    // Sheltered and shallow water is calmer; the sea builds with wind and exposure.
-    e.sea = clamp(this.wind / 8, 0.3, 1.4) * (0.12 + 0.88 * clamp((this.world.clearance(this.boat.x, this.boat.y) - 20) / 230, 0, 1));
+    e.sea = clamp(this.wind / 8, 0.3, 1.4); // shelter() then calms it near shore
+    this.wakers = this.traffic.list.filter((v) => Math.hypot(v.vx, v.vy) > 3 && Math.hypot(v.x - this.boat.x, v.y - this.boat.y) < 600);
   }
 
   emit(type: string, msg: string) { this.events.push({ t: this.t, type, msg }); if (this.events.length > 200) this.events.splice(0, 100); }

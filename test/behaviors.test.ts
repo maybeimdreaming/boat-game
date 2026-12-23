@@ -35,3 +35,8 @@ test('the anchor holds for half an hour in wind and current', () => {
   const sim = makeSim(world, { density: 0, seed: 3, wind: 11, tide: 0.25 }); go(sim, 'Paradise Cove'); run(sim, 1800, () => !sim.ap.engaged); assert.ok(sim.anchor); const a = sim.anchor; run(sim, 1800);
   assert.ok(Math.hypot(sim.boat.x - a.x, sim.boat.y - a.y) < a.horiz + 14, 'dragged'); clean(sim);
 });
+test('a harbour entrance beside a wall is taken cleanly at every pace', () => {
+  for (const [seed, profile] of [[2, 'Hurry'], [6, 'Hurry'], [7, 'Hurry'], [3, 'Standard']] as const) {
+    const sim = makeSim(world, { seed }); sim.moored = null; sim.ap.profile = profile; Object.assign(sim.boat, { x: 3560, y: -4300, h: 3, vx: 0, vy: -6 }); go(sim, 'South Beach Harbor'); run(sim, 900, () => !sim.ap.engaged); clean(sim); assert.ok(sim.moored, `${seed} ${profile} ${sim.ap.status}`);
+  }
+});

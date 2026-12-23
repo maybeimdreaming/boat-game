@@ -1,5 +1,5 @@
-// 3-DOF hull dynamics (surge, sway, yaw) relative to moving water, plus wave response for heave/pitch/roll.
-import { BOAT, clamp } from './world.ts';
+// Hull dynamics in six degrees of freedom: thrust, drag and wind relative to moving water, and buoyancy on real waves.
+import { clamp } from './world.ts';
 
 export const MASS = 13_000, INERTIA = 220_000, F_MAX = 30_000, SWAY_MAX = 9_000, YAW_MAX = 48_000, RUDDER_K = 520;
 
@@ -7,29 +7,34 @@ export interface Boat {
   x: number; y: number; h: number; vx: number; vy: number; r: number;
   throttle: number; rudder: number; sway: number; yaw: number; // actuator states after lag
   heave: number; pitch: number; roll: number; heaveV: number; pitchV: number; rollV: number;
+  wet: number[]; slam: number; uWas: number; ax: number; // panel immersion, how hard the bow last hit, and fore-and-aft acceleration
 }
 export interface Controls { throttle: number; rudder: number; sway: number; yaw: number }
-export interface Env { cx: number; cy: number; wx: number; wy: number; t: number; sea: number }
+export interface Env { cx: number; cy: number; wx: number; wy: number; t: number; sea: number; /** 0..1, how open the water is here. */ shelter?(x: number, y: number): number; /** Height of passing vessels' wakes. */ wake?(x: number, y: number): number }
 
-export const newBoat = (x: number, y: number, h: number): Boat => ({ x, y, h, vx: 0, vy: 0, r: 0, throttle: 0, rudder: 0, sway: 0, yaw: 0, heave: 0, pitch: 0, roll: 0, heaveV: 0, pitchV: 0, rollV: 0 });
+export const newBoat = (x: number, y: number, h: number): Boat => ({ x, y, h, vx: 0, vy: 0, r: 0, throttle: 0, rudder: 0, sway: 0, yaw: 0, heave: 0, pitch: 0, roll: 0, heaveV: 0, pitchV: 0, rollV: 0, wet: Array(10).fill(0.334), slam: 0, uWas: 0, ax: 0 });
 export const idle = (): Controls => ({ throttle: 0, rudder: 0, sway: 0, yaw: 0 });
 
 /** Hull resistance in newtons for a speed through the water. */
-export const surgeDrag = (u: number) => 100 * u + 118 * u * Math.abs(u);
+export const surgeDrag = (u: number) => 100 * u + 118 * u * Math.abs(u) + (u > 0 ? 3200 * Math.exp(-(((u - 5.8) / 1.9) ** 2)) : 0); // with the hump she climbs to get on the plane
 export const swayDrag = (v: number, u: number) => (800 + 1500 * Math.abs(u)) * v + 2600 * v * Math.abs(v);
 export const yawDrag = (r: number, u: number) => (60_000 + 12_000 * Math.abs(u)) * r + 200_000 * r * Math.abs(r);
 /** Body-frame wind force [surge, sway] for apparent wind components. */
 export const windForce = (wu: number, wv: number): [number, number] => [5.5 * wu * Math.abs(wu), 17 * wv * Math.abs(wv)];
 
-// Gerstner-ish wave set shared with the water shader: [direction rad, wavelength m, amplitude m, speed m/s].
+// The sea, shared with the water shader: [direction rad, wavelength m, amplitude m, speed m/s]. Deep-water waves,
+// so long ones outrun short ones and the pattern keeps changing.
 export const WAVES: readonly (readonly [number, number, number, number])[] = [
-  [1.45, 62, 0.42, 9.8], [1.9, 37, 0.24, 7.6], [1.05, 23, 0.14, 6.0], [2.3, 13.5, 0.07, 4.6],
+  [1.45, 62, 0.34, 9.84], [1.2, 48, 0.22, 8.66], [1.9, 37, 0.19, 7.6], [1.72, 29, 0.13, 6.73], [1.05, 23, 0.10, 6.0], [1.32, 17.5, 0.075, 5.23], [2.3, 13.5, 0.055, 4.59], [1.98, 9.5, 0.035, 3.85],
 ];
+/** Sharpens crests and flattens troughs, as real waves do. */
+export const CREST = 0.17;
 export function waveHeight(x: number, y: number, t: number, sea: number): number {
   let z = 0;
-  for (const [d, l, a, c] of WAVES) z += a * Math.sin(((x * Math.sin(d) + y * Math.cos(d) - c * t) * 2 * Math.PI) / l);
+  for (const [d, l, a, c] of WAVES) { const p = ((x * Math.sin(d) + y * Math.cos(d) - c * t) * 2 * Math.PI) / l; z += a * (Math.sin(p) - CREST * Math.cos(2 * p)); }
   return z * sea;
 }
+const DIR = WAVES.map(([d, l, a, c]) => [(Math.sin(d) * 2 * Math.PI) / l, (Math.cos(d) * 2 * Math.PI) / l, (c * 2 * Math.PI) / l, a] as const);
 
 const slew = (v: number, to: number, rate: number) => v + clamp(to - v, -rate, rate);
 
@@ -46,11 +51,42 @@ export function stepBoat(b: Boat, c: Controls, e: Env, dt: number, extra: { fx: 
   b.vx += ((X * sh + Y * ch + extra.fx) / MASS) * dt; b.vy += ((X * ch - Y * sh + extra.fy) / MASS) * dt;
   b.r += (N / INERTIA) * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.h = (b.h + b.r * dt + 2 * Math.PI) % (2 * Math.PI);
 
-  // Ride the waves: sample the surface at bow, stern and both sides and spring towards it.
-  const L = BOAT.length * 0.42, B = BOAT.beam * 0.45, H = (dx: number, dy: number) => waveHeight(b.x + dx, b.y + dy, e.t, e.sea);
-  const bow = H(sh * L, ch * L), st = H(-sh * L, -ch * L), sb = H(ch * B, -sh * B), pt = H(-ch * B, sh * B);
-  const tz = (bow + st + sb + pt) / 4, tp = Math.atan2(bow - st, 2 * L) + clamp(u, 0, 12) * 0.0045, tr = Math.atan2(pt - sb, 2 * B) * 0.8 - b.r * u * 0.035;
-  b.heaveV += ((tz - b.heave) * 14 - b.heaveV * 4.5) * dt; b.heave += b.heaveV * dt;
-  b.pitchV += ((tp - b.pitch) * 10 - b.pitchV * 3.6) * dt; b.pitch += b.pitchV * dt;
-  b.rollV += ((tr - b.roll) * 8 - b.rollV * 2.4) * dt; b.roll += b.rollV * dt;
+  float(b, e, u, dt);
+}
+
+// ---- how the hull floats ----
+// Ten panels under the hull each push up by how deep they sit in the local water, so she lifts, pitches and rolls to the
+// waves she is actually in, gets thrown when a crest catches her, and slams when the bow comes down.
+const G = 9.81, MH = 17_000, IP = 185_000, IR = 34_000, REST = 0.334, KH = (MASS * G) / REST;
+const PANELS = [[5.1, 0.55, 0.07], [2.7, 1.0, 0.105], [0, 1.15, 0.115], [-2.7, 1.15, 0.11], [-5.1, 1.1, 0.10]].flatMap(([x, y, a]) => [[x, y, a], [x, -y, a]]);
+const SKEW = PANELS.reduce((s, [x, , a]) => s + a * x, 0) * MASS * G;
+const step01 = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }, bell = (v: number, m: number, w: number) => Math.exp(-(((v - m) / w) ** 2));
+/** Running trim in radians, bow up: highest while climbing over her own bow wave, then settling as she planes. */
+export const trimAt = (u: number) => 0.072 * bell(u, 6.4, 2.3) + 0.040 * step01(6, 11, u);
+/** How far she sinks into the hollow of her own wave, then lifts onto the plane. */
+export const riseAt = (u: number) => 0.27 * step01(5.5, 12, u) - 0.07 * bell(u, 4.6, 1.6);
+
+function float(b: Boat, e: Env, u: number, dt: number) {
+  const sh = Math.sin(b.h), ch = Math.cos(b.h), sea = e.sea * (e.shelter?.(b.x, b.y) ?? 1), au = Math.abs(u), damp = 56_000 * (1 + au / 11), ph = DIR.map(([, , w]) => (w * e.t) % (2 * Math.PI));
+  let F = -MASS * G, P = -SKEW, R = 0, bow = 0, st = 0, sb = 0, pt = 0, twist = 0, slam = 0;
+  // The attitude she runs at: lift and trim from speed, the nod when power comes on or off, the lean into a turn once she
+  // is planing. It comes from water pressure on the panels, so it fades on any part that leaves the water.
+  const ax = clamp((u - b.uWas) / dt, -4, 4); b.uWas = u; b.ax += (ax - b.ax) * Math.min(1, dt * 3);
+  const rise = riseAt(u), trim = trimAt(u) + b.ax * 0.024, lean = clamp(b.r * au * (0.062 * step01(4, 9, au) - 0.018), -0.24, 0.24);
+  PANELS.forEach(([x, y, a], i) => {
+    const px = b.x + sh * x + ch * y, py = b.y + ch * x - sh * y; let h = 0, hv = 0;
+    for (let k = 0; k < DIR.length; k++) { const [kx, ky, w, A] = DIR[k], p = kx * px + ky * py - ph[k], s = Math.sin(p), c = Math.cos(p); h += A * (s - CREST * (1 - 2 * s * s)); hv -= A * w * c * (1 + 4 * CREST * s); }
+    h = h * sea + (e.wake?.(px, py) ?? 0); hv *= sea;
+    const z = b.heave + x * b.pitch - y * b.roll, zv = b.heaveV + x * b.pitchV - y * b.rollV, wet = clamp(REST + h - z + rise + x * trim - y * lean, 0, 1.25), into = (wet - b.wet[i]) / dt;
+    let f = KH * a * wet; if (wet > 0) f += damp * a * (hv - zv);
+    if (x > 2 && into > 1.0 && b.wet[i] < 0.42) { const q = into - 1.0; f += Math.min(60_000, 5200 * q * q); slam = Math.max(slam, q * (0.5 + au / 12)); }
+    b.wet[i] = wet; F += f; P += f * x; R -= f * y;
+    const w = 0.5; if (x > 4) { bow += h * w; twist += h * Math.sign(y); } else if (x < -4) { st += h * w; twist -= h * Math.sign(y); } if (y > 0) sb += h / 5; else pt += h / 5;
+  });
+  R -= MASS * G * 0.6 * (b.roll - lean);
+  b.heaveV += (F / MH) * dt; b.pitchV += (P / IP) * dt; b.rollV += (R / IR - b.rollV * 0.5) * dt;
+  b.heave = clamp(b.heave + b.heaveV * dt, -2.5, 2.5); b.pitch = clamp(b.pitch + b.pitchV * dt, -0.35, 0.35); b.roll = clamp(b.roll + b.rollV * dt, -0.4, 0.4);
+  b.slam = Math.max(b.slam * Math.exp(-dt * 4), clamp(slam, 0, 2));
+  // Waves also shove: she surges down slopes, is set sideways, and her bow is nudged about.
+  const along = ((bow - st) / 10.2) * G * 0.32 + b.slam * 0.25 * clamp(u / 6, 0, 1), across = ((sb - pt) / 2.0) * G * 0.12; b.vx -= (along * sh + across * ch) * dt; b.vy -= (along * ch - across * sh) * dt; b.r -= twist * 0.05 * dt;
 }

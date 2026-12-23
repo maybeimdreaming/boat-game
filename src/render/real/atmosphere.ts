@@ -13,8 +13,8 @@ const KEYS: [number, Key][] = [
   [-6, { zen: [0.022, 0.040, 0.120], hor: [0.110, 0.115, 0.200], horS: [0.62, 0.25, 0.115], sun: [0.0, 0.0, 0.0], amb: [0.11, 0.13, 0.23], gnd: [0.035, 0.032, 0.045], cl: [0.30, 0.15, 0.17], cd: [0.055, 0.055, 0.095], haze: 0.8, exp: 1.5, stars: 0.45, glow: 0.6, env: 1.35 }],
   [-1, { zen: [0.065, 0.115, 0.290], hor: [0.30, 0.255, 0.330], horS: [1.5, 0.62, 0.26], sun: [1.2, 0.42, 0.14], amb: [0.24, 0.24, 0.36], gnd: [0.07, 0.055, 0.06], cl: [1.05, 0.42, 0.26], cd: [0.17, 0.14, 0.21], haze: 0.9, exp: 1.18, stars: 0.05, glow: 1, env: 1.15 }],
   [5, { zen: [0.100, 0.215, 0.520], hor: [0.46, 0.47, 0.55], horS: [1.75, 0.98, 0.50], sun: [5.4, 2.9, 1.35], amb: [0.36, 0.43, 0.60], gnd: [0.13, 0.10, 0.09], cl: [1.75, 1.02, 0.62], cd: [0.34, 0.31, 0.38], haze: 0.85, exp: 0.88, stars: 0, glow: 1, env: 1 }],
-  [18, { zen: [0.110, 0.260, 0.610], hor: [0.56, 0.69, 0.84], horS: [1.02, 0.95, 0.82], sun: [6.2, 4.9, 3.5], amb: [0.44, 0.55, 0.74], gnd: [0.16, 0.15, 0.13], cl: [1.55, 1.42, 1.25], cd: [0.50, 0.56, 0.66], haze: 0.6, exp: 0.76, stars: 0, glow: 0.6, env: 1 }],
-  [48, { zen: [0.075, 0.215, 0.590], hor: [0.50, 0.70, 0.93], horS: [0.62, 0.77, 0.93], sun: [6.4, 5.8, 5.0], amb: [0.46, 0.60, 0.82], gnd: [0.17, 0.17, 0.15], cl: [1.55, 1.55, 1.52], cd: [0.60, 0.67, 0.77], haze: 0.45, exp: 0.72, stars: 0, glow: 0.35, env: 1 }],
+  [18, { zen: [0.075, 0.215, 0.610], hor: [0.54, 0.69, 0.87], horS: [1.02, 0.95, 0.82], sun: [6.2, 4.9, 3.5], amb: [0.52, 0.56, 0.68], gnd: [0.23, 0.21, 0.18], cl: [1.55, 1.42, 1.25], cd: [0.50, 0.56, 0.66], haze: 0.5, exp: 0.84, stars: 0, glow: 0.6, env: 1 }],
+  [48, { zen: [0.034, 0.150, 0.560], hor: [0.42, 0.68, 0.98], horS: [0.56, 0.76, 0.98], sun: [7.4, 6.7, 5.7], amb: [0.62, 0.66, 0.74], gnd: [0.30, 0.29, 0.26], cl: [1.85, 1.85, 1.82], cd: [0.62, 0.72, 0.88], haze: 0.30, exp: 0.84, stars: 0, glow: 0.35, env: 1 }],
 ];
 
 export const U = {
@@ -87,7 +87,7 @@ export class Atmosphere {
     const an = r.capabilities.getMaxAnisotropy(); U.uNoise.value = noiseTexture(); U.uWave.value = waveTexture(Math.min(8, an));
     const vs = 'varying vec3 vD; void main() { vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }';
     const mat = (body: string) => new THREE.ShaderMaterial({ uniforms: U, vertexShader: vs, fragmentShader: `varying vec3 vD; ${SKY_GLSL}\n void main() { vec3 d = normalize(vD); ${body} }`, side: THREE.BackSide, depthWrite: false, depthTest: true });
-    const g = new THREE.SphereGeometry(1, 48, 24); this.dome = new THREE.Mesh(g, mat('vec3 c = d.y < 0.0 ? skyBase(vec3(d.x, 0.0, d.z)) : skyFull(d); vec4 fb = fogBank(cameraPosition, d, 12000.0); gl_FragColor = vec4(mix(c, fb.rgb, fb.a * 0.8), 1.0);')); this.dome.frustumCulled = false; this.dome.renderOrder = 100;
+    const g = new THREE.SphereGeometry(1, 48, 24); this.dome = new THREE.Mesh(g, mat('vec3 c = d.y < 0.0 ? skyBase(vec3(d.x, 0.0, d.z)) : skyFull(d); vec4 fb = fogBank(cameraPosition, d, 12000.0); c = mix(c, uAmb * vec3(0.03, 0.10, 0.13), smoothstep(-0.03, -0.08, d.y)); gl_FragColor = vec4(mix(c, fb.rgb, fb.a * 0.8), 1.0);')); this.dome.frustumCulled = false; this.dome.renderOrder = 100;
     // The reflection probe sees sky above and dark water below.
     const e = new THREE.Mesh(g, mat('vec3 s = skyBase(d); vec4 k = clouds(d); s = mix(s, k.rgb, k.a); vec3 w = skyBase(normalize(vec3(d.x, 0.25, d.z))) * 0.22 + uAmb * vec3(0.01, 0.035, 0.05); gl_FragColor = vec4(mix(w, s, smoothstep(-0.03, 0.03, d.y)), 1.0);')); e.frustumCulled = false; this.envScene.add(e); this.pm = new THREE.PMREMGenerator(r);
   }
@@ -105,4 +105,13 @@ export class Atmosphere {
     const s = U.uSunC.value, m = Math.max(s.x, s.y, s.z, 1e-4); this.sun.color.setRGB(s.x / m, s.y / m, s.z / m); this.sun.intensity = m * 0.9; const am = U.uAmb.value; this.hemi.color.setRGB(am.x, am.y, am.z); this.hemi.groundColor.setRGB(mix(a.gnd[0], b.gnd[0]), mix(a.gnd[1], b.gnd[1]), mix(a.gnd[2], b.gnd[2])); this.hemi.intensity = 1.1 + 0.55 * clamp(alt / 25, 0, 1);
     const now = performance.now(); if (Math.abs(this.hour - this.envHour) > 0.01 && now - this.envAt > 140) { const old = this.env; this.env = this.pm.fromScene(this.envScene, 0.01, 0.1, 10); scene.environment = this.env.texture; old?.dispose(); this.envAt = now; this.envHour = this.hour; }
   }
+}
+
+/** Sunlight bouncing off the water onto anything standing beside it, and a dark wet band at the waterline. */
+export function byWater<T extends THREE.Material>(m: T, k = 1): T {
+  m.onBeforeCompile = (q) => { q.uniforms.uT = U.uT; q.uniforms.uKey = U.uKey; q.uniforms.uSunC = U.uSunC; q.uniforms.uNoise = U.uNoise;
+    q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWat;').replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 wq = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nwq = instanceMatrix * wq;\n#endif\nvWat = (modelMatrix * wq).xyz; }');
+    q.fragmentShader = q.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWat; uniform float uT; uniform vec3 uKey, uSunC; uniform sampler2D uNoise;').replace('#include <opaque_fragment>', `{ vec3 wn = normalize(cross(dFdx(vWat), dFdy(vWat))); float up = max(vWat.y, 0.0), face = clamp(1.0 - abs(wn.y) * 1.1, 0.0, 1.0); vec2 p = vWat.xz * 0.10 + wn.xz * vWat.y * 0.11 + vec2(0.0, vWat.y * 0.05); float a = texture2D(uNoise, p + uT * vec2(0.011, 0.007)).r, b = texture2D(uNoise, p * 1.27 - uT * vec2(0.008, 0.012) + 0.37).r; float a2 = texture2D(uNoise, p * 2.3 + uT * vec2(-0.017, 0.012)).r, b2 = texture2D(uNoise, p * 2.9 + uT * vec2(0.013, -0.015) + 0.6).r; float c = pow(clamp(1.0 - abs(a - b) * 4.0, 0.0, 1.0), 2.0) * 0.6 + pow(clamp(1.0 - abs(a2 - b2) * 4.5, 0.0, 1.0), 2.0) * 0.6;
+      outgoingLight *= 1.0 - 0.34 * smoothstep(0.42, 0.10, vWat.y + (a - 0.5) * 0.35); outgoingLight += diffuseColor.rgb * uSunC * smoothstep(0.02, 0.30, uKey.y) * c * face * exp(-up * 0.85) * ${(0.095 * k).toFixed(3)}; }\n#include <opaque_fragment>`); };
+  m.customProgramCacheKey = () => `water${k}`; return m;
 }

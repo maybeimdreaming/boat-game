@@ -88,8 +88,24 @@ export class Autopilot {
     const r = this.host.plan(x, y, gx, gy); if (r instanceof Promise) r.then(done); else done(r);
   }
 
+  /** The planner works on a 10 m grid, so near walls and piers ease the route out to where the real geometry leaves room. */
+  private clearOf(p: number[]): number[] {
+    const w = this.host.world, n = p.length / 2, q = p.slice(), WANT = 15, held = (i: number) => Math.min(Math.hypot(p[2 * i] - p[0], p[2 * i + 1] - p[1]), Math.hypot(p[2 * i] - p[2 * n - 2], p[2 * i + 1] - p[2 * n - 1])) < 32;
+    const live: number[] = []; for (let i = 1; i < n - 1; i++) if (!held(i) && w.structDist(q[2 * i], q[2 * i + 1], 40) < 40) live.push(i);
+    for (let it = 0; it < 40; it++) for (const i of live) {
+      const a = 2 * i, x0 = q[a], y0 = q[a + 1]; let x = x0 * 0.7 + (q[a - 2] + q[a + 2]) * 0.15, y = y0 * 0.7 + (q[a - 1] + q[a + 3]) * 0.15; const d = w.structDist(x, y, 20);
+      if (d < WANT) { const gx = w.structDist(x + 1, y, 20) - w.structDist(x - 1, y, 20), gy = w.structDist(x, y + 1, 20) - w.structDist(x, y - 1, 20), L = Math.hypot(gx, gy); if (L > 0.05) { const k = Math.min(1.5, (WANT - d) * 0.5) / L; x += gx * k; y += gy * k; } }
+      if (w.depth(x, y) >= Math.min(3, w.depth(x0, y0)) && w.structDist(x, y, 20) >= Math.min(WANT, w.structDist(x0, y0, 20)) - 0.6) { q[a] = x; q[a + 1] = y; }
+    }
+    return q;
+  }
+  /** True when something solid lies between two points. */
+  private walled(ax: number, ay: number, bx: number, by: number): boolean {
+    const w = this.host.world, n = Math.ceil(Math.hypot(bx - ax, by - ay) / 6); for (let i = 1; i < n; i++) if (w.clearance(ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n) < 1) return true; return false;
+  }
+
   private setPath(p: number[]) {
-    this.path = new Path(p); this.s = this.path.project(this.host.boat.x, this.host.boat.y)[0]; this.lastD = 0;
+    this.path = new Path(this.clearOf(p)); this.s = this.path.project(this.host.boat.x, this.host.boat.y)[0]; this.lastD = 0;
     // Speed the whole route allows: zone limits, corner speed, then a backward pass so braking starts in time.
     const n = Math.ceil(this.path.length / 10) + 1, v = new Float32Array(n), w = this.host.world, brake = PROFILES[this.profile].brake;
     for (let i = 0; i < n; i++) {
@@ -168,10 +184,10 @@ export class Autopilot {
       return;
     }
     if (this.tPlan <= 0) { this.tPlan = 0.25; this.localPlan(); }
-    this.stuck = sp < 0.5 ? this.stuck + 0.1 : 0;
+    const was = this.stuck; this.stuck = sp < 0.5 ? this.stuck + 0.1 : 0; if (was < 15 && this.stuck >= 15) this.host.emit('recommend', 'Boat is waiting for a clear way ahead');
     this.lost = Math.abs(this.offset - this.lastD) > 60 ? this.lost + 0.1 : 0;
     if (this.stuck > 30 || this.lost > 12) {
-      this.stuck = this.lost = 0; if (++this.replans > 4) { this.host.emit('takeover', 'Take over: the way ahead is blocked'); this.disengage(); return; }
+      this.stuck = this.lost = 0; if (++this.replans > 4) { this.host.emit('takeover', 'The way ahead is blocked'); this.disengage(); return; }
       this.host.emit('info', 'Rerouting'); this.request(boat.x, boat.y, null);
     }
     // Follow the chosen trajectory with a speed-scaled lookahead, steering so the ground track (not the bow) goes there.
@@ -222,6 +238,8 @@ export class Autopilot {
           const room = world.structDist(x, y, 9), dep = world.depth(x, y);
           if (room < 3.4 || dep < BOAT.draft + 0.35) { cost += 400 * (1 - t / 60); bad = true; } else cost += Math.max(0, 7 - room) * 0.5;
         }
+        // A side-step only counts if it stays on the route's side of every wall.
+        if (Math.abs(off) > 10 && Math.abs(d) > Math.abs(this.offset) && world.clearance(px, py) < Math.abs(off) && this.walled(px, py, x, y)) { cost += 300 * (1 - t / 90); bad = true; }
         if (d && c < 45) cost += (45 - c) * 0.02;
         for (const o of obs) {
           const ox = o.x + o.vx * t, oy = o.y + o.vy * t, dx = x - ox, dy = y - oy, rough = Math.hypot(dx, dy); if (rough > o.len / 2 + 180) continue;

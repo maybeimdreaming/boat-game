@@ -105,6 +105,11 @@ export class World {
     const c = this.col(x), r = this.row(y);
     return c < 0 || r < 0 || c >= this.w || r >= this.h ? 0 : this.clear[r * this.w + c];
   }
+  /** 0.1 in the inner harbours to 1 in open water: how much of the sea reaches this spot. */
+  shelter(x: number, y: number): number {
+    const fx = clamp((x + this.halfX) / this.dx - 0.5, 0, this.w - 1.001), fy = clamp((this.halfY - y) / this.dy - 0.5, 0, this.h - 1.001), c = fx | 0, r = fy | 0, u = fx - c, v = fy - r, i = r * this.w + c, k = this.clear;
+    const m = (k[i] * (1 - u) + k[i + 1] * u) * (1 - v) + (k[i + this.w] * (1 - u) + k[i + this.w + 1] * u) * v; return 0.1 + 0.9 * clamp((m - 15) / 215, 0, 1);
+  }
   reachable(x: number, y: number) {
     const c = this.col(x), r = this.row(y);
     return c >= 0 && r >= 0 && c < this.w && r < this.h && this.reach[r * this.w + c] === 1;

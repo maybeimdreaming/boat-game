@@ -42,7 +42,7 @@ export class SimpleView implements View {
   private m = { body: lambert(), glass: lambert({ color: 0x22272d }), deck: lambert({ color: 0xb9aa94 }), ghost: lambert(), ghostD: lambert(), focus: lambert(), focusD: lambert(), pier: lambert(), bridge: lambert(), gate: lambert(), red: lambert({ color: 0xd33b32 }), green: lambert({ color: 0x1f9a56 }), yellow: lambert({ color: 0xe2b007 }), white: lambert({ color: 0xf2f2f2 }), mixed: lambert({ color: 0xb06a60 }), amber: lambert(), rock: lambert() };
   private ringMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }); private blueMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false });
   private vessels = new Map<number, { g: THREE.Group; v: Vessel; focus: boolean }>(); private aids: { g: THREE.Object3D; x: number; y: number; b: boolean; r: number }[] = []; private swing: THREE.Mesh; private chain: THREE.Line; private trail: number[][] = []; private th: Theme = DAY;
-  orbit = 0; tilt = 0; zoom = 1; private lastTouch = -9; private yaw = 0; private dist = 40; private hgt = 18; private ahead = 14; private first = true; private pr: number; private mode: CamMode = 'chase';
+  spots: View['spots'] = []; pin: View['pin'] = null; orbit = 0; tilt = 0; zoom = 1; private lastTouch = -9; private yaw = 0; private dist = 40; private hgt = 18; private ahead = 14; private first = true; private pr: number; private mode: CamMode = 'chase';
 
   constructor(renderer: THREE.WebGLRenderer, sim: Sim, low: boolean) {
     this.sim = sim; this.renderer = renderer; this.pr = Math.min(devicePixelRatio, low ? 1.5 : 2);
@@ -67,9 +67,9 @@ export class SimpleView implements View {
   drag(dx: number, dy: number) { this.orbit = wrap(this.orbit - dx * 0.006); this.tilt = clamp(this.tilt + dy * 0.004, -0.35, 1.1); this.lastTouch = performance.now() / 1000; }
 
   render(pose: Pose, lead: number, dt: number) {
-    const { sim, th } = this, b = sim.boat, ap = sim.ap, t = sim.t, env = sim.env(), sea = env.sea, H = (x: number, y: number) => waveHeight(x, y, t, sea), now = performance.now() / 1000, sp = Math.hypot(b.vx, b.vy);
+    const { sim, th } = this, b = sim.boat, ap = sim.ap, t = sim.t, env = sim.env(), sea = env.sea, H = (x: number, y: number) => waveHeight(x, y, t, sea * sim.world.shelter(x, y)), now = performance.now() / 1000, sp = Math.hypot(b.vx, b.vy);
     this.water.update(pose.x, pose.y, t, sea); this.terrain.update(pose.x, pose.y, this.first ? 2000 : 3); this.first = false;
-    this.own.position.set(pose.x, b.heave * 0.9 + 0.05, -pose.y); this.own.rotation.set(b.pitch, -pose.h, -b.roll, 'YXZ');
+    this.own.position.set(pose.x, pose.z + 0.05, -pose.y); this.own.rotation.set(pose.pitch, -pose.h, -pose.roll, 'YXZ');
 
     for (const v of sim.traffic.list) {
       const d = Math.hypot(v.x - pose.x, v.y - pose.y), range = v.kind === 'ship' ? 5000 : v.kind === 'ferry' ? 3000 : v.kind === 'log' ? 420 : 1700; let e = this.vessels.get(v.id);

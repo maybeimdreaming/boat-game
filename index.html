@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
-  <meta name="theme-color" content="#0b0d12" />
+  <meta name="theme-color" content="#000000" />
   <meta name="description" content="A self-driving boat on real ocean map data." />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
@@ -11,41 +11,88 @@
   <title>Boat Game</title>
 </head>
 <body>
-  <main id="app">
-    <section id="drive" aria-label="Driving view">
-      <canvas id="viz"></canvas>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <symbol id="i-map" viewBox="0 0 24 24"><path d="M12 14.5s4.5-4.3 4.5-7.7a4.5 4.5 0 0 0-9 0c0 3.4 4.5 7.7 4.5 7.7zM6.5 13l-3 7.5h17l-3-7.5"/></symbol>
+    <symbol id="i-road" viewBox="0 0 24 24"><path d="M8.5 4L3 20h18L15.5 4z" fill="#2f7bff" stroke="none"/><path d="M7 4L2 20M17 4l5 16"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.3"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+    <symbol id="i-boat" viewBox="0 0 24 24"><path d="M2 14.5h20c-1.3 3-3 4.5-5.5 4.5h-11C3.8 19 2.5 17 2 14.5zM7 14.5c.8-3.3 2.6-5.5 5-5.5h3.2l3.3 5.5z" fill="currentColor" stroke="none"/><path d="M12.5 9V5.5"/></symbol>
+    <symbol id="i-cam" viewBox="0 0 24 24"><path d="M3 8.5A1.5 1.5 0 0 1 4.5 7H7l1.5-2.5h7L17 7h2.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+    <symbol id="i-horn" viewBox="0 0 24 24"><path d="M3 10v4h3.5L14 18.5v-13L6.5 10z" fill="currentColor"/><path d="M17.5 8.5l3-1.5M18 12h3.5M17.5 15.5l3 1.5"/></symbol>
+    <symbol id="i-vol" viewBox="0 0 24 24"><path d="M3 9.5v5h3.5L11 18.5v-13L6.5 9.5z" fill="currentColor"/><path id="volw" d="M14.5 9a4.5 4.5 0 0 1 0 6M17 6.5a8 8 0 0 1 0 11"/></symbol>
+    <symbol id="i-find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M10 20.5s6-6 6-11a6 6 0 0 0-12 0c0 5 6 11 6 11zM19.5 13v6M16.5 16h6"/><circle cx="10" cy="9.5" r="1.6"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.4"/></symbol>
+    <symbol id="i-helm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2"/><path d="M3.5 11.5h6.5M14 11.5h6.5M12 14v6.5"/></symbol>
+    <symbol id="i-dock" viewBox="0 0 24 24"><path d="M3 9h18M5.5 9v11M12 9v11M18.5 9v11M5.5 9V5.5M18.5 9V5.5"/></symbol>
+    <symbol id="i-anchor" viewBox="0 0 24 24"><path d="M12 8v13M5 13a7 7 0 0 0 14 0M8.5 11h7"/><circle cx="12" cy="5" r="2.5"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-screen" viewBox="0 0 24 24"><path d="M3.5 5.5h17v13h-17zM7 12l3-3"/></symbol>
+    <symbol id="i-trip" viewBox="0 0 24 24"><path d="M4 19V11M10 19V5M16 19v-6M21 19H3"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></symbol>
+  </defs></svg>
+  <main id="app" data-mode="reality">
+    <div id="stage">
+      <canvas id="viz" aria-label="Driving view"></canvas>
+      <section id="nav" aria-label="Map" hidden><canvas id="map"></canvas></section>
+      <div id="calm" aria-hidden="true"><i></i></div>
       <div id="tags" aria-hidden="true"></div>
       <div id="shade"></div>
-      <div id="left">
-        <div id="row"><div id="gear" aria-label="Gear"><b data-g="P">P</b><b data-g="R">R</b><b data-g="N">N</b><b data-g="D">D</b></div><div id="batt"><i><b id="bfill"></b></i><span id="bpct">100%</span></div></div>
-        <div id="hero"><div><div id="speed">0</div><div id="unit">KN</div><div id="pow"><i id="powv"></i></div></div><div id="next" hidden><svg id="nexti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path id="nextp" d="" /></svg><div><b id="nextd"></b><span id="nextn"></span></div></div></div>
-        <button id="mode"><b id="sdr"><svg id="helm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2"/><path d="M3.5 11.5h6.5M14 11.5h6.5M12 14v6.5"/></svg><span id="sd">Self-Driving</span></b><span><u id="prof">Standard</u> <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span><em id="zone">Harbor</em></button>
-        <div id="streak"><b id="stv">0.0 nmi</b><span>Streak</span></div>
-        <div id="limit" hidden><small>SPEED<br>LIMIT</small><b id="limitv">8</b></div>
-        <div id="lamps"><svg id="lnav" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-label="Navigation lights on"><path d="M13 6a6 6 0 0 1 0 12zM2 8h7M2 12h7M2 16h7"/></svg><svg id="lanc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-label="Anchor down"><path d="M12 8v13M5 13a7 7 0 0 0 14 0M8.5 11h7"/><circle cx="12" cy="5" r="2.5"/></svg></div>
-      </div>
-      <div id="right"><span id="clock"></span><span>Depth <b id="depth">0 m</b></span><span>Wind <svg id="windA" viewBox="0 0 16 16"><path d="M8 1l5 13-5-3-5 3z" fill="currentColor"/></svg><b id="wind">0</b></span><span>Current <svg id="curA" viewBox="0 0 16 16"><path d="M8 1l5 13-5-3-5 3z" fill="currentColor"/></svg><b id="cur">0</b></span></div>
-      <div id="alert" role="alert" hidden></div>
-      <div id="touch" hidden><div id="stick"><i></i></div><div id="thr"><button data-s="-1" aria-label="Thruster to port">&#8592;</button><button data-s="1" aria-label="Thruster to starboard">&#8594;</button></div></div>
-      <div id="summary" hidden></div>
-    </section>
-    <section id="nav" aria-label="Map" hidden>
-      <canvas id="map"></canvas>
-      <div id="search"><button id="where"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg><span>Where to?</span></button><ul id="places" hidden></ul></div>
-      <div id="mapbtn"><button id="recent" aria-label="Center on boat"><svg viewBox="0 0 16 16"><path d="M8 1l5 13-5-3-5 3z" fill="currentColor"/></svg></button><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">&minus;</button></div>
-      <p id="credit">NOAA, USGS, © OpenStreetMap contributors. Not for navigation.</p>
-    </section>
-    <footer id="dock">
-      <div id="corner"><button id="bmap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14s4.5-4.200 4.5-7.5a4.5 4.5 0 0 0-9 0C7.5 9.800 12 14 12 14zM6 13l-3 7h18l-3-7"/></svg><span>Map</span></button><button id="bcam" aria-label="Change camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5A1.5 1.5 0 0 1 4.5 7H7l1.5-2.5h7L17 7h2.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.5"/></svg></button><button id="bsky" aria-label="View and time of day"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path id="skyp" d=""/></svg></button><div id="sky" class="card" hidden><div class="seg"><button id="vreal">Reality</button><button id="vsimple">Simple</button></div><p>Camera</p><div id="cams" class="seg"></div><p>Time of day <b id="hourv"></b></p><input id="hour" type="range" min="4.5" max="23" step="0.05" aria-label="Time of day" /><div id="hours" class="seg"></div></div></div>
-      <div id="now" class="card">
-        <button id="thumb" aria-label="Open map"><canvas id="mini"></canvas></button>
-        <div id="say" role="status"><b id="stat"></b><span id="det"></span></div>
-        <div id="prog"><i id="progv"></i></div>
-        <div id="ctl"><button id="slow" aria-label="Slow time down"><svg viewBox="0 0 24 24"><path d="M12 5v14L3 12zM21 5v14l-9-7z" fill="currentColor"/></svg></button><button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path id="pausep" d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor"/></svg></button><button id="fast" aria-label="Speed time up"><svg viewBox="0 0 24 24"><path d="M12 5v14l9-7zM3 5v14l9-7z" fill="currentColor"/></svg></button><span id="ratev">1&times;</span><button id="bset" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4v9M5 17v3M12 4v3M12 11v9M19 4v10M19 18v2M3 15h4M10 9h4M17 16h4"/></svg></button><button id="bfind" aria-label="Find a destination"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button></div>
-        <div id="settings" class="card" hidden><p>Driving profile</p><div id="profs"></div><p>Top speed <b id="capv"></b></p><input id="cap" type="range" min="4" max="27" aria-label="Top speed in knots" /><div id="setrow"><button id="bsound">Sound on</button><button id="binst" hidden>Install app</button></div></div>
-      </div>
-      <div id="trip" class="card"><div id="tinfo"><b id="tat"></b><b id="tleft"></b><span id="tname"></span><span id="tbat"></span></div><div id="tbtn"><button id="go"></button><button id="tend">End Trip</button></div></div>
-    </footer>
+      <div id="glow" aria-hidden="true"></div>
+      <div id="meter" aria-hidden="true"><i></i></div>
+
+      <section id="hud" aria-label="Driving information">
+        <div id="left">
+          <div id="row"><div id="gear" aria-label="Gear"><b data-g="P">P</b><b data-g="R">R</b><b data-g="N">N</b><b data-g="D">D</b></div><div id="batt"><i><b id="bfill"></b></i><span id="bpct">100%</span></div></div>
+          <div id="hero"><div><div id="speed">0</div><div id="unit">KN</div></div><div id="next" hidden><svg id="nexti" viewBox="0 0 24 24"><path id="nextp" d="" /></svg><div><b id="nextd"></b><span id="nextn"></span></div></div></div>
+          <button id="start">Start Self-Driving</button>
+          <button id="mode"><b id="sd">Self-Driving</b><span><u id="prof">Standard</u><svg><use href="#i-down"/></svg></span></button>
+          <em id="zone">Harbor</em>
+          <div id="streak"><b id="stv">0.0 nmi</b><span>Streak</span></div>
+          <div id="limit" hidden><small>SPEED<br>LIMIT</small><b id="limitv">8</b></div>
+          <div id="lamps"><svg id="lnav" viewBox="0 0 24 24" aria-label="Navigation lights on"><path d="M13 6a6 6 0 0 1 0 12zM2 8h7M2 12h7M2 16h7"/></svg><svg id="lanc" aria-label="Anchor down"><use href="#i-anchor"/></svg></div>
+        </div>
+        <div id="right"><span id="clock"></span><span>Depth <b id="depth">0 m</b></span><span>Wind <svg id="windA" class="sm" viewBox="0 0 16 16"><path d="M8 1l5 13-5-3-5 3z"/></svg><b id="wind">0</b></span><span>Current <svg id="curA" class="sm" viewBox="0 0 16 16"><path d="M8 1l5 13-5-3-5 3z"/></svg><b id="cur">0</b></span></div>
+        <div id="alert" role="alert"><svg viewBox="0 0 64 48"><circle cx="32" cy="24" r="17"/><circle cx="32" cy="24" r="4"/><path d="M15.5 22H28M36 22h12.5M32 28v13"/><path class="hand" d="M9 16c5-1 10 2 11 8 .6 5-2 9-7 11-4-1-7-5-7-10 0-4 1-7 3-9zM55 16c-5-1-10 2-11 8-.6 5 2 9 7 11 4-1 7-5 7-10 0-4-1-7-3-9z"/></svg><b></b><span></span></div>
+        <div id="eta"><b></b><span></span></div>
+        <div id="pick" hidden><button><b></b><span></span></button></div>
+        <div id="search" hidden><button id="where"><svg><use href="#i-find"/></svg><span>Where to?</span><i><svg><use href="#i-close"/></svg></i></button><ul id="places"></ul></div>
+        <div id="mapbtn"><button id="recent" aria-label="Center on boat"><svg class="sm" viewBox="0 0 16 16"><path d="M8 1l5 13-5-3-5 3z"/></svg></button><button id="sat" aria-label="Satellite or chart">Sat</button><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">&minus;</button></div>
+        <p id="credit">NOAA, USGS, © OpenStreetMap contributors. Not for navigation.</p>
+        <div id="touch" hidden><div id="stick"><i></i></div><div id="thr"><button data-s="-1" aria-label="Thruster to port"><svg><use href="#i-left"/></svg></button><button data-s="1" aria-label="Thruster to starboard"><svg><use href="#i-right"/></svg></button></div></div>
+      </section>
+
+      <footer id="cards">
+        <div id="corner"><button id="bmap"><svg><use id="bmapi" href="#i-map"/></svg><span>Map</span></button><button id="bcalm" aria-label="Calm mode"><svg><use href="#i-moon"/></svg></button></div>
+        <div id="now" class="card" data-page="0">
+          <div class="page"><button id="thumb" aria-label="Open map"><canvas id="mini"></canvas></button><div id="say" role="status"><b id="stat"></b><span id="det"></span></div><div class="line" id="prog"><i></i></div>
+            <div id="ctl"><button id="slow" aria-label="Slow time down"><svg viewBox="0 0 24 24"><path d="M12 5v14L3 12zM21 5v14l-9-7z" fill="currentColor"/></svg></button><button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path id="pausep" d="M7 5h3v14H7zM14 5h3v14h-3z" fill="currentColor"/></svg></button><button id="fast" aria-label="Speed time up"><svg viewBox="0 0 24 24"><path d="M12 5v14l9-7zM3 5v14l9-7z" fill="currentColor"/></svg></button><span id="ratev">1&times;</span><button id="bset" aria-label="Self-driving settings"><svg viewBox="0 0 24 24"><path d="M5 4v9M5 17v3M12 4v3M12 11v9M19 4v10M19 18v2M3 15h4M10 9h4M17 16h4"/></svg></button><button id="bfind" aria-label="Find a destination"><svg><use href="#i-find"/></svg></button></div></div>
+          <dl class="page" id="pgtrip"></dl>
+          <div class="page" id="pgenergy"><div><b id="enr"></b><span id="enu"></span></div><canvas id="graph"></canvas></div>
+          <button id="pager" aria-label="Next card"><i></i><i></i><i></i></button>
+        </div>
+        <div id="trip" class="card">
+          <div id="tinfo"><b id="tat"></b><b id="tleft"></b><span id="tname"></span><span id="tbat"></span></div>
+          <button id="tnav"><svg><use href="#i-find"/></svg><b>Navigate</b></button>
+          <div class="line" id="tline"><i></i><svg viewBox="0 0 12 12"><path d="M1 1l10 5-10 5z"/></svg></div>
+          <div id="tbtn"><button id="tadd" aria-label="Change destination"><svg><use href="#i-pin"/></svg></button><button id="go"></button><button id="tend">End Trip</button><button id="tmore" aria-label="Arrival options"><svg><use href="#i-dots"/></svg></button></div>
+          <div id="tfav"></div>
+          <div id="arrive" class="pop" hidden><p>Arrival</p><button data-a="dock"><svg><use href="#i-dock"/></svg><span><b>Dock</b><small></small></span></button><button data-a="anchor"><svg><use href="#i-anchor"/></svg><span><b>Anchor nearby</b><small></small></span></button></div>
+        </div>
+      </footer>
+      <section id="controls" aria-label="Controls" hidden><nav id="ctabs"></nav><div id="cbody"></div><button id="cclose" aria-label="Close"><svg><use href="#i-close"/></svg></button></section>
+    </div>
+    <nav id="bar" aria-label="Boat">
+      <button id="bboat" aria-label="Controls"><svg><use href="#i-boat"/></svg></button>
+      <div class="step"><button id="capm" aria-label="Lower top speed"><svg><use href="#i-left"/></svg></button><b id="capv" aria-label="Top speed in knots">21</b><button id="capp" aria-label="Raise top speed"><svg><use href="#i-right"/></svg></button></div>
+      <button id="bcam" aria-label="Change camera"><svg><use href="#i-cam"/></svg></button>
+      <button id="bsky" aria-label="Change time of day"><svg><use id="bskyi" href="#i-sun"/></svg></button>
+      <button id="bhorn" aria-label="Sound the horn"><svg><use href="#i-horn"/></svg></button>
+      <div class="step"><button id="volm" aria-label="Quieter"><svg><use href="#i-left"/></svg></button><button id="bvol" aria-label="Sound on or off"><svg><use href="#i-vol"/></svg></button><button id="volp" aria-label="Louder"><svg><use href="#i-right"/></svg></button></div>
+    </nav>
   </main>
   <div id="load"><p id="lcredit">Map data: NOAA, USGS and © OpenStreetMap contributors. Not for navigation.</p><div><svg viewBox="0 0 120 40" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22h108c-7 8-15 12-26 12H24C15 34 9 29 6 22zM36 22c4-8 12-13 22-13h20l12 13"/></svg><p id="lmsg">Loading San Francisco Bay</p><i><b id="lbar"></b></i></div></div>
   <script type="module" src="/src/main.ts"></script>
