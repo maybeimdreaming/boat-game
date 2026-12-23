@@ -123,7 +123,7 @@ New places are drawn in code, not taken from charts. A drawing in `tools/places/
 - `tools/kit/shape.ts`: curves, islands, and the canvas that turns shapes into a height grid
 - `tools/kit/build.ts`: piers, marinas, bridges, streets, buildings, buoys, and the picture seen from above
 - `tools/kit/place.ts`: tide, swell, ferry routes, the checks, and writing the files
-- `tools/places/test-cove.ts` is the smallest example, 2.5 km across with one drawbridge. `tools/places/miami.ts` is the full-sized one
+- `tools/places/test-cove.ts` is the smallest example, 2.5 km across with one drawbridge. `tools/places/flamingo.ts` is the full-sized one
 
 A place can set its look (`tropic` has pale sand, clear water, palms and pastel buildings) and the crowd on the water (`busy`), and stand lighthouses, harbour cranes and lifeguard huts on its shore (`sights`). Every place is on the same 10 m grid and says where it lies in one shared frame (`at`), so places could be joined later.
 

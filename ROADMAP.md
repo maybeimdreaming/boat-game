@@ -37,7 +37,7 @@ Replaces today's Bay map with at least four big places, each based on a real one
 - [x] **Drawbridges.** Any place can have them (`drawbridges` in its map file). They open to the horn or keep a timetable, stay up for whoever is underneath, and the self-driving calls ahead, waits and goes through. Two are on today's map, with a dock at China Basin behind one.
 - [x] **Weather that changes on the way.** Fair, breezy, grey, rain and fog come and go, and squalls and fog banks drift across the map. It pushes the hull, builds the sea, and cuts how far people and the cameras can see, so the self-driving slows to suit. A place can set its own habits (`climate` in its map file). Pick one under Display, or let it change.
 - [x] **More to steer round.** Swimmers off the beaches, strings of crab pots that foul the propeller, a dinghy race, jet skis, a tug with a barge on a long line, a dredger and lost containers. The cameras have to spot them like anything else. A place says how many, or exactly where (`wild` in its map file).
-- [x] **Miami's Coast.** The first one, 23 by 26 km: a beach city on a barrier island, a shallow bay full of sandbars, a river and canals with low bridges, a port, keys, mangroves and a reef. 13 harbours, 8 anchorages and 18 drawbridges, all drawn in code with the kit in `tools/kit/`.
+- [x] **Flamingo Coast.** The first one, based on Miami's coast, 23 by 26 km: a beach city on a barrier island, a shallow bay full of sandbars, a river and canals with low bridges, a port, keys, mangroves and a reef. 13 harbours, 8 anchorages and 18 drawbridges, all drawn in code with the kit in `tools/kit/`.
 - [ ] **SoCal's Bay.** Reworked from the current map.
 - [ ] **The Great Leaks.**
 - [ ] **New York's harbors.**
