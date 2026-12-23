@@ -15,7 +15,7 @@ export const FLAMINGO: PlaceClue = {
       note: 'But let a boat blow her horn and I get up. The last line is with the neighbors who live on the water without a boat, down on the southern flats.',
     },
     {
-      lead: 'The last line is with the neighbors who live on the water without a boat, down on the southern flats.', hint: 'Tie up at The Stilts, the houses standing in the water at the south end of the map.',
+      lead: 'The last line is with the neighbors who live on the water without a boat, down on the southern flats.', hint: 'Tie up at The Stilts, the houses standing in the water south-west of Long Key.',
       at: { dock: 'The Stilts' }, from: 'Pinned to a porch at The Stilts',
       note: 'And when I am up, everybody on the road has to wait. Say what I am and the number is yours. P.S. If you ever hear something rattle, that is not the motor.',
     },
