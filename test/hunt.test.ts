@@ -41,7 +41,16 @@ test('more places make a longer code and keep what was already found', () => {
 });
 test('a missing or damaged save starts the hunt afresh', () => { for (const s of [null, '', '{', 'null', '7', '{"v":2,"open":true}', '{"v":1,"notes":7,"solved":"x","open":"yes","rattles":"z"}', '{"v":1,"notes":{"bay":-4}}']) { const h = new Hunt().load(s); assert.equal(h.open, false, String(s)); assert.equal(h.complete, false); assert.equal(h.found(CLUES[0]).length, 0, String(s)); } });
 test('something rattles at speed, a little at first, and again once the code is whole', () => {
-  const sim = makeSim(world, { density: 0, seed: 1 }), c = CLUES[0], shake = (h: Hunt) => { sim.moored = null; sim.boat.vx = 9; sim.boat.vy = 0; return h.step(sim)?.type; }; let kept: string | null = null; const said: (string | undefined)[] = []; Object.assign(sim.boat, { x: 3000, y: 5000 });
+  const sim = makeSim(world, { density: 0, seed: 1 }), c = CLUES[0], shake = (h: Hunt) => { sim.moored = null; sim.boat.vx = 9; sim.boat.vy = 0; h.read(); return h.step(sim)?.type; }; let kept: string | null = null; const said: (string | undefined)[] = []; Object.assign(sim.boat, { x: 3000, y: 5000 });
   for (let i = 0; i < 5; i++) { const h = new Hunt().load(kept); said.push(shake(h)); assert.equal(shake(h), undefined, 'once a session'); kept = JSON.stringify(h.save()); } assert.deepEqual(said, ['rattle', 'rattle', 'rattle', undefined, undefined]);
   const h = new Hunt(CLUES).load(JSON.stringify({ v: 1, notes: Object.fromEntries(CLUES.map((v) => [v.id, 9])), solved: CLUES.slice(1).map((v) => v.id), rattles: 9 })); assert.ok(h.answer(c, c.answers[0])); assert.equal(shake(h), 'rattle'); h.open = true; assert.equal(shake(new Hunt().load(JSON.stringify(h.save()))), undefined);
+});
+test('one card points a player who has not noticed to the hunt, and never comes twice', () => {
+  const c = CLUES[0], other = findBerths(world, ...((p) => [p.x, p.y] as const)(world.meta.places.find((p) => p.n === 'Pier 39')!), 450, 1)[0], old = JSON.stringify({ v: 1, notes: {}, solved: [], open: false, rattles: 1 }); // a save from before the card existed
+  const play = (h: Hunt, sec: number, sail: 'stay' | 'dock' | 'out') => { const sim = makeSim(world, { density: 0, seed: 1 }), got: number[] = []; if (sail !== 'stay') { sim.moored = null; Object.assign(sim.boat, { x: 3000, y: 5000, vx: 0, vy: 0 }); } for (let i = 0; i < sec * 30; i++) { if (sail === 'dock' && i === 60) sim.startAtBerth(other); sim.step(); if (h.step(sim)?.type === 'card') got.push(sim.t); } return got; };
+  for (const save of [null, old]) {
+    assert.equal(play(new Hunt().load(save), 60, 'stay').length, 0, 'not before setting off'); assert.equal(play(new Hunt().load(save), 200, 'out').length, 0); const out = play(new Hunt().load(save), 400, 'out'); assert.equal(out.length, 1); assert.ok(out[0] > 290);
+    const h = new Hunt().load(save), got = play(h, 30, 'dock'); assert.equal(got.length, 1); assert.ok(got[0] < 12); assert.ok(h.news); const again = new Hunt().load(JSON.stringify(h.save())); assert.ok(again.news, 'the dot waits over a reload'); assert.equal(play(again, 400, 'out').length, 0); assert.ok(again.read()); assert.equal(again.news, false); assert.equal(again.read(), false);
+  }
+  const seen = new Hunt(); seen.read(); assert.equal(play(seen, 400, 'out').length, 0, 'already looked'); const done = new Hunt().load(JSON.stringify({ v: 1, notes: { [c.id]: 9 }, solved: [c.id], open: true })); assert.equal(play(done, 400, 'out').length, 0, 'already found');
 });

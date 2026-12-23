@@ -3,14 +3,14 @@ import { CLUES } from './clues.ts';
 import type { Lead, PlaceClue, Where } from './clues.ts';
 import type { Sim } from './sim.ts';
 
-export interface SavedHunt { v: 1; notes: Record<string, number>; solved: string[]; open: boolean; rattles: number }
-export type HuntEvent = { type: 'note'; clue: PlaceClue; lead: Lead } | { type: 'rattle' };
-const PART = 3, DOCK = 450, SETTLE = 6, RATTLES = 3, RATTLE_KN = 14, TRIES = 3, WAIT = 20;
+export interface SavedHunt { v: 1; notes: Record<string, number>; solved: string[]; open: boolean; rattles: number; /** The player knows there is a hunt, and there is something on its page they haven't read. */ told?: boolean; news?: boolean }
+export type HuntEvent = { type: 'note'; clue: PlaceClue; lead: Lead } | { type: 'rattle' } | { type: 'card' };
+const PART = 3, DOCK = 450, SETTLE = 6, RATTLES = 3, RATTLE_KN = 14, TRIES = 3, WAIT = 20, LATE = 300;
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\b(an?|the|its|it is|im|i am)\b/g, '').replace(/\s+/g, '');
 
 export class Hunt {
-  readonly clues: readonly PlaceClue[]; open = false;
-  private notes: Record<string, number> = {}; private solved = new Set<string>(); private rattles = 0; private shook = false; private tied = 0; private misses = 0; private until = 0;
+  readonly clues: readonly PlaceClue[]; open = false; /** Something on the Artifact page is waiting to be read. */ news = false;
+  private notes: Record<string, number> = {}; private solved = new Set<string>(); private rattles = 0; private shook = false; private tied = 0; private misses = 0; private until = 0; private told = false; private sailed = false; private since = -1;
   constructor(clues: readonly PlaceClue[] = CLUES) { this.clues = clues; }
 
   /** What this map knows, or null if nobody here has heard of it. */
@@ -28,7 +28,10 @@ export class Hunt {
   step(sim: Sim): HuntEvent | null {
     this.tied = sim.moored ? this.tied || sim.t : 0; if (sim.over) return null;
     const c = this.here(sim.world.meta.name), lead = c && this.next(c);
-    if (c && lead && this.reached(sim, lead.at)) { this.notes[c.id] = this.found(c).length + 1; return { type: 'note', clue: c, lead }; }
+    if (c && lead && this.reached(sim, lead.at)) { this.notes[c.id] = this.found(c).length + 1; this.told = this.news = true; return { type: 'note', clue: c, lead }; }
+    // One card for anyone who hasn't noticed there is a hunt: at the first dock they come in to, or out on the water if they never do.
+    if (this.since < 0) this.since = sim.t; if (!sim.moored) this.sailed = true;
+    if (c && lead && !this.told && !this.open && (sim.moored ? this.sailed && sim.t - this.tied >= SETTLE : sim.t - this.since >= LATE)) { this.told = this.news = true; return { type: 'card' }; }
     // Something loose under the dash, for those who listen: once a session at first, and again when the whole code is in hand.
     if (!this.open && !this.shook && sim.speedKn > RATTLE_KN) { this.shook = true; if (this.rattles < RATTLES || this.complete) { this.rattles++; return { type: 'rattle' }; } }
     return null;
@@ -37,6 +40,9 @@ export class Hunt {
     if (!('dock' in at)) return Math.hypot(sim.boat.x - at.x, sim.boat.y - at.y) <= at.r;
     const p = sim.world.meta.places.find((q) => q.n === at.dock); return !!p && !!sim.moored && sim.t - this.tied >= SETTLE && Math.hypot(sim.moored.x - p.x, sim.moored.y - p.y) <= DOCK;
   }
+
+  /** The player has the Artifact page in front of them. True if that changed anything. */
+  read(): boolean { const was = this.news || !this.told; this.news = false; this.told = true; return was; }
 
   /** Tries an answer to a place's riddle, once all its notes are in. */
   answer(c: PlaceClue, text: string): boolean {
@@ -52,14 +58,14 @@ export class Hunt {
     if (++this.misses >= TRIES) { this.misses = 0; this.until = now + WAIT; } return false;
   }
 
-  save(): SavedHunt { return { v: 1, notes: { ...this.notes }, solved: [...this.solved], open: this.open, rattles: this.rattles }; }
+  save(): SavedHunt { return { v: 1, notes: { ...this.notes }, solved: [...this.solved], open: this.open, rattles: this.rattles, told: this.told, news: this.news }; }
   /** Picks up what `save` wrote. Anything missing or damaged counts as not found yet; places this version doesn't know are kept for one that does. */
   load(text: string | null): this {
     try {
       const s = JSON.parse(text ?? '') as Partial<SavedHunt>; if (s?.v !== 1) return this;
       for (const [k, n] of Object.entries(s.notes ?? {})) if (Number.isInteger(n) && n > 0) this.notes[k] = n;
       if (Array.isArray(s.solved)) for (const k of s.solved) if (typeof k === 'string') this.solved.add(k);
-      this.open = s.open === true; this.rattles = Number.isInteger(s.rattles) ? Math.max(0, s.rattles!) : 0;
+      this.told = s.told === true; this.news = s.news === true; this.open = s.open === true; this.rattles = Number.isInteger(s.rattles) ? Math.max(0, s.rattles!) : 0;
     } catch { /* nothing saved, or not ours */ } return this;
   }
 }
