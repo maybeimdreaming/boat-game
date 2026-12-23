@@ -13,6 +13,8 @@ export interface View {
   jolt(x: number, y: number, k: number): void;
   /** Whether the artifact has been found. The view that can see inside the boat shows it coming out, unless `now`. */
   artifact(found: boolean, now?: boolean): void;
+  /** Brings the skipper out for a close look, in a view that can draw him. `x`, `y`: how far off centre, as a share of the picture. */
+  portrait?(on: boolean, x?: number, y?: number): void;
 }
 const ray = new THREE.Raycaster(), p2 = new THREE.Vector2(), p3 = new THREE.Vector3(), sea = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 /** The point on the water under a screen position, or null when that is sky. */

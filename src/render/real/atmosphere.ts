@@ -5,20 +5,22 @@ import { clamp } from '../../sim/world.ts';
 import { moonAt, sunAt } from '../view.ts';
 import { COVER_GLSL, Clouds } from './clouds.ts';
 import { noiseTexture } from './textures.ts';
+import { SHADE_GLSL, shaded, uShade } from './shade.ts';
 
 type V3 = [number, number, number];
 interface Key { zen: V3; hor: V3; horS: V3; sun: V3; amb: V3; gnd: V3; cl: V3; cd: V3; haze: number; exp: number; stars: number; glow: number; env: number }
 // Keyed by sun altitude in degrees. Linear light.
 const KEYS: [number, Key][] = [
   [-16, { zen: [0.006, 0.010, 0.028], hor: [0.030, 0.038, 0.070], horS: [0.050, 0.050, 0.078], sun: [0.20, 0.27, 0.42], amb: [0.045, 0.062, 0.115], gnd: [0.02, 0.022, 0.03], cl: [0.050, 0.056, 0.085], cd: [0.016, 0.020, 0.036], haze: 0.75, exp: 1.75, stars: 1, glow: 0.25, env: 1.5 }],
-  [-6, { zen: [0.022, 0.040, 0.120], hor: [0.110, 0.115, 0.200], horS: [0.62, 0.25, 0.115], sun: [0.0, 0.0, 0.0], amb: [0.11, 0.13, 0.23], gnd: [0.035, 0.032, 0.045], cl: [0.30, 0.15, 0.17], cd: [0.055, 0.055, 0.095], haze: 0.8, exp: 1.5, stars: 0.45, glow: 0.6, env: 1.35 }],
-  [-1, { zen: [0.065, 0.115, 0.290], hor: [0.30, 0.255, 0.330], horS: [1.5, 0.62, 0.26], sun: [1.2, 0.42, 0.14], amb: [0.24, 0.24, 0.36], gnd: [0.07, 0.055, 0.06], cl: [1.05, 0.42, 0.26], cd: [0.17, 0.14, 0.21], haze: 0.9, exp: 1.18, stars: 0.05, glow: 1, env: 1.15 }],
-  [5, { zen: [0.100, 0.215, 0.520], hor: [0.46, 0.47, 0.55], horS: [1.75, 0.98, 0.50], sun: [5.4, 2.9, 1.35], amb: [0.36, 0.43, 0.60], gnd: [0.13, 0.10, 0.09], cl: [1.75, 1.02, 0.62], cd: [0.34, 0.31, 0.38], haze: 0.85, exp: 0.88, stars: 0, glow: 1, env: 1 }],
+  [-6, { zen: [0.018, 0.036, 0.128], hor: [0.105, 0.098, 0.205], horS: [0.74, 0.235, 0.105], sun: [0.0, 0.0, 0.0], amb: [0.11, 0.13, 0.23], gnd: [0.035, 0.032, 0.045], cl: [0.30, 0.15, 0.17], cd: [0.055, 0.055, 0.095], haze: 0.8, exp: 1.5, stars: 0.45, glow: 0.6, env: 1.35 }],
+  [-1, { zen: [0.052, 0.104, 0.315], hor: [0.35, 0.225, 0.355], horS: [1.95, 0.64, 0.20], sun: [1.4, 0.44, 0.12], amb: [0.24, 0.24, 0.36], gnd: [0.07, 0.055, 0.06], cl: [1.40, 0.45, 0.25], cd: [0.18, 0.13, 0.235], haze: 0.9, exp: 1.18, stars: 0.05, glow: 1, env: 1.15 }],
+  [5, { zen: [0.082, 0.200, 0.560], hor: [0.48, 0.43, 0.53], horS: [2.25, 1.04, 0.38], sun: [6.2, 3.0, 1.12], amb: [0.34, 0.41, 0.62], gnd: [0.13, 0.10, 0.09], cl: [2.05, 1.05, 0.52], cd: [0.35, 0.30, 0.41], haze: 0.72, exp: 0.88, stars: 0, glow: 1, env: 1 }],
   [18, { zen: [0.075, 0.215, 0.610], hor: [0.54, 0.69, 0.87], horS: [1.02, 0.95, 0.82], sun: [6.2, 4.9, 3.5], amb: [0.52, 0.56, 0.68], gnd: [0.23, 0.21, 0.18], cl: [1.55, 1.42, 1.25], cd: [0.50, 0.56, 0.66], haze: 0.5, exp: 0.84, stars: 0, glow: 0.6, env: 1 }],
   [48, { zen: [0.034, 0.150, 0.560], hor: [0.42, 0.68, 0.98], horS: [0.56, 0.76, 0.98], sun: [7.4, 6.7, 5.7], amb: [0.62, 0.66, 0.74], gnd: [0.30, 0.29, 0.26], cl: [1.85, 1.85, 1.82], cd: [0.62, 0.72, 0.88], haze: 0.30, exp: 0.84, stars: 0, glow: 0.35, env: 1 }],
 ];
 
 export const U = {
+  ...uShade,
   uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Vector3() }, uZen: { value: new THREE.Vector3() }, uHor: { value: new THREE.Vector3() }, uHorS: { value: new THREE.Vector3() }, uAmb: { value: new THREE.Vector3() }, uCl: { value: new THREE.Vector3() }, uCd: { value: new THREE.Vector3() },
   uHaze: { value: 0 }, uStars: { value: 0 }, uGlowK: { value: 1 }, uNight: { value: 0 }, uT: { value: 0 }, uNoise: { value: null as THREE.Texture | null }, uSkyA: { value: null as THREE.Texture | null }, uSkyB: { value: null as THREE.Texture | null }, uSkyK: { value: 0 }, uDisc: { value: 1 }, uKey: { value: new THREE.Vector3(0, 1, 0) }, uFog: { value: 1 }, uMoon: { value: new THREE.Vector3(0, 1, 0) }, uTurn: { value: new THREE.Matrix3() }, uMurk: { value: 0 }, /** 0 for the Bay's colours and buildings, 1 for a warm coast's. */ uLook: { value: 0 },
 };
@@ -26,6 +28,7 @@ export const U = {
 export const SKY_GLSL = /* glsl */ `
 uniform vec3 uSun, uSunC, uZen, uHor, uHorS, uAmb, uCl, uCd, uKey, uMoon; uniform mat3 uTurn; uniform float uLook, uFog, uHaze, uStars, uGlowK, uNight, uT, uDisc; uniform sampler2D uNoise, uSkyA, uSkyB; uniform float uSkyK;
 ${COVER_GLSL}
+${SHADE_GLSL}
 // How much sun reaches a point between the clouds.
 float sunThrough(vec3 p) { float up = smoothstep(0.10, 0.34, uKey.y); if (up < 0.01) return 1.0; vec2 q = p.xz + uKey.xz * (1400.0 / uKey.y); return 1.0 - 0.62 * up * cloudCover(q) * (1.0 - uNight); }
 vec3 skyBase(vec3 d) {
@@ -51,6 +54,8 @@ vec3 skyFull(vec3 d) {
   float sd = max(dot(d, uSun), 0.0); c += uSunC * (9.0 * smoothstep(0.99986, 0.99994, sd) + 0.55 * pow(sd, 2600.0) + 0.10 * pow(sd, 260.0)) * uDisc;
   return c * (1.0 - k.a) + k.rgb;
 }
+// How clear the air is all the way out along a direction. The haze lies low, so in fog the sky goes first at the horizon, and towers fade into it.
+float clearSky(vec3 d) { return exp(-uHaze * 240.0 * smoothstep(0.0004, 0.0026, uHaze) / max(d.y, 0.02)); } // thin haze leaves the clouds alone
 // The summer fog bank: a low layer that pours in through the Golden Gate and thins out over the bay.
 float bank(vec3 p) { float y = -p.z, west = smoothstep(-4350.0, -6900.0, p.x) * smoothstep(500.0, -700.0, y) + smoothstep(-7200.0, -9500.0, p.x) * smoothstep(-900.0, 600.0, y); if (west < 0.01) return 0.0;
   float n = texture2D(uNoise, p.xz / 5200.0 + uT * vec2(0.0011, 0.0002)).r * 0.65 + texture2D(uNoise, p.xz / 1500.0 + uT * vec2(0.0021, 0.0)).r * 0.35, top = 18.0 + 135.0 * n * west; return west * smoothstep(top + 28.0, top - 22.0, p.y) * smoothstep(0.22, 0.55, n + west * 0.25); }
@@ -66,12 +71,13 @@ vec3 air(vec3 c, vec3 p) {
 }
 `;
 
-/** Adds the shared haze (and optionally more shader code) to a built-in material. */
-export function air<T extends THREE.Material>(m: T, key = '', patch?: (s: { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> }) => void): T {
+/** Adds the shared haze and the shade of clouds, land and buildings (and optionally more shader code) to a built-in material. `lift` is how far above the shade map, in metres, a surface must be thought of so that it doesn't shade itself. */
+export function air<T extends THREE.Material>(m: T, key = '', patch?: (s: { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> }) => void, lift = 1): T {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 wA = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nwA = instanceMatrix * wA;\n#endif\nvWp = (modelMatrix * wA).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp;\n${SKY_GLSL}`).replace('#include <fog_fragment>', 'gl_FragColor.rgb = air(gl_FragColor.rgb * (0.4 + 0.6 * sunThrough(vWp)), vWp);');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp;\n${SKY_GLSL}`).replace('#include <fog_fragment>', 'gl_FragColor.rgb = air(gl_FragColor.rgb, vWp);');
+    s.fragmentShader = shaded(s.fragmentShader, `sunThrough(vWp) * landSun(vWp, inverseTransformDirection(normal, viewMatrix), ${lift.toFixed(1)})`, 'skyOpen(vWp, inverseTransformDirection(normal, viewMatrix))');
     patch?.(s as never);
   };
   m.customProgramCacheKey = () => `air-${key}`; return m;
@@ -86,9 +92,9 @@ export class Atmosphere {
     U.uNoise.value = noiseTexture(); this.clouds = new Clouds(r, U, low);
     const vs = 'varying vec3 vD; void main() { vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }';
     const mat = (body: string) => new THREE.ShaderMaterial({ uniforms: U, vertexShader: vs, fragmentShader: `varying vec3 vD; ${SKY_GLSL}\n void main() { vec3 d = normalize(vD); ${body} }`, side: THREE.BackSide, depthWrite: false, depthTest: true });
-    const g = new THREE.SphereGeometry(1, 48, 24); this.dome = new THREE.Mesh(g, mat('vec3 c = d.y < 0.0 ? skyBase(vec3(d.x, 0.0, d.z)) : skyFull(d); vec4 fb = fogBank(cameraPosition, d, 12000.0); c = mix(c, uAmb * vec3(0.03, 0.10, 0.13), smoothstep(-0.03, -0.08, d.y)); gl_FragColor = vec4(mix(c, fb.rgb, fb.a * 0.8), 1.0);')); this.dome.frustumCulled = false; this.dome.renderOrder = 100;
+    const g = new THREE.SphereGeometry(1, 48, 24); this.dome = new THREE.Mesh(g, mat('vec3 c = d.y < 0.0 ? skyBase(vec3(d.x, 0.0, d.z)) : mix(skyBase(normalize(vec3(d.x, d.y + 0.015, d.z))), skyFull(d), clearSky(d)); vec4 fb = fogBank(cameraPosition, d, 12000.0); c = mix(c, uAmb * vec3(0.03, 0.10, 0.13), smoothstep(-0.03, -0.08, d.y)); gl_FragColor = vec4(mix(c, fb.rgb, fb.a * 0.8), 1.0);')); this.dome.frustumCulled = false; this.dome.renderOrder = 100;
     // The reflection probe sees sky above and dark water below.
-    const e = new THREE.Mesh(g, mat('vec3 s = skyBase(d); vec4 k = clouds(d, 1.0); s = s * (1.0 - k.a) + k.rgb; vec3 w = skyBase(normalize(vec3(d.x, 0.25, d.z))) * 0.22 + uAmb * vec3(0.01, 0.035, 0.05); gl_FragColor = vec4(mix(w, s, smoothstep(-0.03, 0.03, d.y)), 1.0);')); e.frustumCulled = false; this.envScene.add(e); this.pm = new THREE.PMREMGenerator(r);
+    const e = new THREE.Mesh(g, mat('vec3 s = skyBase(d); vec4 k = clouds(d, 1.0) * clearSky(d); s = s * (1.0 - k.a) + k.rgb; vec3 w = skyBase(normalize(vec3(d.x, 0.25, d.z))) * 0.22 + uAmb * vec3(0.01, 0.035, 0.05); gl_FragColor = vec4(mix(w, s, smoothstep(-0.03, 0.03, d.y)), 1.0);')); e.frustumCulled = false; this.envScene.add(e); this.pm = new THREE.PMREMGenerator(r);
   }
   /** 0 under a fair sky to 1 beneath solid grey, how far anyone can see in metres, and a flash of lightning dying away. */
   murk = 0; sight = Infinity; bolt = 0; private envMurk = 0; private grey = new THREE.Vector3();
@@ -118,9 +124,9 @@ export class Atmosphere {
 
 /** Sunlight bouncing off the water onto anything standing beside it, and a dark wet band at the waterline. */
 export function byWater<T extends THREE.Material>(m: T, k = 1): T {
-  m.onBeforeCompile = (q) => { q.uniforms.uT = U.uT; q.uniforms.uKey = U.uKey; q.uniforms.uSunC = U.uSunC; q.uniforms.uNoise = U.uNoise;
+  m.onBeforeCompile = (q) => { q.uniforms.uT = U.uT; q.uniforms.uKey = U.uKey; q.uniforms.uSunC = U.uSunC; q.uniforms.uNoise = U.uNoise; Object.assign(q.uniforms, uShade);
     q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWat;').replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 wq = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nwq = instanceMatrix * wq;\n#endif\nvWat = (modelMatrix * wq).xyz; }');
-    q.fragmentShader = q.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWat; uniform float uT; uniform vec3 uKey, uSunC; uniform sampler2D uNoise;').replace('#include <opaque_fragment>', `{ vec3 wn = normalize(cross(dFdx(vWat), dFdy(vWat))); float up = max(vWat.y, 0.0), face = clamp(1.0 - abs(wn.y) * 1.1, 0.0, 1.0); vec2 p = vWat.xz * 0.10 + wn.xz * vWat.y * 0.11 + vec2(0.0, vWat.y * 0.05); float a = texture2D(uNoise, p + uT * vec2(0.011, 0.007)).r, b = texture2D(uNoise, p * 1.27 - uT * vec2(0.008, 0.012) + 0.37).r; float a2 = texture2D(uNoise, p * 2.3 + uT * vec2(-0.017, 0.012)).r, b2 = texture2D(uNoise, p * 2.9 + uT * vec2(0.013, -0.015) + 0.6).r; float c = pow(clamp(1.0 - abs(a - b) * 4.0, 0.0, 1.0), 2.0) * 0.6 + pow(clamp(1.0 - abs(a2 - b2) * 4.5, 0.0, 1.0), 2.0) * 0.6;
-      outgoingLight *= 1.0 - 0.34 * smoothstep(0.42, 0.10, vWat.y + (a - 0.5) * 0.35); outgoingLight += diffuseColor.rgb * uSunC * smoothstep(0.02, 0.30, uKey.y) * c * face * exp(-up * 0.85) * ${(0.095 * k).toFixed(3)}; }\n#include <opaque_fragment>`); };
+    q.fragmentShader = q.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWat; uniform float uT; uniform vec3 uKey, uSunC; uniform sampler2D uNoise;\n' + SHADE_GLSL).replace('#include <opaque_fragment>', `{ vec3 wn = normalize(cross(dFdx(vWat), dFdy(vWat))); float up = max(vWat.y, 0.0), face = clamp(1.0 - abs(wn.y) * 1.1, 0.0, 1.0); vec2 p = vWat.xz * 0.10 + wn.xz * vWat.y * 0.11 + vec2(0.0, vWat.y * 0.05); float a = texture2D(uNoise, p + uT * vec2(0.011, 0.007)).r, b = texture2D(uNoise, p * 1.27 - uT * vec2(0.008, 0.012) + 0.37).r; float a2 = texture2D(uNoise, p * 2.3 + uT * vec2(-0.017, 0.012)).r, b2 = texture2D(uNoise, p * 2.9 + uT * vec2(0.013, -0.015) + 0.6).r; float c = pow(clamp(1.0 - abs(a - b) * 4.0, 0.0, 1.0), 2.0) * 0.6 + pow(clamp(1.0 - abs(a2 - b2) * 4.5, 0.0, 1.0), 2.0) * 0.6;
+      outgoingLight *= 1.0 - 0.34 * smoothstep(0.42, 0.10, vWat.y + (a - 0.5) * 0.35); outgoingLight += diffuseColor.rgb * uSunC * smoothstep(0.02, 0.30, uKey.y) * c * face * exp(-up * 0.85) * ${(0.095 * k).toFixed(3)}; }\n#include <opaque_fragment>`); q.fragmentShader = shaded(q.fragmentShader, 'landSun(vWat, vec3(0.0), 1.0)', '1.0'); };
   m.customProgramCacheKey = () => `water${k}`; return m;
 }

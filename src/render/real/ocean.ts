@@ -23,8 +23,8 @@ const BOW_GLSL = `float bowWave(vec2 l, float sp) { float k = clamp((sp - 1.2) /
 export class Ocean {
   private rip: Ripples; private t = 0; readonly mesh: THREE.Mesh; readonly refl: THREE.WebGLRenderTarget | null; private mat: THREE.ShaderMaterial; private rcam = new THREE.PerspectiveCamera(); private hide: THREE.Object3D[] = [];
 
-  constructor(w: World, o: { reflect: boolean; rings: number; seg: number; full: boolean }) {
-    this.rip = new Ripples(o.full ? 512 : 256, o.full ? 44 : 24, o.full ? 8 : 4); const foamT = foamTexture(o.full ? 8 : 4), rot = (i: number) => { const c = Math.cos(TURN[i]).toFixed(6), s = Math.sin(TURN[i]); return `${c}, ${s.toFixed(6)}, ${(-s).toFixed(6)}, ${c}`; };
+  constructor(w: World, o: { reflect: number; rings: number; seg: number; full: boolean }) {
+    this.rip = new Ripples(o.full ? 512 : 256, o.full ? 44 : 36, o.full ? 8 : 4); const foamT = foamTexture(o.full ? 8 : 4), rot = (i: number) => { const c = Math.cos(TURN[i]).toFixed(6), s = Math.sin(TURN[i]); return `${c}, ${s.toFixed(6)}, ${(-s).toFixed(6)}, ${c}`; };
     const st = o.full ? 1 : 2, tw = Math.floor(w.w / st), th = Math.floor(w.h / st), d = new Uint16Array(tw * th), half = new Uint16Array(65536); for (let i = 0; i < 65536; i++) half[i] = THREE.DataUtils.toHalfFloat((i - 32768) / 10); for (let r = 0; r < th; r++) for (let c = 0; c < tw; c++) d[r * tw + c] = half[w.z[r * st * w.w + c * st] + 32768];
     const tex = new THREE.DataTexture(d, tw, th, THREE.RedFormat, THREE.HalfFloatType); tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
     const ct = new THREE.DataTexture(w.clear, w.w, w.h, THREE.RedFormat, THREE.UnsignedByteType); ct.minFilter = ct.magFilter = THREE.LinearFilter; ct.needsUpdate = true; uWave4.uClear.value = ct; { const { openW: ow = 1, openH: oh = 1 } = w.meta, ot = new THREE.DataTexture(w.open, ow, oh, THREE.RedFormat, THREE.UnsignedByteType); ot.minFilter = ot.magFilter = THREE.LinearFilter; ot.needsUpdate = true; uWave4.uOpen.value = ot; } uWave4.uHalf.value.set(w.halfX, w.halfY);
@@ -35,7 +35,7 @@ export class Ocean {
     for (let i = 0; i < rings - 1; i++) for (let k = 0; k < seg; k++) { const a = 1 + i * seg + k, b = 1 + i * seg + ((k + 1) % seg), c = a + seg, e = b + seg; idx.push(a, b, c, b, e, c); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); const sum = 2.7 * Math.sqrt(WAVES.reduce((s, v) => s + (v[2] * v[2]) / 2, 0)); // about as high as crests get
     this.mat = new THREE.ShaderMaterial({
-      defines: o.reflect ? { REFLECT: 1 } : {},
+      defines: o.reflect ? { REFLECT: o.reflect } : {},
       uniforms: { ...U, ...uWave4, uSimT: { value: 0 }, uO: { value: new THREE.Vector2() }, uZ: { value: tex }, uRefl: { value: this.refl?.texture ?? null }, uRM: { value: new THREE.Matrix4() }, uR0: { value: this.rip.rt.textures[0] }, uR1: { value: this.rip.rt.textures[1] }, uR2: { value: this.rip.rt.textures[2] }, uOff: { value: TURN.map(() => new THREE.Vector2()) }, uFoamT: { value: foamT }, uRip: { value: null }, uRipO: { value: new THREE.Vector2() }, uRipS: { value: 400 }, uRipN: { value: 512 }, uShip: { value: new THREE.Vector4() }, uAcc: { value: new THREE.Vector3() }, uAtt: { value: new THREE.Vector3() }, },
       vertexShader: `${WAVE_HEAD} uniform vec2 uO, uRipO; uniform float uRipS; uniform sampler2D uRip; uniform vec4 uShip; varying vec2 vQ; varying float vD; varying float vH; varying float vW; varying vec3 vP; ${BOW_GLSL}
         void main() { vec2 q = uO + vec2(position.x, -position.z); float dist = length(position.xz), h = 0.0; vec2 n = vec2(0.0);
@@ -75,13 +75,13 @@ export class Ocean {
           // Facets that face away are hidden at low angles, so what is seen leans toward the eye.
           float nv = dot(N, V), nt = 0.5 * (nv + sqrt(nv * nv + 0.0016 + 1.7 * sv * sv)); N = normalize(N + V * (nt - nv)); nv = clamp(nt, 0.01, 1.0);
           float F = 0.02 + 0.98 * pow(1.0 - nv, 5.0 * exp(-2.69 * sv)) / (1.0 + 22.7 * pow(sv, 1.5));
-          vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.012 + sv * 0.35; R = normalize(R); float lod = 2.2 + log2(1.0 + sg * 30.0); vec4 ck = clouds(R, lod); ck *= 0.85; vec3 sky = skyBase(R) * (1.0 - ck.a) + ck.rgb;
+          vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.012 + sv * 0.35; R = normalize(R); float lod = 2.2 + log2(1.0 + sg * 30.0); vec4 ck = clouds(R, lod); ck *= 0.85 * clearSky(R); vec3 sky = skyBase(R) * (1.0 - ck.a) + ck.rgb;
           #ifdef REFLECT
           { float far = mix(7.0, 900.0, smoothstep(20.0, 420.0, L)); vec3 P0 = vec3(vP.x, 0.0, vP.z), Rl = reflect(-V, N); Rl.y = max(Rl.y, 0.004); vec4 pa = uRM * vec4(P0 + normalize(Rl - vec3(0.0, min(sv * 1.3, Rl.y * 0.95), 0.0)) * far, 1.0), pb = uRM * vec4(P0 + normalize(Rl + vec3(0.0, sv * 1.5, 0.0)) * far, 1.0);
-            if (pa.w > 0.0 && pb.w > 0.0) { vec2 ua = pa.xy / pa.w, ub = pb.xy / pb.w; ub = ua + (ub - ua) * min(1.0, 0.30 / max(length(ub - ua), 1e-4)); float j = texture2D(uNoise, gl_FragCoord.xy / 256.0).a, lr = clamp(log2(max(length(ub - ua) * float(textureSize(uRefl, 0).y) / 7.0, 1.0)), 0.0, 4.0); vec4 a = vec4(0.0);
-              for (int i = 0; i < 6; i++) { float x = (float(i) + j) / 6.0; vec2 q = mix(ua, ub, x * sqrt(x)), e = smoothstep(vec2(0.0), vec2(0.03), q) * smoothstep(vec2(1.0), vec2(0.97), q); a += textureLod(uRefl, clamp(q, 0.002, 0.998), lr) * e.x * e.y; } a /= 6.0; sky = sky * (1.0 - a.a) + a.rgb * (1.0 + 2.0 * uNight); } }
+            if (pa.w > 0.0 && pb.w > 0.0) { vec2 ua = pa.xy / pa.w, ub = pb.xy / pb.w; ub = ua + (ub - ua) * min(1.0, 0.30 / max(length(ub - ua), 1e-4)); float j = texture2D(uNoise, gl_FragCoord.xy / 256.0).a, lr = clamp(log2(max(length(ub - ua) * float(textureSize(uRefl, 0).y) / float(REFLECT + 1), 1.0)), 0.0, 4.0); vec4 a = vec4(0.0);
+              for (int i = 0; i < REFLECT; i++) { float x = (float(i) + j) / float(REFLECT); vec2 q = mix(ua, ub, x * sqrt(x)), e = smoothstep(vec2(0.0), vec2(0.03), q) * smoothstep(vec2(1.0), vec2(0.97), q); a += textureLod(uRefl, clamp(q, 0.002, 0.998), lr) * e.x * e.y; } a /= float(REFLECT); sky = sky * (1.0 - a.a) + a.rgb * (1.0 + 2.0 * uNight); } }
           #endif
-          vec3 Lk = uKey; float ny = max(Lk.y, 0.0), sh = sunThrough(vP); if (vD < 40.0) { float s = 0.0; vec2 k = vec2(Lk.x, -Lk.z) / max(Lk.y, 0.22); for (int i = 1; i <= 4; i++) { vec2 p = sd + k * float(i) * 0.62 + sl * 1.5; vec2 q = vec2(dot(p, vec2(sn, cs)), dot(p, vec2(cs, -sn))) * (i > 2 ? vec2(1.5, 1.35) : vec2(1.0)); s = max(s, hull(q, 0.25)); } sh *= 1.0 - 0.8 * s; }
+          vec3 Lk = uKey; float ny = max(Lk.y, 0.0), sh = sunThrough(vP) * landSun(vP, vec3(0.0), 0.8); if (vD < 40.0) { float s = 0.0; vec2 k = vec2(Lk.x, -Lk.z) / max(Lk.y, 0.22); for (int i = 1; i <= 4; i++) { vec2 p = sd + k * float(i) * 0.62 + sl * 1.5; vec2 q = vec2(dot(p, vec2(sn, cs)), dot(p, vec2(cs, -sn))) * (i > 2 ? vec2(1.5, 1.35) : vec2(1.0)); s = max(s, hull(q, 0.25)); } sh *= 1.0 - 0.8 * s; }
           vec3 sun = uSunC * sh, light = uAmb * 1.1 + sun * ny * 0.55;
           // Colour from within: bay green where it is shallow and stirred up, deeper blue in the channels.
           float silt = texture2D(uNoise, vQ / 5200.0 + t * 0.0002).r * 0.6 + texture2D(uNoise, vQ / 1300.0 - t * 0.0004).r * 0.4; vec3 green = mix(vec3(0.015, 0.042, 0.046), vec3(0.031, 0.056, 0.047), silt), blue = vec3(0.0070, 0.0215, 0.0375); if (uLook > 0.5) { green = mix(vec3(0.010, 0.088, 0.092), vec3(0.020, 0.102, 0.094), silt); blue = vec3(0.0035, 0.030, 0.062); } // warm water over pale sand
@@ -109,7 +109,9 @@ export class Ocean {
     });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 50;
   }
-  resize(w: number, h: number) { this.refl?.setSize(Math.max(2, Math.round(w)), Math.max(2, Math.round(h))); }
+  /** Leaves the shore out of the water, for a machine that can't keep up. */
+  still = false; private blank = false; /** Draw the reflection only every so many frames. It is looked up from where it was drawn, so it doesn't slip. */ every = 1; private turn = 0;
+  resize(w: number, h: number) { this.turn = 0; this.refl?.setSize(Math.max(2, Math.round(w)), Math.max(2, Math.round(h))); }
   hideInReflection(...o: THREE.Object3D[]) { this.hide.push(...o); }
 
   update(x: number, y: number, h: number, t: number, wk: Wakes, wn: number, accent: THREE.Color, att: [number, number, number], speed: number) {
@@ -117,7 +119,7 @@ export class Ocean {
   }
   /** Renders the scene mirrored in the plane of the sea. */
   reflect(r: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera) {
-    this.rip.update(r, this.t); if (!this.refl) return; const c = this.rcam, e = cam.matrixWorld.elements, p = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld), f = new THREE.Vector3(-e[8], -e[9], -e[10]), up = new THREE.Vector3(e[4], e[5], e[6]);
+    this.rip.update(r, this.t); if (!this.refl) return; if (this.still) { if (!this.blank) { this.blank = true; r.setRenderTarget(this.refl); r.setClearColor(0, 0); r.clear(); r.setRenderTarget(null); } return; } this.blank = false; if (this.turn++ % this.every) return; const c = this.rcam, e = cam.matrixWorld.elements, p = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld), f = new THREE.Vector3(-e[8], -e[9], -e[10]), up = new THREE.Vector3(e[4], e[5], e[6]);
     c.position.set(p.x, -p.y, p.z); c.up.set(up.x, -up.y, up.z).multiplyScalar(-1); c.lookAt(p.x + f.x, -p.y - f.y, p.z + f.z); c.projectionMatrix.copy(cam.projectionMatrix); c.projectionMatrixInverse.copy(cam.projectionMatrixInverse); c.near = cam.near; c.far = cam.far; c.updateMatrixWorld();
     (this.mat.uniforms.uRM.value as THREE.Matrix4).set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
     // Oblique near plane: drop everything below the surface.

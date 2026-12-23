@@ -22,7 +22,7 @@ import { FREE_CHARGE, FREE_MEND, Purse, START_CASH, TOW, chargeCost, repairCost,
 import { drawCharacter, fresh } from './ui/character.ts';
 import { OFFER, Rides, heads, listed, partyName, waiting, worth } from './sim/rides.ts';
 import { readLook } from './sim/look.ts';
-import { tellStory } from './ui/story.ts';
+import { Lens, tellStory } from './ui/story.ts';
 import { CAMERAS } from './sim/cameras.ts';
 import { TALL, WIDE } from './sim/picture.ts';
 import { Police } from './sim/police.ts';
@@ -264,7 +264,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       p.head('Speed Profile'); p.seg(names.map((n) => [n, n] as const), () => ap.profile, (v) => { setProfile(v); p.redraw(); }); p.note({ Sloth: 'Slow and unhurried, inside the limit, with the widest gaps to other boats.', Chill: 'Keeps to the limit, with gentle speed and early, soft braking.', Standard: 'A balanced pace that goes a touch over the limit, as most people do.', Hurry: 'As fast as is safe for the water around you, whatever the sign says. Riders tip more for a fast trip, and you pay for any tickets.' }[ap.profile]);
       const top = PROFILES[ap.profile].kn, set = p.head('Top speed', `${Math.round(ap.cruiseKn)} kn`); p.slider('Top speed in knots', 4, top, 1, Math.round(ap.cruiseKn), (v) => { setCap(v); set(`${v} kn`); });
       if (purse.on && !sub.free) { const say = () => (sub.left > 0 ? (sub.left < 90 ? 'Under 2 min left' : `${mins(sub.left)} left`) : sub.grace ? 'Ends with this trip' : 'Off'), due = p.head('Subscription', say()); live = () => due(say()); p.note(`${usd(DAY_PRICE)} for each game day, which is ${DAY / 60} minutes of play. It only comes out of money you have, never as a debt. Without it you can still steer, tie up, charge and make repairs.`); p.toggle('Renew each day', 'Off lets it run out', () => sub.renew, (v) => { sub.renew = v; store.set('renew', v ? '1' : '0'); p.redraw(); }); }
-      p.head('On screen'); p.toggle('Vessel labels', 'Name, distance and speed of boats being tracked', () => flag('labels'), (v) => { setFlag('labels', v); showFlags(); }); p.toggle('Close-range sensing', 'Points on piers and walls when moving slowly', () => flag('sensing'), (v) => { setFlag('sensing', v); showFlags(); });
+      p.head('On screen'); p.toggle('Vessel labels', 'Name, distance and speed of boats being tracked', () => flag('labels'), (v) => { setFlag('labels', v); showFlags(); }); p.toggle('Close-range sensing', 'Points on piers and walls when moving slowly', () => flag('sensing'), (v) => { setFlag('sensing', v); showFlags(); }); p.toggle('Frame rate', 'How many pictures a second, and how sharp they are drawn', () => flag('fps', false), (v) => { setFlag('fps', v); meter.on(v); });
     } },
     { icon: 'cam', name: 'Cameras', draw: (p) => {
       const E = sim.eyes, seen = (i: number) => [...E.tracks.values()].filter((k) => k.looks > 1 && k.cam === i && !k.gone).sort((a, b) => a.d - b.d), say = (i: number) => { const k = seen(i), c = CAMERAS[i]; return `${c.name} (${Math.round((c.fov * 180) / Math.PI)}\u00b0): ${k.length ? `${k.length} in view, ${label(k[0].as)} at ${near(k[0].d)}` : 'clear'}`; };
@@ -363,7 +363,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   $('tme').onclick = () => void editMe(); $('medone').onclick = doneMe; $('mereset').onclick = () => { Object.assign(me, fresh()); real?.dress(me); store.set('me', JSON.stringify(me)); chime.tap(); drawCharacter($('mebody'), me, (l) => { chime.tap(); real!.dress(l); store.set('me', JSON.stringify(l)); }); };
   $('me').addEventListener('keydown', (e) => { if (e.key === 'Escape') doneMe(); e.stopPropagation(); });
 
-  const fit = () => { const r = stage.getBoundingClientRect(), D = Math.min(devicePixelRatio, 2); if (r.width > 1 && r.height > 1) viz.resize(r.width, r.height); aimMe(); if (mode === 'map') { const portrait = innerWidth < innerHeight && innerWidth <= 700; map.pad = clamp(r.bottom - (portrait ? $('corner') : $('side')).getBoundingClientRect().top + 8, 0, r.height * 0.6); map.resize(r.width, r.height, D); } const c = miniC.parentElement!.getBoundingClientRect(); mini.resize(c.width, c.height, D); };
+  const lens = new Lens(() => viz, () => stage.getBoundingClientRect());
+  const fit = () => { const r = stage.getBoundingClientRect(), D = Math.min(devicePixelRatio, 2); if (r.width > 1 && r.height > 1) viz.resize(r.width, r.height); aimMe(); lens.fit(); if (mode === 'map') { const portrait = innerWidth < innerHeight && innerWidth <= 700; map.pad = clamp(r.bottom - (portrait ? $('corner') : $('side')).getBoundingClientRect().top + 8, 0, r.height * 0.6); map.resize(r.width, r.height, D); } const c = miniC.parentElement!.getBoundingClientRect(); mini.resize(c.width, c.height, D); };
   const ro = new ResizeObserver(fit); ro.observe(stage); ro.observe(miniC.parentElement!); showFlags(); map.setPhoto((land?.photo.image as CanvasImageSource | undefined) ?? null, flag('sat')); $('sat').hidden = !land; $('sat').classList.toggle('on', map.sat); void setView(real ? 'real' : 'simple'); setCam(CAMS.find((c) => c[0] === q.get('cam'))?.[0] ?? 'chase'); if (q.get('mode') === 'map' || q.get('mode') === 'calm') setMode(q.get('mode') as Mode);
 
   // ---- controller ----
@@ -457,15 +458,17 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
 
   // ---- loop ----
   let last = performance.now(), acc = 0, hudT = 0, mapT = 0; const prev = { x: sim.boat.x, y: sim.boat.y, h: sim.boat.h, z: 0, pitch: 0, roll: 0 };
+  // A small readout for checking how smoothly it runs: the average over the last second and the slowest frame in it.
+  const meter = (() => { let e: HTMLElement | null = null, t0 = 0, n = 0, was = 0, worst = 0; return { on(v: boolean) { e?.remove(); e = null; if (v) { e = document.createElement('div'); e.style.cssText = 'position:fixed;left:50%;top:max(4px,env(safe-area-inset-top));transform:translateX(-50%);z-index:50;pointer-events:none;font:600 12px/1.4 Inter Variable,sans-serif;font-variant-numeric:tabular-nums;color:#fff;background:#0009;border-radius:8px;padding:2px 8px'; document.body.append(e); } }, tick(now: number) { if (!e) return; n++; worst = Math.max(worst, now - was); was = now; if (now - t0 < 1000) return; e.textContent = `${Math.round((n * 1000) / (now - t0))} a second, slowest ${Math.round(worst)} ms${viz === real && real ? `, sharpness ${Math.round((real.scale / Math.min(devicePixelRatio, phone ? 1.25 : 1.75)) * 100)}%` : ''}`; t0 = now; n = worst = 0; } }; })(); meter.on(flag('fps', false));
   let thinking = false; const frame = (now: number) => {
-    requestAnimationFrame(frame); const dt = clamp((now - last) / 1000, 0, 0.1); last = now; pollPads(now, dt); if (!paused && !asleep) acc += dt * rate; let n = 0; const b = sim.boat;
+    requestAnimationFrame(frame); meter.tick(now); const dt = clamp((now - last) / 1000, 0, 0.1); last = now; pollPads(now, dt); if (!paused && !asleep) acc += dt * rate; let n = 0; const b = sim.boat;
     while (acc >= DT) { prev.x = b.x; prev.y = b.y; prev.h = b.h; prev.z = b.heave; prev.pitch = b.pitch; prev.roll = b.roll; sim.step(); till(); acc -= DT; if (++n >= 80) { acc = 0; break; } }
     const a = acc / DT, pose = { x: prev.x + (b.x - prev.x) * a, y: prev.y + (b.y - prev.y) * a, h: prev.h + wrap(b.h - prev.h) * a, z: prev.z + (b.heave - prev.z) * a, pitch: prev.pitch + (b.pitch - prev.pitch) * a, roll: prev.roll + (b.roll - prev.roll) * a };
     if (mode === 'reality') { viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate); drawTags(); if (thinking && ap.engaged && ap.phase === 'cruise' && ap.decision.learned) mind.draw(ap.decision, pose, viz.cam, dt); else mind.clear(); } if (mode === 'map') map.draw(pose); if ((mapT += dt) > 0.05) { mapT = 0; mini.draw(pose); } placePick(); events(); ferry(); if ((hudT += dt) > 0.09) { hudT = 0; thinking = flag('mind', false); hud(); if (!asleep && !posing && !document.body.classList.contains('titled')) hunt.tick(); }
   };
   // ---- title screen ----
   const openTitle = () => { document.body.classList.add('titled'); viz.setCam('orbit'); $('load').classList.add('title'); $('tmenu').hidden = false; $('tstory').hidden = !store.get('story'); fit(); };
-  const story = () => { $('load').classList.add('telling'); tellStory($('story'), () => chime.tap(), () => { store.set('story', '1'); $('story').hidden = true; $('load').classList.remove('telling'); setSail(); }); };
+  const story = () => { $('load').classList.add('telling'); tellStory($('story'), (p, first) => { lens.aim(p.shot); if (!first) chime.tap(); }, () => { lens.aim(null); store.set('story', '1'); $('story').hidden = true; $('load').classList.remove('telling'); setSail(); }); };
   const setSail = () => { if (!document.body.classList.contains('titled')) return; if (!store.get('story')) { story(); return; } chime.shanty(); document.body.classList.remove('titled'); $('load').classList.add('done'); viz.setCam(camMode); fit(); carryOn(); hud(); };
   $('tgo').onclick = setSail; $('tstory').onclick = story; choosePlace($('tplace'), $('places2'), here, () => chime.tap()); if (titled) openTitle(); else carryOn();
   mini.draw(prev); hud(); requestAnimationFrame(frame);

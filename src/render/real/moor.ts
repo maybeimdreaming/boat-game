@@ -52,15 +52,19 @@ export class Moorings {
   deck(w: World, b: Berth) { for (const s of w.near(b.x, b.y, 7)) if (s.s.k === 'pier') return s.s.h; return 1.6; }
   /** Stands a charging post at a berth, unless there is one already. */
   private post(w: World, b: Berth) {
-    if (this.posted.some((q) => Math.hypot(q.x - b.x, q.y - b.y) < 7)) return; const i = this.posted.length < POSTS ? this.posted.push(b) - 1 : POSTS - 1; this.posted[i] = b;
-    M.compose(P0.set(b.x - b.ox * 3.55 - Math.sin(b.h) * 1.2, this.deck(w, b), -(b.y - b.oy * 3.55 - Math.cos(b.h) * 1.2)), Q.setFromAxisAngle(UP, Math.atan2(b.ox, -b.oy)), ONE); this.posts.setMatrixAt(i, M); this.posts.count = this.posted.length; this.posts.instanceMatrix.needsUpdate = true;
+    if (this.posted.some((q) => Math.hypot(q.x - b.x, q.y - b.y) < 7)) return; const i = this.posted.length < POSTS ? this.posted.push(b) - 1 : POSTS - 1; this.posted[i] = b; this.pack = 0;
+    M.compose(P0.set(b.x - b.ox * 3.55 - Math.sin(b.h) * 1.2, this.deck(w, b), -(b.y - b.oy * 3.55 - Math.cos(b.h) * 1.2)), Q.setFromAxisAngle(UP, Math.atan2(b.ox, -b.oy)), ONE); this.stand[i] = M.clone();
   }
+  private stand: THREE.Matrix4[] = []; private pack = 0;
+  /** Draws only the charging posts near enough to make out; there are dozens round the map. */
+  private near(p: Pose) { let n = 0; this.posted.forEach((b, i) => { if (Math.hypot(b.x - p.x, b.y - p.y) < 700) this.posts.setMatrixAt(n++, this.stand[i]); }); this.posts.count = n; this.posts.instanceMatrix.needsUpdate = true; this.pack = 30; }
   /** True while the chain is running out or coming in. */
   get running() { return this.out > 0.02 && this.out < 0.98; }
 
   /** `boat` is the drawn hull, already placed for this frame. */
   update(sim: Sim, p: Pose, boat: THREE.Object3D, dt: number, w: World, plugged: boolean) {
     const g = sim.ap.goal, next = sim.moored ?? (g?.mode === 'dock' ? g.berth : null); if (next && next !== this.checked) { this.checked = next; if (stationAt(w, next.x, next.y)) this.post(w, next); }
+    if (--this.pack < 0) this.near(p);
     const m = sim.moored; if (m) { if (m !== this.berth) { this.berth = m; if (this.seen > 2) for (const l of this.lines) l.k = 0; else for (const l of this.lines) l.k = 1; } } this.seen++; const b = this.berth; let nc = 0, live = false;
     if (b) {
       const z = this.deck(w, b), sh = Math.sin(p.h), ch = Math.cos(p.h); if (m) this.side = -b.ox * ch + b.oy * sh > 0 ? 1 : -1; const run = [-2.9, 3.6, -3.6, 2.9], reach = 2.95, away = !m && Math.hypot(p.x - b.x, p.y - b.y) > 5.5;
