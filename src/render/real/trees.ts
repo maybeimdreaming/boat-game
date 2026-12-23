@@ -36,8 +36,8 @@ export function treeMaterial(far: boolean, low: boolean): THREE.MeshStandardMate
       float leaf = step(0.5, vL.x); diffuseColor.rgb = mix(mix(vec3(0.16, 0.125, 0.095), vec3(0.33, 0.29, 0.24), texture2D(uNoise, vec2(vWp.x + vWp.z, vWp.y * 0.2) * 0.4).g), diffuseColor.rgb * vL.y * 1.55 * (0.62 + 0.8 * texture2D(uNoise, vWp.xz * 0.11 + vWp.y * 0.07).g), leaf);`)
       // Leafy edges and broken-up shading close by; plain and cheap far away.
       .replace('#include <normal_fragment_begin>', far ? '#include <normal_fragment_begin>' : `#include <normal_fragment_begin>
-      { float td = length(vWp - cameraPosition), k = smoothstep(1100.0, 300.0, td) * leaf * step(vL.x, 1.5); if (k > 0.0) { vec3 a = texture2D(uNoise, vWp.xy * 0.045 + vWp.z * 0.03).rgb, b = texture2D(uNoise, vWp.zy * 0.13 + vWp.x * 0.05).rgb; float lf = a.g * 0.45 + b.g * 0.55; if (abs(dot(normal, normalize(vViewPosition))) < (lf - 0.24) * 1.45 * k) discard; normal = normalize(normal + (vec3(a.g, b.g, a.r) - 0.5) * 2.4 * k); diffuseColor.rgb *= mix(1.0, 0.42 + 1.2 * smoothstep(0.32, 0.68, lf), k); } }`)
+      { float td = length(vWp - cameraPosition), k = smoothstep(1100.0, 300.0, td) * leaf * step(vL.x, 1.5); if (k > 0.0) { vec3 a = texture2D(uNoise, vWp.xy * 0.045 + vWp.z * 0.03).rgb, b = texture2D(uNoise, vWp.zy * 0.13 + vWp.x * 0.05).rgb; float lf = a.g * 0.45 + b.g * 0.55; if (abs(dot(normal, normalize(vViewPosition))) < (lf - 0.24) * 1.45 * k) discard; normal = normalize(normal + (vec3(a.g, b.g, a.r) - 0.5) * 1.7 * k); diffuseColor.rgb *= mix(1.0, 0.48 + 1.0 * smoothstep(0.32, 0.68, lf), k); } }`)
       // Sunlight glowing through the leaves.
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += leaf * diffuseColor.rgb * uSunC * vec3(0.9, 1.0, 0.35) * 0.07 * pow(max(dot(normalize(vWp - cameraPosition), uSun), 0.0), 3.0) * smoothstep(0.0, 0.15, uSun.y);');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += leaf * diffuseColor.rgb * uSunC * vec3(0.9, 1.0, 0.35) * 0.035 * pow(max(dot(normalize(vWp - cameraPosition), uSun), 0.0), 3.0) * smoothstep(0.0, 0.15, uSun.y);');
   });
 }

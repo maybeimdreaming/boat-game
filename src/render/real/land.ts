@@ -23,7 +23,7 @@ export const uLand = { uPhoto: { value: null as THREE.Texture | null }, uSize: {
 
 const CELL = 1000, gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
 /** Smallest height, extra height, width, hue, saturation and lightness of cypress, eucalyptus, broadleaf and pine. */
-const TREE = [[7, 8, 1.1, 0.24, 0.24, 0.080], [14, 18, 0.95, 0.215, 0.18, 0.115], [5, 6, 1.05, 0.235, 0.29, 0.088], [10, 13, 0.95, 0.265, 0.24, 0.068]];
+const TREE = [[7, 8, 1.1, 0.24, 0.24, 0.080], [14, 18, 0.95, 0.215, 0.19, 0.092], [5, 6, 1.05, 0.235, 0.29, 0.088], [10, 13, 0.95, 0.265, 0.24, 0.068]];
 interface Cell { x: number; y: number; r: number; inst: THREE.InstancedMesh | null; n: number; extra: THREE.Object3D[]; trees: THREE.InstancedMesh | null; near: THREE.InstancedMesh[]; plant: (() => void) | null; nt: number; pts: THREE.Points | null }
 export class Land {
   readonly group = new THREE.Group(); private terrain: Terrain; private cells: Cell[] = []; private q: number; private lamps: THREE.ShaderMaterial; private traffic: THREE.Points; private bridges: THREE.Group;
