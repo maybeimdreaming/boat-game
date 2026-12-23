@@ -5,6 +5,14 @@ export interface Structure { k: 'pier' | 'wall' | 'ruin' | 'pylon' | 'lowbridge'
 export interface Navaid { k: 'red' | 'green' | 'yellow' | 'white' | 'mixed'; b: 0 | 1; x: number; y: number; n: string }
 export interface Hazard { k: 'rock' | 'wreck' | 'obstruction'; x: number; y: number; r: number; awash: 0 | 1 }
 export interface Bridge { n: string; w: number; deck: number[][]; towers: number[][] }
+/** A bridge that opens. `a` to `b` is the opening span only, from pier face to pier face across the channel; the fixed road and piers either side are ordinary
+ *  structures ('lowbridge', 'pylon'). Leave about 45 m between the faces or the route planner finds no way through. */
+export interface Drawbridge {
+  n: string; a: [number, number]; b: [number, number];
+  /** Width of the road, and the height under it when shut, both in metres. Anything lower than that goes under without waiting; the player needs 5.5. */ w: number; clear: number;
+  /** One leaf hinged at `a`, two leaves meeting in the middle, a span that goes straight up, or one that turns on its middle. */ k: 'bascule' | 'double' | 'lift' | 'swing';
+  /** Seconds between openings, for one that keeps a timetable, and how far into that it starts. Without `every` it opens to the horn. */ every?: number; phase?: number;
+}
 export interface Place { n: string; x: number; y: number; mode: 'dock' | 'anchor'; sub: string }
 export interface Label { n: string; x: number; y: number; k: 'land' | 'water' }
 export interface TrafficRoute { k: 'ferry' | 'ship'; n: string; p: number[] }
@@ -12,6 +20,7 @@ export interface Meta {
   name: string; lon0: number; lat0: number; w: number; h: number; dx: number; dy: number; curW: number; curH: number;
   structures: Structure[]; navaids: Navaid[]; hazards: Hazard[]; bridges: Bridge[]; places: Place[]; labels: Label[];
   anchorages: { n: string; p: number[] }[]; routes: TrafficRoute[]; attribution: string;
+  drawbridges?: Drawbridge[];
 }
 export interface Seg { ax: number; ay: number; bx: number; by: number; r: number; s: Structure }
 
