@@ -10,17 +10,19 @@ export class Panel {
     tabs.forEach((t, i) => { const b = el('button'); b.append(icon(t.icon), t.name); b.onclick = () => { this.cur = i; this.redraw(); this.body.scrollTop = 0; }; this.nav.append(b); });
     root.querySelector<HTMLElement>('#cclose')!.onclick = () => this.close();
   }
+  get tab() { return this.tabs[this.cur].name; }
   get isOpen() { return !this.root.hidden; }
   open(name?: string) { if (name) this.cur = Math.max(0, this.tabs.findIndex((t) => t.name === name)); this.root.hidden = false; this.redraw(); this.onToggle(true); }
   close() { if (this.root.hidden) return; this.root.hidden = true; this.onToggle(false); }
-  redraw() { if (this.root.hidden) return; [...this.nav.children].forEach((b, i) => b.classList.toggle('on', i === this.cur)); this.body.replaceChildren(); this.tabs[this.cur].draw(this); }
+  redraw() { if (this.root.hidden) return; const at = this.body.scrollTop; [...this.nav.children].forEach((b, i) => b.classList.toggle('on', i === this.cur)); this.body.replaceChildren(); this.tabs[this.cur].draw(this); this.body.scrollTop = at; }
 
   head(text: string, value?: string) { const h = el('h3', '', text); let v: HTMLElement | null = null; if (value !== undefined) { v = el('b', '', value); h.append(v); } this.body.append(h); return (s: string) => { if (v) v.textContent = s; }; }
+  bar(part: number) { const d = el('div', 'bar'), i = el('i'), set = (v: number) => { i.style.width = `${Math.round(Math.min(1, Math.max(0, v)) * 100)}%`; }; set(part); d.append(i); this.body.append(d); return set; }
   note(text: string) { this.body.append(el('p', '', text)); }
   seg<T extends string>(opts: readonly (readonly [T, string])[], get: () => T, set: (v: T) => void) { const d = el('div', 'seg'); const paint = () => { [...d.children].forEach((b, i) => b.classList.toggle('on', opts[i][0] === get())); }; for (const [v, n] of opts) { const b = el('button', '', n); b.onclick = () => { set(v); paint(); }; d.append(b); } paint(); this.body.append(d); }
   slider(label: string, min: number, max: number, step: number, value: number, set: (v: number) => void) { const i = el('input'); i.type = 'range'; i.min = String(min); i.max = String(max); i.step = String(step); i.value = String(value); i.setAttribute('aria-label', label); i.oninput = () => set(Number(i.value)); this.body.append(i); return i; }
   toggle(text: string, sub: string, get: () => boolean, set: (v: boolean) => void) { const b = el('button', 'tog'), s = el('span', '', text); if (sub) s.append(el('small', '', sub)); b.append(el('i'), s); b.setAttribute('role', 'switch'); const paint = () => { b.classList.toggle('on', get()); b.setAttribute('aria-checked', String(get())); }; b.onclick = () => { set(!get()); paint(); }; paint(); this.body.append(b); }
-  stats(rows: [string, string][]) { const d = el('dl', 'stats'); for (const [k, v] of rows) d.append(el('dt', '', k), el('dd', '', v)); this.body.append(d); }
+  stats(rows: [string, string][]) { const d = el('dl', 'stats'); for (const [k, v] of rows) d.append(el('dt', '', k), el('dd', '', v)); this.body.append(d); return (next: [string, string][]) => next.forEach(([, v], i) => { d.children[2 * i + 1].textContent = v; }); }
   /** A small line chart: one value per step, newest on the right, with an optional level to beat. */
   chart(label: string, values: number[], level?: number) {
     const c = el('canvas', 'line'); c.setAttribute('role', 'img'); c.setAttribute('aria-label', label); this.body.append(c); const D = Math.min(devicePixelRatio, 2), W = (c.width = Math.round(c.clientWidth * D)), H = (c.height = Math.round(c.clientHeight * D)), g = c.getContext('2d')!, css = getComputedStyle(c);

@@ -17,7 +17,9 @@ import type { CamMode, View } from './render/view.ts';
 import { ChartMap } from './ui/map.ts';
 import { Alerts } from './ui/alerts.ts';
 import { Panel, icon } from './ui/controls.ts';
+import { Mind } from './ui/mind.ts';
 import { Trips } from './ui/trips.ts';
+import { createLearner } from './sim/learner.ts';
 import { ambient, chime, setAmbient, setSound, setVolume, wake } from './ui/sound.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -135,12 +137,27 @@ function start(world: World, land: Scenery | null) {
     viz.spots = c ? findBerths(world, c[0], c[1], g ? 150 : 95, 9).filter((s) => !(g && Math.hypot(s.x - g.x, s.y - g.y) < 9) && !sim.traffic.list.some((v) => v.kind === 'moored' && Math.hypot(v.x - s.x, v.y - s.y) < 14)) : [];
   };
 
+  // ---- learning ----
+  // The driver keeps practising in a background worker while you play, and only takes on what tests better.
+  const learner = createLearner(ap, { duty: 0.4 }), mind = new Mind($<HTMLCanvasElement>('mind')); let learned = learner.version, drawn = 0, brain = ap.brain, live: (() => void) | null = null; if (!flag('brain')) ap.brain = null;
+  const practise = () => { if (flag('learn', !phone) && flag('brain') && !document.hidden && q.get('learn') !== '0') learner.start(); else learner.stop(); }; setTimeout(practise, 15_000); document.addEventListener('visibilitychange', practise);
+  learner.onUpdate((l) => { brain = ap.brain ?? brain; if (!flag('brain')) ap.brain = null; if (l.version > learned) alerts.show('Self-driving improved', `Now on driver ${l.version}, learned on this ${phone ? 'phone' : 'computer'}`, 'blue', 4200); const fresh = l.version !== learned, now = performance.now(); learned = l.version; if (panel.isOpen && panel.tab === 'Learning') { if (fresh) panel.redraw(); else if (now - drawn > 400) { drawn = now; live?.(); } } });
+  const count = (n: number) => n.toLocaleString('en-US'), DOING = { idle: 'Not practising', loading: 'Loading the bay', measuring: 'Measuring the current driver', practising: 'Practising', checking: 'Checking a new version' };
+
   // ---- controls panel ----
   const panel = new Panel($('controls'), [
     { icon: 'helm', name: 'Self-Driving', draw: (p) => {
       p.head('Speed Profile'); p.seg(names.map((n) => [n, n] as const), () => ap.profile, (v) => { setProfile(v); p.redraw(); }); p.note({ Drift: 'Slow and unhurried, with the widest gaps to other boats.', Chill: 'Gentle speed and early, soft braking.', Standard: 'A balanced pace for getting across the bay.', Hurry: 'The fastest legal pace, with closer passes and firmer braking.' }[ap.profile]);
       const top = PROFILES[ap.profile].kn, set = p.head('Top speed', `${Math.round(ap.cruiseKn)} kn`); p.slider('Top speed in knots', 4, top, 1, Math.round(ap.cruiseKn), (v) => { setCap(v); set(`${v} kn`); });
       p.head('On screen'); p.toggle('Vessel labels', 'Name, distance and speed of boats being tracked', () => flag('labels'), (v) => { setFlag('labels', v); showFlags(); }); p.toggle('Close-range sensing', 'Points on piers and walls when moving slowly', () => flag('sensing'), (v) => { setFlag('sensing', v); showFlags(); });
+    } },
+    { icon: 'brain', name: 'Learning', draw: (p) => {
+      const l = learner, doing = p.head(`Driver ${l.version}`, l.running ? DOING[l.doing] : ''), bar = p.bar(l.progress);
+      p.note('A small neural network chooses the route around traffic, the pace and the way the boat comes alongside. It learned by practising simulated trips. Hard safety checks stay in charge whatever it chooses.');
+      p.toggle('Keep learning while I play', 'Practises in the background and only keeps what tests better', () => flag('learn', !phone), (v) => { setFlag('learn', v); practise(); }); p.toggle('Show its thinking', 'Every route it is weighing, brightest where it likes it most', () => flag('mind', false), (v) => setFlag('mind', v)); p.toggle('Use the learned driver', 'Off goes back to the hand-written rules', () => flag('brain'), (v) => { setFlag('brain', v); ap.brain = v ? brain : null; practise(); });
+      p.head('So far'); const rows = (): [string, string][] => [['Practice trips', count(l.trips)], [phone ? 'On this phone' : 'On this computer', count(l.localTrips)], ['Lower cost than the hand-written driver', Number.isFinite(l.score) ? `${l.score < 0 ? '\u2212' : ''}${Math.abs(l.score).toFixed(1)}%` : 'Not measured yet'], ['Last check', l.last ? (l.last.adopted ? 'Better, now in use' : 'Not better, discarded') : 'None yet']], set = p.stats(rows());
+      live = () => { doing(l.running ? DOING[l.doing] : 'Not practising'); bar(l.running ? l.progress : 0); set(rows()); }; live();
+      const h = l.history.filter((m) => Number.isFinite(m.score)); if (h.length > 1) { p.head('Improvement with each version'); p.chart('Improvement over the hand-written driver, by version', h.map((m) => m.score), 0); } if (l.localTrips) p.button('Forget what it learned here', () => { l.reset(); p.redraw(); }); if (l.error) p.note(l.error);
     } },
     { icon: 'screen', name: 'Display', draw: (p) => {
       p.head('View'); p.seg([['real', 'Reality'], ['simple', 'Simple']] as const, () => (viz === real ? 'real' : 'simple'), (v) => void setView(v)); p.head('Camera'); p.seg(CAMS, () => camMode, setCam);
@@ -240,15 +257,15 @@ function start(world: World, land: Scenery | null) {
 
   // ---- loop ----
   let last = performance.now(), acc = 0, hudT = 0, mapT = 0; const prev = { x: sim.boat.x, y: sim.boat.y, h: sim.boat.h, z: 0, pitch: 0, roll: 0 };
-  const frame = (now: number) => {
+  let thinking = false; const frame = (now: number) => {
     requestAnimationFrame(frame); const dt = Math.min(0.1, (now - last) / 1000); last = now; if (!paused) acc += dt * rate; let n = 0; const b = sim.boat;
     while (acc >= DT) { prev.x = b.x; prev.y = b.y; prev.h = b.h; prev.z = b.heave; prev.pitch = b.pitch; prev.roll = b.roll; sim.step(); acc -= DT; if (++n >= 80) { acc = 0; break; } }
     const a = acc / DT, pose = { x: prev.x + (b.x - prev.x) * a, y: prev.y + (b.y - prev.y) * a, h: prev.h + wrap(b.h - prev.h) * a, z: prev.z + (b.heave - prev.z) * a, pitch: prev.pitch + (b.pitch - prev.pitch) * a, roll: prev.roll + (b.roll - prev.roll) * a };
-    if (mode === 'reality') { viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate); drawTags(); } if (mode === 'map') map.draw(pose); if ((mapT += dt) > 0.05) { mapT = 0; mini.draw(pose); } placePick(); events(); if ((hudT += dt) > 0.09) { hudT = 0; hud(); }
+    if (mode === 'reality') { viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate); drawTags(); if (thinking && ap.engaged && ap.phase === 'cruise' && ap.decision.learned) mind.draw(ap.decision, pose, viz.cam, dt); else mind.clear(); } if (mode === 'map') map.draw(pose); if ((mapT += dt) > 0.05) { mapT = 0; mini.draw(pose); } placePick(); events(); if ((hudT += dt) > 0.09) { hudT = 0; thinking = flag('mind', false); hud(); }
   };
   mini.draw(prev); hud(); requestAnimationFrame(frame);
   if (q.get('to')) { const p = world.meta.places.find((v) => v.n === q.get('to')); if (p) { go(p.x, p.y, p.n, p.mode); if (q.has('go')) engage(); } }
-  Object.assign(window, { game: { sim, map, get view() { return viz; }, setHour, setCam, setView, setMode, alerts, panel, trips } }); // handy from the console
+  Object.assign(window, { game: { sim, map, get view() { return viz; }, setHour, setCam, setView, setMode, alerts, panel, trips, learner } }); // handy from the console
 }
 
 let startedAt = 0; // when the game began (0: still loading) - see the update check below
