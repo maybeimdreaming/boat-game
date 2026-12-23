@@ -1,0 +1,43 @@
+// What the land is made of: the aerial photo sets the colour from afar, and close up it gives way to grass, scrub, paving, rock and sand.
+import * as THREE from 'three';
+import { air } from './atmosphere.ts';
+import type { CityData } from './land.ts';
+
+export const uCover = { value: null as THREE.Texture | null };
+/** Built-up cells, grown a little into unclassified ground: the cover map stops short of quays and piers. */
+export function builtMap(c: CityData): Uint8Array {
+  const W = c.cw, H = c.ch, a = new Uint8Array(W * H), b = new Uint8Array(W * H), v = c.cover; for (let i = 0; i < v.length; i++) if (v[i] === 1) for (let k = -3; k <= 3; k++) if (v[i + k] === 0 || k === 0) a[i + k] = 1;
+  for (let i = 3 * W; i < v.length - 3 * W; i++) if (a[i]) for (let k = -3; k <= 3; k++) if (v[i + k * W] === 0 || k === 0) b[i + k * W] = 1; return b;
+}
+/** Land cover as smooth masks: R trees, G grass and scrub, B built-up. */
+export function coverTexture(c: CityData, built: Uint8Array): THREE.DataTexture {
+  const d = new Uint8Array(c.cw * c.ch * 4); for (let i = 0, o = 0; i < c.cover.length; i++, o += 4) { const v = c.cover[i]; if (v === 2 || v === 6) d[o] = 255; else if (v === 3 || v === 4) d[o + 1] = 255; else if (v === 1) d[o + 2] = 255; else if (v === 5) { d[o + 1] = 150; d[o + 2] = 105; } if (built[i]) d[o + 2] = 255; d[o + 3] = 255; }
+  const t = new THREE.DataTexture(d, c.cw, c.ch, THREE.RGBAFormat); t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+}
+
+export function groundMaterial(uLand: Record<string, THREE.IUniform>, low: boolean): THREE.MeshStandardMaterial {
+  return air(new THREE.MeshStandardMaterial({ roughness: 0.96, metalness: 0 }), 'ground' + low, (s) => {
+    Object.assign(s.uniforms, uLand, { uCover });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGn = normal;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uPhoto, uCover; uniform vec2 uSize; varying vec3 vGn; vec2 gRel; float gWet;').replace('#include <map_fragment>', `
+      vec2 gp = vec2(vWp.x, -vWp.z), guv = vec2(gp.x / (2.0 * uSize.x) + 0.5, 0.5 - gp.y / (2.0 * uSize.y)); float gd = length(vWp - cameraPosition), near = exp(-gd / 420.0), mid = exp(-gd / 1500.0), hgt = vWp.y, slope = 1.0 - normalize(vGn).y;
+      vec3 ph = texture2D(uPhoto, guv).rgb; vec4 t1 = texture2D(uNoise, gp / 31.0), t2 = texture2D(uNoise, gp / 7.3); float n1 = t1.g, n2 = t2.g, n3 = texture2D(uNoise, gp / 260.0).r, n4 = texture2D(uNoise, gp / 90.0).r;
+      vec4 cv = texture2D(uCover, guv + (vec2(t1.r, n4) - 0.5) * 0.0011); float lum = dot(ph, vec3(0.30, 0.55, 0.15)), sat = (max(ph.r, max(ph.g, ph.b)) - min(ph.r, min(ph.g, ph.b))) / (lum + 0.02), wild = clamp(1.0 - cv.b * 1.25, 0.0, 1.0);
+      // Paving: the photo is overexposed, so deepen it, then patch and grain it close by.
+      vec3 town = mix(vec3(lum), ph, 1.25) * vec3(0.98, 0.95, 0.90) * mix(0.34, 0.80, smoothstep(0.10, 0.62, lum)); town = mix(town, mix(vec3(0.085, 0.087, 0.092), vec3(0.25, 0.24, 0.22), smoothstep(0.42, 0.60, n4 * 0.6 + n1 * 0.4)) * (0.72 + 0.56 * n2), 0.55 * near);
+      // Grass and scrub: green in the hollows, gold on the open slopes, as the headlands are.
+      float gold = smoothstep(0.38, 0.62, n3 * 0.55 + n4 * 0.45 + (cv.g - cv.r) * 0.12); vec3 grass = mix(vec3(0.070, 0.105, 0.032), vec3(0.265, 0.205, 0.085), gold); grass = mix(grass, vec3(0.045, 0.068, 0.026), smoothstep(0.52, 0.66, n1 * 0.62 + n4 * 0.38) * 0.85); grass *= 0.62 + 0.76 * n2;
+      float bare = smoothstep(0.17, 0.42, lum) * smoothstep(0.0, 0.25, wild); vec3 land = mix(ph * mix(vec3(1.0), vec3(0.88, 1.0, 0.72), 0.6) * 0.95, grass, clamp(max(bare * 0.80, 0.62 * near + 0.22 * mid), 0.0, 0.92)); land = mix(land, vec3(0.036, 0.046, 0.021) * (0.6 + 0.9 * n2), cv.r * 0.55);
+      vec3 col = mix(town, land, wild);
+      // Steep ground is never paved: rock with strata showing through scrub.
+      float st = texture2D(uNoise, vec2((gp.x + gp.y) / 70.0, hgt / 11.0)).g, st2 = texture2D(uNoise, vec2((gp.x - gp.y) / 19.0, hgt / 4.0)).g; vec3 rock = mix(vec3(0.115, 0.095, 0.072), vec3(0.33, 0.265, 0.185), smoothstep(0.30, 0.72, st * 0.6 + st2 * 0.4)) * (0.62 + 0.7 * n2);
+      float steep = smoothstep(0.035, 0.12, slope + (n1 - 0.5) * 0.05) * smoothstep(3.0, 9.0, hgt), cliff = smoothstep(0.17, 0.36, slope + (n4 - 0.5) * 0.16 + (n1 - 0.5) * 0.10); col = mix(col, grass * 0.92, steep * (0.35 + 0.65 * smoothstep(0.30, 0.55, lum)) * 0.9); col = mix(col, rock, cliff);
+      // Where the land meets the water: rubble along built and steep shores, sand on gentle natural ones.
+      float beach = (1.0 - smoothstep(0.02, 0.07, slope)) * smoothstep(0.25, 0.7, wild), shore = smoothstep(2.6, 1.1, hgt + (n1 - 0.5) * 1.5); vec3 sand = mix(vec3(0.40, 0.33, 0.225), vec3(0.50, 0.43, 0.31), n4) * (0.86 + 0.28 * n2); float cell = t2.b; vec3 rubble = mix(vec3(0.21, 0.195, 0.175), vec3(0.075, 0.07, 0.062), smoothstep(0.42, 0.72, cell * near + 0.45 * (1.0 - near))) * (0.7 + 0.6 * n1);
+      col = mix(col, mix(rubble, sand, beach), shore); gWet = smoothstep(0.85, 0.05, hgt + (n1 - 0.5) * 0.5); col *= mix(vec3(1.0), vec3(0.42, 0.45, 0.42), gWet); col *= 0.90 + 0.20 * n3; gRel = vec2(near, (1.0 - beach * shore) * (0.45 + 0.55 * max(cliff, wild))); diffuseColor.rgb = col;`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.96, 0.42, gWet);')
+      .replace('#include <normal_fragment_maps>', low ? '' : `if (gRel.x > 0.02) { vec2 q = vec2(vWp.x, -vWp.z), e = vec2(0.35, 0.0); float a = texture2D(uNoise, q / 9.7).g, ax = texture2D(uNoise, (q + e.xy) / 9.7).g, ay = texture2D(uNoise, (q + e.yx) / 9.7).g; vec3 b = vec3(a - ax, 0.0, -(a - ay)) * 3.4 * gRel.x * gRel.y; normal = normalize(normal + mat3(viewMatrix) * b); }`)
+      .replace('#include <emissivemap_fragment>', `
+      { float urb = smoothstep(0.35, 0.9, cv.b) * smoothstep(1.5, 3.0, hgt) * (1.0 - cliff); float pool = smoothstep(0.50, 0.80, n1 * 0.55 + n4 * 0.45); totalEmissiveRadiance += uNight * urb * mix(vec3(1.0, 0.53, 0.20), vec3(1.0, 0.72, 0.42), n3) * (0.018 + 0.17 * pool * smoothstep(0.08, 0.5, lum)); }`);
+  });
+}
