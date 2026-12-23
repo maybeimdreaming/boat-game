@@ -1,6 +1,7 @@
 // The self-driving stack. Layers, slowest to fastest:
-//   route (A*, once) -> local plan (sampled trajectories, 4 Hz) -> path follower (10 Hz) -> controls
+//   route (A*, once) -> local plan (sampled trajectories, 4 Hz, judged by the learned model in brain.ts) -> path follower (10 Hz) -> controls
 // plus a docking/anchoring controller that uses the thrusters to hold and move a full pose.
+// With no usable brain every learned part falls back to its hand-written rule or setting.
 import { BOAT, World, clamp, segDist, wrap } from './world.ts';
 import { Path } from './planner.ts';
 import { F_MAX, INERTIA, MASS, RUDDER_K, SWAY_MAX, YAW_MAX, idle, surgeDrag, swayDrag, windForce, yawDrag } from './physics.ts';
@@ -8,6 +9,9 @@ import type { Boat, Controls, Env } from './physics.ts';
 import { label } from './traffic.ts';
 import type { Traffic, Vessel } from './traffic.ts';
 import type { AnchorSpot, Berth } from './berths.ts';
+import { HAND_DOCK, HAND_PACE, JUDGE, awaken } from './brain.ts';
+import type { Brain, Decision, DockSet, Pace } from './brain.ts';
+import { SHIPPED, SHIPPED_VERSION } from './weights.ts';
 
 export const KN = 0.514444;
 export type Phase = 'idle' | 'planning' | 'undock' | 'weigh' | 'cruise' | 'align' | 'dock' | 'anchor-approach' | 'anchor-set' | 'hold';
@@ -29,6 +33,9 @@ export interface Host {
 
 const DT_ROLL = 1.5, N_ROLL = 30, OFFSETS = [0, 12, -12, 25, -25, 45, -45, 75, -75, 115, -115, 170, -170], FACTORS = [1, 0.7, 0.4, 0];
 const OWN_R = 6.8;
+const PACES = [1, 0.85, 0.7, 0.4, 0], NC = PACES.length * OFFSETS.length, NF = JUDGE.length, MAX_OBS = 200;
+/** Steps in each candidate trajectory, 1.5 s apart. */
+export const STEPS = N_ROLL;
 /** Posted-style speed zones, by how close the nearest shore, pier or shoal is. */
 export function zoneLimit(clear: number): number { return clear < 26 ? 5 : clear < 55 ? 8 : clear < 100 ? 14 : 40; }
 
@@ -38,6 +45,13 @@ export class Autopilot {
   status = 'Ready'; detail = ''; focus: Vessel | null = null; target = 0; limitKn = 40;
   s = 0; offset = 0; ribbon: number[] = []; ribbonSpeed: number[] = [];
   controls: Controls = idle();
+  /** The learned model, or null for the hand-written driver. Swap it at any time; it takes effect at the next decision. */
+  brain: Brain | null = awaken(SHIPPED, SHIPPED_VERSION);
+  /** The latest choice, with every candidate considered. */
+  readonly decision: Decision = { id: 0, learned: false, n: 0, chosen: 0, offset: new Float32Array(NC), factor: new Float32Array(NC), score: new Float32Array(NC), blocked: new Uint8Array(NC), confidence: 0, xy: new Float32Array(NC * N_ROLL * 2), len: new Uint8Array(NC) };
+  /** For practice only: take this candidate instead of the best one, if it is clear. */
+  tryOut = -1;
+  private pc: Pace = HAND_PACE; private berth: Berth | null = null; private pin = new Float32Array(8); private din = new Float32Array(11);
   private host: Host; private prof = new Float32Array(0); private lastD = 0; private factor = 1; private tPlan = 0; private tCtl = 0; private tPhase = 0;
   private stuck = 0; private lost = 0; braking = false; private replans = 0; private seq = 0; private hd = 0; private ix = 0; private iy = 0; private slide = 0; private ax = 0; private ay = 0;
 
@@ -67,10 +81,10 @@ export class Autopilot {
   disengage() { this.engaged = false; this.phase = 'idle'; this.status = 'Manual control'; this.detail = ''; this.controls = idle(); this.ribbon = []; this.focus = null; this.seq++; }
 
   private start(moored: Berth | null = null, anchored = false) {
-    const { boat } = this.host; this.stuck = 0; this.ix = this.iy = 0; this.lastD = 0;
+    const { boat } = this.host; this.stuck = 0; this.ix = this.iy = 0; this.lastD = 0; this.still = null; this.clearS = this.slow = 0;
     if (moored) {
       this.phase = 'undock'; this.status = 'Casting off'; this.detail = 'Clearing the dock'; this.hd = boat.h; this.tPhase = 0;
-      this.ax = moored.x + moored.ox * moored.off; this.ay = moored.y + moored.oy * moored.off; this.slide = 0; this.host.castOff();
+      this.ax = moored.x + moored.ox * moored.off; this.ay = moored.y + moored.oy * moored.off; this.slide = 0; this.berth = moored; this.host.castOff();
       this.request(this.ax, this.ay, null);
     } else if (anchored) {
       this.phase = 'weigh'; this.status = 'Weighing anchor'; this.detail = ''; this.tPhase = 0; this.hd = boat.h; this.ax = boat.x; this.ay = boat.y; this.request(boat.x, boat.y, null);
@@ -90,12 +104,13 @@ export class Autopilot {
 
   /** The planner works on a 10 m grid, so near walls and piers ease the route out to where the real geometry leaves room. */
   private clearOf(p: number[]): number[] {
-    const w = this.host.world, n = p.length / 2, q = p.slice(), WANT = 15, held = (i: number) => Math.min(Math.hypot(p[2 * i] - p[0], p[2 * i + 1] - p[1]), Math.hypot(p[2 * i] - p[2 * n - 2], p[2 * i + 1] - p[2 * n - 1])) < 32;
-    const live: number[] = []; for (let i = 1; i < n - 1; i++) if (!held(i) && w.structDist(q[2 * i], q[2 * i + 1], 40) < 40) live.push(i);
+    const w = this.host.world, rocks = this.brain ? w.meta.hazards.filter((h) => { for (let i = 0; i < p.length; i += 4) if (Math.hypot(p[i] - h.x, p[i + 1] - h.y) < 60) return true; return false; }) : [], solid = (x: number, y: number, m: number) => { m = w.structDist(x, y, m); for (const h of rocks) m = Math.min(m, Math.hypot(h.x - x, h.y - y) - h.r * 0.5); return m; };
+    const n = p.length / 2, q = p.slice(), WANT = 15, held = (i: number) => Math.min(Math.hypot(p[2 * i] - p[0], p[2 * i + 1] - p[1]), Math.hypot(p[2 * i] - p[2 * n - 2], p[2 * i + 1] - p[2 * n - 1])) < 32;
+    const live: number[] = []; for (let i = 1; i < n - 1; i++) if (!held(i) && solid(q[2 * i], q[2 * i + 1], 40) < 40) live.push(i);
     for (let it = 0; it < 40; it++) for (const i of live) {
-      const a = 2 * i, x0 = q[a], y0 = q[a + 1]; let x = x0 * 0.7 + (q[a - 2] + q[a + 2]) * 0.15, y = y0 * 0.7 + (q[a - 1] + q[a + 3]) * 0.15; const d = w.structDist(x, y, 20);
-      if (d < WANT) { const gx = w.structDist(x + 1, y, 20) - w.structDist(x - 1, y, 20), gy = w.structDist(x, y + 1, 20) - w.structDist(x, y - 1, 20), L = Math.hypot(gx, gy); if (L > 0.05) { const k = Math.min(1.5, (WANT - d) * 0.5) / L; x += gx * k; y += gy * k; } }
-      if (w.depth(x, y) >= Math.min(3, w.depth(x0, y0)) && w.structDist(x, y, 20) >= Math.min(WANT, w.structDist(x0, y0, 20)) - 0.6) { q[a] = x; q[a + 1] = y; }
+      const a = 2 * i, x0 = q[a], y0 = q[a + 1]; let x = x0 * 0.7 + (q[a - 2] + q[a + 2]) * 0.15, y = y0 * 0.7 + (q[a - 1] + q[a + 3]) * 0.15; const d = solid(x, y, 20);
+      if (d < WANT) { const gx = solid(x + 1, y, 20) - solid(x - 1, y, 20), gy = solid(x, y + 1, 20) - solid(x, y - 1, 20), L = Math.hypot(gx, gy); if (L > 0.05) { const k = Math.min(1.5, (WANT - d) * 0.5) / L; x += gx * k; y += gy * k; } }
+      if (w.depth(x, y) >= Math.min(3, w.depth(x0, y0)) && solid(x, y, 20) >= Math.min(WANT, solid(x0, y0, 20)) - 0.6) { q[a] = x; q[a + 1] = y; }
     }
     return q;
   }
@@ -105,15 +120,19 @@ export class Autopilot {
   }
 
   private setPath(p: number[]) {
+    this.findRocks(); this.clearS = 0;
+    // How to arrive: decided once, from the wind and current at the berth.
+    this.hand = HAND_DOCK.handOver; this.endV = HAND_DOCK.endSpeed; if (this.brain && this.goal?.mode === 'dock') { const D = this.feelDock(1, 20, 0, this.goal.berth, 0); this.hand = D.handOver; this.endV = D.endSpeed; }
+    this.pc = this.feelPace();
     this.path = new Path(this.clearOf(p)); this.s = this.path.project(this.host.boat.x, this.host.boat.y)[0]; this.lastD = 0;
     // Speed the whole route allows: zone limits, corner speed, then a backward pass so braking starts in time.
     const n = Math.ceil(this.path.length / 10) + 1, v = new Float32Array(n), w = this.host.world, brake = PROFILES[this.profile].brake;
     for (let i = 0; i < n; i++) {
       const s = Math.min(i * 10, this.path.length), [x, y] = this.path.at(s);
-      v[i] = Math.min(zoneLimit(w.clearance(x, y)) * KN, Math.sqrt(1.3 / Math.max(1e-4, this.path.curvature(clamp(s, 15, Math.max(15, this.path.length - 15))))));
+      v[i] = Math.min(zoneLimit(w.clearance(x, y)) * KN, Math.sqrt(this.pc.corner / Math.max(1e-4, this.path.curvature(clamp(s, 15, Math.max(15, this.path.length - 15))))));
     }
-    v[n - 1] = 0.5;
-    for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * brake * 0.6 * 10));
+    v[n - 1] = this.endV;
+    for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * brake * this.pc.brake * 10));
     this.prof = v;
   }
   private vmax(s: number) { const f = clamp(s / 10, 0, this.prof.length - 1.001), i = f | 0; return this.prof[i] + (this.prof[Math.min(i + 1, this.prof.length - 1)] - this.prof[i]) * (f - i); }
@@ -126,8 +145,8 @@ export class Autopilot {
       case 'planning': this.pose(this.ax, this.ay, this.hd, 0.5); break;
       case 'undock': {
         const g = this.ax, k = this.ay, d = Math.hypot(g - boat.x, k - boat.y);
-        this.pose(g, k, this.hd, 1.1); this.status = 'Casting off'; this.detail = `${d.toFixed(0)} m to clear water`;
-        if (d < 3 && this.path) { this.phase = 'cruise'; this.path.project(boat.x, boat.y); this.host.emit('info', 'Clear of the dock'); }
+        const D = this.feelDock(0, d, 0); this.pose(g, k, this.hd, 1.1, D); this.status = 'Casting off'; this.detail = `${d.toFixed(0)} m to clear water`;
+        if (d < Math.min(D.clear, this.berth ? Math.max(3, this.berth.off * 0.35) : 3) && this.path) { this.phase = 'cruise'; this.path.project(boat.x, boat.y); this.host.emit('info', 'Clear of the dock'); }
         break;
       }
       case 'weigh':
@@ -135,16 +154,17 @@ export class Autopilot {
       case 'cruise': this.cruise(sp); break;
       case 'align': {
         const g = this.goal; if (g.mode !== 'dock') break; const [x, y] = this.routeEnd(), d = Math.hypot(x - boat.x, y - boat.y), e = Math.abs(wrap(this.hd - boat.h));
-        this.pose(x, y, this.hd, 1.4); this.status = 'Lining up with the berth'; this.detail = `${((e * 180) / Math.PI).toFixed(0)}\u00b0 to turn`;
-        if (d < 1.6 && e < 0.07 && sp < 0.35) { this.phase = 'dock'; this.slide = g.berth.off; this.ix = this.iy = 0; this.host.emit('info', 'Autodock'); }
+        this.berth = g.berth; const D = this.feelDock(1, d, 0); this.pose(x, y, this.hd, 1.4, D); this.status = 'Lining up with the berth'; this.detail = `${((e * 180) / Math.PI).toFixed(0)}\u00b0 to turn`;
+        if (d < D.nearBy && e < D.square && sp < D.still) { this.phase = 'dock'; this.slide = g.berth.off; this.ix = this.iy = 0; this.host.emit('info', 'Autodock'); }
         break;
       }
       case 'dock': {
-        const g = this.goal; if (g.mode !== 'dock') break; const b = g.berth;
+        const g = this.goal; if (g.mode !== 'dock') break; const b = this.berth = g.berth;
         const real = (boat.x - b.x) * b.ox + (boat.y - b.y) * b.oy, side = Math.abs((boat.x - b.x) * b.oy - (boat.y - b.y) * b.ox);
+        const D = this.feelDock(2, real, side);
         // The set-point slides toward the pier and waits if the hull lags or drifts out of line.
-        if (side < 1.4 && Math.abs(real - this.slide) < 2.5) this.slide = Math.max(0, this.slide - (this.slide > 5 ? 0.07 : 0.035));
-        this.pose(b.x + b.ox * this.slide, b.y + b.oy * this.slide, this.hd, 0.9); this.status = 'Docking'; this.detail = `${Math.max(0, real).toFixed(1)} m to go`;
+        if (side < 1.4 && Math.abs(real - this.slide) < 2.5) this.slide = Math.max(0, this.slide - (this.slide > D.ease ? D.fast : this.slide > 1.2 ? D.slow : Math.min(D.slow, HAND_DOCK.slow))); // the last metre is never faster than the hand-set touch speed
+        this.pose(b.x + b.ox * this.slide, b.y + b.oy * this.slide, this.hd, 0.9, D); this.status = 'Docking'; this.detail = `${Math.max(0, real).toFixed(1)} m to go`;
         if (this.slide === 0 && Math.hypot(boat.x - b.x, boat.y - b.y) < 0.55 && Math.abs(wrap(this.hd - boat.h)) < 0.06) { this.host.secureLines(b); this.arrive(`Docked at ${g.name}`); }
         break;
       }
@@ -177,7 +197,7 @@ export class Autopilot {
   private cruise(sp: number) {
     const { boat, world } = this.host, path = this.path; if (!path) { this.phase = 'planning'; return; }
     [this.s, this.offset] = path.project(boat.x, boat.y, this.s);
-    if (path.length - this.s < 7) {
+    if (path.length - this.s < this.hand) {
       this.tPhase = 0; this.ix = this.iy = 0; this.ribbon = []; this.focus = null; const g = this.goal!;
       if (g.mode === 'dock') { this.hd = Math.abs(wrap(g.berth.h - boat.h)) < Math.PI / 2 ? g.berth.h : wrap(g.berth.h + Math.PI); this.phase = 'align'; }
       else if (g.mode === 'anchor') this.phase = 'anchor-approach'; else { this.phase = 'hold'; this.host.emit('arrived', 'On station, holding position'); }
@@ -185,16 +205,22 @@ export class Autopilot {
     }
     if (this.tPlan <= 0) { this.tPlan = 0.25; this.localPlan(); }
     const was = this.stuck; this.stuck = sp < 0.5 ? this.stuck + 0.1 : 0; if (was < 15 && this.stuck >= 15) this.host.emit('recommend', 'Boat is waiting for a clear way ahead');
-    this.lost = Math.abs(this.offset - this.lastD) > 60 ? this.lost + 0.1 : 0;
+    // A wide side-step takes a while at low speed, so the learned driver only counts itself lost when it stops getting closer.
+    const astray = Math.abs(this.offset - this.lastD), closing = this.brain !== null && astray < this.kept - 0.02; this.kept = astray; this.lost = astray > 60 && !closing ? this.lost + 0.1 : 0; if (this.brain && this.s > this.clearS + 300) { this.clearS = this.s; this.replans = 0; }
     if (this.stuck > 30 || this.lost > 12) {
       this.stuck = this.lost = 0; if (++this.replans > 4) { this.host.emit('takeover', 'The way ahead is blocked'); this.disengage(); return; }
       this.host.emit('info', 'Rerouting'); this.request(boat.x, boat.y, null);
     }
     // Follow the chosen trajectory with a speed-scaled lookahead, steering so the ground track (not the bow) goes there.
-    const look = Math.max(14, 2.6 * sp), d = this.lastD + (this.offset - this.lastD) * Math.exp(-look / this.blend(sp)), [px, py, tx, ty] = path.at(Math.min(this.s + look, path.length)), e = this.host.env();
+    const look = Math.max(14, this.pc.look * sp), d = this.lastD + (this.offset - this.lastD) * Math.exp(-look / this.blend(sp)), [px, py, tx, ty] = path.at(Math.min(this.s + look, path.length)), e = this.host.env();
     let gx = px + ty * d - boat.x, gy = py - tx * d - boat.y; const L = Math.hypot(gx, gy) || 1; gx /= L; gy /= L;
     const vt = this.target = Math.min(this.vmax(this.s + sp * 0.8), this.cruiseKn * KN) * this.factor;
     const wx = gx * vt - e.cx, wy = gy * vt - e.cy, hd = Math.hypot(wx, wy) > 0.3 ? Math.atan2(wx, wy) : boat.h, err = wrap(hd - boat.h);
+    if (this.brain) {
+      // Waiting for a clear way: hold this spot rather than drifting onto something.
+      if (this.factor === 0 && sp < 0.8) { this.still ??= [boat.x, boat.y, boat.h]; const [x, y, h] = this.still; if (Math.hypot(x - boat.x, y - boat.y) > 25) this.still = [boat.x, boat.y, boat.h]; this.target = 0; const t = this.target; this.pose(x, y, h, 0.6); this.target = t; return; }
+      if (this.still) { this.still = null; this.ix = this.iy = 0; }
+    }
     this.drive(Math.hypot(wx, wy) * clamp(Math.cos(err) * 1.25 - 0.1, 0.05, 1), err);
     // Independent of the planner: if the current motion would reach something solid before we could stop, stop.
     this.braking = sp > 0.8 && this.blocked(sp);
@@ -206,21 +232,105 @@ export class Autopilot {
   }
   private blocked(sp: number): boolean {
     const { boat, world } = this.host, ux = boat.vx / sp, uy = boat.vy / sp, stop = (sp * sp) / 1.8 + BOAT.length / 2 + 2;
-    for (let d = BOAT.length / 2; d <= stop; d += 3) { const x = boat.x + ux * d, y = boat.y + uy * d; if (world.structDist(x, y, 8) < BOAT.beam / 2 + 0.4 || world.depth(x, y) < BOAT.draft + 0.2) return true; }
+    for (let d = BOAT.length / 2; d <= stop; d += 3) { const x = boat.x + ux * d, y = boat.y + uy * d; if (this.rockDist(x, y, world.structDist(x, y, 8)) < BOAT.beam / 2 + 0.4 || world.depth(x, y) < BOAT.draft + 0.2) return true; }
     return false;
   }
-  private blend(sp: number) { return Math.max(26, sp * 5); }
+  private blend(sp: number) { return Math.max(26, sp * this.pc.blend); }
 
   private drive(want: number, err: number) {
     const { boat } = this.host, e = this.host.env(), sh = Math.sin(boat.h), ch = Math.cos(boat.h), rx = boat.vx - e.cx, ry = boat.vy - e.cy, u = rx * sh + ry * ch;
     const [wX] = windForce((e.wx - boat.vx) * sh + (e.wy - boat.vy) * ch, 0), c = this.controls;
     c.throttle = clamp((surgeDrag(want) - wX + (want - u) * 9000) / F_MAX, -0.6, 1);
-    const rWant = clamp(err * 0.9, -0.32, 0.32), N = yawDrag(rWant, u) + INERTIA * (rWant - boat.r) * 2.2, auth = RUDDER_K * u * Math.abs(u);
+    const rWant = clamp(err * this.pc.steer, -0.32, 0.32), N = yawDrag(rWant, u) + INERTIA * (rWant - boat.r) * 2.2, auth = RUDDER_K * u * Math.abs(u);
     c.rudder = Math.abs(auth) > 400 ? clamp(N / auth, -1, 1) : 0; c.yaw = clamp((N - c.rudder * auth) / YAW_MAX, -1, 1); c.sway = 0;
+    // Slow enough for the side thrusters to bite: use them to stop wind and current setting her sideways.
+    if (this.brain && Math.abs(u) < 4.5 && Math.abs(err) < 1.2) { const v = rx * ch - ry * sh, wv = want * Math.sin(err), [, wY] = windForce(0, (e.wx - boat.vx) * ch - (e.wy - boat.vy) * sh); c.sway = clamp((swayDrag(wv, u) - wY + MASS * (wv - v) * this.pc.crab) / SWAY_MAX, -1, 1) * clamp((4.5 - Math.abs(u)) / 1.5, 0, 1); }
   }
 
-  /** Samples side-steps and speeds along the route, simulates each 45 s ahead, and keeps the cheapest. */
+  // ---- what the learned model sees and does --------------------------------------------------------
+  private feelPace(): Pace {
+    const B = this.brain; if (!B) return HAND_PACE; const { boat, world } = this.host, e = this.host.env(), x = this.pin, sh = Math.sin(boat.h), ch = Math.cos(boat.h), p = this.path;
+    x[0] = Math.hypot(boat.vx, boat.vy) / 14; x[1] = (this.cruiseKn * KN) / 14; x[2] = (e.cx * sh + e.cy * ch) / 1.5; x[3] = Math.abs(e.cx * ch - e.cy * sh) / 1.5; x[4] = (e.wx * sh + e.wy * ch) / 12; x[5] = Math.abs(e.wx * ch - e.wy * sh) / 12;
+    x[6] = world.clearance(boat.x, boat.y) / 250; x[7] = p && p.length > 60 ? Math.min(1.5, p.curvature(clamp(this.s + 40, 15, p.length - 15)) * 60) : 0; return B.pace(x);
+  }
+  private feelDock(stage: 0 | 1 | 2, dist: number, side: number, b = this.berth, turn = Math.abs(wrap(this.hd - this.host.boat.h))): DockSet {
+    const B = this.brain; if (!B || !b) return HAND_DOCK; const { boat } = this.host, e = this.host.env(), x = this.din;
+    x[0] = x[1] = x[2] = 0; x[stage] = 1; x[3] = dist / 20; x[4] = side / 2; x[5] = Math.min(1.5, turn); x[6] = Math.hypot(boat.vx, boat.vy); x[7] = e.cx * b.ox + e.cy * b.oy; x[8] = Math.abs(e.cx * b.oy - e.cy * b.ox);
+    x[9] = (e.wx * b.ox + e.wy * b.oy) / 12; x[10] = Math.abs(e.wx * b.oy - e.wy * b.ox) / 12; return B.dock(x);
+  }
+
+  private rocks: { x: number; y: number; r: number }[] = [];
+  /** Charted rocks and wrecks near the boat, which structures and depth alone do not show. Only the learned driver looks. */
+  private findRocks() { const { boat, world } = this.host; this.rocks = this.brain ? world.meta.hazards.filter((q) => Math.abs(q.x - boat.x) < 700 && Math.abs(q.y - boat.y) < 700) : []; }
+  private rockDist(x: number, y: number, m: number): number { for (const q of this.rocks) { const d = Math.hypot(q.x - x, q.y - y) - q.r * 0.5; if (d < m) m = d; } return m; }
+  /** What the judge saw of each candidate at the last decision, JUDGE.length numbers each. */
+  readonly feats = new Float32Array(NC * NF); private roll = new Float64Array(N_ROLL * 7); private span = new Int16Array(MAX_OBS * 2); private ob = new Float64Array(MAX_OBS * 2); private still: [number, number, number] | null = null; private kept = 0; private hand = HAND_DOCK.handOver; private endV = HAND_DOCK.endSpeed; private clearS = 0; private slow = 0;
+  /** The learned local planner: rolls every side-step and speed 45 s ahead, throws out those that would hit something, and lets the brain pick from the rest. */
+  private think(B: Brain) {
+    this.pc = this.feelPace();
+    const { boat, world, traffic } = this.host, path = this.path!, P = PROFILES[this.profile], sp = Math.hypot(boat.vx, boat.vy), cruise = this.cruiseKn * KN, D = this.decision, F = this.feats, R = this.roll, ob = this.ob, len = this.blend(sp), xy = D.xy;
+    this.findRocks(); const swift = Math.max(sp, cruise);
+    const reachOf = (v: Vessel, gap: number) => v.len / 2 + Math.max(1.5 * gap + v.beam / 2 + OWN_R, v.spd > 0.8 ? 40 + v.spd * 9 : 0), gapOf = (k: Vessel['kind']) => (k === 'log' ? 14 : k === 'moored' || k === 'kayak' ? 24 : k === 'whale' ? 91 : k === 'ship' ? P.gap * 2.4 : P.gap * 1.3);
+    const obs: Vessel[] = []; for (const v of traffic.list) { const far = Math.hypot(v.x - boat.x, v.y - boat.y); if (obs.length < MAX_OBS && far < (v.kind === 'log' ? 320 : 1000) + v.len / 2 && far < reachOf(v, gapOf(v.kind)) + 175 + (swift + v.spd) * 46) obs.push(v); }
+    const span = this.span; this.slow = sp < 0.35 * Math.min(this.vmax(this.s), cruise) && this.factor < 1 ? this.slow + 0.25 : Math.max(0, this.slow - 0.5); const tired = clamp((this.slow - 6) / 25, 0, 1.5);
+    obs.forEach((o, i) => { ob[2 * i] = Math.sin(o.h); ob[2 * i + 1] = Math.cos(o.h); });
+    let threat: Vessel | null = null, tSep = Infinity, far1 = 1, c = 0, anyClear = false; F.fill(0);
+    for (const f of PACES) {
+      // Speed and distance along the route depend only on the speed choice, so all side-steps share them.
+      let s = this.s, v = sp, K = 0, ask = 0;
+      for (let k = 0; k < N_ROLL; k++) {
+        const want = Math.min(this.vmax(s), cruise) * f; if (!k) ask = Math.abs(want - v); v += clamp(want - v, -P.brake * 1.6 * DT_ROLL, 1.2 * DT_ROLL); s += v * DT_ROLL;
+        const [px, py, tx, ty] = path.at(Math.min(s, path.length)), q = k * 7; R[q] = s; R[q + 1] = v; R[q + 2] = px; R[q + 3] = py; R[q + 4] = tx; R[q + 5] = ty; R[q + 6] = world.clearance(px, py); K++; if (s >= path.length) break;
+      }
+      // Which steps of this speed choice could bring each vessel near any side-step.
+      obs.forEach((v2, i) => { const L = reachOf(v2, gapOf(v2.kind)) + 175; let a = K, b = -1; for (let k = 0; k < K; k++) { const t = (k + 1) * DT_ROLL, dx = R[k * 7 + 2] - v2.x - v2.vx * t, dy = R[k * 7 + 3] - v2.y - v2.vy * t; if (dx * dx + dy * dy < L * L) { if (k < a) a = k; b = k; } } span[2 * i] = a; span[2 * i + 1] = b; });
+      const gone = s - this.s; if (f === 1) far1 = Math.max(1, gone);
+      for (const d of OFFSETS) {
+        const o = c * NF, at = c * N_ROLL * 2; let worst = 0, room = 0, shore = 0;
+        for (let k = 0; k < K; k++) {
+          const q = k * 7, t = (k + 1) * DT_ROLL, on = R[q] - this.s, off = d + (this.offset - d) * Math.exp(-on / len), px = R[q + 2], py = R[q + 3], x = px + R[q + 5] * off, y = py - R[q + 4] * off; xy[at + 2 * k] = x; xy[at + 2 * k + 1] = y;
+          const cl = world.clearance(x, y);
+          if (cl < 12 && on > 3) { const r = this.rockDist(x, y, world.structDist(x, y, 9)), dep = world.depth(x, y); if (r < 3.4 || dep < BOAT.draft + 0.35) worst += 400 * (1 - t / 60); else room += Math.max(0, 7 - r); }
+          if (Math.abs(off) > 10 && Math.abs(d) > Math.abs(this.offset) && R[q + 6] < Math.abs(off) && this.walled(px, py, x, y)) worst += 300 * (1 - t / 90);
+          if (d && cl < 45) shore += 45 - cl;
+        }
+        let near = 0, sum = 0, bow = 0, soon = 0, close = 0, over = 0, mov = 0, tight = 0, log = 0, ship = 0;
+        for (let i = 0; i < obs.length; i++) {
+          const kb = span[2 * i + 1]; if (kb < 0) continue;
+          const v2 = obs[i], kind = v2.kind, hx = ob[2 * i], hy = ob[2 * i + 1], H = v2.len / 2, gap = gapOf(kind), reach = reachOf(v2, gap), hard = kind === 'log' ? 4 : 11, wide = v2.beam / 2 + OWN_R;
+          let n1 = 0, n1t = 0, least = 1e3;
+          for (let k = span[2 * i]; k <= kb; k++) {
+            const t = (k + 1) * DT_ROLL, dx = xy[at + 2 * k] - v2.x - v2.vx * t, dy = xy[at + 2 * k + 1] - v2.y - v2.vy * t; if (dx * dx + dy * dy > reach * reach) continue;
+            const ahead = dx * hx + dy * hy, side = Math.abs(dx * hy - dy * hx), past = Math.abs(ahead) - H, sep = (past > 0 ? Math.sqrt(past * past + side * side) : side) - wide; if (sep < least) least = sep;
+            if (f === 1 && !d && sep < gap && sep - gap < tSep) { tSep = sep - gap; threat = v2; }
+            if (sep < hard) worst += (f === 0 ? 60 : 240) * (1 - t / 70); else if (sep < gap) { const m = (1 - (sep - hard) / (gap - hard)) * (1 - t / 80); if (m > n1) { n1 = m; n1t = t; } }
+            // Rules of the road: pass astern of crossing traffic, not across its bow.
+            if (v2.spd > 0.8 && ahead > 0 && ahead < H + 40 + v2.spd * 9 && side < v2.beam / 2 + 22) bow = 1;
+          }
+          sum += n1; if (n1 > near) { near = n1; soon = 1 - n1t / 45; close = Math.hypot(boat.vx * f - v2.vx, boat.vy * f - v2.vy) / 15; over = v2.vx * boat.vx + v2.vy * boat.vy > 0.7 * v2.spd * sp && v2.spd > 0.8 ? 1 : 0; mov = v2.spd > 0.8 ? 1 : 0; }
+          if (kind === 'log') log = Math.max(log, 1 - least / 30); else { tight = Math.max(tight, Math.min(1.2, 1 - least / (1.5 * gap))); if (kind === 'ship') ship = Math.max(ship, Math.min(1.2, 1 - least / 110)); }
+        }
+        F[o] = 1 - f; F[o + 1] = Math.abs(d) / 100; F[o + 2] = Math.abs(d - this.lastD) / 100; F[o + 3] = f !== this.factor ? 1 : 0; F[o + 4] = room / 10; F[o + 5] = shore / 100; F[o + 6] = near; F[o + 7] = bow;
+        F[o + 8] = threat && d < -5 && Math.abs(wrap(threat.h - boat.h)) > 2.5 ? 1 : 0; F[o + 9] = Math.min(3, sum); F[o + 10] = tight; F[o + 11] = log; F[o + 12] = ship;
+        F[o + 13] = near * soon; F[o + 14] = near * close; F[o + 15] = near * over; F[o + 16] = 1 - gone / far1; F[o + 17] = Math.min(1.5, ask / 8); F[o + 18] = Math.min(3, Math.abs(d - this.offset) / len); F[o + 19] = d / 100; F[o + 20] = ((1 - f) * cruise) / 14; F[o + 21] = near * mov; F[o + 22] = (1 - f) * tired;
+        D.offset[c] = d; D.factor[c] = f; D.len[c] = K; D.blocked[c] = worst > 0 ? 1 : 0; D.score[c] = B.score(F, o) + worst; if (!worst) anyClear = true; c++;
+      }
+    }
+    // Hard rule, outside the network: a trajectory that hits something is out while any clear one exists. If none is clear, the hand-written cost decides.
+    let best = -1; const cost = (i: number) => { if (anyClear) return D.blocked[i] ? Infinity : D.score[i]; const o = i * NF; return D.score[i] - B.score(F, o) + F[o] * 9 + F[o + 1] * 2.8 + F[o + 2] * 2 + F[o + 6] * 16 + F[o + 7] * 6; };
+    let bc = Infinity; for (let i = 0; i < c; i++) { const q = cost(i); if (q < bc) { bc = q; best = i; } } if (best < 0) best = NC - OFFSETS.length;
+    if (this.tryOut >= 0 && !D.blocked[this.tryOut]) best = this.tryOut;
+    const bd = D.offset[best], bf = PACES[(best / OFFSETS.length) | 0]; let all = 0, same = 0; for (let i = 0; i < c; i++) if (!anyClear || !D.blocked[i]) { const e = Math.exp(bc - cost(i)); all += e; if (D.factor[i] === D.factor[best] && Math.abs(D.offset[i] - bd) <= 15) same += e; }
+    D.id++; D.learned = true; D.n = c; D.chosen = best; D.confidence = all > 0 ? same / all : 0;
+    this.lastD = bd; this.factor = bf; this.ribbon = [boat.x, boat.y]; this.ribbonSpeed = [sp]; let v = sp, s = this.s;
+    for (let k = 0; k < D.len[best]; k++) { const i = (best * N_ROLL + k) * 2, want = Math.min(this.vmax(s), cruise) * bf; v += clamp(want - v, -P.brake * 1.6 * DT_ROLL, 1.2 * DT_ROLL); s += v * DT_ROLL; this.ribbon.push(xy[i], xy[i + 1]); this.ribbonSpeed.push(v); }
+    this.tell(threat, bd, bf);
+  }
+
+  /** Picks the way ahead: the learned planner when there is a brain, otherwise the hand-written one below. */
   private localPlan() {
+    if (this.brain) { this.think(this.brain); return; } this.pc = HAND_PACE;
+    // Samples side-steps and speeds along the route, simulates each 45 s ahead, and keeps the cheapest.
     const { boat, world, traffic } = this.host, path = this.path!, P = PROFILES[this.profile], sp = Math.hypot(boat.vx, boat.vy), cruise = this.cruiseKn * KN;
     const obs = traffic.list.filter((v) => { const d = Math.hypot(v.x - boat.x, v.y - boat.y); return d < (v.kind === 'log' ? 320 : 1000) + v.len / 2; });
     let best = Infinity, bd = 0, bf = 0, bPts: number[] = [], bV: number[] = [], threat: Vessel | null = null, tSep = Infinity;
@@ -256,24 +366,27 @@ export class Autopilot {
       if (threat && d < -5 && Math.abs(wrap(threat.h - boat.h)) > 2.5) cost += 2.5; // head-on: both turn to starboard
       if (cost < best) { best = cost; bd = d; bf = f; bPts = pts; bV = vs; }
     }
-    this.lastD = bd; this.factor = bf; this.ribbon = [boat.x, boat.y, ...bPts]; this.ribbonSpeed = [sp, ...bV]; this.focus = threat;
-    if (threat) {
-      const n = threat.name || label(threat), dist = Math.hypot(threat.x - boat.x, threat.y - boat.y);
-      this.status = bf === 0 ? `Stopping for ${n}` : bf < 1 ? `Yielding to ${n}` : Math.abs(bd) > 5 ? `Moving around ${n}` : `Watching ${n}`; this.detail = `${dist.toFixed(0)} m away`;
-    }
+    this.lastD = bd; this.factor = bf; this.ribbon = [boat.x, boat.y, ...bPts]; this.ribbonSpeed = [sp, ...bV]; const D = this.decision;
+    D.id++; D.learned = false; D.n = 1; D.chosen = 0; D.offset[0] = bd; D.factor[0] = bf; D.score[0] = best; D.blocked[0] = 0; D.confidence = 0; D.xy.set(bPts); D.len[0] = bV.length; this.tell(threat, bd, bf);
+  }
+  private tell(threat: Vessel | null, bd: number, bf: number) {
+    const { boat } = this.host; this.focus = threat; if (!threat) return;
+    const n = threat.name || label(threat), dist = Math.hypot(threat.x - boat.x, threat.y - boat.y);
+    this.status = bf === 0 ? `Stopping for ${n}` : bf < 0.8 ? `Yielding to ${n}` : Math.abs(bd) > 5 ? `Moving around ${n}` : `Watching ${n}`; this.detail = `${dist.toFixed(0)} m away`;
   }
 
   // ---- low-speed pose control (docking, anchoring, station keeping) ------------------------------
-  private pose(x: number, y: number, h: number, vCap: number) {
+  private pose(x: number, y: number, h: number, vCap: number, D: DockSet = HAND_DOCK) {
+    vCap *= D.cap;
     const { boat } = this.host, e = this.host.env(), c = this.controls, sh = Math.sin(boat.h), ch = Math.cos(boat.h), ex = x - boat.x, ey = y - boat.y, d = Math.hypot(ex, ey);
     if (d < 6) { this.ix = clamp(this.ix + ex * 0.1, -20, 20); this.iy = clamp(this.iy + ey * 0.1, -20, 20); }
-    const k = d ? Math.min(0.28 * d, vCap) / d : 0, vx = ex * k, vy = ey * k; // wanted ground velocity
+    const k = d ? Math.min(D.reach * d, vCap) / d : 0, vx = ex * k, vy = ey * k; // wanted ground velocity
     const wu = (vx - e.cx) * sh + (vy - e.cy) * ch, wv = (vx - e.cx) * ch - (vy - e.cy) * sh; // the water-relative speed that needs
     const du = (vx - boat.vx) * sh + (vy - boat.vy) * ch, dv = (vx - boat.vx) * ch - (vy - boat.vy) * sh, iu = this.ix * sh + this.iy * ch, iv = this.ix * ch - this.iy * sh;
     const ax = e.wx - boat.vx, ay = e.wy - boat.vy, [wX, wY] = windForce(ax * sh + ay * ch, ax * ch - ay * sh);
-    c.throttle = clamp((surgeDrag(wu) - wX + MASS * du * 0.9 + iu * 120) / F_MAX, -0.5, 0.5);
-    c.sway = clamp((swayDrag(wv, wu) - wY + MASS * dv * 0.9 + iv * 120) / SWAY_MAX, -1, 1);
-    const rw = clamp(wrap(h - boat.h) * 0.6, -0.2, 0.2); c.rudder = 0; c.yaw = clamp((yawDrag(rw, wu) + INERTIA * (rw - boat.r) * 1.6) / YAW_MAX, -1, 1);
+    c.throttle = clamp((surgeDrag(wu) - wX + MASS * du * D.damp + iu * D.trim) / F_MAX, -0.5, 0.5);
+    c.sway = clamp((swayDrag(wv, wu) - wY + MASS * dv * D.damp + iv * D.trim) / SWAY_MAX, -1, 1);
+    const rw = clamp(wrap(h - boat.h) * D.turn, -D.turnCap, D.turnCap); c.rudder = 0; c.yaw = clamp((yawDrag(rw, wu) + INERTIA * (rw - boat.r) * 1.6) / YAW_MAX, -1, 1);
     this.target = Math.hypot(vx, vy);
   }
 }

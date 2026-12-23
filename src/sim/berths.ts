@@ -8,6 +8,7 @@ export interface AnchorSpot { x: number; y: number; depth: number }
 const HALF = BOAT.length / 2, RB = BOAT.beam / 2, FENDER = 0.6;
 
 function hullFree(w: World, x: number, y: number, tx: number, ty: number, gap: number, depth: number): boolean {
+  for (const q of w.meta.hazards) if (Math.abs(q.x - x) < 25 && Math.abs(q.y - y) < 25) for (let k = -2; k <= 2; k++) if (Math.hypot(q.x - x - tx * (HALF - RB * 0.6) * (k / 2), q.y - y - ty * (HALF - RB * 0.6) * (k / 2)) < q.r * 0.5 + RB + 0.8) return false; // charted rocks and wrecks
   for (let k = -2; k <= 2; k++) {
     const px = x + tx * (HALF - RB * 0.6) * (k / 2), py = y + ty * (HALF - RB * 0.6) * (k / 2);
     if (w.depth(px, py) < depth || w.structDist(px, py, 12) < RB + gap) return false;
