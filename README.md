@@ -24,6 +24,8 @@ A boat that drives itself across the real San Francisco Bay. Pick a destination;
 | V | Switch between the reality and simple views |
 | P, comma, period | Pause, slow time down, speed time up |
 
+A controller works too, in any browser that knows its layout: left stick to steer, triggers for power and reverse, shoulder buttons for the thrusters, A to hand over or take the helm. The About page lists the rest ([src/ui/pad.ts](src/ui/pad.ts)).
+
 Drag the view to look around; scroll or pinch to zoom. On a phone, a stick and thruster buttons appear when you have the helm.
 
 Tap the water, in the view or on the map, to send the boat there. Near a harbour, white arrows mark open berths: tap one to dock there instead.

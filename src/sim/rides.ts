@@ -22,6 +22,8 @@ export const listed = (a: string[]) => (a.length < 2 ? a.join('') : `${a.slice(0
 export const OFFER = 30, CREW = 6, SHARED = 0.85;
 /** How often somebody is waiting to join at a stop, and how many times that can happen on one trip. */
 const JOIN = 0.65, JOINS = 2;
+/** What the battery should have left over on reaching the next stop. */
+const SPARE = 0.08;
 /** The furthest out of the way anybody asks the boat to come, in metres. The way there is on their fare. */
 const DETOUR = 5500;
 /** The first few rides are short hops, and the range opens up as you go. In metres, as the gull flies. */
@@ -53,6 +55,7 @@ const dueAt = (m: number, stops: number) => (m * 1.12) / 7.2 + 420 * stops;
 
 export class Rides {
   on = false; ride: Ride | null = null; /** A request that has come in while others are aboard. */ call: Call | null = null; last: Receipt | null = null;
+  /** Charging for the next stop, up to this much, or 0. */ topUp = 0;
   /** Whether the skipper is a sock, for those who remark on it. */ sock = true;
   /** Trips finished, dollars earned, and the average of the stars. */
   count = 0; total = 0; rating = 5; private rest = 5; private ring = 25; private R: () => number; private hurt = 0; private hits = 0; private tickets = 0; private chats = 0; private near: string | null = null; private off = 0; /** Requests turned down or left to lapse in a row. */ private snubs = 0; /** Who is speaking. */ who = '';
@@ -116,7 +119,7 @@ export class Rides {
   private shut(r: Ride, at?: Place) { r.parties = r.parties.filter((p) => p.on || (at && p.from !== at)); this.route(r, r.from); }
   /** Works out the stops still to come, from here. */
   private route(r: Ride, from: Spot) { const { way } = plan(from, waiting(r)); if (!way.length) return; r.way = way; r.to = way[0]; const turn = (p: Party) => (p.out ? -1 : way.indexOf(p.to)); r.parties.sort((p, q) => turn(p) - turn(q)); }
-  clear() { this.ride = this.call = null; this.rest = 10; }
+  clear() { this.ride = this.call = null; this.topUp = 0; this.rest = 10; }
   /** A new game: nobody has heard of you. */
   reset() { this.clear(); this.snubs = 0; this.last = null; this.count = this.total = 0; this.rating = 5; }
 
@@ -133,9 +136,15 @@ export class Rides {
   }
 
   private to(r: Ride, l: Leg) { r.leg = l; r.t = 0; }
-  private sail(sim: Sim, p: Place) { const g = sim.resolve(p.x, p.y, p.n, 'dock'); if (!g) return; const r = this.ride!, go = r.drive; sim.setDestination(g); if (go && sim.selfDriving) sim.engage(); }
-  /** After a stop somewhere else, to charge for instance, sets off again once there is enough in the battery. */
-  private carryOn(sim: Sim, r: Ride, p: Place) { if (r.drive && sim.selfDriving && !crippled(sim.body) && sim.moored && !sim.ap.engaged && r.t > 6 && sim.charge > sim.chargeFor(Math.hypot(p.x - sim.boat.x, p.y - sim.boat.y) * 1.4, sim.ap.cruiseKn) + 0.12) { r.t = 0; this.sail(sim, p); } }
+  private sail(sim: Sim, p: Place) { const g = sim.resolve(p.x, p.y, p.n, 'dock'); if (!g) return; const r = this.ride!, go = r.drive; sim.setDestination(g); if (go && sim.selfDriving && this.ready(sim, p)) sim.engage(); }
+  /** How full the battery has to be before the self-driving takes them to `p`: enough for that one stop at her usual pace and a little over, since she can plug in again there. Slower when this dock won't give that much. */
+  enough(sim: Sim, p: Place): number {
+    const g = sim.ap.goal, d = g && sim.ap.path && gap(g, p) < 600 ? sim.ap.path.length : gap(sim.boat, p) * 1.35, most = Math.max(sim.charge, sim.shore.charge); let n = 0; for (const kn of [sim.ap.cruiseKn, 15, 8]) { n = sim.chargeFor(d, Math.min(kn, sim.ap.cruiseKn)) + SPARE; if (n <= most) return n; } return n;
+  }
+  /** Whether she may leave a dock for `p`. Notes how far she is charging first, if not. */
+  private ready(sim: Sim, p: Place): boolean { const n = sim.moored && sim.harm ? this.enough(sim, p) : 0; this.topUp = sim.charge < n ? n : 0; return !this.topUp; }
+  /** After a stop, to charge for instance, sets off again as soon as there is enough in the battery for the next one. */
+  private carryOn(sim: Sim, r: Ride, p: Place) { if (!r.drive || !sim.selfDriving || crippled(sim.body) || !sim.moored || sim.ap.engaged) { this.topUp = 0; return; } if (this.ready(sim, p) && r.t > 6) { r.t = 0; this.sail(sim, p); } }
   private damage(sim: Sim) { const b = sim.body; return 3 - b.hull - b.motors - b.steering; }
   /** Bumps, tickets, a wild ride and being late all cost stars. */
   private judge(sim: Sim, r: Ride, dt: number) {
