@@ -1,4 +1,4 @@
-// Ride-Share: offers, fares, the trip out and back, and what passengers think of it.
+// Schlooper: offers, fares, the trip out and back, and what passengers think of it.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadWorld, makeSim } from './load.ts';
@@ -11,7 +11,7 @@ const set = (seed: number, at = 'Pier 39') => { const sim = makeSim(world, { den
 const until = (x: ReturnType<typeof set>, want: string, sec: number) => { const said: string[] = []; for (let i = 0; i < sec * 30; i++) { x.sim.step(); const r = x.rides.step(x.sim, 1 / 30); if (r) said.push(r); if (r === want) return said; } return [...said, `never ${want}`]; };
 
 test('fares rise with distance and with the size of the party', () => { assert.ok(fareFor(4, 2) > fareFor(2, 2)); assert.ok(fareFor(4, 5) > fareFor(4, 2) * 1.5); assert.ok(fareFor(4, 2, 1.5) > fareFor(4, 2)); assert.equal(partyName({ name: 'Ada', people: [1, 2, 3] as never }), 'Ada and 2 others'); assert.equal(partyName({ name: 'Ada', people: [1] as never }), 'Ada'); });
-test('nobody asks for a lift until Ride-Share is on, and an offer runs out', () => { const x = set(1); x.rides.on = false; assert.deepEqual(until(x, 'offer', 40), ['never offer']); x.rides.on = true; assert.deepEqual(until(x, 'offer', 60), ['offer']); assert.deepEqual(until(x, 'gone', OFFER + 2), ['gone']); assert.equal(x.rides.ride, null); });
+test('nobody asks for a lift until Schlooper is on, and an offer runs out', () => { const x = set(1); x.rides.on = false; assert.deepEqual(until(x, 'offer', 40), ['never offer']); x.rides.on = true; assert.deepEqual(until(x, 'offer', 60), ['offer']); assert.deepEqual(until(x, 'gone', OFFER + 2), ['gone']); assert.equal(x.rides.ride, null); });
 /** Cuts an offer down to one party bound for one place. */
 const only = (r: Ride, from: string, to: string) => { const at = (n: string) => world.meta.places.find((p) => p.n === n)!; r.from = at(from); r.to = at(to); r.parties.length = 1; r.parties[0].from = r.from; r.parties[0].to = r.to; r.way = [r.to]; };
 test('most trips carry several parties to different docks, all within the seats and all paying', () => {
@@ -77,7 +77,7 @@ test('a request that is turned down or forgotten changes nothing for those aboar
   const said = until(x, 'gone', 600); if (said.includes('gone')) assert.equal(r.parties.length, 1); assert.ok(x.rides.ride === r);
 });
 test('the way round picks people up before it drops them', () => {
-  const at = (n: string) => world.meta.places.find((p) => p.n === n)!, P = (from: string, to: string, on: boolean) => ({ name: from, people: [], from: at(from), to: at(to), nmi: 1, fare: 1, stars: 5, due: 0, on, out: false }) as Party, a = P('Sausalito', 'Tiburon', true), b = P('Ayala Cove', 'Tiburon', false);
+  const at = (n: string) => world.meta.places.find((p) => p.n === n)!, P = (from: string, to: string, on: boolean) => ({ name: from, people: [], from: at(from), to: at(to), nmi: 1, fare: 1, on, out: false }) as unknown as Party, a = P('Sausalito', 'Tiburon', true), b = P('Ayala Cove', 'Tiburon', false);
   assert.deepEqual(plan(at('Fort Baker'), [a, b]).way.map((p) => p.n), ['Ayala Cove', 'Tiburon']); assert.deepEqual(plan(at('Fort Baker'), [a]).way.map((p) => p.n), ['Tiburon']); assert.deepEqual(plan(at('Fort Baker'), []).way, []);
 });
 test('with people aboard she leaves as soon as the battery will get them there, not when it is full', () => {
