@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { World, clamp } from '../../sim/world.ts';
 import type { Bridge } from '../../sim/world.ts';
 import { rng } from '../../sim/traffic.ts';
-import { Terrain, buildStructures } from '../terrain.ts';
+import { Terrain, batch, buildStructures } from '../terrain.ts';
 import { U, air } from './atmosphere.ts';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Kit, at, cyl } from './shapes.ts';
@@ -67,7 +67,7 @@ function facade(low: boolean): THREE.MeshStandardMaterial {
 }
 
 const CELL = 1000;
-interface Cell { x: number; y: number; r: number; inst: THREE.InstancedMesh | null; n: number; extra: THREE.Object3D[]; trees: THREE.InstancedMesh | null; nt: number; pts: THREE.Points | null }
+interface Cell { x: number; y: number; r: number; inst: THREE.InstancedMesh | null; n: number; extra: { visible: boolean }[]; trees: THREE.InstancedMesh | null; nt: number; pts: THREE.Points | null }
 export class Land {
   readonly group = new THREE.Group(); private terrain: Terrain; private cells: Cell[] = []; private q: number; private lamps: THREE.ShaderMaterial; private traffic: THREE.Points; private bridges: THREE.Group;
 
@@ -90,7 +90,7 @@ export class Land {
     for (let i = 0; i < c.n; ) {
       const k = key(c.x[i] / 2.5, c.y[i] / 2.5); let j = i; while (j < c.n && key(c.x[j] / 2.5, c.y[j] / 2.5) === k) j++; const n = j - i, e = cell(k), g = new THREE.BufferGeometry(); g.index = unit.index; g.attributes.position = unit.attributes.position; g.attributes.normal = unit.attributes.normal; const im = new THREE.InstancedMesh(g, fmat, n), aB = new Float32Array(n * 4), lp = lampP.get(k) ?? []; lampP.set(k, lp);
       for (let p = 0; p < n; p++) { const o = i + p, x = c.x[o] / 2.5, y = c.y[o] / 2.5, h = c.h[o] / 2, a = (c.a[o] / 255) * Math.PI, W = c.w[o] / 2, L = c.l[o] / 2, z = base(x, y); m4.compose(new THREE.Vector3(x, z - 1.5, -y), qt.setFromAxisAngle(Y, a), new THREE.Vector3(W, h + 1.5, L)); im.setMatrixAt(p, m4); aB.set([z, h, R(), 0], p * 4); if (p % 5 === 0) { const s = R() < 0.5 ? 1 : -1; lp.push(x + Math.cos(a) * (W / 2 + 4) * s, z + 6.5, -(y + Math.sin(a) * (W / 2 + 4) * s)); } }
-      g.setAttribute('aB', new THREE.InstancedBufferAttribute(aB, 4)); im.computeBoundingSphere(); im.matrixAutoUpdate = false; e.inst = im; e.n = n; this.group.add(im); i = j;
+      g.setAttribute('aB', new THREE.InstancedBufferAttribute(aB, 4)); im.computeBoundingSphere(); im.matrixAutoUpdate = false; if (e.inst) e.extra.push(im); else { e.inst = im; e.n = n; } this.group.add(im); i = j;
     }
     const big = new Map<number, { p: number[]; b: number[] }>();
     for (let i = 0; i < c.polys.length; ) {
@@ -101,7 +101,7 @@ export class Land {
       // Plant rooms on the bigger roofs break up flat tops.
       if (h > 45) { const s = 6 + R() * 5, t = z + h + 3 + R() * 5, o = [[-s, -s], [s, -s], [s, s], [-s, s]]; const T = (a: number, y: number) => put(cx + o[a][0], y, cy + o[a][1]); T(0, t); T(1, t); T(2, t); T(0, t); T(2, t); T(3, t); for (let q = 0; q < 4; q++) { const r = (q + 1) % 4; T(q, z + h); T(r, z + h); T(r, t); T(q, z + h); T(r, t); T(q, t); } }
     }
-    for (const [k, b] of big) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); g.setAttribute('aB', new THREE.Float32BufferAttribute(b.b, 4)); g.computeVertexNormals(); const m = new THREE.Mesh(g, fmat); m.matrixAutoUpdate = false; cell(k).extra.push(m); this.group.add(m); }
+    const polys: THREE.BufferGeometry[] = [], slab = (i: number) => ({ set visible(v: boolean) { all.setVisibleAt(i, v); } }); for (const [k, b] of big) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); g.setAttribute('aB', new THREE.Float32BufferAttribute(b.b, 4)); g.computeVertexNormals(); cell(k).extra.push(slab(polys.length)); polys.push(g); } const all = batch(polys, fmat); this.group.add(all);
 
     // ---- trees: where the land-cover map says forest, thinner in parks ----
     const ico = new THREE.IcosahedronGeometry(1, low ? 1 : 2); ico.deleteAttribute('uv'); ico.deleteAttribute('normal'); const tg = mergeVertices(ico), tp = tg.attributes.position; for (let i = 0; i < tp.count; i++) { const x = tp.getX(i), y = tp.getY(i), z = tp.getZ(i), k = 1.1 + 0.24 * Math.sin(x * 5 + y * 7.3) * Math.cos(z * 6.1 - y * 3); tp.setXYZ(i, x * k, (y * 0.5 + 0.44) * k * 1.38, z * k); } tg.computeVertexNormals();
@@ -182,7 +182,7 @@ export class Land {
     this.terrain.update(x, y, budget, 15_000); this.lamps.uniforms.uPx.value = px; const night = U.uNight.value > 0.02; for (const [m, r] of this.props) { const s = m.boundingSphere!; m.visible = Math.hypot(s.center.x - x, -s.center.z - y) - s.radius < r; }
     for (const c of this.cells) {
       const d = Math.max(0, Math.hypot(c.x - x, c.y - y) - c.r), f = clamp(1.25 - d / (5200 * this.q + 1500), 0.1, 1) * (d > 13_000 * Math.max(0.6, this.q) ? 0 : 1);
-      if (c.inst) { c.inst.visible = f > 0; c.inst.count = Math.ceil(c.n * f); } for (const e of c.extra) e.visible = d < 15_000;
+      if (c.inst) { c.inst.visible = f > 0; c.inst.count = Math.ceil(c.n * f); } for (const e of c.extra) { e.visible = d < 15_000; }
       if (c.trees) { const g = clamp(1.2 - d / (3000 * this.q + 600), 0, 1); c.trees.visible = g > 0.03 && d < 6500; c.trees.count = Math.ceil(c.nt * Math.max(0.12, g)); } if (c.pts) c.pts.visible = night && d < 14_000;
     }
   }

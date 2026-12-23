@@ -4,42 +4,63 @@ import type { Seg, Structure } from '../sim/world.ts';
 import type { Theme } from './theme.ts';
 
 const T = 64; // cells per tile side
+const LODS = [1, 2, 4, 8], verts = (lod: number) => (T / lod + 1) * (T / lod + 5);
+/** Every tile of one level has the same outline, so they share an index list. Skirts hide the cracks between neighbouring levels. */
+const INDEX = LODS.map((lod) => {
+  const n = T / lod, m = n + 1, idx: number[] = []; let v = m * m;
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const a = r * m + c; idx.push(a, a + m, a + 1, a + 1, a + m, a + m + 1); }
+  for (const [top, flip] of [[(k: number) => k, 1], [(k: number) => n * m + k, 0], [(k: number) => k * m, 0], [(k: number) => k * m + n, 1]] as [(k: number) => number, number][]) for (let k = 0; k <= n; k++, v++) if (k) { const p = v - 1, pt = top(k - 1), t = top(k); if (flip) idx.push(pt, p, t, t, p, v); else idx.push(pt, t, p, t, v, p); }
+  return idx;
+});
+/** One draw call for all tiles of one level of detail; slots are reused as tiles come and go. */
+interface Level { batch: THREE.BatchedMesh; free: number[]; used: number; cap: number; scratch: THREE.BufferGeometry }
+
 /** Land tiles built on demand at a level of detail that depends on distance. */
 export class Terrain {
   readonly group = new THREE.Group(); readonly mat: THREE.Material;
-  private w: World; private has: Uint8Array; private nx: number; private ny: number; private live = new Map<number, { lod: number; mesh: THREE.Mesh }>(); private lo = new THREE.Color(); private hi = new THREE.Color();
+  private w: World; private has: Uint8Array; private nx: number; private ny: number; private live = new Map<number, { lod: number; slot: number }>(); private lo = new THREE.Color(); private hi = new THREE.Color(); private levels: Level[]; private tint: boolean;
 
   constructor(w: World, mat: THREE.Material = new THREE.MeshLambertMaterial({ vertexColors: true })) {
-    this.mat = mat; this.w = w; this.nx = Math.floor((w.w - 1) / T); this.ny = Math.floor((w.h - 1) / T); this.has = new Uint8Array(this.nx * this.ny);
+    this.mat = mat; this.tint = mat.vertexColors; this.w = w; this.nx = Math.floor((w.w - 1) / T); this.ny = Math.floor((w.h - 1) / T); this.has = new Uint8Array(this.nx * this.ny);
     for (let j = 0; j < this.ny; j++) for (let i = 0; i < this.nx; i++) for (let r = 0; r <= T && !this.has[j * this.nx + i]; r++) for (let c = 0; c <= T; c++) if (w.z[(j * T + r) * w.w + i * T + c] > -8) { this.has[j * this.nx + i] = 1; break; }
+    this.levels = LODS.map((lod, l) => {
+      const cap = [12, 48, 128, 128][l], n = verts(lod), g = new THREE.BufferGeometry(), batch = new THREE.BatchedMesh(cap, cap * n, cap * INDEX[l].length, mat); batch.frustumCulled = false; /* each tile is culled by itself */ batch.sortObjects = false; this.group.add(batch);
+      for (const k of this.tint ? ['position', 'normal', 'color'] : ['position', 'normal']) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setIndex(INDEX[l]); return { batch, free: [], used: 0, cap, scratch: g };
+    });
   }
-  theme(t: Theme) { this.lo.set(t.land2); this.hi.set(t.land); for (const v of this.live.values()) { this.group.remove(v.mesh); v.mesh.geometry.dispose(); } this.live.clear(); }
+  theme(t: Theme) { this.lo.set(t.land2); this.hi.set(t.land); for (const k of [...this.live.keys()]) this.drop(k); }
+  private drop(k: number) { const o = this.live.get(k)!, l = this.levels[LODS.indexOf(o.lod)]; l.batch.setVisibleAt(o.slot, false); l.free.push(o.slot); this.live.delete(k); }
 
   update(x: number, y: number, budget = 3, far = 5600) {
     const w = this.w, ci = (x + w.halfX) / w.dx / T, cj = (w.halfY - y) / w.dy / T, size = T * 10; const todo: [number, number, number, number][] = [];
     for (let j = 0; j < this.ny; j++) for (let i = 0; i < this.nx; i++) {
       const k = j * this.nx + i; if (!this.has[k]) continue; const d = Math.hypot(i + 0.5 - ci, j + 0.5 - cj) * size, cur = this.live.get(k);
-      if (d > far * 1.1) { if (cur) { this.group.remove(cur.mesh); cur.mesh.geometry.dispose(); this.live.delete(k); } continue; }
+      if (d > far * 1.1) { if (cur) this.drop(k); continue; }
       const lod = d < 900 ? 1 : d < 2400 ? 2 : d < 6000 ? 4 : 8; if (!cur || (cur.lod !== lod && !(cur.lod < lod && d < (cur.lod === 1 ? 1100 : cur.lod === 2 ? 2700 : 6600)))) todo.push([d, i, j, lod]);
     }
-    todo.sort((a, b) => a[0] - b[0]);
-    for (const [, i, j, lod] of todo.slice(0, budget)) { const k = j * this.nx + i, old = this.live.get(k); if (old) { this.group.remove(old.mesh); old.mesh.geometry.dispose(); } const mesh = this.build(i, j, lod); this.live.set(k, { lod, mesh }); this.group.add(mesh); }
+    if (todo.length > 1) todo.sort((a, b) => a[0] - b[0]);
+    for (const [, i, j, lod] of todo.slice(0, budget)) { const k = j * this.nx + i; if (this.live.has(k)) this.drop(k); this.live.set(k, { lod, slot: this.build(i, j, lod) }); }
+    if (todo.length) for (const l of this.levels) l.batch.visible = l.used > l.free.length;
     return todo.length;
   }
-  private build(ti: number, tj: number, lod: number): THREE.Mesh {
-    const w = this.w, n = T / lod, m = n + 1, pos = new Float32Array((m * m + 4 * m) * 3), col = new Float32Array(pos.length), nor = new Float32Array(pos.length), idx: number[] = [], z = (c: number, r: number) => w.z[Math.min(w.h - 1, Math.max(0, r)) * w.w + Math.min(w.w - 1, Math.max(0, c))] / 10, tmp = new THREE.Color(); let v = 0;
+  private build(ti: number, tj: number, lod: number): number {
+    const w = this.w, l = this.levels[LODS.indexOf(lod)], g = l.scratch, n = T / lod, W = w.w - 1, H = w.h - 1, Z = w.z, pos = g.attributes.position.array, nor = g.attributes.normal.array, col = g.attributes.color?.array, z = (c: number, r: number) => Z[Math.min(H, Math.max(0, r)) * w.w + Math.min(W, Math.max(0, c))] / 10, { lo, hi } = this; let v = 0;
     const put = (c: number, r: number, drop: number) => {
       const C = ti * T + c, R = tj * T + r, h = z(C, R), gx = (z(C + lod, R) - z(C - lod, R)) / (2 * lod * w.dx), gy = (z(C, R + lod) - z(C, R - lod)) / (2 * lod * w.dy), L = Math.hypot(gx, 1, gy);
-      pos.set([w.cx(C), h - drop, -w.cy(R)], v * 3); nor.set([-gx / L, 1 / L, -gy / L], v * 3); tmp.copy(this.lo).lerp(this.hi, Math.min(1, 0.35 + h / 60)); col.set([tmp.r, tmp.g, tmp.b], v * 3); return v++;
+      pos[v] = w.cx(C); pos[v + 1] = h - drop; pos[v + 2] = -w.cy(R); nor[v] = -gx / L; nor[v + 1] = 1 / L; nor[v + 2] = -gy / L; if (col) { const k = Math.min(1, 0.35 + h / 60); col[v] = lo.r + (hi.r - lo.r) * k; col[v + 1] = lo.g + (hi.g - lo.g) * k; col[v + 2] = lo.b + (hi.b - lo.b) * k; } v += 3;
     };
     for (let r = 0; r <= n; r++) for (let c = 0; c <= n; c++) put(c * lod, r * lod, 0);
-    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const a = r * m + c; idx.push(a, a + m, a + 1, a + 1, a + m, a + m + 1); }
-    // Skirts hide the cracks between neighbouring levels of detail.
-    const edge = (f: (k: number) => [number, number, number], flip: boolean) => { let p = -1, pt = -1; for (let k = 0; k <= n; k++) { const [c, r, top] = f(k), b = put(c, r, 12 * lod); if (k) flip ? idx.push(pt, p, top, top, p, b) : idx.push(pt, top, p, top, b, p); p = b; pt = top; } };
-    edge((k) => [k * lod, 0, k], true); edge((k) => [k * lod, T, n * m + k], false); edge((k) => [0, k * lod, k * m], false); edge((k) => [T, k * lod, k * m + n], true);
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(idx); g.computeBoundingSphere();
-    return new THREE.Mesh(g, this.mat);
+    const s = 12 * lod; for (let k = 0; k <= n; k++) put(k * lod, 0, s); for (let k = 0; k <= n; k++) put(k * lod, T, s); for (let k = 0; k <= n; k++) put(0, k * lod, s); for (let k = 0; k <= n; k++) put(T, k * lod, s);
+    g.computeBoundingSphere(); const b = l.batch; let slot = l.free.pop();
+    if (slot === undefined) { if (l.used === l.cap) { l.cap *= 2; b.setInstanceCount(l.cap); b.setGeometrySize(l.cap * verts(lod), l.cap * INDEX[LODS.indexOf(lod)].length); } slot = b.addInstance(b.addGeometry(g)); l.used++; } else { b.setGeometryAt(slot, g); b.setVisibleAt(slot, true); }
+    return slot;
   }
+}
+
+/** Packs still geometries that share a material into one draw call; each is still culled by itself. */
+export function batch(list: THREE.BufferGeometry[], mat: THREE.Material): THREE.BatchedMesh {
+  const b = new THREE.BatchedMesh(Math.max(1, list.length), list.reduce((s, g) => s + g.attributes.position.count, 0), list.reduce((s, g) => s + (g.index?.count ?? 0), 0), mat);
+  for (const g of list) { g.computeBoundingSphere(); b.addInstance(b.addGeometry(g)); g.dispose(); } b.frustumCulled = false; b.sortObjects = false; b.matrixAutoUpdate = false; return b;
 }
 
 /** Piers, breakwaters and pylons, extruded from their charted outlines and merged by map cell. */
@@ -58,8 +79,8 @@ export function buildStructures(w: World, mat: THREE.Material): THREE.Group {
     const s = g.s;
     if (s.c && s.k !== 'ruin') { if (filled.has(s)) continue; filled.add(s); const o: number[][] = []; for (let k = 0; k < s.p.length; k += 2) o.push([s.p[k], s.p[k + 1]]); prism(o, -2, s.h); } else bar(g, s.h);
   }
-  for (const c of cells.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(c.p, 3)); g.setIndex(c.i); const flat = g.toNonIndexed(); flat.computeVertexNormals(); g.dispose(); group.add(new THREE.Mesh(flat, mat)); }
-  return group;
+  const parts: THREE.BufferGeometry[] = []; for (const c of cells.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(c.p, 3)); g.setIndex(c.i); const flat = g.toNonIndexed(); flat.computeVertexNormals(); g.dispose(); parts.push(flat); }
+  group.add(batch(parts, mat)); return group;
 }
 
 export function buildBridges(w: World, plain: THREE.Material, gate: THREE.Material): THREE.Group {
