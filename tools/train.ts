@@ -1,0 +1,43 @@
+// Trains the driver by practice and writes src/sim/weights.ts. See src/sim/practice.ts for what it practises.
+//   nice node tools/train.ts --group sail --minutes 15 --workers 5 --out .train/sail       practise one group
+//   node tools/train.ts --ship .train/sail.best.json .train/berth.best.json --version 1    merge heads and write the weights file
+import fs from 'node:fs';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { loadWorld } from '../test/load.ts';
+import { HEADS, SIZE, awaken, newborn, pack } from '../src/sim/brain.ts';
+import { Gym, Learner, headsOf, tryPair } from '../src/sim/practice.ts';
+import type { Group } from '../src/sim/practice.ts';
+
+type Job = { id: number; w: Float32Array | null; group: Group } & ({ seed: number; sigma: number; runs: number[] } | { play: number[] });
+const arg = (k: string, d: string) => { const i = process.argv.indexOf(`--${k}`); return i < 0 ? d : process.argv[i + 1]; };
+
+if (!isMainThread) {
+  const gym = new Gym(loadWorld()); void workerData;
+  parentPort!.on('message', (j: Job) => {
+    if ('play' in j) { const b = awaken(j.w); parentPort!.postMessage({ id: j.id, out: j.play.map((n) => gym.play(j.group, n, b)) }); }
+    else parentPort!.postMessage({ id: j.id, d: tryPair(gym, j.w!, j.group, j.seed, j.sigma, j.runs) });
+  });
+} else if (process.argv.includes('--ship')) {
+  const at = process.argv.indexOf('--ship'), w = newborn(); let trips = 0;
+  for (let i = at + 1; i < process.argv.length && !process.argv[i].startsWith('--'); i++) { const f = JSON.parse(fs.readFileSync(process.argv[i], 'utf8')) as { group: Group; w: number[]; trips: number }; if (f.w.length !== SIZE) throw new Error('wrong size'); for (const h of headsOf(f.group)) for (let k = HEADS[h][0]; k < HEADS[h][1]; k++) w[k] = f.w[k]; trips += f.trips; }
+  fs.writeFileSync(new URL('../src/sim/weights.ts', import.meta.url), `// Written by tools/train.ts. Do not edit by hand.\nimport { unpackWeights } from './brain.ts';\nexport const SHIPPED_VERSION = ${arg('version', '1')};\n/** Practice runs behind these weights. */\nexport const SHIPPED_TRIPS = ${trips};\nexport const SHIPPED = unpackWeights('${pack(w)}');\n`);
+  console.log(`shipped ${SIZE} weights, ${trips} practice runs`);
+} else {
+  const group = arg('group', 'sail') as Group, out = arg('out', `.train/${group}`), n = Number(arg('workers', '4')), pairs = Number(arg('pairs', '40')), runs = Number(arg('runs', '2')), sigma0 = Number(arg('sigma', '0.3')), rate = Number(arg('rate', '0.35')), stop = Date.now() + Number(arg('minutes', '10')) * 60_000, VAL = Number(arg('val', '240'));
+  const from = arg('from', ''), prev = from ? (JSON.parse(fs.readFileSync(from, 'utf8')) as { w: number[]; trips: number; next: number }) : null;
+  const learner = new Learner(prev ? Float32Array.from(prev.w) : newborn()), log = fs.createWriteStream(`${out}.log`, { flags: 'a' }); let trips = prev?.trips ?? 0, next = prev?.next ?? 10_000, id = 0;
+  const wait = new Map<number, (m: never) => void>(), pool = Array.from({ length: n }, () => { const w = new Worker(new URL(import.meta.url)); w.on('message', (m: { id: number }) => { wait.get(m.id)!(m as never); wait.delete(m.id); idle(w); }); w.on('error', (e) => { throw e; }); return w; }), queue: object[] = [], free: Worker[] = [...pool];
+  const idle = (w: Worker) => { const j = queue.shift(); if (j) w.postMessage(j); else free.push(w); };
+  const ask = <T>(j: object) => new Promise<T>((ok) => { const q = { ...j, id: ++id }; wait.set(id, ok as (m: never) => void); const w = free.pop(); if (w) w.postMessage(q); else queue.push(q); });
+  // A fixed validation set, separate from both practice and the frozen evaluation set, picks which checkpoint to keep.
+  const val = Array.from({ length: VAL }, (_, i) => 5_000_000 + i), check = async (w: Float32Array | null) => { const parts: number[][] = []; for (let i = 0; i < VAL; i += 10) parts.push(val.slice(i, i + 10)); const r = await Promise.all(parts.map((play) => ask<{ out: { cost: number }[] }>({ w, group, play }))); return r.flatMap((q) => q.out.map((o) => Math.min(60, o.cost))); };
+  const mean = (a: number[]) => a.reduce((s, v) => s + v, 0) / a.length, say = (s: string) => { log.write(s + '\n'); console.log(s); };
+  const old = await check(null), avg = learner.w.slice(); let best = mean(await check(learner.w)); say(`hand-written ${mean(old).toFixed(3)}  start ${best.toFixed(3)}`);
+  const save = (f: string, w: Float32Array) => fs.writeFileSync(f, JSON.stringify({ group, trips, next, w: Array.from(w) }));
+  for (let gen = 1; Date.now() < stop; gen++) {
+    const sigma = Math.max(sigma0 * 0.4, sigma0 * 0.995 ** gen), tries = await Promise.all(Array.from({ length: pairs }, () => { const seed = next, rs = Array.from({ length: runs }, () => next++); return ask<{ d: number }>({ w: learner.w, group, seed, sigma, runs: rs }).then((r) => ({ seed, d: r.d })); }));
+    trips += pairs * runs * 2; learner.step(group, tries, sigma, rate); for (let i = 0; i < SIZE; i++) avg[i] += (learner.w[i] - avg[i]) * 0.12;
+    if (gen % 12 === 0) { const c = await check(avg), m = mean(c), d = c.map((v, i) => v - old[i]), dm = mean(d), se = Math.sqrt(mean(d.map((v) => (v - dm) ** 2)) / d.length); if (m < best) { best = m; save(`${out}.best.json`, avg); } save(`${out}.last.json`, avg); say(`gen ${gen} trips ${trips} val ${m.toFixed(3)} best ${best.toFixed(3)} vs hand ${dm.toFixed(3)} ± ${(1.96 * se).toFixed(3)} sigma ${sigma.toFixed(3)} ${new Date().toISOString().slice(11, 19)}`); }
+  }
+  save(`${out}.last.json`, avg); log.end(); await Promise.all(pool.map((w) => w.terminate()));
+}
