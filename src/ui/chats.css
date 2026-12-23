@@ -8,7 +8,9 @@
 /* The stick has the left side while you steer by touch, so the texts stand clear of it. */
 @media (min-width: 701px), (orientation: landscape) { #stage:has(#touch:not([hidden])) #chats { left: calc(156px + var(--sl)); width: min(340px, calc(100% - 540px)); } }
 /* On a short window the readouts come down this far, so the texts start to the right of them. */
-@media (min-width: 701px) and (max-height: 860px) { #cards #chats, #stage:has(#touch:not([hidden])) #chats { left: calc(212px + var(--sl)); width: min(340px, calc(100% - 590px)); } }
+@media (min-width: 1001px) and (max-height: 860px) { #cards #chats, #stage:has(#touch:not([hidden])) #chats { left: calc(212px + var(--sl)); width: min(340px, calc(100% - 590px)); } }
+/* A small tablet or an opened-out folding phone: one at a time, between the lamps or the stick and the trip card. */
+@media (min-width: 701px) and (max-width: 1000px) { #cards #chats { left: calc(110px + var(--sl)); width: min(340px, calc(100% - 480px)); } #stage:has(#touch:not([hidden])) #chats { left: calc(156px + var(--sl)); width: min(340px, calc(100% - 526px)); } #chats button:not(:last-child) { display: none; } }
 /* Phones, upright: beside the map buttons, or over the thrusters while you steer. */
 @media (max-width: 700px) and (orientation: portrait) {
   #cards #chats { left: 128px; right: 10px; bottom: calc(100% + 10px); width: auto; align-items: flex-end; } #cards:has(#ride[hidden]) #chats { bottom: calc(100% + 46px); /* clear of the depth and wind */ } #chats button { gap: 6px; } #chats i { width: 28px; height: 28px; font-size: 13px; } #chats button > span { font-size: 15px; padding: 8px 12px 9px; }
