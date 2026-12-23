@@ -2,6 +2,7 @@
 import { findBerths } from './berths.ts';
 import type { Berth } from './berths.ts';
 import type { Boat } from './physics.ts';
+import { isThing } from './traffic.ts';
 import type { Vessel } from './traffic.ts';
 import { clamp, wrap } from './world.ts';
 import type { World } from './world.ts';
@@ -20,7 +21,7 @@ export function tieSpot(w: World, o: Boat, others: readonly Vessel[]): Berth | n
   for (const b of findBerths(w, o.x, o.y, 10, 6)) {
     const dx = o.x - b.x, dy = o.y - b.y, out = dx * b.ox + dy * b.oy, along = Math.abs(dx * b.oy - dy * b.ox), d = Math.hypot(dx, dy);
     if (out < -0.8 || out > REACH_OUT || along > REACH_ALONG || Math.abs(wrap(lieAt(b, o.h) - o.h)) > SQUARE || d >= near) continue;
-    if (others.some((v) => v.kind !== 'log' && Math.hypot(v.x - b.x, v.y - b.y) < v.len / 2 + 7)) continue;
+    if (others.some((v) => !isThing(v.kind) && Math.hypot(v.x - b.x, v.y - b.y) < v.len / 2 + 7)) continue;
     near = d; best = b;
   }
   return best;

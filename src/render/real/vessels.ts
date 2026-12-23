@@ -7,6 +7,7 @@ import { Fused, LAMP, S, halos, panes, running, vesselFinish } from './finish.ts
 import type { Finish, Lamp } from './finish.ts';
 import { at, both, box, cyl, limb, lines, pair, surf, tube } from './shapes.ts';
 import type { HullSpec, P3 } from './shapes.ts';
+import { HAZARDS, buildHazard } from '../hazards.ts';
 
 const F = {
   white: { c: 0xeceeee, r: 0.34 }, cream: { c: 0xdcd5c6, r: 0.5 }, navy: { c: 0x122746, r: 0.26 }, red: { c: 0xa3281f, r: 0.45 }, rust: { c: 0x5c2620, r: 0.8 }, black: { c: 0x101317, r: 0.45 }, steel: { c: 0xc3cacd, r: 0.24, m: 0.9 }, wood: { c: 0x9b6b3f, r: 0.7 }, bark: { c: 0x4a3423, r: 1 }, teal: { c: 0x0d7480, r: 0.32 }, orange: { c: 0xe8641a, r: 0.45 }, yellow: { c: 0xe6b012, r: 0.4 }, green: { c: 0x146b3a, r: 0.5 }, sky: { c: 0x1e6fb8, r: 0.3 }, gold: { c: 0xd9a21d, r: 0.35 }, grey: { c: 0x7d868c, r: 0.6 }, deck: { c: 0xb9bdba, r: 0.8, s: S.deck }, skin: { c: 0x20272c, r: 0.5 }, pale: { c: 0x9aa3a6, r: 0.5 }, fur: { c: 0x3a2a1e, r: 0.5 },
@@ -38,6 +39,7 @@ let boxM: THREE.MeshStandardMaterial | null = null; const containers = () => (bo
 
 export function realVessel(kind: Kind, len: number, beam: number, id: number): THREE.Group {
   const k = new Fused(), R = rng(id * 31 + 7), pick = <T>(...a: T[]) => a[Math.floor(R() * a.length)], out = new THREE.Group(); let L: Lamp[] = [];
+  if (HAZARDS.has(kind)) { buildHazard(kind, len, beam, id, (p, ...g) => { k.add({ c: p.c, r: p.r ?? 0.6, m: p.m }, ...g); }); L = kind === 'tug' ? [...running(beam * 0.24, 8.8, -len * 0.13, [0, 13.4, -len * 0.09], [0, 4, len * 0.47], 1.6), { p: [0, 12.2, -len * 0.09], c: LAMP, size: 1.6 }] : kind === 'barge' ? running(beam * 0.45, 3.4, -len * 0.44, null, [0, 3.6, len * 0.48], 1.4) : kind === 'dredger' ? [{ p: [0, 21.6, -len * 0.48], c: LAMP, size: 2 }, ...[1, -1].flatMap((s): Lamp[] => [{ p: [s * beam * 0.46, 5, -len * 0.4], c: LAMP, size: 1.6 }, { p: [s * beam * 0.46, 5, len * 0.45], c: LAMP, size: 1.6 }])] : []; }
   switch (kind) {
     case 'ferry': { // A fast catamaran in one of the bay's three liveries.
       const [a, b] = pick<[Finish, Finish]>([F.navy, F.teal], [F.sky, F.gold], [F.navy, F.red]), l = len, w = beam, side = (y0: number, y1: number, z0: number, z1: number, x: number, f: Finish, slant = 0) => k.add(f, both(2, 1, (u, v) => [x, y0 + (y1 - y0) * v, z0 + (z1 - z0) * u + slant * v], true));

@@ -17,9 +17,9 @@ type C = [number, number, number];
 const SKY: C = [196, 210, 222], WATER: C = [70, 104, 124], LAND: C = [104, 116, 72], ROCK: C = [140, 128, 104], CELL = 8, STEPS = 44, NEAR = 24, FAR = 7000;
 const REACH = Array.from({ length: STEPS }, (_, k) => NEAR * (FAR / NEAR) ** (k / (STEPS - 1)));
 /** How high the hull and the top of each stand above the water, and what they are painted. */
-const HULL: Record<Kind, [hull: number, top: number]> = { ferry: [4.5, 11], ship: [14, 40], sailboat: [1.3, 13], powerboat: [1.4, 3], kayak: [0.45, 1.3], whale: [0.9, 1.1], log: [0.42, 0.42], moored: [1.2, 9], patrol: [1.5, 3.6] };
-const PAINT: Record<Kind, C[]> = { ferry: [[236, 238, 240]], ship: [[150, 52, 44], [38, 44, 60], [44, 86, 66]], sailboat: [[240, 240, 236], [226, 228, 230]], powerboat: [[240, 240, 240], [34, 40, 62], [228, 222, 210]], kayak: [[232, 120, 30], [224, 200, 40], [206, 44, 44]], whale: [[36, 40, 46]], log: [[70, 50, 34]], moored: [[238, 238, 236], [60, 70, 96]], patrol: [[244, 246, 248]] };
-const DARK: Partial<Record<Kind, true>> = { kayak: true, whale: true, log: true };
+const HULL: Record<Kind, [hull: number, top: number]> = { ferry: [4.5, 11], ship: [14, 40], sailboat: [1.3, 13], powerboat: [1.4, 3], kayak: [0.45, 1.3], whale: [0.9, 1.1], log: [0.42, 0.42], moored: [1.2, 9], patrol: [1.5, 3.6], swimmer: [0.42, 0.42], pot: [0.55, 0.55], container: [0.5, 0.5], dredger: [3, 16], tug: [2.6, 11], barge: [3.5, 3.5], towline: [0.3, 0.3], jetski: [0.6, 1.5], mark: [1.8, 1.8] };
+const PAINT: Record<Kind, C[]> = { ferry: [[236, 238, 240]], ship: [[150, 52, 44], [38, 44, 60], [44, 86, 66]], sailboat: [[240, 240, 236], [226, 228, 230]], powerboat: [[240, 240, 240], [34, 40, 62], [228, 222, 210]], kayak: [[232, 120, 30], [224, 200, 40], [206, 44, 44]], whale: [[36, 40, 46]], log: [[70, 50, 34]], moored: [[238, 238, 236], [60, 70, 96]], patrol: [[244, 246, 248]], swimmer: [[255, 79, 160], [244, 226, 42], [53, 199, 224], [255, 106, 28]], pot: [[232, 232, 226]], container: [[156, 47, 36], [31, 90, 134], [47, 122, 85], [199, 122, 34]], dredger: [[228, 174, 22]], tug: [[177, 43, 32], [31, 58, 77]], barge: [[106, 52, 38]], towline: [[24, 26, 28]], jetski: [[177, 43, 32], [228, 174, 22], [29, 155, 209]], mark: [[240, 100, 28]] };
+const DARK: Partial<Record<Kind, true>> = { kayak: true, whale: true, log: true, swimmer: true, pot: true, container: true, towline: true, mark: true };
 
 const noise = (() => { const R = rng(77), a = new Int8Array(65536); for (let i = 0; i < a.length; i++) a[i] = Math.round((R() + R() + R() - 1.5) * 9); return a; })();
 export class Painter {
@@ -66,7 +66,7 @@ export class Painter {
     }
   }
   private shape(k: Kind, u: number, low: number, high: number): number {
-    switch (k) { case 'sailboat': return u > -0.55 && u < 0.7 ? low + (high - low) * (u < 0.1 ? (u + 0.55) / 0.65 : (0.7 - u) / 0.6) : low; case 'moored': return Math.abs(u - 0.1) < 0.05 ? high : Math.abs(u) < 0.4 ? low + 0.8 : low; case 'powerboat': case 'patrol': return u > -0.5 && u < 0.35 ? high : low; case 'ferry': return Math.abs(u) < 0.8 ? high * 0.8 : low; case 'ship': return u < -0.62 && u > -0.85 ? high : Math.abs(u) < 0.85 ? low + 9 : low; case 'kayak': return Math.abs(u) < 0.14 ? high : low; default: return high * Math.sqrt(Math.max(0, 1 - u * u * 0.8)); }
+    switch (k) { case 'sailboat': return u > -0.55 && u < 0.7 ? low + (high - low) * (u < 0.1 ? (u + 0.55) / 0.65 : (0.7 - u) / 0.6) : low; case 'moored': return Math.abs(u - 0.1) < 0.05 ? high : Math.abs(u) < 0.4 ? low + 0.8 : low; case 'powerboat': case 'patrol': return u > -0.5 && u < 0.35 ? high : low; case 'ferry': return Math.abs(u) < 0.8 ? high * 0.8 : low; case 'ship': return u < -0.62 && u > -0.85 ? high : Math.abs(u) < 0.85 ? low + 9 : low; case 'kayak': case 'jetski': return Math.abs(u) < 0.14 ? high : low; case 'tug': return u > -0.1 && u < 0.5 ? high * 0.7 : low; case 'dredger': return u > 0.2 && u < 0.45 ? high : Math.abs(u) < 0.8 ? low + 2 : low; case 'barge': case 'container': case 'towline': return low; default: return high * Math.sqrt(Math.max(0, 1 - u * u * 0.8)); }
   }
   /** Paints one column from `y0` down to `y1`, with soft ends. */
   private bar(px: Uint8Array, x: number, y0: number, y1: number, c: C, grain = 0, cover = 1) {

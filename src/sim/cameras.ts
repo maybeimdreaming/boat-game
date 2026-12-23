@@ -20,14 +20,14 @@ export const CAMERAS: readonly Camera[] = [
 /** Metres across the middle of the frame, a metre away, for one pixel. */
 const focal = CAMERAS.map((c) => PIXELS / 2 / Math.tan(c.fov / 2));
 /** How high each stands out of the water, and whether she carries lights after dark. */
-const TALL: Record<Kind, number> = { ferry: 12, ship: 38, sailboat: 13, powerboat: 3, kayak: 1.3, whale: 1.1, log: 0.4, moored: 9, patrol: 3.6 }, DARK: Partial<Record<Kind, true>> = { kayak: true, whale: true, log: true };
+const TALL: Record<Kind, number> = { ferry: 12, ship: 38, sailboat: 13, powerboat: 3, kayak: 1.3, whale: 1.1, log: 0.4, moored: 9, patrol: 3.6, swimmer: 0.45, pot: 0.6, container: 0.5, dredger: 16, tug: 11, barge: 3.5, towline: 0.3, jetski: 1.5, mark: 1.8 }, DARK: Partial<Record<Kind, true>> = { kayak: true, whale: true, log: true, swimmer: true, pot: true, container: true, mark: true };
 /** How long something is remembered once it is out of sight: a while if it was lying still, not long if it was under way. */
 const KEEP = (v: Vessel) => (v.spd < 0.3 ? 90 : 12);
 
 /** Something seen, as the driver believes it to be. */
 export interface Track { as: Vessel; /** The camera with the best view, how many pixels across, and how far off. */ cam: number; px: number; d: number; /** Seconds since any camera had it, 0 while one does. */ gone: number; /** Looks in a row, before it counts as real. */ looks: number; /** Where it is in that camera's picture. */ box?: [number, number, number, number] }
 export class Eyes {
-  readonly tracks = new Map<number, Track>(); /** What the driver steers by. */ list: Vessel[] = []; /** 1 by day, down to 0 on a dark night. */ light = 1; /** Metres to where haze has taken two thirds of the contrast. */ clear = 9000; private t = 0;
+  readonly tracks = new Map<number, Track>(); /** What the driver steers by. */ list: Vessel[] = []; /** 1 by day, down to 0 on a dark night. */ light = 1; /** Metres anyone can see through the rain and fog. The weather sets it. */ sight = Infinity; private t = 0;
   /** Find other vessels by reading pictures. Off works out what each camera could see instead, which costs far less: phones, fast time and practice use that. */
   pictures = false; private painter: Painter | null = null; private follower: Follower | null = null; private turn = 0; private was = false;
   /** The latest picture from each camera, while pictures are on. */
@@ -53,12 +53,12 @@ export class Eyes {
   /** One picture at a time, round all the cameras four times a second, each read as soon as it is taken. */
   private watch(w: World, o: { x: number; y: number; h: number }, others: readonly Vessel[], dt: number) {
     const F = (this.follower ??= new Follower()), P = (this.painter ??= new Painter(CAMERAS)); F.advance(dt); for (const k of F.leads.values()) k.gone += dt;
-    if ((this.t -= dt) <= 0) { this.t += ROUND / CAMERAS.length; if (this.t < -ROUND) this.t = 0; for (let n = 0; n < 2; n++) { const i = this.turn++ % CAMERAS.length; F.take(read(P.take(i, w, o, others, { light: this.light, clear: this.clear }), i, o, CAMERAS), i, o, (x, y) => w.depth(x, y) < 0.3); if (this.t > 0) break; this.t += ROUND / CAMERAS.length; } }
+    if ((this.t -= dt) <= 0) { this.t += ROUND / CAMERAS.length; if (this.t < -ROUND) this.t = 0; for (let n = 0; n < 2; n++) { const i = this.turn++ % CAMERAS.length; F.take(read(P.take(i, w, o, others, { light: this.light, clear: Math.min(9000, this.sight / 2.2) }), i, o, CAMERAS), i, o, (x, y) => w.depth(x, y) < 0.3); if (this.t > 0) break; this.t += ROUND / CAMERAS.length; } }
     this.list = []; this.tracks.clear(); for (const [id, k] of F.leads) { if (k.gone > (k.looks < 5 ? 0.5 : Math.min(5, KEEP(k.as)) * Math.min(1, k.looks / 40 + 0.2))) { F.leads.delete(id); continue; } const d = Math.hypot(k.s[0] - o.x, k.s[1] - o.y); if (k.looks < 5 || Math.sqrt(Math.max(k.P[0], k.P[5])) > Math.max(12, d * 0.13)) continue; /* not sure enough of it to steer by */ this.list.push(k.as); this.tracks.set(id, { as: k.as, cam: k.cam, px: k.px, d: k.d, gone: k.gone < ROUND * 2 ? 0 : k.gone, looks: k.looks, box: k.box }); }
   }
   /** The camera with the clearest view of her: which, how many pixels across, how far off. */
   private best(w: World, o: { x: number; y: number; h: number }, others: readonly Vessel[], v: Vessel, lit: number): [number, number, number] | null {
-    const dx = v.x - o.x, dy = v.y - o.y, d = Math.max(1, Math.hypot(dx, dy)); if (d > FAR + v.len) return null; const size = Math.sqrt(v.len * TALL[v.kind]); let cam = -1, px = NEED / lit; const at = wrap(Math.atan2(dx, dy) - o.h), wide = Math.atan(v.len / 2 / d);
+    const dx = v.x - o.x, dy = v.y - o.y, d = Math.max(1, Math.hypot(dx, dy)); if (d > Math.min(FAR, this.sight) + v.len) return null; const size = Math.sqrt(v.len * TALL[v.kind]); let cam = -1, px = NEED / (lit * Math.exp((-2.2 * d) / this.sight)); const at = wrap(Math.atan2(dx, dy) - o.h), wide = Math.atan(v.len / 2 / d);
     for (let i = 0; i < CAMERAS.length; i++) { const c = CAMERAS[i], p = (focal[i] * size) / d; if (p > px && Math.abs(wrap(at - c.a)) < c.fov / 2 + wide) { px = p; cam = i; } }
     if (cam < 0) return null; const eye = CAMERAS[cam].z, top = TALL[v.kind], near = Math.max(0, d - v.len / 2);
     // Land in between, or the side of a ship.

@@ -6,21 +6,21 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 
 - [x] **Refuelling stations at docking areas.** The boat is electric, so these are charging stations.
 - [x] **In-game economy.** Refuelling costs money, and damage can be repaired at the stations for a fee. Ride-shares pay more depending on passenger count, distance and so on.
-- [ ] **Passenger pick-ups and drop-offs.** "Enable Ride-Share mode" in the boat settings, with higher quality character models.
+- [x] **Passenger pick-ups and drop-offs.** Schlooper, the ride app on the boat's screen, always on, with higher quality character models. Most trips are shared: a few people and groups, each going to a dock of their own and paying when they get off, and new people can take the empty seats at stops along the way or ask from docks nearby while she is out. The first few trips are short hops; longer ones come later. Fares go by distance, party size, how far away they are and how busy it is, and a smooth trip earns a tip. Works with self-driving or by hand.
 - [x] **Boat police.** They come after you for going over the speed limit, and it can be a fail state if they catch up to you.
 
-- [x] **"Go into debt?"** A bill you cannot cover asks before it takes you below zero. No ends the game; yes adds a growing fee to every later bill in the red, and prices, fines and knocks creep up with it.
+- [x] **"Go into debt?"** A bill you cannot cover asks before it takes you below zero. No ends the game; yes adds a growing fee to every later bill in the red, and prices, fines and knocks creep up with it. In debt the dock gives its slow free charge, and only charges fast on credit if you ask.
 
 - [x] **Tie up and anchor by hand,** with a button or T, so charging does not need self-driving.
 - [x] **Trips are saved.** A reload carries on from the same spot, with the same damage, charge, bills and tickets.
-- [ ] **Self-driving subscription.** A small charge for each game day, in game money only. If it cannot be paid, self-driving switches off until it is; steering, tying up and the free slow charge always work. Wants Ride-Share first, so there is a way to earn it.
-- [x] **Police who are really out there.** Patrols, other boats and people on shore notice speeding (rarely), a lot of speeding (more often) and dangerous driving, by how near they are and what they can see. Bystanders call it in, the nearest patrols answer, and a stop can fail. The player always pays the ticket, even when the boat was driving.
+- [x] **Self-driving subscription.** $35 for each game day, about what one passenger or small group pays, after three free ones, in game money only and never on credit. If it cannot be paid she finishes the trip or the ride she is on, then self-driving switches off until it can be; steering, tying up and the free slow charge always work.
+- [x] **Police who are really out there.** Patrols, other boats and people on shore notice speeding (rarely), a lot of speeding (more often) and dangerous driving, by how near they are and what they can see. Bystanders call it in, the nearest patrols answer, and a stop can fail. Twelve patrols each mind a harbor, so Hurry is a gamble. The player always pays the ticket, even when the boat was driving.
 
 ## 2. The way in
 
 - [x] **Title screen:** "Sock Boy's Boat Adventure".
 - [x] **Story intro** after "Set sail": Sock Boy is broke, owns a very good boat, and hopes to find the lost artifact.
-- [ ] **The Artifact.** A tablet, about the size of a small iPad, that has been hidden on Sock Boy's own boat the whole time. Each place has a clue to enter, the clues build up a secret code, and the code opens a compartment from the boat settings. Its screen shows a made-up chat: "Clod, please make a self-driving boat, make no mistakes".
+- [x] **The Artifact.** A small tablet, hidden on Sock Boy's own boat the whole time. Each place has a trail of notes and a riddle, each riddle is worth three digits, and the whole code opens a compartment from the Boat page. The Bay has its clue; Miami and the others add theirs when they open.
 - [ ] **Start screen.** The FSD visualization page, before the world, where you choose from a few different boat types.
 - [x] **Player character creation** (simple). The default option for the character's head is a sock.
 
@@ -34,11 +34,14 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 
 Replaces today's Bay map with at least four big places, each based on a real one but not a copy: far more detail, drawbridges, more to avoid, and weather that pushes the boat around. Two first, so the structure is there to build the rest on. They may join up into one huge world later, so nothing should assume a place stands alone.
 
-- [ ] **Miami's Coast.** The first one.
+- [x] **Drawbridges.** Any place can have them (`drawbridges` in its map file). They open to the horn or keep a timetable, stay up for whoever is underneath, and the self-driving calls ahead, waits and goes through. Two are on today's map, with a dock at China Basin behind one.
+- [x] **Weather that changes on the way.** Fair, breezy, grey, rain and fog come and go, and squalls and fog banks drift across the map. It pushes the hull, builds the sea, and cuts how far people and the cameras can see, so the self-driving slows to suit. A place can set its own habits (`climate` in its map file). Pick one under Display, or let it change.
+- [x] **More to steer round.** Swimmers off the beaches, strings of crab pots that foul the propeller, a dinghy race, jet skis, a tug with a barge on a long line, a dredger and lost containers. The cameras have to spot them like anything else. A place says how many, or exactly where (`wild` in its map file).
+- [x] **Flamingo Coast.** The first one, based on Miami's coast, 23 by 26 km: a beach city on a barrier island, a shallow bay full of sandbars, a river and canals with low bridges, a port, keys, mangroves and a reef. 13 harbours, 8 anchorages and 18 drawbridges, all drawn in code with the kit in `tools/kit/`.
 - [ ] **SoCal's Bay.** Reworked from the current map.
 - [ ] **The Great Leaks.**
 - [ ] **New York's harbors.**
-- [ ] **"Dexter" easter egg.** A "sketchy" character you can pick up in Ride-Share mode, who asks to be driven to the middle of the ocean, drops trash bags over the side and has you bring them back. Perhaps only in a Miami level.
+- [ ] **"Dexter" easter egg.** A "sketchy" character you can pick up through Schlooper, who asks to be driven to the middle of the ocean, drops trash bags over the side and has you bring them back. Perhaps only in a Miami level.
 - [ ] **More easter eggs like it.** Bring ideas when we get here.
 
 ## 5. Self-driving

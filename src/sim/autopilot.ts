@@ -6,8 +6,10 @@ import { BOAT, World, clamp, segDist, wrap } from './world.ts';
 import { Path } from './planner.ts';
 import { F_MAX, INERTIA, MASS, RUDDER_K, SWAY_MAX, YAW_MAX, idle, surgeDrag, swayDrag, windForce, yawDrag } from './physics.ts';
 import type { Boat, Controls, Env } from './physics.ts';
-import { foresee, label } from './traffic.ts';
+import { foresee, isSmall, label } from './traffic.ts';
 import type { Eyes } from './cameras.ts';
+import { HEADROOM, HEARD, SHORT } from './bridges.ts';
+import type { Bridges, Draw } from './bridges.ts';
 import type { Vessel } from './traffic.ts';
 import type { AnchorSpot, Berth } from './berths.ts';
 import { solidsNear } from './contact.ts';
@@ -29,7 +31,7 @@ export const PROFILES: Record<ProfileName, { kn: number; gap: number; brake: num
 };
 export type PlanFn = (sx: number, sy: number, gx: number, gy: number) => number[] | null | Promise<number[] | null>;
 export interface Host {
-  world: World; boat: Boat; /** What the cameras make out. The driver has no other way to know who is about. */ eyes: Eyes; env(): Env; plan: PlanFn;
+  world: World; boat: Boat; /** What the cameras make out. The driver has no other way to know who is about. */ eyes: Eyes; bridges: Bridges; horn(): boolean; env(): Env; plan: PlanFn;
   secureLines(b: Berth): void; dropAnchor(depth: number, horiz: number): void; weighAnchor(): void; castOff(): void;
   emit(type: string, msg: string): void;
 }
@@ -134,7 +136,7 @@ export class Autopilot {
     // How to arrive: decided once, from the wind and current at the berth.
     this.hand = HAND_DOCK.handOver; this.endV = HAND_DOCK.endSpeed; if (this.brain && this.goal?.mode === 'dock') { const D = this.feelDock(1, 20, 0, this.goal.berth, 0); this.hand = D.handOver; this.endV = D.endSpeed; }
     this.pc = this.feelPace();
-    this.path = new Path(this.clearOf(p)); this.s = this.path.project(this.host.boat.x, this.host.boat.y)[0]; this.lastD = 0;
+    this.path = new Path(this.clearOf(p)); this.s = this.path.project(this.host.boat.x, this.host.boat.y)[0]; this.lastD = 0; this.draws = this.host.bridges.along(this.path); this.waiting = null; this.blew = 0;
     // Speed the whole route allows: zone limits, corner speed, then a backward pass so braking starts in time.
     const n = Math.ceil(this.path.length / 10) + 1, v = new Float32Array(n), w = this.host.world, brake = PROFILES[this.profile].brake;
     for (let i = 0; i < n; i++) {
@@ -145,7 +147,19 @@ export class Autopilot {
     for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * brake * Math.min(this.pc.brake, HAND_PACE.brake) * 10));
     this.prof = v;
   }
-  private vmax(s: number) { const f = clamp(s / 10, 0, this.prof.length - 1.001), i = f | 0; return this.prof[i] + (this.prof[Math.min(i + 1, this.prof.length - 1)] - this.prof[i]) * (f - i); }
+  /** The drawbridges on the route. One she cannot get under yet is a stop line a little short of it, until it is fully open. */
+  private draws: { b: Draw; s: number }[] = []; private blew = 0; /** The bridge she is lying off. */ waiting: Draw | null = null; private lying = false;
+  private stopLine(s: number): number {
+    let v = 99; for (const { b, s: at } of this.draws) { const room = at - SHORT - b.d.w / 2 - s; if (room < -SHORT || (b.state === 'open' && b.fits(HEADROOM))) continue; v = Math.min(v, room < 1 ? 0 : Math.sqrt(2 * 0.6 * PROFILES[this.profile].brake * HAND_PACE.brake * (room - 1))); } return v;
+  }
+  /** Asks the next bridge to open in good time, and says whether she is stopped for it. */
+  private mindBridges(sp: number) {
+    const next = this.draws.find((d) => d.s > this.s + 4); this.waiting = null; if (!next || (next.b.state === 'open' && next.b.fits(HEADROOM))) return; const { boat } = this.host, far = Math.hypot(next.b.x - boat.x, next.b.y - boat.y), left = next.s - this.s;
+    if ((this.blew -= 0.1) <= 0 && far < HEARD - 30 && left < 60 + Math.max(sp, 4) * 45 && !next.b.d.every && (next.b.state === 'shut' || next.b.state === 'closing') && !next.b.asked) { this.blew = 20; this.host.horn(); }
+    if (left < SHORT + next.b.d.w / 2 + 30 + sp * 8) this.waiting = next.b;
+  }
+  private vmax(s: number) { return this.draws.length ? Math.min(this.routeSpeed(s), this.stopLine(s)) : this.routeSpeed(s); }
+  private routeSpeed(s: number) { const f = clamp(s / 10, 0, this.prof.length - 1.001), i = f | 0; return this.prof[i] + (this.prof[Math.min(i + 1, this.prof.length - 1)] - this.prof[i]) * (f - i); }
 
   step(dt: number): Controls {
     if (!this.engaged || !this.goal) return this.controls;
@@ -216,8 +230,8 @@ export class Autopilot {
       else if (g.mode === 'anchor') this.phase = 'anchor-approach'; else { this.phase = 'hold'; this.host.emit('arrived', 'On station, holding position'); }
       return;
     }
-    if (this.tPlan <= 0) { this.tPlan = 0.25; this.localPlan(); }
-    const was = this.stuck; this.stuck = sp < 0.5 ? this.stuck + 0.1 : 0; if (was < 15 && this.stuck >= 15) this.host.emit('recommend', 'Boat is waiting for a clear way ahead');
+    this.mindBridges(sp); const held = this.lying = this.waiting !== null && this.vmax(this.s) < 0.5; if (this.tPlan <= 0) { this.tPlan = 0.25; this.localPlan(); }
+    const was = this.stuck; this.stuck = sp < 0.5 && !held ? this.stuck + 0.1 : 0; if (was < 15 && this.stuck >= 15) this.host.emit('recommend', 'Boat is waiting for a clear way ahead');
     // A wide side-step takes a while at low speed, so the learned driver only counts itself lost when it stops getting closer.
     const astray = Math.abs(this.offset - this.lastD), closing = this.brain !== null && astray < this.kept - 0.02; this.kept = astray; this.lost = astray > 60 && !closing ? this.lost + 0.1 : 0; if (this.brain && this.s > this.clearS + 300) { this.clearS = this.s; this.replans = 0; }
     if (this.stuck > 30 || this.lost > 12) {
@@ -235,27 +249,28 @@ export class Autopilot {
       // Waiting is only safe while nothing is bearing down on the spot: if something is, get out of its way.
       if (this.evade(sp)) { this.still = null; this.braking = sp > 0.8 && this.blocked(sp); if (this.braking) this.controls.throttle = this.controls.throttle > 0 ? -0.6 : 0.4; return; }
       // Waiting for a clear way: hold this spot rather than drifting onto something.
-      if (this.factor === 0 && sp < 0.8) { this.still ??= [boat.x, boat.y, boat.h]; const [x, y, h] = this.still; if (Math.hypot(x - boat.x, y - boat.y) > 25) this.still = [boat.x, boat.y, boat.h]; this.target = 0; const t = this.target; this.pose(x, y, h, 0.6); this.target = t; return; }
+      if ((this.factor === 0 || held) && sp < 0.8) { this.still ??= [boat.x, boat.y, boat.h]; const [x, y, h] = this.still; if (Math.hypot(x - boat.x, y - boat.y) > 25) this.still = [boat.x, boat.y, boat.h]; if (held) this.sayBridge(); this.target = 0; const t = this.target; this.pose(x, y, h, 0.6); this.target = t; return; }
       if (this.still) { this.still = null; this.ix = this.iy = 0; }
     }
     this.drive(Math.hypot(wx, wy) * clamp(Math.cos(err) * 1.25 - 0.1, 0.05, 1), err);
     // Independent of the planner: if the current motion would reach something solid before we could stop, stop.
     this.braking = sp > 0.8 && this.blocked(sp);
     if (this.braking) { this.controls.throttle = -0.6; this.status = 'Braking'; this.detail = 'Obstruction ahead'; return; }
-    if (!this.focus) {
+    if (!this.focus && this.waiting) this.sayBridge(); else if (!this.focus) {
       const g = this.goal!, m = this.remaining, lim = zoneLimit(world.clearance(boat.x, boat.y));
       this.status = m < 250 ? (g.mode === 'dock' ? 'Approaching the dock' : 'Approaching anchorage') : lim < 40 ? 'Slow zone' : 'Following route'; this.detail = m < 250 ? g.name : lim < 40 ? `Limit ${lim} kn near shore` : '';
     }
   }
+  private sayBridge() { const b = this.waiting!, t = b.wait; this.status = `Waiting for ${b.d.n}`; this.detail = b.state === 'opening' ? 'Opening now' : b.state === 'closing' ? 'It is coming down' : t === null ? 'Asking it to open' : `Opens in ${t < 90 ? `${Math.max(5, Math.round(t / 5) * 5)} s` : `${Math.round(t / 60)} min`}`; }
   private flee: { a: number; ahead: boolean; from: Vessel } | null = null; private fleeT = 0;
   /** A hard rule outside the network. While she waits, checks who would come too close if she stayed, and moves clear of them: bow first, or sideways and astern on the thrusters. */
   private evade(sp: number): boolean {
-    const { boat, world, eyes } = this.host; if ((this.factor > 0 && !this.boxed) || sp > (this.flee ? 6 : 4)) { this.flee = null; return false; }
+    const { boat, world, eyes } = this.host; if ((this.factor > 0 && !this.boxed && !this.lying) || sp > (this.flee ? 6 : 4)) { this.flee = null; return false; }
     this.fleeT -= 0.1;
     if (this.fleeT <= 0) {
-      this.fleeT = 0.5; const near = eyes.list.filter((v) => v.kind !== 'log' && Math.hypot(v.x - boat.x, v.y - boat.y) < v.len / 2 + 60 + v.spd * 45);
+      this.fleeT = 0.5; const near = eyes.list.filter((v) => !isSmall(v.kind) && Math.hypot(v.x - boat.x, v.y - boat.y) < v.len / 2 + 60 + v.spd * 45);
       // Room beyond what each vessel must be given; negative means too close. Once she is moving clear, she goes a little further than strictly needed.
-      const extra = this.flee ? 14 : this.stuck > 10 ? 20 : 0, room = (v: Vessel) => (v.kind === 'ship' ? 45 : v.kind === 'whale' ? 40 : v.kind === 'ferry' ? 18 : 11) + extra;
+      const extra = this.flee ? 14 : this.stuck > 10 ? 20 : 0, room = (v: Vessel) => (v.kind === 'ship' ? 45 : v.kind === 'whale' ? 40 : v.kind === 'ferry' || v.kind === 'swimmer' || v.kind === 'barge' ? 18 : 11) + extra;
       const ways = near.map((v) => { const w = new Float64Array(160); foresee(v, 1, 40, w, 0); return w; });
       const spare = (i: number, x: number, y: number, t: number) => { const v = near[i], w = ways[i], e = (t - 1) * 4, dx = x - w[e], dy = y - w[e + 1], sh = w[e + 2], ch = w[e + 3], past = Math.max(0, Math.abs(dx * sh + dy * ch) - v.len / 2); return Math.hypot(past, dx * ch - dy * sh) - v.beam / 2 - OWN_R - room(v); };
       let worst = 0, from: Vessel | null = null; for (let i = 0; i < near.length; i++) for (let t = 1; t <= 40; t += 2) { const q = spare(i, boat.x, boat.y, t); if (q < worst) { worst = q; from = near[i]; } }
@@ -322,8 +337,8 @@ export class Autopilot {
     this.pc = this.feelPace();
     const { boat, world, eyes } = this.host, path = this.path!, P = PROFILES[this.profile], sp = Math.hypot(boat.vx, boat.vy), cruise = this.cruiseKn * KN, D = this.decision, F = this.feats, R = this.roll, ob = this.ob, len = this.blend(sp), xy = D.xy;
     this.findRocks(); const swift = Math.max(sp, cruise);
-    const reachOf = (v: Vessel, gap: number) => v.len / 2 + Math.max(1.5 * gap + v.beam / 2 + OWN_R, v.spd > 0.8 ? 40 + v.spd * 9 : 0), gapOf = (k: Vessel['kind']) => (k === 'log' ? 14 : k === 'moored' || k === 'kayak' ? 24 : k === 'whale' ? 91 : k === 'ship' ? P.gap * 3.1 : P.gap * 1.7); // wider than the hand-written rules ask for, since these predictions are close enough to be trusted
-    const obs: Vessel[] = []; for (const v of eyes.list) { const far = Math.hypot(v.x - boat.x, v.y - boat.y); if (obs.length < MAX_OBS && far < (v.kind === 'log' ? 320 : 1000) + v.len / 2 && far < reachOf(v, gapOf(v.kind)) + 175 + (swift + v.spd) * 46) obs.push(v); }
+    const reachOf = (v: Vessel, gap: number) => v.len / 2 + Math.max(1.5 * gap + v.beam / 2 + OWN_R, v.spd > 0.8 ? 40 + v.spd * 9 : 0), gapOf = (k: Vessel['kind']) => (k === 'log' || k === 'pot' || k === 'mark' ? 14 : k === 'container' ? 18 : k === 'swimmer' ? 45 : k === 'dredger' ? 38 : k === 'moored' || k === 'kayak' ? 24 : k === 'whale' ? 91 : k === 'ship' ? P.gap * 3.1 : P.gap * 1.7); // wider than the hand-written rules ask for, since these predictions are close enough to be trusted
+    const obs: Vessel[] = []; for (const v of eyes.list) { const far = Math.hypot(v.x - boat.x, v.y - boat.y); if (obs.length < MAX_OBS && far < (isSmall(v.kind) ? 320 : 1000) + v.len / 2 && far < reachOf(v, gapOf(v.kind)) + 175 + (swift + v.spd) * 46) obs.push(v); }
     const span = this.span, M = this.helm; this.slow = sp < 0.35 * Math.min(this.vmax(this.s), cruise) && this.factor < 1 ? this.slow + 0.25 : Math.max(0, this.slow - 0.5); const tired = clamp((this.slow - 6) / 25, 0, 1.5);
     obs.forEach((o, i) => foresee(o, DT_ROLL, N_ROLL, ob, i * N_ROLL * 4));
     let threat: Vessel | null = null, tSep = Infinity, far1 = 1, c = 0, anyClear = false; F.fill(0);
@@ -363,7 +378,7 @@ export class Autopilot {
         let near = 0, sum = 0, bow = 0, soon = 0, close = 0, over = 0, mov = 0, tight = 0, log = 0, ship = 0;
         for (let i = 0; i < obs.length; i++) {
           const kb = span[2 * i + 1]; if (kb < 0) continue;
-          const v2 = obs[i], kind = v2.kind, H = v2.len / 2, gap = gapOf(kind), reach = reachOf(v2, gap), hard = kind === 'log' ? 4 : 11, wide = v2.beam / 2 + OWN_R;
+          const v2 = obs[i], kind = v2.kind, H = v2.len / 2, gap = gapOf(kind), reach = reachOf(v2, gap), hard = isSmall(kind) ? 4 : kind === 'swimmer' ? 18 : 11, wide = v2.beam / 2 + OWN_R;
           let n1 = 0, n1t = 0, least = 1e3;
           for (let k = span[2 * i]; k <= kb; k++) {
             const t = (k + 1) * DT_ROLL, e = (i * N_ROLL + k) * 4, hx = ob[e + 2], hy = ob[e + 3], dx = xy[at + 2 * k] - ob[e], dy = xy[at + 2 * k + 1] - ob[e + 1]; if (dx * dx + dy * dy > reach * reach) continue;
@@ -374,7 +389,7 @@ export class Autopilot {
             if (v2.spd > 0.8 && ahead > 0 && ahead < H + 40 + v2.spd * 9 && side < v2.beam / 2 + 22) bow = 1;
           }
           sum += n1; if (n1 > near) { near = n1; soon = 1 - n1t / 45; close = Math.hypot(boat.vx * f - v2.vx, boat.vy * f - v2.vy) / 15; over = v2.vx * boat.vx + v2.vy * boat.vy > 0.7 * v2.spd * sp && v2.spd > 0.8 ? 1 : 0; mov = v2.spd > 0.8 ? 1 : 0; }
-          if (kind === 'log') log = Math.max(log, 1 - least / 30); else { tight = Math.max(tight, Math.min(1.2, 1 - least / (1.5 * gap))); if (kind === 'ship') ship = Math.max(ship, Math.min(1.2, 1 - least / 110)); }
+          if (isSmall(kind)) log = Math.max(log, 1 - least / 30); else { tight = Math.max(tight, Math.min(1.2, 1 - least / (1.5 * gap))); if (kind === 'ship') ship = Math.max(ship, Math.min(1.2, 1 - least / 110)); }
         }
         F[o] = 1 - f; F[o + 1] = Math.abs(d) / 100; F[o + 2] = Math.abs(d - this.lastD) / 100; F[o + 3] = f !== this.factor ? 1 : 0; F[o + 4] = room / 10; F[o + 5] = shore / 100; F[o + 6] = near; F[o + 7] = bow;
         F[o + 8] = threat && d < -5 && Math.abs(wrap(threat.h - boat.h)) > 2.5 ? 1 : 0; F[o + 9] = Math.min(3, sum); F[o + 10] = tight; F[o + 11] = log; F[o + 12] = ship;
@@ -400,7 +415,7 @@ export class Autopilot {
     if (this.brain) { this.think(this.brain); return; } this.pc = HAND_PACE;
     // Samples side-steps and speeds along the route, simulates each 45 s ahead, and keeps the cheapest.
     const { boat, world, eyes } = this.host, path = this.path!, P = PROFILES[this.profile], sp = Math.hypot(boat.vx, boat.vy), cruise = this.cruiseKn * KN;
-    const obs = eyes.list.filter((v) => { const d = Math.hypot(v.x - boat.x, v.y - boat.y); return d < (v.kind === 'log' ? 320 : 1000) + v.len / 2; });
+    const obs = eyes.list.filter((v) => { const d = Math.hypot(v.x - boat.x, v.y - boat.y); return d < (isSmall(v.kind) ? 320 : 1000) + v.len / 2; });
     let best = Infinity, bd = 0, bf = 0, bPts: number[] = [], bV: number[] = [], threat: Vessel | null = null, tSep = Infinity;
     for (const f of FACTORS) for (const d of OFFSETS) {
       let s = this.s, v = sp, cost = (1 - f) * 9 + Math.abs(d) * 0.028 + Math.abs(d - this.lastD) * 0.02 + (f !== this.factor ? 0.5 : 0), near = 0, bow = 0, bad = false;
@@ -422,7 +437,7 @@ export class Autopilot {
         for (const o of obs) {
           const ox = o.x + o.vx * t, oy = o.y + o.vy * t, dx = x - ox, dy = y - oy, rough = Math.hypot(dx, dy); if (rough > o.len / 2 + 180) continue;
           const hx = Math.sin(o.h), hy = Math.cos(o.h), H = o.len / 2, sep = segDist(x, y, ox - hx * H, oy - hy * H, ox + hx * H, oy + hy * H) - o.beam / 2 - OWN_R;
-          const gap = o.kind === 'log' ? 14 : o.kind === 'moored' || o.kind === 'kayak' ? 24 : o.kind === 'whale' ? 91 : o.kind === 'ship' ? P.gap * 2.4 : P.gap * 1.3, hard = o.kind === 'log' ? 4 : 11;
+          const small = isSmall(o.kind), gap = small ? 14 : o.kind === 'swimmer' ? 45 : o.kind === 'moored' || o.kind === 'kayak' ? 24 : o.kind === 'whale' ? 91 : o.kind === 'ship' ? P.gap * 2.4 : P.gap * 1.3, hard = small ? 4 : o.kind === 'swimmer' ? 18 : 11;
           if (f === 1 && !d && sep < gap && sep - gap < tSep) { tSep = sep - gap; threat = o; }
           if (sep < hard) { cost += (f === 0 ? 60 : 240) * (1 - t / 70); bad = true; } else if (sep < gap) near = Math.max(near, (1 - (sep - hard) / (gap - hard)) * 16 * (1 - t / 80));
           // Rules of the road: pass astern of crossing traffic, not across its bow.

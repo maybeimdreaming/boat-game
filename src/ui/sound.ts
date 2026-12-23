@@ -1,6 +1,6 @@
 // Chimes and a quiet bed of wind, water and motor, all synthesised.
 let ctx: AudioContext | null = null, out: GainNode | null = null, vol = 0.7, on = true;
-let bed: { wash: GainNode; washF: BiquadFilterNode; wind: GainNode; drive: Drive } | null = null, bedOn = true;
+let bed: { wash: GainNode; washF: BiquadFilterNode; wind: GainNode; rain: GainNode; drive: Drive } | null = null, bedOn = true;
 
 /** What the electric drive is doing: motor power -1..1, boat speed in m/s, side thrusters 0..1, and whether she is plugged in. */
 export interface DriveState { throttle: number; speed: number; thrust: number; charging: boolean }
@@ -44,6 +44,20 @@ export const chime = {
   shanty() { [[392, 0], [523, 0.18], [523, 0.36], [659, 0.54], [587, 0.72], [523, 0.90], [587, 1.08], [784, 1.44]].forEach(([f, t], i) => { tone(f, t, i === 7 ? 1.1 : 0.32, 0.10, 'triangle'); tone(f / 2, t, 0.3, 0.05); }); tone(131, 0, 0.5, 0.09); tone(196, 0.72, 0.5, 0.08); tone(131, 1.44, 1.1, 0.09); },
   /** One wail of a siren, quieter the further off, `k` 0..1. */
   siren(k: number) { const c = on ? audio() : null; if (!c) return; const t = c.currentTime, o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900 + 1500 * k; o.type = 'sawtooth'; o.frequency.setValueAtTime(560, t); o.frequency.exponentialRampToValueAtTime(1250, t + 0.75); o.frequency.exponentialRampToValueAtTime(560, t + 1.9); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.012 + 0.05 * k * k, t + 0.12); g.gain.setValueAtTime(0.012 + 0.05 * k * k, t + 1.7); g.gain.linearRampToValueAtTime(0, t + 1.95); o.connect(f).connect(g).connect(out!); o.start(t); o.stop(t + 2); },
+  /** Something small and loose, knocking about in a box. */
+  rattle() { [0, 0.07, 0.11, 0.24, 0.29, 0.43].forEach((t, i) => tone(i % 2 ? 310 : 235, t, 0.045, 0.09 - i * 0.008, 'square')); },
+  /** A lock letting go. */
+  latch() { tone(160, 0, 0.07, 0.16, 'square'); tone(90, 0.09, 0.22, 0.2); },
+  /** Thunder, `k` 0..1 for how near: a crack when it is close, a long roll when it is not, and later the further off it was. */
+  thunder(k: number) {
+    const c = on ? audio() : null; if (!c) return; const t = c.currentTime + (1 - k) * 5, len = 2.6 + (1 - k) * 2, n = Math.floor(c.sampleRate * len), buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0); let b = 0, roll = 1, to = 1;
+    for (let i = 0; i < n; i++) { if (i % 2400 === 0) to = 0.25 + Math.random(); roll += (to - roll) * 0.0004; b = b * 0.985 + (Math.random() * 2 - 1) * 0.12; d[i] = b * roll * Math.min(1, i / (c.sampleRate * (0.02 + (1 - k) * 0.5))) * Math.pow(1 - i / n, 1.6); }
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = buf; f.type = 'lowpass'; f.frequency.setValueAtTime(260 + 1500 * k * k, t); f.frequency.exponentialRampToValueAtTime(120, t + len); g.gain.value = 0.22 + 0.7 * k; s.connect(f).connect(g).connect(out!); s.start(t);
+  },
+  /** Something hidden has been found. */
+  fanfare() { [[523, 0], [659, 0.1], [784, 0.2], [1047, 0.3], [784, 0.46], [1047, 0.58], [1319, 0.72]].forEach(([f, t], i) => { tone(f, t, i === 6 ? 1.3 : 0.24, 0.13, 'triangle'); tone(f / 2, t, i === 6 ? 1.1 : 0.2, 0.07); }); },
+  /** Another right step, a little higher each time. */
+  step(n: number) { tone([523, 587, 659, 784][n] ?? 784, 0, 0.16, 0.09, 'triangle'); },
   tap() { tone(1200, 0, 0.05, 0.04); },
   /** A blow to the hull: a boom and a crunch, `k` 0..1. */
   crash(k: number) {
@@ -62,12 +76,12 @@ export function wake() {
   const c = audio(); if (!c || bed) return;
   const len = c.sampleRate * 4, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0); let b = 0; for (let i = 0; i < len; i++) { b = b * 0.97 + (Math.random() * 2 - 1) * 0.03; d[i] = b * 6; } for (let i = 0; i < 4000; i++) { const k = i / 4000; d[len - 4000 + i] = d[len - 4000 + i] * (1 - k) + d[i] * k; }
   const noise = (type: BiquadFilterType, freq: number, q: number) => { const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = buf; s.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; s.connect(f).connect(g).connect(out!); s.start(0, Math.random() * 3); return { f, g }; };
-  const w = noise('lowpass', 500, 0.4), a = noise('bandpass', 420, 0.8);
-  bed = { wash: w.g, washF: w.f, wind: a.g, drive: electricDrive(c, out!, buf) };
+  const w = noise('lowpass', 500, 0.4), a = noise('bandpass', 420, 0.8), r = noise('highpass', 2200, 0.2);
+  bed = { wash: w.g, washF: w.f, wind: a.g, rain: r.g, drive: electricDrive(c, out!, buf) };
 }
-/** Water, wind (m/s) and the electric drive. */
-export function ambient(d: DriveState, wind: number, quiet: boolean) {
+/** Water, wind (m/s), rain (0..1) and the electric drive. */
+export function ambient(d: DriveState, wind: number, quiet: boolean, rain = 0) {
   if (!ctx || !bed) return; const t = ctx.currentTime, k = quiet || !bedOn ? 0 : 1, v = Math.min(1, d.speed / 13);
-  bed.wash.gain.setTargetAtTime(k * (0.02 + 0.17 * v), t, 0.35); bed.washF.frequency.setTargetAtTime(320 + 1700 * v, t, 0.4); bed.wind.gain.setTargetAtTime(k * Math.min(0.06, 0.004 * wind + 0.02 * v), t, 0.8);
-  bed.drive.set(d, t, !!k);
+  bed.wash.gain.setTargetAtTime(k * (0.02 + 0.17 * v), t, 0.35); bed.washF.frequency.setTargetAtTime(320 + 1700 * v, t, 0.4); bed.wind.gain.setTargetAtTime(k * Math.min(0.13, 0.004 * wind + 0.0003 * Math.max(0, wind - 9) ** 2 + 0.02 * v), t, 0.8);
+  bed.rain.gain.setTargetAtTime(k * 0.9 * rain, t, 0.9); bed.drive.set(d, t, !!k);
 }

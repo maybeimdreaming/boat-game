@@ -19,16 +19,18 @@ A boat that drives itself across the real San Francisco Bay. Pick a destination;
 | T | Tie up at the berth beside you, or drop the anchor |
 | M | Full-screen satellite map or chart |
 | K | Calm Mode: just the water, the time and the arrival |
-| H | Horn |
+| H | Horn, which also asks a drawbridge to open |
 | C | Change camera: chase, helm, cinematic, overhead |
 | V | Switch between the reality and simple views |
 | P, comma, period | Pause, slow time down, speed time up |
+
+A controller works too, in any browser that knows its layout: left stick to steer, triggers for power and reverse, shoulder buttons for the thrusters, A to hand over or take the helm. The About page lists the rest ([src/ui/pad.ts](src/ui/pad.ts)).
 
 Drag the view to look around; scroll or pinch to zoom. On a phone, a stick and thruster buttons appear when you have the helm.
 
 Tap the water, in the view or on the map, to send the boat there. Near a harbour, white arrows mark open berths: tap one to dock there instead.
 
-The boat button on the bottom bar opens Controls: speed profile, top speed, learning, view, camera, time of day, sound, trips and shortcuts. The clock runs with the game, so the light changes as you travel. Tap the dots on the left-hand card for trip and energy figures.
+The boat button on the bottom bar opens Controls: speed profile, top speed, learning, view, camera, length of the day, sound, trips and shortcuts. The clock runs with the game, so the light changes as you travel. Tap the dots on the left-hand card for trip and energy figures.
 
 Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&cam=chase`
 
@@ -40,6 +42,7 @@ Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&
   - `planner.ts`: long-range route (A*), run in a web worker in the browser
   - `autopilot.ts`: local planning around traffic, path following, docking, anchoring, emergency braking
   - `cameras.ts`: the seven cameras the self-driving sees with. Other vessels reach the autopilot only through them
+  - `bridges.ts`: drawbridges, which open to a horn or a timetable; `weather.ts`: changing wind, sea, rain, fog and drifting squalls; `hazards.ts`: swimmers, crab pots, races, tows and the rest
   - `berths.ts`: finds places to dock or anchor from the charted piers and depths
 - `src/render/simple.ts` is the plain view. `src/render/real/` is the reality view:
   - `atmosphere.ts`: sky, clouds, sun, stars, haze and the Golden Gate fog bank, shared by every material
@@ -54,11 +57,37 @@ Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&
 - `src/sim/moor.ts` is tying up and anchoring by hand, and `src/sim/save.ts` writes a trip down so a reload carries on where it was. Links that set up a trip of their own (`from`, `to` or `seed`) leave the saved one alone.
 - `test/` runs self-driving trips with no graphics and fails on any contact or grounding, and checks how the hull floats. `npm test` for the normal set, `SOAK=4 npm test` for many more conditions.
 
+## Schlooper and the subscription
+
+Schlooper is the ride app on the boat's screen ([src/ui/schlooper.ts](src/ui/schlooper.ts)): requests, the trip under way with its stops and riders, reviews, and earnings. The boat button beside Controls opens it, and a small card on the driving view takes requests too.
+
+People waiting at the docks ask for a lift ([src/sim/rides.ts](src/sim/rides.ts)). Most trips are shared: up to four people or groups, six seats in all, each dropped at a dock of their own and paying on the way off. Requests come from her own dock and from others nearby, and while she is out with room to spare a dock close to her route can ask too. The map marks where they are waiting. Nobody aboard is taken far out of their way. At a stop, somebody new may take the empty seats if the battery allows, up to twice a trip. Fares go by distance, party size, how far off they are and how busy it is, with a little off for sharing. The first three trips are short hops, and longer ones follow. Turn requests down, or let them lapse, and they come less often until you take one. It works with self-driving or by hand. With passengers aboard, the self-driving leaves a dock as soon as the battery will reach the next stop with 8% to spare, and tops up properly between rides.
+
+Everyone leaves a review when they get off ([src/sim/reviews.ts](src/sim/reviews.ts)). Stars go for a pickup later than they were told, a trip longer than the estimate, bumps, tickets and rolling, and each review lists its reasons. The estimate goes by the pace you have set, and grows when somebody joins at a stop. Tips go by stars, with more for an early pickup, an early arrival and a smooth ride. A good rating brings requests sooner and more busy fares, and a poor one brings fewer people. Cancelling with people aboard earns one star.
+
+Self-driving costs $35 of game money for each game day, about what one passenger or small group pays, after three free ones ([src/sim/subscription.ts](src/sim/subscription.ts)). It never borrows. If it can't be paid, she finishes the trip or ride she is on and then it switches off until there is money again.
+
+## The hunt
+
+There is something hidden aboard. The Artifact page keeps the notes you find, and the Boat page has a lock. **Spoilers are in [src/sim/clues/](src/sim/clues), so play it first.**
+
+- `src/sim/hunt.ts` is the rules and what gets saved. `src/sim/clues.ts` lists the places that take part.
+- To give a new place a clue, add `src/sim/clues/<place>.ts` and list it in `clues.ts` once players can go there. The code grows by three digits. Anything already found is kept, and a compartment that has been opened stays open.
+- `src/ui/hunt.ts` and `src/ui/tablet.ts` are the pages and the tablet's screen; `src/render/real/artifact.ts` is the compartment in the dash.
+
 ## Speed limits and the patrol
 
 The limit is set by how close the shore is. By hand you can go as fast as you like, and each self-driving profile has its own idea of it ([paceLimit](src/sim/autopilot.ts)): Sloth and Chill keep to it, Standard goes a touch over, and Hurry goes as fast as still lets her stop before whatever is nearest.
 
-Six patrol boats go about their rounds ([src/sim/police.ts](src/sim/police.ts)). Nothing happens unless somebody notices: a patrol, another boat, or people near a harbour, each only so far off, less in the dark, and not through a hill. A little over the limit is mostly let go, a lot over is not, and near misses and knocks are what people report. Someone who is not a patrol calls it in, and the nearest patrol heads for where you were, which may be too late. You pay the ticket whoever was driving.
+Twelve patrol boats go about their rounds ([src/sim/police.ts](src/sim/police.ts)), each with a harbor to mind, where the limits are low. Nothing happens unless somebody notices: a patrol, another boat, or people near a harbour, each only so far off, less in the dark, and not through a hill. A little over the limit is mostly let go, a lot over is not, and near misses and knocks are what people report. Someone who is not a patrol calls it in, and the nearest patrol heads for where you were, which may be too late. You pay the ticket whoever was driving, and nobody bothers you again for ten minutes after one. In Hurry, expect to meet them on about one trip in three near busy harbors; the other modes are rarely troubled.
+
+## Bridges, weather and things to steer round
+
+Any place can have all three. Its map file may list `drawbridges`, a `climate`, and under `wild` how many swimmers, crab pots, races, jet skis, tows, dredgers and containers there are, or exactly where. The types are in [src/sim/world.ts](src/sim/world.ts), [src/sim/weather.ts](src/sim/weather.ts) and [src/sim/hazards.ts](src/sim/hazards.ts), and everything has a sensible default.
+
+A drawbridge that is down is as solid as a pier. Sound the horn (H) within about 650 m and it opens, unless it keeps a timetable. It never comes down on anyone. The self-driving calls ahead, waits short of it and goes through, and its route goes round if that is not much further.
+
+Weather changes as you go, or stays as you set it under Display. Wind pushes the hull, the sea builds and settles over a minute or two, and rain, fog and darkness cut what people, patrols and the cameras can see. The self-driving slows down when it cannot see far or the sea is rough. A crab pot fouls the propeller for 25 seconds. Hitting a swimmer or a jet skier ends the trip.
 
 ## Damage, and how a trip can end
 
@@ -66,7 +95,7 @@ Contact uses the real outline of each hull ([src/sim/contact.ts](src/sim/contact
 
 Harder hits cost hull, motors and steering on the side they land ([src/sim/damage.ts](src/sim/damage.ts)). A side that is stove in lets water aboard, and the pumps only keep up with a small hole. A trip ends when she sinks, runs out of charge, sticks hard aground, loses her motors, or hits a person or a whale. Then you can be towed to the nearest harbour or start again from the last dock. Being tied up charges the battery and mends the damage. If she is stuck but the trip is not over, the Boat page can call a tow.
 
-Self-driving will not leave without enough charge. Under way it slows down to save charge or to spare a damaged boat, and turns for the nearest dock if neither will do. The Boat page in Controls shows her condition and sets damage to Realistic, Forgiving or Off.
+Self-driving will not leave without enough charge. Under way it slows down to save charge or to spare a damaged boat, and turns for the nearest dock if neither will do. The Boat page in Controls shows her condition.
 
 Ideas for what comes next are in [ROADMAP.md](ROADMAP.md).
 
@@ -82,7 +111,23 @@ Some rules are fixed and never learned: slow for the posted limit, stop for anyt
     node tools/train.ts --ship .train/judge.best.json .train/berth.best.json --version 2
     nice node tools/eval.ts --trips 120 --split                             # old against new on runs never used in practice
 
-## Map data
+## Places
+
+The game loads one place at a time. `src/places.json` lists them, and the title screen offers the ones marked ready; `?place=<id>` opens any of them. Each has five files in `public/data/`, fetched only when somebody sails there and kept for later without a connection.
+
+New places are drawn in code, not taken from charts. A drawing in `tools/places/` puts land, canals, channels, bridges, docks and streets on a canvas with the tools in `tools/kit/`, and one command turns it into the files and the list entry, with nothing in the game to change:
+
+    node tools/bake-place.ts test-cove                       # needs ImageMagick for the picture of the ground
+    node tools/bake-place.ts test-cove --check --preview /tmp/cove.png   # only look at it, and check a boat can use it
+
+- `tools/kit/shape.ts`: curves, islands, and the canvas that turns shapes into a height grid
+- `tools/kit/build.ts`: piers, marinas, bridges, streets, buildings, buoys, and the picture seen from above
+- `tools/kit/place.ts`: tide, swell, ferry routes, the checks, and writing the files
+- `tools/places/test-cove.ts` is the smallest example, 2.5 km across with one drawbridge. `tools/places/flamingo.ts` is the full-sized one
+
+A place can set its look (`tropic` has pale sand, clear water, palms and pastel buildings) and the crowd on the water (`busy`), and stand lighthouses, harbour cranes and lifeguard huts on its shore (`sights`). Every place is on the same 10 m grid and says where it lies in one shared frame (`at`), so places could be joined later.
+
+## Map data of the Bay
 
 Everything is built from public data, and the results are committed in `public/data/`:
 

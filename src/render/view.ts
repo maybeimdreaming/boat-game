@@ -11,6 +11,8 @@ export interface View {
   render(pose: Pose, lead: number, dt: number, rate: number): void; setCam(m: CamMode): void;
   /** A blow at a point: shakes the camera and throws up water. `k` is 0..1. */
   jolt(x: number, y: number, k: number): void;
+  /** Whether the artifact has been found. The view that can see inside the boat shows it coming out, unless `now`. */
+  artifact(found: boolean, now?: boolean): void;
 }
 const ray = new THREE.Raycaster(), p2 = new THREE.Vector2(), p3 = new THREE.Vector3(), sea = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 /** The point on the water under a screen position, or null when that is sky. */

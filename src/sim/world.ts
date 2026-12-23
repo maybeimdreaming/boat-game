@@ -1,19 +1,45 @@
 // The static world: terrain/depth grid, structures, navaids, tidal current. No DOM, no rendering.
 // Coordinates: metres, x east, y north, origin at the region centre. Headings are compass radians.
 
+import type { Wild } from './hazards.ts';
+import type { Climate } from './weather.ts';
 export interface Structure { k: 'pier' | 'wall' | 'ruin' | 'pylon' | 'lowbridge'; r: number; h: number; c: 0 | 1; p: number[] }
 export interface Navaid { k: 'red' | 'green' | 'yellow' | 'white' | 'mixed'; b: 0 | 1; x: number; y: number; n: string }
 export interface Hazard { k: 'rock' | 'wreck' | 'obstruction'; x: number; y: number; r: number; awash: 0 | 1 }
 export interface Bridge { n: string; w: number; deck: number[][]; towers: number[][] }
-export interface Place { n: string; x: number; y: number; mode: 'dock' | 'anchor'; sub: string }
+/** A bridge that opens. `a` to `b` is the opening span only, from pier face to pier face across the channel; the fixed road and piers either side are ordinary
+ *  structures ('lowbridge', 'pylon'). Leave about 45 m between the faces or the route planner finds no way through. */
+export interface Drawbridge {
+  n: string; a: [number, number]; b: [number, number];
+  /** Width of the road, and the height under it when shut, both in metres. Anything lower than that goes under without waiting; the player needs 5.5. */ w: number; clear: number;
+  /** One leaf hinged at `a`, two leaves meeting in the middle, a span that goes straight up, or one that swings aside round `a`. */ k: 'bascule' | 'double' | 'lift' | 'swing';
+  /** Seconds between openings, for one that keeps a timetable, and how far into that it starts. Without `every` it opens to the horn. */ every?: number; phase?: number;
+}
+export interface Place { n: string; x: number; y: number; mode: 'dock' | 'anchor'; sub: string; /** Boats lying at moorings around it. */ moored?: number; /** Charges city prices. */ dear?: boolean }
+/** A fixed road bridge on columns: x, y and height of the deck, repeated. The columns are in `structures`. */
+export interface Span { n: string; w: number; p: number[] }
+/** A main road with traffic: x, y repeated, and the height at each point where it is not simply the ground. */
+export interface Road { n: string; half: number; lanes: number[]; p: number[]; h?: number[] }
 export interface Label { n: string; x: number; y: number; k: 'land' | 'water' }
 export interface TrafficRoute { k: 'ferry' | 'ship'; n: string; p: number[] }
+/** So many boats of a kind, all over the place or within `at[2]` metres of a spot. */
+export interface Busy { k: 'sailboat' | 'powerboat' | 'kayak' | 'whale' | 'log'; n: number; at?: [number, number, number] }
+export interface Sight { k: 'lighthouse' | 'crane' | 'hut'; x: number; y: number; a?: number }
 export interface Meta {
+  /** The place's name in src/places.json. Missing on the first map, the Bay. */ id?: string;
+  /** The middle of this map in one frame shared by every place, metres east and north, in whole tiles of 640 m, so that places could one day be joined. */ at?: [number, number];
+  /** Colours, plants and building styles: the Bay's, or a warm coast's. */ look?: 'bay' | 'tropic';
+  /** Size of the grid that says how much ocean swell gets in, packed after the currents. */ openW?: number; openH?: number;
+  spans?: Span[]; roads?: Road[];
   name: string; lon0: number; lat0: number; w: number; h: number; dx: number; dy: number; curW: number; curH: number;
   structures: Structure[]; navaids: Navaid[]; hazards: Hazard[]; bridges: Bridge[]; places: Place[]; labels: Label[];
   anchorages: { n: string; p: number[] }[]; routes: TrafficRoute[]; attribution: string;
+  drawbridges?: Drawbridge[]; /** What the weather is usually like; weather.ts has the defaults. */ climate?: Partial<Climate>; /** How much there is to steer round besides boats, or where; hazards.ts has the usual amounts. */ wild?: Wild;
+  /** Who is out on the water; traffic.ts has the usual crowd. */ busy?: Busy[]; /** Landmarks drawn from a model; render/sights.ts has them. `a` is where each faces, radians from east. */ sights?: Sight[];
 }
 export interface Seg { ax: number; ay: number; bx: number; by: number; r: number; s: Structure }
+/** The opening span of a drawbridge as something solid, for as long as `shut` is true. bridges.ts works it. */
+export interface Gate { d: Drawbridge; g: Seg; shut: boolean }
 
 export const BOAT = { length: 12.5, beam: 4, draft: 1.1, airDraft: 5 } as const;
 /** Water shallower than this is treated as blocked by the route planner. */
@@ -43,11 +69,15 @@ export class World {
   /** 1 where a cell is connected to the open bay for this boat. */
   readonly reach: Uint8Array;
   readonly segs: Seg[] = [];
+  /** Not part of the clearance grid, so routes may be planned through them. */
+  readonly gates: Gate[] = [];
+  /** How much of the ocean's swell gets to each part of the map, 0..255, on a coarse grid. One cell of 255 where the map does not say. */
+  readonly open: Uint8Array;
   private hash = new Map<number, Seg[]>();
 
   /** `done` holds the clearance and reach grids when a worker has already worked them out. */
-  constructor(meta: Meta, z: Int16Array, cur: Int8Array, done?: { clear: Uint8Array; reach: Uint8Array }) {
-    this.meta = meta; this.z = z; this.cur = cur;
+  constructor(meta: Meta, z: Int16Array, cur: Int8Array, done?: { clear: Uint8Array; reach: Uint8Array }, open?: Uint8Array) {
+    this.meta = meta; this.z = z; this.cur = cur; this.open = open ?? Uint8Array.of(255);
     this.w = meta.w; this.h = meta.h; this.dx = meta.dx; this.dy = meta.dy;
     this.halfX = (this.w * this.dx) / 2; this.halfY = (this.h * this.dy) / 2;
     for (const s of meta.structures) {
@@ -57,6 +87,9 @@ export class World {
         this.addSeg({ ax: s.p[2 * i], ay: s.p[2 * i + 1], bx: s.p[2 * j], by: s.p[2 * j + 1], r: s.r, s });
       }
     }
+    for (const d of meta.drawbridges ?? []) this.gates.push({ d, shut: true, g: { ax: d.a[0], ay: d.a[1], bx: d.b[0], by: d.b[1], r: d.w / 2, s: { k: 'lowbridge', r: d.w / 2, h: d.clear + 1.2, c: 0, p: [...d.a, ...d.b] } } });
+    // The pier at each end of the span, standing just clear of the opening.
+    for (const { d } of this.gates) { const L = Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]) || 1, tx = (d.b[0] - d.a[0]) / L, ty = (d.b[1] - d.a[1]) / L, w = d.w / 2; for (const [[x, y], k] of [[d.a, -1], [d.b, 1]] as const) { const cx = x + tx * k * 2.4, cy = y + ty * k * 2.4, p = [cx + ty * w, cy - tx * w, cx - ty * w, cy + tx * w]; this.addSeg({ ax: p[0], ay: p[1], bx: p[2], by: p[3], r: 1.8, s: { k: 'pylon', r: 1.8, h: d.clear, c: 0, p } }); } }
     this.clear = done?.clear ?? this.buildClearance();
     this.reach = done?.reach ?? this.buildReach();
   }
@@ -79,6 +112,7 @@ export class World {
       const a = this.hash.get((j + 5000) * 10000 + i + 5000);
       if (a) yield* a;
     }
+    for (const { g, shut } of this.gates) if (shut && segDist(x, y, g.ax, g.ay, g.bx, g.by) - g.r < rad) yield g;
   }
 
   /** Metres from a point to the nearest structure surface, up to `rad`. */
@@ -109,7 +143,12 @@ export class World {
   /** 0.1 in the inner harbours to 1 in open water: how much of the sea reaches this spot. */
   shelter(x: number, y: number): number {
     const fx = clamp((x + this.halfX) / this.dx - 0.5, 0, this.w - 1.001), fy = clamp((this.halfY - y) / this.dy - 0.5, 0, this.h - 1.001), c = fx | 0, r = fy | 0, u = fx - c, v = fy - r, i = r * this.w + c, k = this.clear;
-    const m = (k[i] * (1 - u) + k[i + 1] * u) * (1 - v) + (k[i + this.w] * (1 - u) + k[i + this.w + 1] * u) * v; return 0.1 + 0.9 * clamp((m - 15) / 215, 0, 1);
+    const m = (k[i] * (1 - u) + k[i + 1] * u) * (1 - v) + (k[i + this.w] * (1 - u) + k[i + this.w + 1] * u) * v; return (0.1 + 0.9 * clamp((m - 15) / 215, 0, 1)) * this.exposed(x, y);
+  }
+  /** 1 on the open sea and wherever the map says nothing, less in waters the swell hardly reaches. */
+  exposed(x: number, y: number): number {
+    const { openW: W = 1, openH: H = 1 } = this.meta, a = this.open; if (a.length < 2) return 1; const fx = clamp(((x + this.halfX) / (2 * this.halfX)) * W - 0.5, 0, W - 1.001), fy = clamp(((this.halfY - y) / (2 * this.halfY)) * H - 0.5, 0, H - 1.001), c = fx | 0, r = fy | 0, u = fx - c, v = fy - r, i = r * W + c;
+    return ((a[i] * (1 - u) + a[i + 1] * u) * (1 - v) + (a[i + W] * (1 - u) + a[i + W + 1] * u) * v) / 255;
   }
   reachable(x: number, y: number) {
     const c = this.col(x), r = this.row(y);
@@ -184,7 +223,8 @@ export function unpack(meta: Meta, raw: Uint8Array): World {
   for (let y = 0, i = 0; y < h; y++) for (let x = 0, p = 0; x < w; x++, i++) {
     p = (p + (raw[i] | (raw[n + i] << 8))) << 16 >> 16; z[i] = p;
   }
-  return new World(meta, z, new Int8Array(raw.buffer, raw.byteOffset + 2 * n, curW * curH * 2));
+  const at = 2 * n + curW * curH * 2, open = meta.openW && meta.openH ? raw.slice(at, at + meta.openW * meta.openH) : undefined;
+  return new World(meta, z, new Int8Array(raw.buffer, raw.byteOffset + 2 * n, curW * curH * 2), undefined, open);
 }
 
 export async function gunzip(buf: ArrayBuffer): Promise<Uint8Array> {

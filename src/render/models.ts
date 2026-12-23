@@ -4,6 +4,7 @@ import { CAMERAS } from '../sim/cameras.ts';
 import type { Kind } from '../sim/traffic.ts';
 import { Kit, at, both, box, cyl, limb, lines, pair, surf } from './real/shapes.ts';
 import type { HullSpec } from './real/shapes.ts';
+import { HAZARDS, buildHazard } from './hazards.ts';
 
 type M = THREE.Material;
 /** Soft studio shading: light falls off toward the water, edges catch a little rim light. */
@@ -43,6 +44,7 @@ export function ownBoat(body: M, glass: M, deck: M, shadow = true): THREE.Group 
 
 export function vessel(kind: Kind, len: number, beam: number, m: M, dark: M): THREE.Group {
   const k = new Kit(), rnd = (i: number) => { const s = Math.sin(i * 91.7 + 3.1) * 4375.5; return s - Math.floor(s); };
+  if (HAZARDS.has(kind)) { buildHazard(kind, len, beam, Math.round(len * 10), (p, ...g) => { k.add(p.dark ? dark : m, ...g); }); const q = k.build(false); if (kind !== 'towline' && kind !== 'swimmer') q.add(contact(len, beam)); return q; }
   switch (kind) {
     case 'ferry': for (const s of [1, -1]) hull(k, { len, beam: beam * 0.29, draft: 1.2, deck: 2.8, sheer: 0.5, full: 0.52, flare: 0.93, chine: 0.1, rake: 2.2 }, m, m, s * beam * 0.355); k.add(m, at(block(beam, 1, len * 0.92, 2.6), 0, 3.05, 0.6), at(block(beam * 0.985, 0.36, len * 0.79, 1.1, 0.15), 0, 5.75, 1.5), at(block(beam * 0.87, 0.34, len * 0.5, 1, 0.15), 0, 8.0, -0.2), at(block(beam * 0.5, 0.26, 5.2, 0.4, 0.1), 0, 9.8, -len * 0.115), ...pair(at(block(1.3, 2.2, 3.2, 0.9), beam * 0.33, 7.2, len * 0.24)), at(cyl(0.1, 0.2, 3, 10), 0, 11.2, -1.8)); k.add(dark, at(block(beam * 0.95, 2.3, len * 0.74, 2.5), 0, 4.6, 1.8), at(block(beam * 0.81, 2.0, len * 0.43, 2.3), 0, 6.9, -0.4), at(block(beam * 0.44, 1.6, 4.6, 1.4, 0.25), 0, 8.95, -len * 0.115)); break;
     case 'ship': {

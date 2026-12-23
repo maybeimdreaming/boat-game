@@ -38,3 +38,6 @@ test('turning money off makes everything free again', () => { const { sim, purse
 test('saying no ends the game, and the dock stops billing', () => {
   const { sim, purse } = tied(1, 0.2); run(sim, purse, 30); assert.ok(purse.ask); assert.equal(purse.answer(false), false); sim.bankrupt(); assert.equal(sim.over?.kind, 'broke'); run(sim, purse, 30); assert.equal(purse.ask, null); assert.equal(purse.level, 0); purse.reset(); sim.restart(); purse.step(sim); assert.equal(sim.over, null); assert.equal(purse.cash, START_CASH);
 });
+test('in debt the dock charges slowly for nothing, and only charges on credit when asked', () => {
+  const { sim, purse } = tied(-40, 0.1); purse.step(sim); run(sim, purse, 60); assert.equal(purse.cash, -40); assert.equal(purse.level, 0); assert.ok(sim.charge > 0.1 && sim.charge < 0.16, `${sim.charge}`); purse.lend = true; const said = run(sim, purse, 60); assert.deepEqual(said, ['fee']); assert.ok(sim.charge > 0.22); assert.ok(purse.cash < -65);
+});

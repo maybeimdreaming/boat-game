@@ -1,6 +1,7 @@
 // Finds places the boat can physically lie alongside or anchor, straight from the charted structures and depths.
 import { BOAT, World } from './world.ts';
 import { solidsNear } from './contact.ts';
+import { isThing } from './traffic.ts';
 import type { Traffic } from './traffic.ts';
 
 export interface Berth { x: number; y: number; h: number; ox: number; oy: number; off: number } // (ox,oy): unit vector pointing away from the pier
@@ -47,7 +48,7 @@ export function findAnchorSpot(w: World, tr: Traffic, x: number, y: number, radi
     const a = (k / n) * 6.283, px = x + Math.cos(a) * R, py = y + Math.sin(a) * R, d = w.depth(px, py);
     if (d < 2.4 || d > 16 || w.clearance(px, py) < Math.min(110, 34 + d * 5) || !w.reachable(px, py)) continue;
     if (solidsNear(w, px, py, 34 + d * 5).length) continue;
-    if (tr.list.some((v) => (v.kind === 'moored' || v.kind === 'log') && Math.hypot(v.x - px, v.y - py) < 80)) continue;
+    if (tr.list.some((v) => (v.kind === 'moored' || v.kind === 'dredger' || isThing(v.kind)) && Math.hypot(v.x - px, v.y - py) < 80)) continue;
     let lane = false; for (const r of lanes) for (let i = 0; i < r.p.length && !lane; i += 4) lane = Math.hypot(r.p[i] - px, r.p[i + 1] - py) < 130;
     if (!lane) return { x: px, y: py, depth: d };
   }

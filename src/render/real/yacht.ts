@@ -7,6 +7,7 @@ import { Fused, S, duskFall, glowSet, halos, running, yachtFinish } from './fini
 import type { Finish } from './finish.ts';
 import { Person } from './people.ts';
 import { CAMERAS } from '../../sim/cameras.ts';
+import { Artifact } from './artifact.ts';
 import { SOCK_BOY } from '../../sim/look.ts';
 import type { Sim } from '../../sim/sim.ts';
 import type { Pose } from '../view.ts';
@@ -20,7 +21,7 @@ const planar = (g: THREE.BufferGeometry, sx: number, sz: number) => { const p = 
 export const SEATS: [number, number, number, number][] = [[0.56, 1.47, 0.15, 0], [-0.55, 1.18, 5.50, -0.3], [1.26, 1.18, 4.55, Math.PI / 2 + 0.2], [0.55, 1.18, 5.50, 0.25], [-1.26, 1.18, 4.55, -Math.PI / 2 - 0.2], [1.26, 1.18, 3.75, Math.PI / 2], [-1.26, 1.18, 3.75, -Math.PI / 2]];
 
 export class Yacht {
-  readonly group = new THREE.Group(); /** The player's own character. */ readonly skipper = new Person(SOCK_BOY); readonly accent = new THREE.Color(0x2f7bff); readonly outside = new THREE.Group(); readonly pane: THREE.MeshPhysicalMaterial;
+  readonly group = new THREE.Group(); /** The locked compartment in the port end of the dash. */ readonly artifact: Artifact; /** The player's own character. */ readonly skipper = new Person(SOCK_BOY); readonly accent = new THREE.Color(0x2f7bff); readonly outside = new THREE.Group(); readonly pane: THREE.MeshPhysicalMaterial;
   private glow = glowSet(); private screen: THREE.MeshBasicMaterial; private radar: THREE.Mesh; private cabin: THREE.PointLight; private wheel: THREE.Mesh; private flag: THREE.Group; private wind = { value: new THREE.Vector2(5, 0) };
   private fend: { x: number; z: number; s: number; k: number }[] = []; private fenders: THREE.InstancedMesh; /** Deck cleats on the starboard side, and the tip of the bow roller. */ readonly cleats: P3[] = []; bow: P3 = [0, 0, 0]; private helm = document.createElement('canvas'); private helmTex: THREE.CanvasTexture;
 
@@ -92,6 +93,7 @@ export class Yacht {
     k.add(steel, at(cyl(0.012, 0.012, 0.16, 8), 0.93, dy + 0.12, -0.66, -0.2), at(cyl(0.012, 0.012, 0.16, 8), 0.99, dy + 0.12, -0.66, -0.2)); k.add(dark, at(box(0.18, 0.05, 0.22, 0.02), 0.96, dy + 0.04, -0.68), at(new THREE.SphereGeometry(0.028, 10, 8), 0.93, dy + 0.20, -0.676), at(new THREE.SphereGeometry(0.028, 10, 8), 0.99, dy + 0.20, -0.676));
     const seat = (x: number, z: number) => { k.add(hide, met(at(box(0.54, 0.13, 0.52, 0.06), x, fl + 0.72, z)), at(box(0.44, 0.52, 0.10, 0.05), x, fl + 1.05, z + 0.29, -0.14), at(box(0.30, 0.15, 0.09, 0.04), x, fl + 1.41, z + 0.345, -0.14)); k.add(tan, ...[1, -1].map((s) => at(box(0.09, 0.58, 0.17, 0.04), x + s * 0.255, fl + 1.02, z + 0.26, -0.14)), ...[1, -1].map((s) => at(box(0.08, 0.11, 0.5, 0.035), x + s * 0.27, fl + 0.80, z))); k.add(tan, at(box(0.50, 0.60, 0.07, 0.034), x, fl + 1.03, z + 0.345, -0.14)); k.add(dark, at(box(0.50, 0.05, 0.46, 0.02), x, fl + 0.635, z)); k.add(steel, at(cyl(0.05, 0.05, 0.6, 14), x, fl + 0.32, z), at(cyl(0.17, 0.19, 0.03, 20), x, fl + 0.02, z), tube([[x - 0.17, fl + 0.6, z - 0.2], [x - 0.17, fl + 0.32, z - 0.36], [x + 0.17, fl + 0.32, z - 0.36], [x + 0.17, fl + 0.6, z - 0.2]], 0.013, 24)); }; seat(0.56, 0.15); seat(-0.48, 0.15);
     this.wheel = new Fused().add(tan, new THREE.TorusGeometry(0.19, 0.017, 10, 36)).add(steel, at(box(0.36, 0.030, 0.012, 0.005)), at(box(0.030, 0.19, 0.012, 0.005), 0, -0.09, 0)).add(dark, at(cyl(0.045, 0.045, 0.03, 18), 0, 0, 0, Math.PI / 2)).build(uber); this.wheel.position.set(0.56, dy + 0.16, -0.31); k.add(dark, limb([[0.56, dy + 0.15, -0.32], [0.56, dy + 0.03, -0.62]], [0.030, 0.042], 1, 4, 14)); this.skipper.grips = [new THREE.Vector3(0.56 - 0.178, dy + 0.20, -0.31), new THREE.Vector3(0.56 + 0.178, dy + 0.20, -0.31)]; this.wheel.rotation.x = -0.5;
+    this.artifact = new Artifact(dy); this.group.add(this.artifact.group);
     // Galley behind the chairs, to port.
     k.add(shell, at(box(1.15, 0.86, 0.56, 0.04), -0.70, fl + 0.43, 1.42)); k.add(stone, at(box(1.21, 0.04, 0.62, 0.015), -0.70, fl + 0.88, 1.42)); k.add(steel, at(box(0.34, 0.012, 0.36, 0.005), -1.0, fl + 0.903, 1.42), tube([[-0.98, fl + 0.9, 1.22], [-0.98, fl + 1.12, 1.22], [-0.98, fl + 1.14, 1.30], [-0.98, fl + 1.08, 1.34]], 0.012, 16)); k.add(glass, at(box(0.44, 0.012, 0.38, 0.005), -0.46, fl + 0.903, 1.42)); for (let i = 0; i < 3; i++) k.add(dark, at(box(0.34, 0.012, 0.012, 0.004), -1.06 + i * 0.37, fl + 0.74, 1.705)), k.add(steel, at(box(0.005, 0.76, 0.004, 0), -0.885 + i * 0.37, fl + 0.44, 1.702));
     // Cockpit lounge: a U of channelled cushions with bolsters and pillows around a folding table.
