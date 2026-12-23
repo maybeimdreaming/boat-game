@@ -13,7 +13,7 @@ export interface Saved {
   moored?: Spot; home?: Spot; anchor?: [x: number, y: number, horiz: number, depth: number]; over?: Failure;
   /** Where she was going, and whether she was driving herself there. */
   goal?: { x: number; y: number; n: string; m: 'dock' | 'anchor' | 'hold'; self: boolean };
-  law?: { tickets: number; heat: number; worst: number };
+  law?: { tickets: number; heat: number; worst: number; /** They were after her. */ run?: boolean };
 }
 const cm = (v: number) => Math.round(v * 100) / 100, fine = (v: number) => Math.round(v * 1e4) / 1e4;
 const pack = (b: Berth): Spot => [cm(b.x), cm(b.y), fine(b.h), fine(b.ox), fine(b.oy), cm(b.off)], nums = (a: unknown, n: number): a is number[] => Array.isArray(a) && a.length === n && a.every((v) => Number.isFinite(v));
@@ -26,7 +26,7 @@ export function save(sim: Sim, law?: Police): Saved {
     v: 1, map: sim.world.meta.name, at: [cm(b.x), cm(b.y), fine(b.h)], charge: fine(sim.charge), body: { ...sim.body }, tide: phase(sim), wind: cm(sim.wind),
     ...(sim.moored && { moored: pack(sim.moored) }), ...(sim.home && { home: pack(sim.home) }), ...(sim.anchor && { anchor: [cm(sim.anchor.x), cm(sim.anchor.y), cm(sim.anchor.horiz), cm(sim.anchor.depth)] as [number, number, number, number] }), ...(sim.over && { over: { ...sim.over } }),
     ...(g && !sim.over && { goal: { x: cm(g.x), y: cm(g.y), n: g.name, m: g.mode, self: sim.ap.engaged } }),
-    ...(law && { law: { tickets: law.tickets, heat: running ? 20 : fine(law.heat), worst: fine(law.worst) } }), // leaving in the middle of a chase does not shake them off
+    ...(law && { law: { tickets: law.tickets, heat: fine(law.heat), worst: fine(law.worst), ...(running && { run: true }) } }), // leaving in the middle of a chase does not shake them off
   };
 }
 
@@ -46,7 +46,7 @@ export function restore(sim: Sim, s: Saved, law?: Police): boolean {
   // Other boats are not saved, and have started somewhere new. Any that landed on top of her are left out.
   const list = sim.traffic.list, clear = list.filter((v) => Math.hypot(v.x - s.at[0], v.y - s.at[1]) > v.len / 2 + (s.moored ? 15 : 60)); list.splice(0, list.length, ...clear);
   if (s.moored) sim.startAtBerth(berth(s.moored)); else { sim.moored = null; Object.assign(b, { x: s.at[0], y: s.at[1], h: s.at[2], vx: 0, vy: 0, r: 0 }); if (s.anchor) sim.anchor = { x: s.anchor[0], y: s.anchor[1], horiz: s.anchor[2], depth: s.anchor[3] }; }
-  if (s.home) sim.home = berth(s.home); if (law && s.law) { law.tickets = s.law.tickets; law.heat = clamp(s.law.heat, 0, 20); law.worst = s.law.worst; }
+  if (s.home) sim.home = berth(s.home); if (law && s.law) { law.tickets = s.law.tickets; law.heat = clamp(s.law.heat, 0, 20); law.worst = s.law.worst; law.wanted = s.law.run === true; }
   if (s.over) { sim.over = { ...s.over, t: sim.t }; return false; }
   if (s.goal) { const g = sim.resolve(s.goal.x, s.goal.y, s.goal.n, s.goal.m === 'hold' ? null : s.goal.m, 60); if (g) { sim.setDestination(g); return s.goal.self; } } return false;
 }
