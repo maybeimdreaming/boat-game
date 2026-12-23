@@ -35,6 +35,7 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 Replaces today's Bay map with at least four big places, each based on a real one but not a copy: far more detail, drawbridges, more to avoid, and weather that pushes the boat around. Two first, so the structure is there to build the rest on. They may join up into one huge world later, so nothing should assume a place stands alone.
 
 - [x] **Drawbridges.** Any place can have them (`drawbridges` in its map file). They open to the horn or keep a timetable, stay up for whoever is underneath, and the self-driving calls ahead, waits and goes through. Two are on today's map, with a dock at China Basin behind one.
+- [x] **Weather that changes on the way.** Fair, breezy, grey, rain and fog come and go, and squalls and fog banks drift across the map. It pushes the hull, builds the sea, and cuts how far people and the cameras can see, so the self-driving slows to suit. A place can set its own habits (`climate` in its map file). Pick one under Display, or let it change.
 - [ ] **Miami's Coast.** The first one.
 - [ ] **SoCal's Bay.** Reworked from the current map.
 - [ ] **The Great Leaks.**

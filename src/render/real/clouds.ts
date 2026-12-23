@@ -2,8 +2,8 @@
 // the water and the haze then share, so deep sunlit clouds cost no more to look at than a painted backdrop.
 import * as THREE from 'three';
 
-/** Where clouds stand over the bay. Shared by the marcher and the shadows they throw. Needs uNoise and uT. */
-export const COVER_GLSL = `float cloudCover(vec2 x) { x += uT * vec2(5.5, 0.8); float n = textureLod(uNoise, x / 24000.0 + 0.13, 2.0).r * 0.56 + textureLod(uNoise, x / 7300.0, 2.6).r * 0.44; return smoothstep(0.44, 0.72, n); }\n`;
+/** Where clouds stand over the bay. Shared by the marcher and the shadows they throw. Needs uNoise and uT. uMurk closes the gaps between them. */
+export const COVER_GLSL = `uniform float uMurk; float cloudCover(vec2 x) { x += uT * vec2(5.5, 0.8); float n = textureLod(uNoise, x / 24000.0 + 0.13, 2.0).r * 0.56 + textureLod(uNoise, x / 7300.0, 2.6).r * 0.44; return smoothstep(0.44 - 0.36 * uMurk, 0.72 - 0.30 * uMurk, n); }\n`;
 const TX = 8, TY = 4;
 
 export class Clouds {
@@ -21,7 +21,7 @@ export class Clouds {
       void main() { vec3 p = vec3(vUv, uZ); float v = val(p, 4) * 0.5 + val(p, 8) * 0.3 + val(p, 16) * 0.2, w = worley(p, 4) * 0.6 + worley(p, 8) * 0.28 + worley(p, 16) * 0.12; o = vec4(clamp(w * 0.72 + v * 0.42 - 0.04, 0.0, 1.0), worley(p, 6) * 0.55 + worley(p, 12) * 0.30 + worley(p, 24) * 0.15, v, 1.0); }` });
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), gen); quad.frustumCulled = false; this.scene.add(quad); const prev = r.getRenderTarget(); for (let z = 0; z < N; z++) { gen.uniforms.uZ.value = (z + 0.5) / N; r.setRenderTarget(vol, z); r.render(this.scene, this.cam); } r.setRenderTarget(prev); gen.dispose();
     // Map layout: x runs round the compass, y is the square root of the upward part of the direction, which favours the horizon.
-    this.mat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { uNoise: U.uNoise, uT: U.uT, uKey: U.uKey, uVol: { value: vol.texture }, uAt: { value: this.at } }, vertexShader: vs, fragmentShader: `precision highp float; precision highp sampler3D; in vec2 vUv; out vec4 o; uniform sampler2D uNoise; uniform sampler3D uVol; uniform float uT; uniform vec3 uKey; uniform vec2 uAt; ${COVER_GLSL}
+    this.mat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { uNoise: U.uNoise, uT: U.uT, uMurk: U.uMurk, uKey: U.uKey, uVol: { value: vol.texture }, uAt: { value: this.at } }, vertexShader: vs, fragmentShader: `precision highp float; precision highp sampler3D; in vec2 vUv; out vec4 o; uniform sampler2D uNoise; uniform sampler3D uVol; uniform float uT; uniform vec3 uKey; uniform vec2 uAt; ${COVER_GLSL}
       const float B = 950.0, H = 1500.0;
       float dens(vec3 p, bool fine) { float h = (p.y - B) / H; if (h < 0.0 || h > 1.0) return 0.0; float c = cloudCover(p.xz); if (c < 0.02) return 0.0; vec3 q = p + vec3(uT * 7.0, 0.0, uT * 1.2); float big = textureLod(uVol, q / vec3(4100.0, 3300.0, 4100.0) + 0.2, 0.0).b, top = 0.12 + 0.88 * c * smoothstep(0.25, 0.75, big), pr = smoothstep(0.0, 0.05 + 0.05 * big, h) * smoothstep(top, top * 0.25, h);
         float d = c * pr * 1.12 - (1.0 - textureLod(uVol, q / 1900.0, 0.0).r) * 0.80; if (d <= 0.0) return 0.0; if (fine) d -= (1.0 - textureLod(uVol, q / 620.0, 0.0).g) * 0.34 * (1.0 - d); return max(d, 0.0); }

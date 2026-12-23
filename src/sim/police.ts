@@ -20,7 +20,7 @@ export class Police {
   /** Counts how long she has been stopped for them, from 0 to 1. */ writing = 0;
   /** Every boat on patrol, and the one dealing with you, or the last that did. */
   readonly units: Vessel[] = Array.from({ length: UNITS }, (_, i) => ({ id: PATROL + i, kind: 'patrol' as const, x: AWAY, y: AWAY, h: 0, spd: 0, vx: 0, vy: 0, len: 10, beam: 3.3, name: 'Harbor Patrol', seg: 0, dir: 1 as const, wait: 0, cruise: TOP, off: 0, seen: false }));
-  v: Vessel = this.units[0]; /** 1 in full daylight, less in the dark, when everyone sees less. The game sets it. */ light = 1; /** Set when a saved trip was left in the middle of a chase: they are waiting where you come back. */ wanted = false;
+  v: Vessel = this.units[0]; /** 1 in full daylight, less in the dark, when everyone sees less. The game sets it. */ light = 1; /** 1 on a clear day, less when rain or fog hides you. The weather sets it. */ haze = 1; /** Set when a saved trip was left in the middle of a chase: they are waiting where you come back. */ wanted = false;
   /** What was seen, and who saw it. */ offence: Offence = 'speeding'; witness: 'patrol' | 'boat' | 'shore' = 'patrol'; private rnd: (() => number) | null = null; private look = 0; private risk = 0; private hits = 0; private seenAt: [number, number] = [0, 0]; private beats = new Map<number, [number, number]>();
   private warned = false; private crumbs: [number, number][] = []; private t = 0; private lost = 0; private grab = 0; private a = 0;
 
@@ -72,7 +72,7 @@ export class Police {
   private sees(sim: Sim, o: { x: number; y: number }) { const b = sim.boat, L = Math.hypot(o.x - b.x, o.y - b.y), n = Math.ceil(L / 40); for (let i = 1; i < n; i++) if (sim.world.height(b.x + ((o.x - b.x) * i) / n, b.y + ((o.y - b.y) * i) / n) > 5) return false; return true; }
   /** Who takes notice this second, if anyone. The nearer they are, the likelier. */
   private noticed(sim: Sim, what: Offence): 'patrol' | 'boat' | 'shore' | null {
-    const b = sim.boat, N = NOTICE[what], dim = 0.45 + 0.55 * this.light, k = this.strict ** 1.5, chance = (d: number, far: number, p: number) => (d < far * dim ? p * k * (1 - d / (far * dim)) : 0);
+    const b = sim.boat, N = NOTICE[what], dim = (0.45 + 0.55 * this.light) * this.haze, k = this.strict ** 1.5, chance = (d: number, far: number, p: number) => (d < far * dim ? p * k * (1 - d / (far * dim)) : 0);
     for (const u of this.units) { const p = chance(Math.hypot(u.x - b.x, u.y - b.y), SIGHT.patrol, N.patrol); if (p && this.rnd!() < p * 2 && this.sees(sim, u)) return 'patrol'; }
     for (const o of sim.traffic.list) { if (o.kind === 'patrol' || o.kind === 'log' || o.kind === 'whale') continue; const p = chance(Math.hypot(o.x - b.x, o.y - b.y), SIGHT.boat, N.boat); if (p && this.rnd!() < p && this.sees(sim, o)) return 'boat'; }
     for (const q of sim.world.meta.places) { if (q.mode !== 'dock') continue; const p = chance(Math.max(0, Math.hypot(q.x - b.x, q.y - b.y) - 200), SIGHT.shore, N.shore); if (p && this.rnd!() < p) return 'shore'; } return null;

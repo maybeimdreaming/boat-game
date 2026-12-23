@@ -14,7 +14,7 @@ export interface Saved {
   /** Where she was going, and whether she was driving herself there. */
   goal?: { x: number; y: number; n: string; m: 'dock' | 'anchor' | 'hold'; self: boolean };
   /** What the drawbridges were doing. */
-  bridges?: number[][];
+  bridges?: number[][]; /** The weather, with whatever is drifting across. */ sky?: object;
   law?: { tickets: number; heat: number; worst: number; /** They were after her. */ run?: boolean };
 }
 const cm = (v: number) => Math.round(v * 100) / 100, fine = (v: number) => Math.round(v * 1e4) / 1e4;
@@ -28,6 +28,7 @@ export function save(sim: Sim, law?: Police): Saved {
     v: 1, map: sim.world.meta.name, at: [cm(b.x), cm(b.y), fine(b.h)], charge: fine(sim.charge), body: { ...sim.body }, tide: phase(sim), wind: cm(sim.wind),
     ...(sim.moored && { moored: pack(sim.moored) }), ...(sim.home && { home: pack(sim.home) }), ...(sim.anchor && { anchor: [cm(sim.anchor.x), cm(sim.anchor.y), cm(sim.anchor.horiz), cm(sim.anchor.depth)] as [number, number, number, number] }), ...(sim.over && { over: { ...sim.over } }),
     ...(sim.bridges.list.length && { bridges: sim.bridges.save() }),
+    ...(sim.weather && { sky: sim.weather.save() }),
     ...(g && !sim.over && { goal: { x: cm(g.x), y: cm(g.y), n: g.name, m: g.mode, self: sim.ap.engaged } }),
     ...(law && { law: { tickets: law.tickets, heat: fine(law.heat), worst: fine(law.worst), ...(running && { run: true }) } }), // leaving in the middle of a chase does not shake them off
   };
@@ -46,7 +47,7 @@ export function read(text: string | null, w: World): Saved | null {
 export function restore(sim: Sim, s: Saved, law?: Police): boolean {
   const berth = ([x, y, h, ox, oy, off]: Spot): Berth => ({ x, y, h, ox, oy, off }), b = sim.boat, body = sound(); for (const k of Object.keys(body) as (keyof Body)[]) body[k] = clamp(s.body[k], 0, k === 'water' ? 2.4 : 1);
   sim.tide = s.tide - sim.t / 44_712; sim.wind = clamp(s.wind, 0, 40); sim.charge = clamp(s.charge, 0, 1); sim.body = body;
-  sim.bridges.restore(s.bridges);
+  sim.bridges.restore(s.bridges); sim.weather?.restore(s.sky);
   // Other boats are not saved, and have started somewhere new. Any that landed on top of her are left out.
   const list = sim.traffic.list, clear = list.filter((v) => Math.hypot(v.x - s.at[0], v.y - s.at[1]) > v.len / 2 + (s.moored ? 15 : 60)); list.splice(0, list.length, ...clear);
   if (s.moored) sim.startAtBerth(berth(s.moored)); else { sim.moored = null; Object.assign(b, { x: s.at[0], y: s.at[1], h: s.at[2], vx: 0, vy: 0, r: 0 }); if (s.anchor) sim.anchor = { x: s.anchor[0], y: s.anchor[1], horiz: s.anchor[2], depth: s.anchor[3] }; }

@@ -12,6 +12,7 @@ import { Traffic, label, rng } from './traffic.ts';
 import type { Kind, Vessel } from './traffic.ts';
 import type { Police } from './police.ts';
 import { Bridges } from './bridges.ts';
+import { Weather, gusty, skyKn } from './weather.ts';
 import { Eyes } from './cameras.ts';
 import { Autopilot, KN, PROFILES, hullPoints } from './autopilot.ts';
 import type { Goal, Host, PlanFn } from './autopilot.ts';
@@ -21,7 +22,7 @@ import type { Berth } from './berths.ts';
 
 /** `hit` comes with a collision: which side, what it cost the hull, and how fast they closed. */
 export interface SimEvent { t: number; type: string; msg: string; hit?: { zone: Zone; cost: number; kn: number; x: number; y: number } }
-export interface SimOpts { seed?: number; density?: number; tide?: number; wind?: number; plan: PlanFn }
+export interface SimOpts { seed?: number; density?: number; tide?: number; wind?: number; /** Weather that changes as you go. Without it the wind stays as it starts. */ weather?: boolean; plan: PlanFn }
 export const DT = 1 / 30;
 const BREACH_SAFE = 0.45; // scraping alone never opens her up
 const USE = 1 / 2600; // battery fraction per second at full throttle
@@ -29,7 +30,7 @@ const USE = 1 / 2600; // battery fraction per second at full throttle
 const WEIGHT: Record<Kind, number> = { ferry: 190_000, ship: 60_000_000, sailboat: 5500, powerboat: 3200, kayak: 130, whale: 28_000, log: 850, moored: 6500, patrol: 5200 };
 
 export class Sim implements Host {
-  readonly world: World; readonly boat: Boat; readonly traffic: Traffic; readonly eyes = new Eyes(); readonly bridges: Bridges; readonly ap: Autopilot; readonly plan: PlanFn;
+  readonly world: World; readonly boat: Boat; readonly traffic: Traffic; readonly eyes = new Eyes(); readonly bridges: Bridges; readonly weather: Weather | null; readonly ap: Autopilot; readonly plan: PlanFn;
   t = 0; events: SimEvent[] = []; moored: Berth | null = null; anchor: { x: number; y: number; horiz: number; depth: number } | null = null;
   manual: Controls = idle(); charge = 1; streak = 0;
   stats = { distance: 0, selfDriven: 0, interventions: 0, collisions: 0, groundings: 0, failures: 0, minSep: Infinity, minSepKind: '' };
@@ -51,7 +52,7 @@ export class Sim implements Host {
   tide: number; wind: number; private windDir: number; private _env: Env = { cx: 0, cy: 0, wx: 0, wy: 0, t: 0, sea: 1 }; private tEnv = 0; private hitAt = -99; private groundAt = -99;
 
   constructor(world: World, o: SimOpts) {
-    this.world = world; this.bridges = new Bridges(world); this.plan = o.plan; const seed = o.seed ?? 1, R = rng(seed * 77 + 5);
+    this.world = world; this.weather = o.weather ? new Weather(world, o.seed ?? 1) : null; this.bridges = new Bridges(world); this.plan = o.plan; const seed = o.seed ?? 1, R = rng(seed * 77 + 5);
     this.traffic = new Traffic(world, seed, o.density ?? 1); this.tide = o.tide ?? R(); this.wind = o.wind ?? 4 + R() * 5; this.windDir = 1.4 + (R() - 0.5) * 0.6; // blowing toward the east, as it mostly does
     this.boat = newBoat(0, 0, 0); this._env.shelter = (x, y) => world.shelter(x, y); this._env.wake = (x, y) => this.wakeAt(x, y); this.ap = new Autopilot(this); this.updateEnv();
   }
@@ -71,6 +72,7 @@ export class Sim implements Host {
     const phase = Math.sin(this.tide * 2 * Math.PI + (this.t * 2 * Math.PI) / 44_712), [cx, cy] = this.world.peakCurrent(this.boat.x, this.boat.y), gust = 1 + 0.18 * Math.sin(this.t * 0.31) + 0.1 * Math.sin(this.t * 0.83 + 1);
     const w = this.wind * gust, e = this._env; e.cx = cx * phase; e.cy = cy * phase; e.wx = Math.sin(this.windDir) * w; e.wy = Math.cos(this.windDir) * w; e.t = this.t;
     e.sea = clamp(this.wind / 8, 0.3, 1.4); // shelter() then calms it near shore
+    if (this.weather) { const l = this.weather.here; [e.wx, e.wy] = gusty(l.wx, l.wy, this.t, l.squall); e.sea = l.sea; this.wind = Math.hypot(l.wx, l.wy); this.eyes.sight = l.sight; if (this.police) this.police.haze = clamp(l.sight / 1400, 0.12, 1); }
     this.wakers = this.traffic.list.filter((v) => Math.hypot(v.vx, v.vy) > 3 && Math.hypot(v.x - this.boat.x, v.y - this.boat.y) < 600);
   }
 
@@ -124,7 +126,7 @@ export class Sim implements Host {
 
   step() {
     const dt = DT, b = this.boat, hurt = this.body; this.t += dt;
-    if ((this.tEnv -= dt) <= 0) { this.tEnv = 0.2; this.updateEnv(); } this._env.t = this.t;
+    if ((this.tEnv -= dt) <= 0) { this.tEnv = 0.2; const news = this.weather?.step(0.2, b.x, b.y); if (news) this.emit('weather', news); this.updateEnv(); } this._env.t = this.t;
     this.bridges.step(this, dt); this.traffic.step(dt, b); this.police?.step(this, dt); this.eyes.step(this.world, b, this.traffic.list, dt); const pulled = this.pulledOver;
     const m = this.manual, active = !this.over && Math.abs(m.throttle) + Math.abs(m.rudder) + Math.abs(m.sway) > 0.05;
     if (active) { if (this.ap.engaged) this.disengage(); if (this.moored) this.castOff(); if (this.anchor) this.weighAnchor(); this.tying = null; }
@@ -173,10 +175,10 @@ export class Sim implements Host {
   }
   /** Once a second: hold the self-driving to a speed the boat and battery can take, and head for the nearest dock when neither will do. */
   private mindTheBoat() {
-    const ap = this.ap, was = ap.limpKn, hurt = safeKn(this.body); if (!ap.engaged || !ap.goal || !ap.path) { ap.limpKn = Math.min(hurt, this.saveKn); return; }
+    const ap = this.ap, was = ap.limpKn, sky = this.weather ? skyKn(this.weather.here) : 99, hurt = Math.min(safeKn(this.body), sky); if (!ap.engaged || !ap.goal || !ap.path) { ap.limpKn = Math.min(hurt, this.saveKn); return; }
     // Once slowed to save charge she stays slowed for the rest of the trip, so the pace does not hunt up and down.
     const spare = this.charge - 0.04, left = ap.remaining, fits = (kn: number) => this.chargeFor(left, kn) <= spare; if (!fits(Math.min(ap.cruiseKn, 99))) this.saveKn = Math.min(this.saveKn, fits(15) ? 15 : 8); ap.limpKn = Math.min(hurt, this.saveKn);
-    if (ap.limpKn < Math.min(was, ap.maxKn ?? 99, PROFILES[ap.profile].kn) - 0.5) this.emit('slow', ap.limpKn < hurt ? `Down to ${ap.limpKn} kn to save charge` : `Down to ${ap.limpKn} kn because of the damage`);
+    if (ap.limpKn < Math.min(was, ap.maxKn ?? 99, PROFILES[ap.profile].kn) - 0.5) this.emit('slow', ap.limpKn < hurt ? `Down to ${ap.limpKn} kn to save charge` : `Down to ${ap.limpKn} kn ${sky <= safeKn(this.body) ? (this.weather!.here.sight < 520 ? 'until she can see further' : 'in this sea') : 'because of the damage'}`);
     const flat = !fits(8), bad = crippled(this.body); if (this.diverted || !(flat || bad) || ap.phase !== 'cruise') return;
     const n = this.nearestDock(); this.diverted = true; if (!n || (ap.goal.mode === 'dock' && Math.hypot(ap.goal.x - n.x, ap.goal.y - n.y) < 500) || left < 900) return;
     ap.setGoal(n); this.emit('divert', `${bad ? 'Damaged' : 'Not enough charge'}. Heading for ${n.name}`);

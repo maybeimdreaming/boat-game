@@ -24,7 +24,7 @@ const KEEP = (v: Vessel) => (v.spd < 0.3 ? 90 : 12);
 /** Something seen, as the driver believes it to be. */
 export interface Track { as: Vessel; /** The camera with the best view, how many pixels across, and how far off. */ cam: number; px: number; d: number; /** Seconds since any camera had it, 0 while one does. */ gone: number; /** Looks in a row, before it counts as real. */ looks: number }
 export class Eyes {
-  readonly tracks = new Map<number, Track>(); /** What the driver steers by. */ list: Vessel[] = []; /** 1 by day, down to 0 on a dark night. */ light = 1; private t = 0;
+  readonly tracks = new Map<number, Track>(); /** What the driver steers by. */ list: Vessel[] = []; /** 1 by day, down to 0 on a dark night. */ light = 1; /** Metres anyone can see through the rain and fog. The weather sets it. */ sight = Infinity; private t = 0;
 
   sees(id: number) { const k = this.tracks.get(id); return !!k && k.looks > 1 && k.gone === 0; }
   step(w: World, o: { x: number; y: number; h: number }, others: readonly Vessel[], dt: number) {
@@ -40,7 +40,7 @@ export class Eyes {
   }
   /** The camera with the clearest view of her: which, how many pixels across, how far off. */
   private best(w: World, o: { x: number; y: number; h: number }, others: readonly Vessel[], v: Vessel, lit: number): [number, number, number] | null {
-    const dx = v.x - o.x, dy = v.y - o.y, d = Math.max(1, Math.hypot(dx, dy)); if (d > FAR + v.len) return null; const size = Math.sqrt(v.len * TALL[v.kind]); let cam = -1, px = NEED / lit; const at = wrap(Math.atan2(dx, dy) - o.h), wide = Math.atan(v.len / 2 / d);
+    const dx = v.x - o.x, dy = v.y - o.y, d = Math.max(1, Math.hypot(dx, dy)); if (d > Math.min(FAR, this.sight) + v.len) return null; const size = Math.sqrt(v.len * TALL[v.kind]); let cam = -1, px = NEED / (lit * Math.exp((-2.2 * d) / this.sight)); const at = wrap(Math.atan2(dx, dy) - o.h), wide = Math.atan(v.len / 2 / d);
     for (let i = 0; i < CAMERAS.length; i++) { const c = CAMERAS[i], p = (focal[i] * size) / d; if (p > px && Math.abs(wrap(at - c.a)) < c.fov / 2 + wide) { px = p; cam = i; } }
     if (cam < 0) return null; const eye = CAMERAS[cam].z, top = TALL[v.kind], near = Math.max(0, d - v.len / 2);
     // Land in between, or the side of a ship.

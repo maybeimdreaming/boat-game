@@ -22,6 +22,8 @@ import { readLook } from './sim/look.ts';
 import { tellStory } from './ui/story.ts';
 import { CAMERAS } from './sim/cameras.ts';
 import { Police } from './sim/police.ts';
+import { WISHES } from './sim/weather.ts';
+import type { Wish } from './sim/weather.ts';
 import { label } from './sim/traffic.ts';
 import { DAY, DAY_PRICE, FREE_DAYS, Subscription } from './sim/subscription.ts';
 import { read, restore, save } from './sim/save.ts';
@@ -78,10 +80,11 @@ let prompt: (Event & { prompt(): Promise<void> }) | null = null;
 const install = async () => { await prompt?.prompt(); prompt = null; };
 
 async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scenery | null) {
-  const sim = new Sim(world, { seed: Number(q.get('seed')) || (Math.random() * 1e6) | 0, plan }), ap = sim.ap;
+  const sim = new Sim(world, { seed: Number(q.get('seed')) || (Math.random() * 1e6) | 0, weather: true, plan }), ap = sim.ap;
   const home = world.meta.places.find((p) => p.n === (q.get('from') ?? store.get('last') ?? 'Sausalito') && p.mode === 'dock') ?? world.meta.places[0]; sim.startAtBerth(findBerths(world, home.x, home.y, 450, 1)[0]);
   // The trip carries on where it was left. A link that sets up a trip of its own neither reads the saved one nor writes over it.
   const law = new Police(), keep = !['from', 'to', 'seed'].some((k) => q.has(k)), saved = keep ? read(store.get('trip'), world) : null; let resume = !!saved && restore(sim, saved, law); let asleep = titled && !!saved && !sim.moored && !sim.over; // out on the water, she waits for the title screen
+  const sky = sim.weather!; let bolts = sky.flashes; { const w = (q.get('weather') ?? (saved ? '' : store.get('weather'))) as Wish; if (WISHES.includes(w) && w !== 'changing') sky.ask(w, sim.boat.x, sim.boat.y, true); }
   const touch = phone, vizC = $<HTMLCanvasElement>('viz'), mapC = $<HTMLCanvasElement>('map'), stage = $('stage'), map = new ChartMap(mapC, sim), miniC = $<HTMLCanvasElement>('mini'), mini = new ChartMap(miniC, sim, true);
   let real: RealView | null = null, simple: SimpleView | null = null, Simple: Awaited<ReturnType<typeof simpleCode>> | null = null, viz!: View, camMode: CamMode = 'chase';
   if (land) try { real = await land.make(sim); real.dress(readLook(store.get('me'))); } catch (e) { console.error(e); } if (!real) Simple = await simpleCode();
@@ -269,6 +272,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     { icon: 'screen', name: 'Display', draw: (p) => {
       p.head('View'); p.seg([['real', 'Reality'], ['simple', 'Simple']] as const, () => (viz === real ? 'real' : 'simple'), (v) => void setView(v)); p.head('Camera'); p.seg(CAMS, () => camMode, setCam);
       const set = p.head('Time of day', clockAt()), s = p.slider('Time of day', 0, 24, 0.05, ((hour % 24) + 24) % 24, (v) => { setHour(v); set(clockAt()); }); p.seg(TIMES.map(([n]) => [n, n] as const), () => { const h = ((hour % 24) + 24) % 24; return h < 4.6 || h >= 20 ? 'Night' : h < 8.5 ? 'Dawn' : h < 16.8 ? 'Day' : 'Sunset'; }, (n) => { const h = TIMES.find((t) => t[0] === n)![1]; setHour(h); s.value = String(h); set(clockAt()); });
+      { const now = p.head('Weather', sky.name), names = { changing: 'Changing', fair: 'Fair', rain: 'Rain', fog: 'Fog', squalls: 'Squalls' }; p.seg(WISHES.map((w) => [w, names[w]] as const), () => sky.wish, (w) => { sky.ask(w, sim.boat.x, sim.boat.y); store.set('weather', w); now(sky.name); }); p.note('It pushes the boat about, raises the sea, and cuts how far you, the cameras and everyone else can see. A change takes a minute or two to come on.'); }
       p.head('Length of a day'); p.seg(DAYS, () => dayLen, (v) => { dayLen = v; hourT = sim.t; store.set('day', v); });
       p.head('Map'); p.seg([['sat', 'Satellite'], ['chart', 'Chart']] as const, () => (map.sat ? 'sat' : 'chart'), (v) => setSat(v === 'sat'));
     } },
@@ -355,7 +359,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     drawRide(); hint();
     if (performance.now() - keptT > 3000) keepTrip(); const tie = ap.engaged || sim.speedKn > 2.2 ? '' : sim.tieSpot() ? 'Tie up' : sim.anchorSpot() ? 'Drop anchor' : ''; $('tie').hidden = !tie; if (tie) text('tie', tie);
     const b = sim.boat, sh = Math.sin(b.h), ch = Math.cos(b.h), fwd = b.vx * sh + b.vy * ch, parked = !!(sim.moored || sim.anchor) && !ap.engaged, e = sim.env(), clr = world.clearance(b.x, b.y), lim = zoneLimit(clr), body = document.body.classList;
-    body.toggle('engaged', ap.engaged); body.toggle('lost', !!sim.over); body.toggle('follow', map.follow); trips.tick(); alerts.tick(); findSpots(); { const c = ap.engaged ? ap.controls : sim.manual, dead = sim.charge <= 0 || !!sim.over; ambient({ throttle: dead || sim.moored ? 0 : b.throttle, speed: sim.moored || sim.anchor ? 0 : Math.hypot(b.vx, b.vy), thrust: dead || sim.moored ? 0 : clamp(Math.abs(c.sway) + Math.abs(c.yaw) * 0.5, 0, 1), charging: !!sim.moored && sim.charge < sim.shore.charge - 0.002 }, Math.hypot(e.wx, e.wy), paused || document.hidden); }
+    body.toggle('engaged', ap.engaged); body.toggle('lost', !!sim.over); body.toggle('follow', map.follow); trips.tick(); alerts.tick(); findSpots(); { const c = ap.engaged ? ap.controls : sim.manual, dead = sim.charge <= 0 || !!sim.over; ambient({ throttle: dead || sim.moored ? 0 : b.throttle, speed: sim.moored || sim.anchor ? 0 : Math.hypot(b.vx, b.vy), thrust: dead || sim.moored ? 0 : clamp(Math.abs(c.sway) + Math.abs(c.yaw) * 0.5, 0, 1), charging: !!sim.moored && sim.charge < sim.shore.charge - 0.002 }, Math.hypot(e.wx, e.wy), paused || document.hidden, sky.here.rain); if (sky.flashes !== bolts) { bolts = sky.flashes; if (!paused && !document.hidden && !$('load').classList.contains('title')) chime.thunder(sky.strike); } }
     text('speed', String(Math.round(sim.speedKn))); const m = $('meter').firstElementChild as HTMLElement; m.style.transform = `scaleY(${Math.abs(b.throttle).toFixed(3)})`; m.classList.toggle('rev', b.throttle < 0); const gear = parked ? 'P' : fwd < -0.25 ? 'R' : ap.engaged || b.throttle > 0.03 ? 'D' : 'N'; for (const g of $('gear').children) g.classList.toggle('on', (g as HTMLElement).dataset.g === gear);
     const pct = Math.round(sim.charge * 100); text('bpct', `${pct}%`); $('bfill').style.width = `${pct}%`; $('batt').classList.toggle('low', pct < 20); { const h = sim.body, wet = h.water > 0.02, worst = Math.min(h.hull, h.motors, h.steering, wet ? 1 - h.water * 3 : 1); $('cond').hidden = worst > 0.985; $('cond').className = wet ? 'bad' : tier(worst); if (worst <= 0.985) { small.set(h); text('condv', wet ? `Water ${pc(Math.min(1, h.water))}` : pc(worst)); } } if (panel.isOpen && (panel.tab === 'Boat' || panel.tab === 'Dock' || panel.tab === 'Cameras' || panel.tab === 'Self-Driving')) live?.(); $('cash').hidden = !purse.on; text('cash', usd(Math.floor(purse.cash))); $('cash').classList.toggle('red', purse.cash < 0); bank(); if (overAt && performance.now() > overAt && $('over').hidden) showOver(); $('start').classList.toggle('ready', !!ap.goal);
     text('zone', lim <= 5 ? 'Harbor' : lim <= 8 ? 'Near shore' : lim <= 14 ? 'Coastal' : 'Open water'); text('stv', `${(sim.streak / 1852).toFixed(1)} nmi`); $('limit').hidden = parked || lim >= 40; text('limitv', String(lim)); $('limit').classList.toggle('over', !ap.engaged && sim.speedKn > lim + 3); if (law.state === 'chase' && !paused && performance.now() > wail) { wail = performance.now() + 2050; chime.siren(clamp(1 - law.gap / 450, 0, 1)); } $('lnav').classList.toggle('on', dark && !parked); $('lanc').classList.toggle('on', !!sim.anchor);
@@ -383,6 +387,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       }
       else if (type === 'unpaid') { chime.notice(); alerts.show('Self-driving is off', sub.renew ? `It costs ${usd(DAY_PRICE)} a day, and you have ${usd(purse.cash)}` : 'Turn on Renew each day to use it again', 'blue', 5500); if (!sub.renew) panel.open('Self-Driving'); }
       else if (type === 'horn') { chime.horn(); if (msg) alerts.show(msg.endsWith('timetable') ? msg : `Calling ${msg}`, '', 'plain', 2600); } else if (type === 'bridge') { chime.notice(); alerts.show(msg, '', 'plain', 3200); }
+      else if (type === 'weather') { if (/^(Squall|In the)/.test(msg)) chime.notice(); alerts.show(msg, '', 'plain', 4200); }
       else if (type === 'speeding') { chime.notice(); alerts.show('Slow down', msg, 'blue', 4500); }
       else if (type === 'police') { chime.alert(); setRate(1); alerts.show('Harbor patrol', msg, 'red', 6000); }
       else if (type === 'ticket') { const fine = Number(msg); chime.notice(); charge(fine, 'speeding ticket', (paid) => alerts.show('Speeding ticket', !purse.on ? 'Mind the limit' : paid > fine ? `${usd(fine)}, and a ${usd(paid - fine)} overdraft fee` : `${usd(fine)}. Mind the limit`, 'plain', 6000)); }

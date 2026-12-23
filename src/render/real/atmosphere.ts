@@ -20,7 +20,7 @@ const KEYS: [number, Key][] = [
 
 export const U = {
   uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Vector3() }, uZen: { value: new THREE.Vector3() }, uHor: { value: new THREE.Vector3() }, uHorS: { value: new THREE.Vector3() }, uAmb: { value: new THREE.Vector3() }, uCl: { value: new THREE.Vector3() }, uCd: { value: new THREE.Vector3() },
-  uHaze: { value: 0 }, uStars: { value: 0 }, uGlowK: { value: 1 }, uNight: { value: 0 }, uT: { value: 0 }, uNoise: { value: null as THREE.Texture | null }, uSkyA: { value: null as THREE.Texture | null }, uSkyB: { value: null as THREE.Texture | null }, uSkyK: { value: 0 }, uDisc: { value: 1 }, uKey: { value: new THREE.Vector3(0, 1, 0) }, uFog: { value: 1 }, uMoon: { value: new THREE.Vector3(0, 1, 0) }, uTurn: { value: new THREE.Matrix3() },
+  uHaze: { value: 0 }, uStars: { value: 0 }, uGlowK: { value: 1 }, uNight: { value: 0 }, uT: { value: 0 }, uNoise: { value: null as THREE.Texture | null }, uSkyA: { value: null as THREE.Texture | null }, uSkyB: { value: null as THREE.Texture | null }, uSkyK: { value: 0 }, uDisc: { value: 1 }, uKey: { value: new THREE.Vector3(0, 1, 0) }, uFog: { value: 1 }, uMoon: { value: new THREE.Vector3(0, 1, 0) }, uTurn: { value: new THREE.Matrix3() }, uMurk: { value: 0 },
 };
 
 export const SKY_GLSL = /* glsl */ `
@@ -90,6 +90,14 @@ export class Atmosphere {
     // The reflection probe sees sky above and dark water below.
     const e = new THREE.Mesh(g, mat('vec3 s = skyBase(d); vec4 k = clouds(d, 1.0); s = s * (1.0 - k.a) + k.rgb; vec3 w = skyBase(normalize(vec3(d.x, 0.25, d.z))) * 0.22 + uAmb * vec3(0.01, 0.035, 0.05); gl_FragColor = vec4(mix(w, s, smoothstep(-0.03, 0.03, d.y)), 1.0);')); e.frustumCulled = false; this.envScene.add(e); this.pm = new THREE.PMREMGenerator(r);
   }
+  /** 0 under a fair sky to 1 beneath solid grey, how far anyone can see in metres, and a flash of lightning dying away. */
+  murk = 0; sight = Infinity; bolt = 0; private envMurk = 0; private grey = new THREE.Vector3();
+  /** Takes the colour and most of the sun out of the sky as cloud closes in, and brings the haze up to where the weather puts it. */
+  private overcast() {
+    const g = this.murk; U.uMurk.value = g; U.uHaze.value = Math.max(U.uHaze.value, 3.2 / this.sight); if (g > 0.005) {
+      const h = U.uHor.value, l = h.x * 0.25 + h.y * 0.5 + h.z * 0.25; for (const [u, k] of [[U.uHor, 0.82], [U.uHorS, 0.86], [U.uZen, 0.60]] as const) u.value.lerp(this.grey.set(l * 0.96, l, l * 1.05).multiplyScalar(k), g * 0.9);
+      U.uCl.value.multiplyScalar(1 - 0.5 * g); U.uCd.value.multiplyScalar(1 - 0.3 * g); U.uSunC.value.multiplyScalar(1 - 0.62 * g); U.uAmb.value.multiplyScalar(1 - 0.12 * g); U.uGlowK.value *= 1 - g; U.uDisc.value *= Math.max(0, 1 - g * 1.4); U.uStars.value *= Math.max(0, 1 - g * 1.4); this.exposure *= 1 + 0.12 * g; }
+  }
   setHour(h: number, instant = false) { this.to = h; if (instant) this.hour = h; }
   get target() { return this.to; }
 
@@ -98,13 +106,13 @@ export class Atmosphere {
     const [e, up, n] = sunAt(this.hour), alt = (Math.asin(up) * 180) / Math.PI; this.alt = alt; let i = 0; while (i < KEYS.length - 2 && alt > KEYS[i + 1][0]) i++;
     const [a0, a] = KEYS[i], [b0, b] = KEYS[i + 1]; let k = clamp((alt - a0) / (b0 - a0), 0, 1); k = k * k * (3 - 2 * k); const mix = (x: number, y: number) => x + (y - x) * k, set = (u: { value: THREE.Vector3 }, x: V3, y: V3) => u.value.set(mix(x[0], y[0]), mix(x[1], y[1]), mix(x[2], y[2]));
     U.uSun.value.set(e, up, -n).normalize(); set(U.uSunC, a.sun, b.sun); set(U.uZen, a.zen, b.zen); set(U.uHor, a.hor, b.hor); set(U.uHorS, a.horS, b.horS); set(U.uAmb, a.amb, b.amb); set(U.uCl, a.cl, b.cl); set(U.uCd, a.cd, b.cd);
-    U.uHaze.value = mix(a.haze, b.haze) / 9000; U.uStars.value = mix(a.stars, b.stars); U.uGlowK.value = mix(a.glow, b.glow); U.uNight.value = clamp((4 - alt) / 7, 0, 1); U.uDisc.value = clamp((alt + 1.2) / 1.5, 0, 1); this.exposure = mix(a.exp, b.exp); this.envK = mix(a.env, b.env);
+    U.uHaze.value = mix(a.haze, b.haze) / 9000; U.uStars.value = mix(a.stars, b.stars); U.uGlowK.value = mix(a.glow, b.glow); U.uNight.value = clamp((4 - alt) / 7, 0, 1); U.uDisc.value = clamp((alt + 1.2) / 1.5, 0, 1); this.exposure = mix(a.exp, b.exp); this.envK = mix(a.env, b.env); this.overcast();
     { const m = moonAt(this.hour); U.uMoon.value.set(m[0], m[1], -m[2]).normalize(); this.turn.makeRotationAxis(POLE, (this.hour / 24) * Math.PI * 2); U.uTurn.value.setFromMatrix4(this.turn); } // the stars wheel about the pole
     // The key light is the sun until it sets, then the moon.
     if (alt > -5) U.uKey.value.copy(U.uSun.value).setY(Math.max(0.035, U.uSun.value.y)).normalize(); else U.uKey.value.copy(U.uMoon.value).setY(Math.max(0.12, U.uMoon.value.y)).normalize();
-    const s = U.uSunC.value, m = Math.max(s.x, s.y, s.z, 1e-4); this.sun.color.setRGB(s.x / m, s.y / m, s.z / m); this.sun.intensity = m * 0.9; const am = U.uAmb.value; this.hemi.color.setRGB(am.x, am.y, am.z); this.hemi.groundColor.setRGB(mix(a.gnd[0], b.gnd[0]), mix(a.gnd[1], b.gnd[1]), mix(a.gnd[2], b.gnd[2])); this.hemi.intensity = 1.1 + 0.55 * clamp(alt / 25, 0, 1);
+    const s = U.uSunC.value, m = Math.max(s.x, s.y, s.z, 1e-4); this.sun.color.setRGB(s.x / m, s.y / m, s.z / m); this.sun.intensity = m * 0.9; const am = U.uAmb.value; this.hemi.color.setRGB(am.x, am.y, am.z); this.hemi.groundColor.setRGB(mix(a.gnd[0], b.gnd[0]), mix(a.gnd[1], b.gnd[1]), mix(a.gnd[2], b.gnd[2])); this.hemi.intensity = 1.1 + 0.55 * clamp(alt / 25, 0, 1); if (this.bolt > 0.01) { this.exposure *= 1 + this.bolt * (0.5 + 2.2 * U.uNight.value); this.hemi.intensity += this.bolt * 3; this.bolt *= Math.exp(-dt * 7); }
     const e0 = this.sun.target.position; this.clouds.update(this.r, e0.x, e0.z, this.fresh); this.fresh = false;
-    const now = performance.now(); if (Math.abs(this.hour - this.envHour) > 0.018 && now - this.envAt > 140) { const old = this.env; this.env = this.pm.fromScene(this.envScene, 0.01, 0.1, 10); scene.environment = this.env.texture; old?.dispose(); this.envAt = now; this.envHour = this.hour; }
+    const now = performance.now(); if ((Math.abs(this.hour - this.envHour) > 0.018 || Math.abs(this.murk - this.envMurk) > 0.05) && now - this.envAt > 140) { const old = this.env; this.env = this.pm.fromScene(this.envScene, 0.01, 0.1, 10); scene.environment = this.env.texture; old?.dispose(); this.envAt = now; this.envHour = this.hour; this.envMurk = this.murk; }
   }
 }
 
