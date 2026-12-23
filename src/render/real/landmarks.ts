@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { World } from '../../sim/world.ts';
 import { air } from './atmosphere.ts';
-import { Kit, at, cyl, surf } from './shapes.ts';
+import { Kit, at, cyl, surf, limb } from './shapes.ts';
 
 /** Latitude and longitude to game metres. */
 export const spot = (w: World, la: number, lo: number): [number, number] => { const m = w.meta; return [(lo - m.lon0) * 111_320 * Math.cos((m.lat0 * Math.PI) / 180) * 1.0011, (la - m.lat0) * 110_990]; };
@@ -67,8 +67,16 @@ export function pier39(w: World, R: () => number): THREE.Mesh[] {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('aF', new THREE.Float32BufferAttribute(A, 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(P.map((_, i) => (i % 3 === 1 ? 0 : 0.7)), 3)); g.computeBoundingSphere(); g.boundingSphere!.radius += 6;
   const fm = air(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.8 }), 'flag', (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aF; uniform float uT;').replace('#include <begin_vertex>', '#include <begin_vertex>\n{ float u = aF.x, w = sin(uT * 5.5 - u * 2.3 + aF.y) * 0.16 * u; transformed += vec3(0.92 * u - 0.38 * w, -0.05 * u * u + 0.05 * w, 0.38 * u + 0.92 * w); }'); });
   const kit = new Kit(); kit.add(air(new THREE.MeshStandardMaterial({ color: 0xd8d8d4, roughness: 0.5 }), 'plain'), pole); const out: THREE.Mesh[] = [kit.build(false).children[0] as THREE.Mesh, new THREE.Mesh(g, fm)];
-  // A sea lion: heavy at the shoulder, tapering to the flippers, head raised.
-  const body = surf(14, 9, (u, v) => { const a = v * 2 * Math.PI, r = 0.34 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.06 + u * 0.94)), 0.7) * (1 - 0.35 * u) + 0.02, up = u < 0.3 ? Math.pow(1 - u / 0.3, 1.5) * 0.62 : 0, k = u < 0.25 ? 0.62 + u * 1.5 : 1; return [Math.cos(a) * r * k, 0.24 + up + Math.sin(a) * r * 0.8 * k, (u - 0.5) * 2.1 + (u < 0.3 ? (0.3 - u) * 0.8 : 0)]; }), fl = [1, -1].map((s) => at(box(0.5, 0.06, 0.24), s * 0.42, 0.06, -0.25, 0, s * 0.5)), Kb = new Kit(), hide = air(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, side: THREE.DoubleSide }), 'plain'); Kb.add(hide, body, fl); const bg = (Kb.build(false).children[0] as THREE.Mesh).geometry, M: THREE.Matrix4[] = [];
-  for (const q of w.segs) { if (q.s.k !== 'pier' || Math.hypot((q.ax + q.bx) / 2 - 1130, (q.ay + q.by) / 2 + 2232) > 32) continue; const l = Math.hypot(q.bx - q.ax, q.by - q.ay); if (l < 6) continue; for (let d = 1; d < l - 1; d += 1.0 + R() * 1.6) { const u = d / l, s = 0.8 + R() * 0.55; M.push(new THREE.Matrix4().compose(new THREE.Vector3(q.ax + (q.bx - q.ax) * u + (R() - 0.5) * 1.1, q.s.h, -(q.ay + (q.by - q.ay) * u + (R() - 0.5) * 1.1)), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), R() * 6.28), new THREE.Vector3(s, s, s))); } }
-  if (M.length) { const im = new THREE.InstancedMesh(bg, hide, M.length), c = new THREE.Color(); M.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, c.setHSL(0.065 + R() * 0.02, 0.35, 0.05 + R() * 0.11)); }); im.computeBoundingSphere(); im.castShadow = true; out.push(im); } return out;
+  // Sea lions: heavy at the shoulder, tapering to the hind flippers. Some sit up and bark, most lie about in huddles.
+  const lion = (up: number) => [
+    limb([[0.05, 0.09, 1.02], [0.02, 0.17, 0.62], [0, 0.27, 0.12], [0, 0.31 + up * 0.10, -0.34], [0, 0.34 + up * 0.42, -0.62], [0, 0.31 + up * 0.62, -0.82], [0.01, 0.27 + up * 0.66, -1.04]], [0.045, 0.17, 0.29, 0.31, 0.21, 0.135, 0.05], 0.92, 20, 12),
+    ...[1, -1].flatMap((q) => [limb([[q * 0.22, 0.26, -0.36], [q * 0.40, 0.09, -0.42], [q * 0.66, 0.035, -0.24]], [0.11, 0.10, 0.03], 0.34, 7, 7), limb([[q * 0.05, 0.10, 0.92], [q * 0.12, 0.05, 1.10], [q * 0.25, 0.035, 1.30]], [0.055, 0.075, 0.03], 0.36, 6, 6)]),
+  ];
+  const hide = air(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42 }), 'plain'), geo = [0, 1].map((up) => { const K = new Kit(); K.add(hide, lion(up)); return (K.build(false).children[0] as THREE.Mesh).geometry; }), M: THREE.Matrix4[][] = [[], []], UP = new THREE.Vector3(0, 1, 0);
+  for (const q of w.segs) {
+    if (q.s.k !== 'pier' || Math.hypot((q.ax + q.bx) / 2 - 1130, (q.ay + q.by) / 2 + 2232) > 32) continue; const l = Math.hypot(q.bx - q.ax, q.by - q.ay); if (l < 9) continue; const ux = (q.bx - q.ax) / l, uy = (q.by - q.ay) / l;
+    for (let d = 3 + R() * 4; d < l - 4; d += 11 + R() * 9) { const face = R() * 6.28, n = 2 + Math.floor(R() * 4); for (let i = 0; i < n; i++) { const a = d + (i - n / 2) * 0.95, o = (R() - 0.5) * 0.7, s = 0.82 + R() * 0.4; if (a < 1.5 || a > l - 1.5) continue; M[R() < 0.3 ? 1 : 0].push(new THREE.Matrix4().compose(new THREE.Vector3(q.ax + ux * a - uy * o, q.s.h, -(q.ay + uy * a + ux * o)), new THREE.Quaternion().setFromAxisAngle(UP, face + (R() - 0.5) * 0.9 + (R() < 0.2 ? 3.1 : 0)), new THREE.Vector3(s, s, s))); } }
+  }
+  const c = new THREE.Color(); M.forEach((list, up) => { if (!list.length) return; const im = new THREE.InstancedMesh(geo[up], hide, list.length); list.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, c.setHSL(0.06 + R() * 0.025, 0.38, 0.045 + R() * 0.10)); }); im.computeBoundingSphere(); im.castShadow = true; out.push(im); });
+  return out;
 }
