@@ -17,6 +17,11 @@ export const at = <T extends THREE.BufferGeometry>(g: T, x = 0, y = 0, z = 0, rx
 export const box = (w: number, h: number, l: number, r = 0.04) => (r > 0 ? new RoundedBoxGeometry(w, h, l, 2, Math.min(r, w / 2.01, h / 2.01, l / 2.01)) : new THREE.BoxGeometry(w, h, l));
 export const cyl = (r0: number, r1: number, h: number, n = 14) => new THREE.CylinderGeometry(r0, r1, h, n);
 export const tube = (pts: P3[], r: number, n = 40) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), n, r, 7);
+/** A tapering limb through points: rounded ends, elliptical if `flat` is under 1. For people, spars and fairings. */
+export function limb(pts: P3[], rs: number[], flat = 1, n = 12, m = 10): THREE.BufferGeometry {
+  const c = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), T = new THREE.Vector3(), X = new THREE.Vector3(), Y = new THREE.Vector3(), P = new THREE.Vector3(), side = new THREE.Vector3(1, 0, 0);
+  return surf(n, m, (u, v) => { const t = 0.5 - 0.5 * Math.cos(u * Math.PI), q = t * (rs.length - 1), i = Math.min(rs.length - 2, Math.floor(q)), end = Math.sqrt(Math.max(0, 1 - Math.pow(Math.abs(t * 2 - 1), 9))), r = (rs[i] + (rs[i + 1] - rs[i]) * (q - i)) * end; c.getPointAt(t, P); c.getTangentAt(t, T); Y.crossVectors(T, Math.abs(T.x) > 0.95 ? Y.set(0, 0, 1) : side).normalize(); X.crossVectors(Y, T); const a = v * Math.PI * 2, x = Math.cos(a) * r, y = Math.sin(a) * r * flat; return [P.x + X.x * x + Y.x * y, P.y + X.y * x + Y.y * y, P.z + X.z * x + Y.z * y]; }, true);
+}
 export const mirror = (g: THREE.BufferGeometry) => { const m = g.clone(); m.applyMatrix4(new THREE.Matrix4().makeScale(-1, 1, 1)); if (!m.index) m.setIndex(Array.from({ length: m.attributes.position.count }, (_, i) => i)); const ix = m.index!; for (let i = 0; i < ix.count; i += 3) { const a = ix.getX(i); ix.setX(i, ix.getX(i + 1)); ix.setX(i + 1, a); } return m; };
 export const pair = (g: THREE.BufferGeometry) => [g, mirror(g)];
 
