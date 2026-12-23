@@ -9,7 +9,7 @@ let p: Planner | null = null;
 self.onmessage = async (e: MessageEvent<{ meta?: Meta; bin?: ArrayBuffer; grid?: Grid; id: number; q: [number, number, number, number, object?] }>) => {
   const { meta, bin, grid, id, q } = e.data;
   if (meta && bin) {
-    try { const w = unpack(meta, await gunzip(bin)); p = new Planner({ w: w.w, h: w.h, dx: w.dx, dy: w.dy, clear: w.clear.slice() }); say({ z: w.z, cur: w.cur.slice(), clear: w.clear, reach: w.reach }, [w.z.buffer, w.clear.buffer, w.reach.buffer]); } catch (x) { say({ error: String(x) }); }
+    try { const w = unpack(meta, await gunzip(bin)), clear = w.clear.slice(); say({ z: w.z, cur: w.cur.slice(), clear: w.clear, reach: w.reach }, [w.z.buffer, w.clear.buffer, w.reach.buffer]); p = new Planner({ w: w.w, h: w.h, dx: w.dx, dy: w.dy, clear }); } catch (x) { say({ error: String(x) }); }
   } else if (grid) p = new Planner(grid);
   else say({ id, path: p!.plan(...q) });
 };

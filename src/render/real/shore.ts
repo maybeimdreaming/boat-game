@@ -31,10 +31,8 @@ export function trace(w: World, c: CityData, mask: Uint8Array): Edge[] {
 const REACH = [3, 9, 18, 32];
 const CASES: number[][] = [[], [3, 0], [0, 1], [3, 1], [1, 2], [3, 0, 1, 2], [0, 2], [3, 2], [2, 3], [0, 2], [0, 1, 2, 3], [1, 2], [3, 1], [0, 1], [3, 0], []];
 
-export const WALL = 2.0;
-/** Sea walls with a parapet and a paved walk behind, one mesh per map cell, made when the boat first comes near. */
-export function seaWalls(w: World, edges: Edge[], cell = 1500): { mat: THREE.Material; cells: { x: number; y: number; make: () => THREE.Mesh | null }[] } {
-  const mat = air(new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide }), 'seawall', (s) => {
+export function wallMaterial(): THREE.MeshStandardMaterial {
+  return air(new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide }), 'seawall', (s) => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aE; varying vec2 vE;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvE = aE;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vE;').replace('#include <map_fragment>', `
       vec2 gp = vec2(vWp.x, -vWp.z); float pd = length(vWp - cameraPosition), dn = exp(-pd / 130.0), n = texture2D(uNoise, gp / 11.0 + vWp.y / 9.0).g, m = texture2D(uNoise, gp / 47.0).r; vec3 c;
@@ -42,6 +40,11 @@ export function seaWalls(w: World, edges: Edge[], cell = 1500): { mat: THREE.Mat
       else if (vE.y < 1.5) c = vec3(0.50, 0.475, 0.43) * (0.80 + 0.36 * n);
       else { vec2 q = abs(fract(gp / 1.5) - 0.5); float g = smoothstep(0.44, 0.485, max(q.x, q.y)); c = mix(vec3(0.27, 0.255, 0.235), vec3(0.36, 0.325, 0.28), m) * (0.76 + 0.48 * n) * (1.0 - 0.45 * g * dn); }
       diffuseColor.rgb = c;`).replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * diffuseColor.rgb * vec3(1.0, 0.62, 0.32) * 0.55 * step(0.5, vE.y) * pow(0.5 + 0.5 * cos(vE.x * 6.28318 / 28.0), 3.0);'); });
+}
+export const WALL = 2.0;
+/** Sea walls with a parapet and a paved walk behind, one mesh per map cell, made when the boat first comes near. */
+export function seaWalls(w: World, edges: Edge[], cell = 1500): { mat: THREE.Material; cells: { x: number; y: number; make: () => THREE.Mesh | null }[] } {
+  const mat = wallMaterial();
   const by = new Map<number, Edge[]>(); for (const g of edges) if (g.kind === 2) { const k = Math.floor((g.ay + w.halfY) / cell) * 100 + Math.floor((g.ax + w.halfX) / cell), l = by.get(k); if (l) l.push(g); else by.set(k, [g]); }
   // Profile from the water inland: [distance, height, part]
   const D = 8.5, T = WALL + 0.55, make = (list: Edge[]) => {

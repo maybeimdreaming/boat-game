@@ -27,11 +27,11 @@ const phone = matchMedia('(pointer: coarse)').matches, wantReal = () => (q.get('
 const simpleCode = () => import('./render/simple.ts').then((m) => m.SimpleView); // each way of drawing loads only when it's wanted
 let drawer: THREE.WebGLRenderer | null = null; const renderer = () => (drawer ??= new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('viz'), antialias: !phone, powerPreference: 'high-performance' }));
 interface Scenery { city: CityData; photo: THREE.Texture; make: (sim: Sim) => Promise<RealView> }
-let sceneryP: Promise<Scenery> | null = null;
+let sceneryP: Promise<Scenery> | null = null, mapP: ReturnType<typeof load> | null = null;
 const scenery = () => (sceneryP ??= (async () => {
   const get = async (f: string) => { const r = await fetch(`./data/${f}`); if (!r.ok) throw new Error(`${f} ${r.status}`); return r; };
-  const code = import('./render/real/real.ts'), prep: Promise<Prep> = code.then((m) => new m.Prep(renderer(), startHour(), phone)), [m, p, city, photo] = await Promise.all([code, prep, get('city.bin').then((r) => r.arrayBuffer()).then(gunzip).then(async (b) => (await code).unpackCity(b)), get(phone ? 'land-small.jpg' : 'land.jpg').then((r) => r.blob()).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then(async (i) => { const t = new THREE.Texture(i); (await prep).photo(t, phone); return t; })]);
-  return { city, photo, make: async (sim: Sim) => { const v = new m.RealView(renderer(), sim, city, photo, phone, p); const box = $('stage').getBoundingClientRect(); await v.ready(box.width, box.height); return v; } };
+  const code = import('./render/real/real.ts'), prep: Promise<Prep> = code.then((m) => new m.Prep(renderer(), startHour(), phone)); void Promise.all([mapP, prep]).then(([w, p]) => { if (w) p.sea(w.world); }).catch(() => { /* the main load reports it */ }); const [m, p, city, photo] = await Promise.all([code, prep, get('city.bin').then((r) => r.arrayBuffer()).then(gunzip).then(async (b) => (await code).unpackCity(b)), get(phone ? 'land-small.jpg' : 'land.jpg').then((r) => r.blob()).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then(async (i) => { const t = new THREE.Texture(i); (await prep).photo(t, phone); return t; })]);
+  void p.warm(); return { city, photo, make: async (sim: Sim) => { p.sea(sim.world); await p.warm(); const v = new m.RealView(renderer(), sim, city, photo, phone, p); const box = $('stage').getBoundingClientRect(); await v.ready(box.width, box.height); return v; } };
 })().catch((e) => { sceneryP = null; throw e; }));
 
 const startHour = () => clamp(Number(q.get('hour') ?? store.get('hour') ?? 18.35) || 18.35, 0, 24);
@@ -259,7 +259,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
 }
 
 let startedAt = 0; // when the game began (0: still loading) - see the update check below
-Promise.all([load(), wantReal() ? scenery().catch((e) => { console.error(e); return null; }) : null]).then(([w, land]) => { $('lbar').style.width = '100%'; $('lmsg').textContent = 'Building the bay'; return new Promise((ok) => setTimeout(ok, 30)).then(() => start(w, land)).then(() => { startedAt = performance.now(); requestAnimationFrame(() => requestAnimationFrame(() => $('load').classList.add('done'))); }); }).catch((e) => { console.error(e); $('load').classList.add('err'); $('lmsg').textContent = 'The map didn\u2019t load. Check your connection and reload.'; });
+Promise.all([(mapP = load()), wantReal() ? scenery().catch((e) => { console.error(e); return null; }) : null]).then(([w, land]) => { $('lbar').style.width = '100%'; $('lmsg').textContent = 'Building the bay'; return new Promise((ok) => setTimeout(ok, 30)).then(() => start(w, land)).then(() => { startedAt = performance.now(); requestAnimationFrame(() => requestAnimationFrame(() => $('load').classList.add('done'))); }); }).catch((e) => { console.error(e); $('load').classList.add('err'); $('lmsg').textContent = 'The map didn\u2019t load. Check your connection and reload.'; });
 
 // ---- installable, offline-capable app, kept up to date ----
 // The service worker serves the saved copy first (that's what makes it work offline), so on every

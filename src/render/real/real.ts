@@ -1,6 +1,7 @@
 // The realistic view: brings sky, sea, shore, vessels and the self-driving overlays together and films them.
 import * as THREE from 'three';
 import { BOAT, clamp, wrap } from '../../sim/world.ts';
+import type { World } from '../../sim/world.ts';
 import { waveHeight } from '../../sim/physics.ts';
 import { KN } from '../../sim/autopilot.ts';
 import type { Sim } from '../../sim/sim.ts';
@@ -9,7 +10,11 @@ import type { Vessel } from '../../sim/traffic.ts';
 import { Sharpness } from '../view.ts';
 import type { CamMode, Pose, View } from '../view.ts';
 import { Atmosphere, U } from './atmosphere.ts';
-import { FAR, Land, setLandmarks, uLand } from './land.ts';
+import { FAR, Land, boulderMaterial, pierMaterial, setLandmarks, uLand } from './land.ts';
+import { groundMaterial } from './ground.ts';
+import { wallMaterial } from './shore.ts';
+import { carMaterial, roadMaterial } from './streets.ts';
+import { treeMaterial } from './trees.ts';
 import { facade } from './facade.ts';
 import { batch } from '../terrain.ts';
 export { unpackCity } from './land.ts';
@@ -34,9 +39,16 @@ export class Prep {
     const s = this.atmo.sun; s.castShadow = true; s.shadow.mapSize.setScalar(low ? 1024 : 2048); const sc = s.shadow.camera; sc.left = sc.bottom = -11; sc.right = sc.top = 11; sc.near = 1; sc.far = 90; s.shadow.bias = -0.0006; s.shadow.normalBias = 0.02; s.shadow.radius = 3;
     // One of everything that will be drawn, each in view of the camera.
     const wall = facade(uLand, low), cube = new THREE.BoxGeometry(1, 1, 1); cube.deleteAttribute('uv'); cube.setAttribute('aB', new THREE.InstancedBufferAttribute(new Float32Array(4), 4)); const one = new THREE.InstancedMesh(cube, wall, 1), many = batch([new THREE.BoxGeometry(1, 1, 1).deleteAttribute('uv').setAttribute('aB', new THREE.BufferAttribute(new Float32Array(96), 4))], wall);
+    const box = new THREE.BoxGeometry(1, 1, 1); for (const [n, k] of [['aL', 2], ['aE', 2], ['aR', 3], ['aS', 4], ['aA', 3], ['color', 3]] as const) box.setAttribute(n, new THREE.BufferAttribute(new Float32Array(24 * k), k)); const solid = (m: THREE.Material) => new THREE.Mesh(box, m), tree = (m: THREE.Material) => { const t = new THREE.InstancedMesh(box, m, 1); t.setColorAt(0, new THREE.Color()); return t; }, pier = batch([box.clone()], pierMaterial()); pier.castShadow = one.castShadow = true;
+    this.samples.add(solid(wallMaterial()), solid(roadMaterial()), solid(carMaterial()), new THREE.InstancedMesh(box, boulderMaterial(), 1), pier, batch([box.clone()], groundMaterial(uLand, low)), tree(treeMaterial(true, low)), tree(treeMaterial(false, low)));
     this.samples.add(this.aidOf('red', true), this.aidOf('white', false), realVessel('sailboat', 11, 3.4, 1), one, many); this.scene.add(this.atmo.dome, s, s.target, this.atmo.hemi, this.yacht.group, this.samples); this.cam.layers.enable(FAR); this.cam.position.set(0, 9, 26); this.cam.lookAt(0, 0, 0); this.cam.updateMatrixWorld(); s.position.set(20, 40, 20);
-    this.atmo.setHour(hour, true); this.atmo.update(0, 0, this.scene); this.post.warm(r); void r.compileAsync(this.wakes['scene'], this.cam); void this.compile().then(() => { this.draw(); this.scene.remove(this.samples); });
+    this.atmo.setHour(hour, true); this.atmo.update(0, 0, this.scene); this.post.warm(r); void r.compileAsync(this.wakes['scene'], this.cam); void this.compile();
   }
+  ocean: Ocean | null = null;
+  /** Builds the sea as soon as the map is in, so its shader, the largest, is ready before the land is. */
+  sea(w: World): Ocean { if (!this.ocean) { const low = this.wn === 384; this.ocean = new Ocean(w, { reflect: !low, rings: low ? 110 : 190, seg: low ? 140 : 260, full: !low }); this.scene.add(this.ocean.mesh); void this.compile(); } return this.ocean; }
+  /** Makes the first draw with every shader so far, small and out of sight. Call it when the page is about to wait or work for a while: the graphics process needs that long. */
+  async warm() { await Promise.race([this.compile(), new Promise((ok) => setTimeout(ok, 6000))]); this.draw(); this.scene.remove(this.samples); }
   /** Starts compiling everything in the scene; resolves when that is done. */
   compile(): Promise<unknown> { const r = this.r, was = r.getRenderTarget(); r.setRenderTarget(this.target); const p = r.compileAsync(this.scene, this.cam); r.setRenderTarget(was); return p; }
   /** Drivers finish a shader only when something is first drawn with it. This lets the graphics process do that while the page carries on. */
@@ -58,7 +70,7 @@ export class RealView implements View {
 
   constructor(r: THREE.WebGLRenderer, sim: Sim, city: CityData, photo: THREE.Texture, low: boolean, prep: Prep) {
     this.r = r; this.prep = prep; this.scene = prep.scene; this.atmo = prep.atmo; this.yacht = prep.yacht; this.sim = sim; const w = sim.world; this.scale = Math.min(devicePixelRatio, low ? 1.25 : 1.75); this.sharp = new Sharpness(this.scale); this.cam.layers.enable(FAR); this.scene.matrixWorldAutoUpdate = false; /* done once a frame, below */
-    this.wn = prep.wn; this.wakes = prep.wakes; this.post = prep.post; this.ocean = new Ocean(w, { reflect: !low, rings: low ? 110 : 190, seg: low ? 140 : 260, full: !low }); this.scene.add(this.ocean.mesh); void prep.compile(); setLandmarks(w); this.land = new Land(w, city, photo, low); this.land.update(sim.boat.x, sim.boat.y, 5000, 900);
+    this.wn = prep.wn; this.wakes = prep.wakes; this.post = prep.post; this.ocean = prep.sea(w); setLandmarks(w); this.land = new Land(w, city, photo, low); this.land.update(sim.boat.x, sim.boat.y, 5000, 900);
     this.flash = new Dots(200, true); this.flash.pts.material = (this.flash.pts.material as THREE.ShaderMaterial).clone(); const fm = this.flash.pts.material as THREE.ShaderMaterial; fm.uniforms.uEx = uOver.uEx; fm.uniforms.uPx = this.flash.px; fm.blending = THREE.AdditiveBlending; fm.fragmentShader = 'varying vec4 vC; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vC.rgb * 3.0, vC.a * exp(-r * r * 6.0)); }';
     this.chain = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1, 6).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0x9aa3a8, metalness: 0.8, roughness: 0.4 }));
     // Gulls: two bent wings, flapped in the vertex shader.
