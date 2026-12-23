@@ -6,6 +6,7 @@ import { CLUES } from '../src/sim/clues.ts';
 import type { PlaceClue } from '../src/sim/clues.ts';
 import { Hunt } from '../src/sim/hunt.ts';
 import { findBerths } from '../src/sim/berths.ts';
+import { PLACES } from '../src/places.ts';
 
 const world = loadWorld(), code = (l: readonly PlaceClue[]) => l.map((c) => c.digits).join(''), fake = (id: string, digits: string): PlaceClue => ({ ...CLUES[0], id, map: id, name: id, digits });
 const solve = (h: Hunt, c: PlaceClue) => { h.load(JSON.stringify({ v: 1, notes: { [c.id]: c.leads.length } })); assert.ok(h.answer(c, c.answers[0])); };
@@ -14,11 +15,13 @@ test('every place in the hunt is complete, and its parts fit the lock', () => {
   assert.equal(new Set(CLUES.map((c) => c.id)).size, CLUES.length); assert.equal(new Set(CLUES.map((c) => c.map)).size, CLUES.length);
   for (const c of CLUES) { assert.match(c.digits, /^\d{3}$/, c.name); assert.ok(c.leads.length && c.answers.length && c.ask && c.hint, c.name); for (const l of c.leads) { assert.ok(l.lead && l.hint && l.from && l.note, c.name); for (const a of c.answers) assert.ok(!`${l.lead} ${l.hint} ${l.note} ${l.from}`.toLowerCase().includes(a), `${c.name}: a note gives the answer away`); } }
 });
-test('self-driving can take you to every clue on this map', () => {
-  const c = CLUES.find((v) => v.map === world.meta.name)!; assert.ok(c); const sim = makeSim(world, { density: 0, seed: 1 });
-  for (const { at } of c.leads) {
-    if ('dock' in at) { const p = world.meta.places.find((q) => q.n === at.dock); assert.ok(p, at.dock); assert.equal(p.mode, 'dock'); assert.ok(findBerths(world, p.x, p.y, 450, 1).length, at.dock); }
-    else { const g = sim.resolve(at.x, at.y); assert.ok(g && Math.hypot(g.x - at.x, g.y - at.y) <= at.r - 15, `${at.x},${at.y} ${g && Math.hypot(g.x - at.x, g.y - at.y)}`); }
+test('every clue belongs to a place players can open, and self-driving can take you to it', () => {
+  for (const c of CLUES) {
+    const place = PLACES.find((p) => p.name === c.map); assert.ok(place?.ready, `${c.map} is not open`); const w = place.id === world.meta.id ? world : loadWorld(place.id), sim = makeSim(w, { density: 0, seed: 1 }); assert.equal(w.meta.name, c.map);
+    for (const { at } of c.leads) {
+      if ('dock' in at) { const p = w.meta.places.find((q) => q.n === at.dock); assert.ok(p, at.dock); assert.equal(p.mode, 'dock'); assert.ok(findBerths(w, p.x, p.y, 450, 1).length, at.dock); }
+      else { const g = sim.resolve(at.x, at.y); assert.ok(g && Math.hypot(g.x - at.x, g.y - at.y) <= at.r - 15, `${c.name} ${at.x},${at.y} ${g && Math.hypot(g.x - at.x, g.y - at.y)}`); }
+    }
   }
 });
 test('notes turn up one at a time, in order, and only once', () => {
