@@ -36,6 +36,8 @@ export class Sim implements Host {
   harm = 1;
   /** What the dock gives while tied up: how far it charges and mends, and whether at full speed. Everything, unless someone is counting money. */
   shore = { charge: 1, fast: true, mend: 1, quick: true };
+  /** Multiplies what a knock does to her. */
+  tough = 1;
   /** The harbor patrol, when there is one. */
   police: Police | null = null;
   private home: Berth | null = null; private stuckT = 0; private flatT = 0; private warned = 1; private sideT = 0; private diverted = false; private cause = ''; private tWatch = 0; private saveKn = 99; private wetSaid = 0;
@@ -129,6 +131,8 @@ export class Sim implements Host {
   chargeFor(metres: number, kn: number): number { const u = Math.max(1, kn * KN); return (metres * (surgeDrag(u) / F_MAX + 0.02) * USE * 1.15) / u; }
   /** True while the self-driving holds still for the patrol. */
   get pulledOver() { const p = this.police; return !!p && this.ap.engaged && !this.moored && (p.state === 'chase' || p.state === 'ticket'); }
+  /** Out of money, and no more to be had. This one counts even with damage turned off. */
+  bankrupt() { this.ap.disengage(); this.manual = idle(); this.streak = 0; this.stats.failures++; this.over = { kind: 'broke', title: 'Broke', detail: 'You said no to the loan, so the boat went back to the salesman. He says he\u2019ll miss her.', t: this.t }; this.emit('over', 'Broke'); }
   /** Run down by the harbor patrol. */
   caught() { this.fail('police', 'Caught by the harbor patrol', 'You ran, and their boat is faster. Yours is impounded until the fine is paid.'); }
   private fail(kind: FailKind, title: string, detail: string) { if (this.over || !this.harm) return; this.ap.disengage(); this.manual = idle(); this.streak = 0; this.stats.failures++; this.over = { kind, title, detail, t: this.t }; this.emit('over', title); }
@@ -190,7 +194,7 @@ export class Sim implements Host {
     this.aground = Math.max(0, up); if (up <= 0) return;
     const sp = Math.hypot(b.vx, b.vy), stop = this.grip(up) * dt;
     if (this.t - this.groundAt > 8) {
-      this.stats.groundings++; const cost = this.harm ? strike(this.body, Math.min(170_000, 0.5 * MASS * sp * sp * 0.28) * this.harm, 'bow', 1, true) : 0; this.cause = 'the bottom'; this.emit('ground', cost > 0.01 ? `Ran onto the bottom at ${(sp / KN).toFixed(0)} kn` : 'Touched the bottom', { zone: 'bow', cost, kn: sp / KN, x: b.x, y: b.y });
+      this.stats.groundings++; const cost = this.harm ? strike(this.body, Math.min(170_000, 0.5 * MASS * sp * sp * 0.28) * this.harm * this.tough, 'bow', 1, true) : 0; this.cause = 'the bottom'; this.emit('ground', cost > 0.01 ? `Ran onto the bottom at ${(sp / KN).toFixed(0)} kn` : 'Touched the bottom', { zone: 'bow', cost, kn: sp / KN, x: b.x, y: b.y });
       if (this.ap.engaged) { this.ap.disengage(); this.streak = 0; this.emit('takeover', 'Aground. Back off slowly into deeper water'); }
     } this.groundAt = this.t;
     const k = up > 1.5 || sp <= stop ? 0 : 1 - stop / sp; b.vx *= k; b.vy *= k; b.r *= Math.exp(-dt * (1 + up * 6)); // over 1.5 m up is dry land
@@ -205,7 +209,7 @@ export class Sim implements Host {
       const an = arm(nx, ny), Kn = im + (an * an) / INERTIA + iv, e = vn < -0.6 ? 0.16 : 0, J = (-(1 + e) * vn) / Kn, tx = -ny, ty = nx, vt = vx * tx + vy * ty, at = arm(tx, ty), Kt = im + (at * at) / INERTIA + iv, Q = clamp(-vt / Kt, -0.28 * J, 0.28 * J);
       const fx = nx * J + tx * Q, fy = ny * J + ty * Q; b.vx += fx * im; b.vy += fy * im; b.r = clamp(b.r + arm(fx, fy) / INERTIA, -0.9, 0.9);
       if (v && v.kind !== 'ship') { v.px = (v.px ?? 0) - fx * iv; v.py = (v.py ?? 0) - fy * iv; const m = Math.hypot(v.px, v.py); if (m > 9) { v.px *= 9 / m; v.py *= 9 / m; } if (vn < -1) v.halt = 40; }
-      if (this.harm) cost = strike(this.body, ((0.5 * vn * vn) / Kn) * this.harm, zone, hardness, below);
+      if (this.harm) cost = strike(this.body, ((0.5 * vn * vn) / Kn) * this.harm * this.tough, zone, hardness, below);
       // Scraping along something takes the shine off, and more if it goes on.
       if (this.harm && !cost && Math.abs(vt) > 1.2) { const q = Math.abs(vt) * 0.0012 * dt * hardness * this.harm; this.body.hull = Math.max(0.02, this.body.hull - q); this.body[zone] = Math.min(BREACH_SAFE, this.body[zone] + q * 2); }
     }

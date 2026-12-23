@@ -9,6 +9,8 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 - [ ] **Passenger pick-ups and drop-offs.** "Enable Ride-Share mode" in the boat settings, with higher quality character models.
 - [x] **Boat police.** They come after you for going over the speed limit, and it can be a fail state if they catch up to you.
 
+- [x] **"Go into debt?"** A bill you cannot cover asks before it takes you below zero. No ends the game; yes adds a growing fee to every later bill in the red, and prices, fines and knocks creep up with it.
+
 ## 2. The way in
 
 - [x] **Title screen:** "Sock Boy's Boat Adventure".

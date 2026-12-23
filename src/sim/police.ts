@@ -15,7 +15,8 @@ export class Police {
   private warned = false; private crumbs: [number, number][] = []; private t = 0; private lost = 0; private grab = 0; private try = 0; private a = 0;
 
   /** The fine for what they saw, higher every time. */
-  get fine() { return Math.round((40 + this.worst * 6) * (1 + 0.5 * this.tickets) / 5) * 5; }
+  get fine() { return Math.round((40 + this.worst * 6) * (1 + 0.5 * this.tickets) * this.strict / 5) * 5; }
+  /** 1 as a rule; higher means bigger fines and less patience. */ strict = 1;
   get gap() { return this.away; } private away = AWAY;
   /** Puts them back in harbour. */
   clear() { Object.assign(this.v, { x: AWAY, y: AWAY, spd: 0, vx: 0, vy: 0, turn: 0, px: 0, py: 0, halt: 0 }); this.state = 'off'; this.heat = this.worst = this.writing = this.t = this.lost = this.grab = 0; this.warned = false; this.away = AWAY; }
@@ -27,7 +28,7 @@ export class Police {
     const lim = zoneLimit(w.clearance(b.x, b.y)), over = sp / KN - lim, bad = !sim.over && !sim.moored && !sim.ap.engaged && over > SLACK; this.heat = bad ? Math.min(20, this.heat + dt * Math.min(3, over / 6)) : Math.max(0, this.heat - dt * 0.3); if (bad) this.worst = Math.max(this.worst, over); else if (!this.heat && this.state === 'off') { this.worst = 0; this.warned = false; }
     if (this.state === 'off') {
       if (this.heat > 2.5 && !this.warned) { this.warned = true; sim.emit('speeding', `The limit here is ${lim} kn`); }
-      if (this.heat > 11 && (this.try -= dt) <= 0) { this.try = 1; if (this.launch(sim)) { this.state = 'chase'; this.t = this.lost = this.grab = this.writing = 0; if (!sim.traffic.list.includes(this.v)) sim.traffic.list.push(this.v); sim.emit('police', 'Stop the boat and wait for them'); } }
+      if (this.heat > 11 / this.strict ** 1.5 && (this.try -= dt) <= 0) { this.try = 1; if (this.launch(sim)) { this.state = 'chase'; this.t = this.lost = this.grab = this.writing = 0; if (!sim.traffic.list.includes(this.v)) sim.traffic.list.push(this.v); sim.emit('police', 'Stop the boat and wait for them'); } }
       return;
     }
     const v = this.v, d = (this.away = Math.hypot(v.x - b.x, v.y - b.y)); this.t += dt;

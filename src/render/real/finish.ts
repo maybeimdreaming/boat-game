@@ -5,7 +5,7 @@ import { U, air, byWater } from './atmosphere.ts';
 import type { P3 } from './shapes.ts';
 
 /** What a surface does beyond plain colour. 1-6 glow with the matching entry of uGlow. */
-export const S = { plain: 0, accent: 1, warm: 2, red: 3, green: 4, white: 5, spare: 6, window: 7, teak: 8, hide: 9, solar: 10, gel: 11, sail: 12, deck: 13 } as const;
+export const S = { plain: 0, accent: 1, warm: 2, red: 3, green: 4, white: 5, spare: 6, window: 7, teak: 8, hide: 9, solar: 10, gel: 11, sail: 12, deck: 13, knit: 14 } as const;
 /** Colour, roughness, metalness, clear lacquer, special behaviour. */
 export interface Finish { c: number; r: number; m?: number; k?: number; s?: number }
 
@@ -36,7 +36,8 @@ const BODY = (night: string, sun: string) => /* glsl */ `#include <metalnessmap_
   else if (kind == 9) { vec2 q = vT / vec2(0.17, 0.62), f = abs(fract(q) - 0.5) * 2.0, e = fwidth(q) * 2.0; float fade = 1.0 - smoothstep(0.25, 0.9, e.x), a = smoothstep(1.0 - 0.16 - e.x, 1.0, f.x), b = smoothstep(1.0 - 0.045 - e.y, 1.0, f.y); diffuseColor.rgb *= 1.0 - (0.34 * a * a + 0.10 * f.x * f.x) * fade - 0.34 * b * (1.0 - smoothstep(0.3, 1.0, e.y)); }
   else if (kind == 10) { vec2 q = vT / 0.156, f = abs(fract(q) - 0.5) * 2.0, e = fwidth(q) * 2.0; float cut = step(1.72, f.x + f.y), l = max(smoothstep(0.985 - e.x * 1.5, 0.985, f.x), smoothstep(0.985 - e.y * 1.5, 0.985, f.y)), bus = smoothstep(0.03 + e.y, 0.03, abs(f.y - 0.45)); float fade = 1.0 - smoothstep(0.3, 1.0, max(e.x, e.y)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.19, 0.23), max(max(l, cut) * 0.55, bus * 0.22) * fade); }
   else if (kind == 12) { float e = fwidth(vT.y * 6.0), f = abs(fract(vT.y * 6.0 - vT.x * 0.5) - 0.5) * 2.0; diffuseColor.rgb *= 1.0 - 0.13 * smoothstep(0.95 - e * 1.5, 0.97, f) * (1.0 - smoothstep(0.3, 1.0, e)); totalEmissiveRadiance += (${sun} * 0.045 + ${night} * 0.03) * diffuseColor.rgb; }
-  else if (kind == 13) { vec2 f = abs(fract(vT / 0.05) - 0.5) * 2.0; float e = max(fwidth(vT.x), fwidth(vT.y)) / 0.05; diffuseColor.rgb *= 1.0 - 0.16 * step(0.55, max(f.x, f.y)) * (1.0 - smoothstep(0.3, 1.0, e)); }`;
+  else if (kind == 13) { vec2 f = abs(fract(vT / 0.05) - 0.5) * 2.0; float e = max(fwidth(vT.x), fwidth(vT.y)) / 0.05; diffuseColor.rgb *= 1.0 - 0.16 * step(0.55, max(f.x, f.y)) * (1.0 - smoothstep(0.3, 1.0, e)); }
+  else if (kind == 14) { vec2 w = fwidth(vT); float s = abs(fract(vT.y) - 0.5) * 2.0, r = abs(fract(vT.x + s * 0.55) - 0.5) * 2.0, fade = 1.0 - smoothstep(0.35, 1.0, max(w.x, w.y)); diffuseColor.rgb *= 1.0 - fade * (0.42 * smoothstep(0.55, 1.0, r) + 0.30 * smoothstep(0.72, 1.0, s)) + 0.10 * fade; }`;
 
 /** Lays window cells over a block: one pane every `w` metres, one row every `h`. */
 export function panes(g: THREE.BufferGeometry, w: number, h: number, y0 = 0): THREE.BufferGeometry { const q = g.index ? g.toNonIndexed() : g, p = q.attributes.position, n = q.attributes.normal, uv = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i += 3) { const ax = Math.abs(n.getX(i) + n.getX(i + 1) + n.getX(i + 2)), az = Math.abs(n.getZ(i) + n.getZ(i + 1) + n.getZ(i + 2)), ay = Math.abs(n.getY(i) + n.getY(i + 1) + n.getY(i + 2)); if (ay > 2.75) continue; for (let k = i; k < i + 3; k++) { uv[k * 2] = 50.5 + (ax > az ? p.getZ(k) : p.getX(k) + 7) / w; uv[k * 2 + 1] = (p.getY(k) - y0) / h + 20; } } q.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); return q; }
