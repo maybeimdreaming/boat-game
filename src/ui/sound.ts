@@ -21,6 +21,12 @@ export const chime = {
   notice() { tone(740, 0, 0.18, 0.1); tone(740, 0.2, 0.3, 0.1); },
   alert() { for (let i = 0; i < 4; i++) { tone(880, i * 0.26, 0.12, 0.1, 'square'); tone(698, i * 0.26 + 0.13, 0.12, 0.1, 'square'); } },
   tap() { tone(1200, 0, 0.05, 0.04); },
+  /** A blow to the hull: a boom and a crunch, `k` 0..1. */
+  crash(k: number) {
+    const c = on ? audio() : null; if (!c) return; const t = c.currentTime, len = 0.18 + 0.75 * k, n = Math.floor(c.sampleRate * len), buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0); let grit = 1; for (let i = 0; i < n; i++) { if (Math.random() < 0.004) grit = 0.3 + Math.random(); d[i] = (Math.random() * 2 - 1) * grit * Math.pow(1 - i / n, 2.4); }
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = buf; f.type = 'lowpass'; f.frequency.setValueAtTime(500 + 2600 * k, t); f.frequency.exponentialRampToValueAtTime(180, t + len); g.gain.value = 0.12 + 0.5 * k; s.connect(f).connect(g).connect(out!); s.start(t);
+    const o = c.createOscillator(), q = c.createGain(); o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(34, t + 0.3); q.gain.setValueAtTime(0.15 + 0.4 * k, t); q.gain.exponentialRampToValueAtTime(0.0001, t + 0.3 + 0.3 * k); o.connect(q).connect(out!); o.start(t); o.stop(t + 0.7);
+  },
   horn() {
     const c = on ? audio() : null; if (!c) return; const t = c.currentTime, g = c.createGain(), f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900; f.Q.value = 1.4; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.32, t + 0.06); g.gain.setValueAtTime(0.32, t + 1.15); g.gain.exponentialRampToValueAtTime(0.0005, t + 1.7); f.connect(g).connect(out!);
     for (const q of [147, 185, 148.5, 220]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(q * 0.97, t); o.frequency.linearRampToValueAtTime(q, t + 0.12); const k = c.createGain(); k.gain.value = 0.28; o.connect(k).connect(f); o.start(t); o.stop(t + 1.8); }

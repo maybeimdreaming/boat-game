@@ -70,6 +70,7 @@ export class SimpleView implements View {
     this.ringMat.color.set(t.amber); this.blueMat.color.set(t.path); this.wake.color.set(t.name === 'day' ? 0xffffff : 0x8fa3b2); this.hemi.intensity = t.amb; this.sun.intensity = t.sun; this.first = true;
   }
   setHour(h: number) { const t = sunAt(h)[1] > 0.1 ? DAY : NIGHT; if (t !== this.th) this.theme(t); }
+  private shake = 0; jolt(_x: number, _y: number, k: number) { this.shake = Math.max(this.shake, k); }
   setCam(m: CamMode) { this.mode = m; this.orbit = this.tilt = 0; }
   resize(w: number, h: number) { this.renderer.setPixelRatio(this.pr); this.renderer.setSize(w, h, false); this.cam.aspect = w / h; this.cam.fov = w < h ? 58 : 46; this.cam.setViewOffset(w, h, 0, Math.min(h * 0.1, 90), w, h); /* keeps the boat clear of the bottom cards */ }
   drag(dx: number, dy: number) { this.orbit = wrap(this.orbit - dx * 0.006); this.tilt = clamp(this.tilt + dy * 0.004, -0.35, 1.1); this.lastTouch = performance.now() / 1000; }
@@ -110,6 +111,7 @@ export class SimpleView implements View {
     this.dist += ((top ? 14 : close ? 22 : 25 + sp * 0.6) - this.dist) * k; this.hgt += ((top ? 95 : close ? 27 : 10 + sp * 0.25) - this.hgt) * k; this.ahead += ((top ? 8 : close ? 3 : 15 + sp * 0.9) - this.ahead) * k;
     if (now - this.lastTouch > 6) { this.orbit *= 1 - k * 0.6; this.tilt *= 1 - k * 0.6; }
     this.yaw = this.yaw + wrap(pose.h - this.yaw) * (1 - Math.exp(-dt * 2.2)); const a = this.yaw + this.orbit, R = this.dist * this.zoom, el = this.tilt, hh = Math.max(5, this.hgt * this.zoom * (1 + el * 1.6)), rr = R * Math.cos(clamp(el, 0, 1.2));
-    this.cam.position.set(pose.x - Math.sin(a) * rr, hh, -(pose.y - Math.cos(a) * rr)); const f = this.ahead * Math.max(0, Math.cos(this.orbit)); this.cam.lookAt(pose.x + Math.sin(a) * f, 1.5, -(pose.y + Math.cos(a) * f)); this.renderer.setRenderTarget(null); this.renderer.render(this.scene, this.cam);
+    this.cam.position.set(pose.x - Math.sin(a) * rr, hh, -(pose.y - Math.cos(a) * rr)); const f = this.ahead * Math.max(0, Math.cos(this.orbit)); this.cam.lookAt(pose.x + Math.sin(a) * f, 1.5, -(pose.y + Math.cos(a) * f)); if (this.shake > 0.01) { this.shake *= Math.exp(-dt * 4.5); this.cam.position.x += Math.sin(now * 61) * this.shake * 0.7; this.cam.position.y += Math.sin(now * 73) * this.shake * 0.5; }
+    this.renderer.setRenderTarget(null); this.renderer.render(this.scene, this.cam);
   }
 }

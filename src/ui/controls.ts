@@ -14,7 +14,7 @@ export class Panel {
   get isOpen() { return !this.root.hidden; }
   open(name?: string) { if (name) this.cur = Math.max(0, this.tabs.findIndex((t) => t.name === name)); this.root.hidden = false; this.redraw(); this.onToggle(true); }
   close() { if (this.root.hidden) return; this.root.hidden = true; this.onToggle(false); }
-  redraw() { if (this.root.hidden) return; const at = this.body.scrollTop; [...this.nav.children].forEach((b, i) => b.classList.toggle('on', i === this.cur)); this.body.replaceChildren(); this.tabs[this.cur].draw(this); this.body.scrollTop = at; }
+  redraw() { if (this.root.hidden) return; const at = this.body.scrollTop; [...this.nav.children].forEach((b, i) => b.classList.toggle('on', i === this.cur)); this.nav.children[this.cur].scrollIntoView({ block: 'nearest', inline: 'center' }); this.body.replaceChildren(); this.tabs[this.cur].draw(this); this.body.scrollTop = at; }
 
   head(text: string, value?: string) { const h = el('h3', '', text); let v: HTMLElement | null = null; if (value !== undefined) { v = el('b', '', value); h.append(v); } this.body.append(h); return (s: string) => { if (v) v.textContent = s; }; }
   bar(part: number) { const d = el('div', 'bar'), i = el('i'), set = (v: number) => { i.style.width = `${Math.round(Math.min(1, Math.max(0, v)) * 100)}%`; }; set(part); d.append(i); this.body.append(d); return set; }
@@ -30,5 +30,7 @@ export class Panel {
     if (level !== undefined) { g.strokeStyle = css.getPropertyValue('--dim'); g.lineWidth = D; g.setLineDash([5 * D, 5 * D]); g.beginPath(); g.moveTo(0, Y(level)); g.lineTo(W, Y(level)); g.stroke(); g.setLineDash([]); }
     g.strokeStyle = g.fillStyle = css.getPropertyValue('--blue'); g.lineWidth = 2.4 * D; g.lineJoin = g.lineCap = 'round'; g.beginPath(); values.forEach((v, i) => (i ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v)))); g.stroke(); if (values.length) { g.beginPath(); g.arc(X(values.length - 1), Y(values[values.length - 1]), 4 * D, 0, 7); g.fill(); }
   }
+  /** A picture of the boat with figures beside it. */
+  state(pic: Element, rows: [string, string][]) { const d = el('div', 'state'); d.append(pic); this.body.append(d); const set = this.stats(rows); d.append(this.body.lastElementChild!); return set; }
   button(text: string, go: () => void) { const b = el('button', 'btn', text); b.onclick = go; this.body.append(b); }
 }

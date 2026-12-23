@@ -51,6 +51,16 @@ Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&
 - `src/ui/` holds the map, alerts, Controls panel, trip figures and sounds, and `mind.ts`, which draws every way ahead the driver is weighing; `src/main.ts` joins them up.
 - `test/` runs self-driving trips with no graphics and fails on any contact or grounding, and checks how the hull floats. `npm test` for the normal set, `SOAK=4 npm test` for many more conditions.
 
+## Damage, and how a trip can end
+
+Contact uses the real outline of each hull ([src/sim/contact.ts](src/sim/contact.ts)): a pointed bow, full sides and the swim platform, against piers, walls, rocks, buoys and every other vessel. A hit shares out momentum by weight, so she slides along a wall, knocks a log aside and stops dead against a ship. Touches under 0.6 knots are what fenders are for.
+
+Harder hits cost hull, motors and steering on the side they land ([src/sim/damage.ts](src/sim/damage.ts)). A side that is stove in lets water aboard, and the pumps only keep up with a small hole. A trip ends when she sinks, runs out of charge, sticks hard aground, loses her motors, or hits a person or a whale. Then you can be towed to the nearest harbour or start again from the last dock. Being tied up charges the battery and mends the damage.
+
+Self-driving will not leave without enough charge. Under way it slows down to save charge or to spare a damaged boat, and turns for the nearest dock if neither will do. The Boat page in Controls shows her condition and sets damage to Realistic, Forgiving or Off.
+
+Ideas for what comes next are in [ROADMAP.md](ROADMAP.md).
+
 ## How the driver learns
 
 The boat plans several dozen ways ahead four times a second. A small neural network (`src/sim/brain.ts`, 650 weights) scores them, and also sets corner speed, braking, look-ahead and how docking is handled, each within fixed limits. Rules outside the network throw out any way ahead that would hit something, and without usable weights the hand-written driver takes over. The weights in `src/sim/weights.ts` come from practice in short, hard situations (`src/sim/practice.ts`), and the game can go on practising in a background worker (`src/sim/learner.ts`). It adopts a new version only when that version does better on fixed check runs and again on fresh ones, so improvements are rare. The Learning page in Controls shows the progress, and can switch the learned driver off, draw what it is thinking, or forget what it learned on this device.

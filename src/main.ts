@@ -1,6 +1,7 @@
 import '@fontsource-variable/inter';
 import './style.css';
 import * as THREE from 'three';
+import { boatDiagram, tier } from './ui/condition.ts';
 import { World, clamp, gunzip, wrap } from './sim/world.ts';
 import type { Meta } from './sim/world.ts';
 import { DT, Sim } from './sim/sim.ts';
@@ -71,6 +72,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   let paused = false, rate = clamp(Number(q.get('rate')) || 1, 1, 20), hour = startHour(), dark = false, evN = 0, arrivedAt: { name: string; t: number } | null = null, legLen = 1;
   const flag = (k: string, d = true) => { const v = store.get(k); return v === null ? d : v === '1'; }, setFlag = (k: string, v: boolean) => store.set(k, v ? '1' : '0');
 
+  sim.harm = Number(store.get('harm') ?? 1); if (![0, 0.5, 1].includes(sim.harm)) sim.harm = 1; // how much blows hurt: a setting on the Boat page
+
   // ---- view, camera, time of day ----
   // The clock runs with the simulation, so the light changes as you travel.
   let hour0 = hour, hourT = sim.t; const clockAt = (s = 0) => { const h = (((hour0 + (sim.t + s - hourT) / 3600) % 24) + 24) % 24; return `${((Math.floor(h) + 11) % 12) + 1}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
@@ -113,6 +116,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   };
   const go = (x: number, y: number, name = '', prefer: 'dock' | 'anchor' | null = null) => setGoal(sim.resolve(x, y, name, prefer));
   const openSearch = () => {
+    if (sim.over) return;
     const ul = $('places'); ul.replaceChildren(); hidePick(); panel.close(); if (mode === 'calm') setMode('map');
     for (const [p, d] of world.meta.places.map((p) => [p, far(p.x, p.y)] as const).filter(([, d]) => d > 60 || !sim.moored).sort((a, b) => a[1] - b[1])) { const li = document.createElement('li'), b = document.createElement('button'), n = document.createElement('b'), s = document.createElement('span'), e = document.createElement('em'); n.textContent = p.n; s.textContent = p.sub; e.textContent = near(d); b.append(icon(p.mode), n, e, s); b.onclick = () => go(p.x, p.y, p.n, p.mode); li.append(b); ul.append(li); }
     $('search').hidden = false;
@@ -120,7 +124,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const recent = (): string[] => { const l = (store.get('recent') ?? '').split('|').filter((n) => world.meta.places.some((p) => p.n === n)); for (const n of ['Pier 39', 'Sausalito', 'Ferry Building']) if (!l.includes(n)) l.push(n); return l; }, remember = (n: string) => { if (world.meta.places.some((p) => p.n === n)) store.set('recent', [n, ...recent().filter((k) => k !== n)].slice(0, 5).join('|')); };
   let favKey = ''; const drawFavs = () => { const l = recent().filter((n) => { const p = world.meta.places.find((v) => v.n === n)!; return !(sim.moored && far(p.x, p.y) < 450); }).slice(0, 2), k = l.join('|'); if (k === favKey) return; favKey = k; $('tfav').replaceChildren(...l.map((n) => { const p = world.meta.places.find((v) => v.n === n)!, b = document.createElement('button'), s = document.createElement('span'); s.textContent = n; b.append(icon(p.mode), s); b.onclick = () => go(p.x, p.y, p.n, p.mode); return b; })); };
   const engage = () => { legLen = 0; trips.start(); if (sim.engage()) setPause(false); };
-  const toggle = () => { if (ap.engaged) sim.disengage(); else if (!ap.goal) openSearch(); else engage(); };
+  const toggle = () => { if (sim.over) return; if (ap.engaged) sim.disengage(); else if (!ap.goal) openSearch(); else engage(); };
   const endTrip = () => { if (!ap.goal) return; if (ap.engaged) sim.disengage('Trip ended'); sim.setDestination(null); };
 
   // Tap the water to send the boat there, or tap an arrow to take that berth.
@@ -151,6 +155,10 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   learner.onUpdate((l) => { brain = ap.brain ?? brain; if (!flag('brain')) ap.brain = null; if (l.version > learned) alerts.show('Self-driving improved', `Now on driver ${l.version}, learned on this ${phone ? 'phone' : 'computer'}`, 'blue', 4200); const fresh = l.version !== learned, now = performance.now(); learned = l.version; if (panel.isOpen && panel.tab === 'Learning') { if (fresh) panel.redraw(); else if (now - drawn > 400) { drawn = now; live?.(); } } });
   const count = (n: number) => n.toLocaleString('en-US'), DOING = { idle: 'Not practising', loading: 'Loading the bay', measuring: 'Measuring the current driver', practising: 'Practising', checking: 'Checking a new version' };
 
+  // ---- the state of the boat ----
+  const big = boatDiagram(), small = boatDiagram(), ended = boatDiagram(); $('cond').prepend(small.el); $('overb').append(ended.el); $('cond').onclick = () => panel.open('Boat');
+  const pc = (v: number) => `${Math.round(v * 100)}%`, state = (): [string, string][] => { const h = sim.body; return [['Hull', pc(h.hull)], ['Motors', pc(h.motors)], ['Steering', pc(h.steering)], ['Water aboard', h.water < 0.005 ? 'None' : pc(Math.min(1, h.water))], ['Battery', pc(sim.charge)], ['Range', `${Math.round(trips.range())} nmi`]]; };
+
   // ---- controls panel ----
   const panel = new Panel($('controls'), [
     { icon: 'helm', name: 'Self-Driving', draw: (p) => {
@@ -166,13 +174,18 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       live = () => { doing(l.running ? DOING[l.doing] : 'Not practising'); bar(l.running ? l.progress : 0); set(rows()); }; live();
       const h = l.history.filter((m) => Number.isFinite(m.score)); if (h.length > 1) { p.head('Improvement with each version'); p.chart('Improvement over the hand-written driver, by version', h.map((m) => m.score), 0); } if (l.localTrips) p.button('Forget what it learned here', () => { l.reset(); p.redraw(); }); if (l.error) p.note(l.error);
     } },
+    { icon: 'hull', name: 'Boat', draw: (p) => {
+      p.head('Condition'); const set = p.state(big.el, state()); big.set(sim.body); live = () => { big.set(sim.body); set(state()); };
+      p.head('Damage'); p.seg([['1', 'Realistic'], ['0.5', 'Forgiving'], ['0', 'Off']] as const, () => String(sim.harm) as '0' | '0.5' | '1', (v) => { sim.harm = Number(v); store.set('harm', v); p.redraw(); }); p.note(sim.harm === 0 ? 'Nothing breaks and the battery never quite runs out.' : `${sim.harm < 1 ? 'Knocks hurt half as much. ' : ''}Hard hits damage the side they land on, and a side stove in lets water aboard. A trip ends if she sinks, runs out of charge, is stuck hard aground, loses her motors, or hits a person or a whale.`);
+      p.note('Tie up at any dock to charge and make repairs.');
+    } },
     { icon: 'screen', name: 'Display', draw: (p) => {
       p.head('View'); p.seg([['real', 'Reality'], ['simple', 'Simple']] as const, () => (viz === real ? 'real' : 'simple'), (v) => void setView(v)); p.head('Camera'); p.seg(CAMS, () => camMode, setCam);
       const set = p.head('Time of day', clockAt()), s = p.slider('Time of day', 4.5, 23, 0.05, ((hour % 24) + 24) % 24, (v) => { setHour(v); set(clockAt()); }); p.seg(TIMES.map(([n]) => [n, n] as const), () => { const h = ((hour % 24) + 24) % 24; return h < 4.6 || h >= 20 ? 'Night' : h < 8.5 ? 'Dawn' : h < 16.8 ? 'Day' : 'Sunset'; }, (n) => { const h = TIMES.find((t) => t[0] === n)![1]; setHour(h); s.value = String(h); set(clockAt()); });
       p.head('Map'); p.seg([['sat', 'Satellite'], ['chart', 'Chart']] as const, () => (map.sat ? 'sat' : 'chart'), (v) => setSat(v === 'sat'));
     } },
     { icon: 'vol', name: 'Sound', draw: (p) => { const set = p.head('Volume', `${Math.round(volume * 100)}%`); p.slider('Volume', 0, 1, 0.1, volume, (v) => { setVol(v); set(`${Math.round(volume * 100)}%`); }); p.toggle('Sound', '', () => sound, setSnd); p.toggle('Water and motor', 'A quiet background that follows your speed', () => flag('ambient'), (v) => { setFlag('ambient', v); setAmbient(v); }); } },
-    { icon: 'trip', name: 'Trips', draw: (p) => { const s = sim.stats, n = (m: number) => `${(m / 1852).toFixed(1)} nmi`; p.head('This session'); p.stats([['Odometer', n(trips.odo)], ['Self-driven', `${s.distance > 1 ? Math.floor((s.selfDriven / s.distance) * 100 + 0.01) : 0}%`], ['Current streak', n(sim.streak)], ['Best streak', n(trips.best)], ['Interventions', String(s.interventions)], ['Contacts', String(s.collisions + s.groundings)], ['Closest pass', Number.isFinite(s.minSep) ? `${Math.max(0, Math.round(s.minSep))} m` : 'None yet']]); } },
+    { icon: 'trip', name: 'Trips', draw: (p) => { const s = sim.stats, n = (m: number) => `${(m / 1852).toFixed(1)} nmi`; p.head('This session'); p.stats([['Odometer', n(trips.odo)], ['Self-driven', `${s.distance > 1 ? Math.floor((s.selfDriven / s.distance) * 100 + 0.01) : 0}%`], ['Current streak', n(sim.streak)], ['Best streak', n(trips.best)], ['Interventions', String(s.interventions)], ['Contacts', String(s.collisions + s.groundings)], ['Trips cut short', String(s.failures)], ['Closest pass', Number.isFinite(s.minSep) ? `${Math.max(0, Math.round(s.minSep))} m` : 'None yet']]); } },
     { icon: 'info', name: 'About', draw: (p) => {
       p.head('Boat Game'); p.note('A boat that drives itself across the real San Francisco Bay. This is a game and must not be used for navigation.'); if (prompt) p.button('Install app', () => void install());
       p.head('Keyboard'); p.stats([['Start self-driving or take over', 'Space'], ['Throttle and rudder', 'W A S D'], ['Side thrusters', 'Q E'], ['Map, Calm Mode', 'M, K'], ['Camera, view', 'C, V'], ['Horn', 'H'], ['Pause, slower, faster', 'P , .']]);
@@ -215,6 +228,16 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const fit = () => { const r = stage.getBoundingClientRect(), D = Math.min(devicePixelRatio, 2); if (r.width > 1 && r.height > 1) viz.resize(r.width, r.height); if (mode === 'map') { const portrait = innerWidth < innerHeight && innerWidth <= 700; map.pad = clamp(r.bottom - (portrait ? $('corner') : $('trip')).getBoundingClientRect().top + 8, 0, r.height * 0.6); map.resize(r.width, r.height, D); } const c = miniC.parentElement!.getBoundingClientRect(); mini.resize(c.width, c.height, D); };
   const ro = new ResizeObserver(fit); ro.observe(stage); ro.observe(miniC.parentElement!); showFlags(); map.setPhoto((land?.photo.image as CanvasImageSource | undefined) ?? null, flag('sat')); $('sat').hidden = !land; $('sat').classList.toggle('on', map.sat); void setView(real ? 'real' : 'simple'); setCam(CAMS.find((c) => c[0] === q.get('cam'))?.[0] ?? 'chase'); if (q.get('mode') === 'map' || q.get('mode') === 'calm') setMode(q.get('mode') as Mode);
 
+  // ---- when a trip is over ----
+  // The view stays live behind the card, so you see what happened before you are asked what next.
+  let overAt = 0, towTo = ''; const closeOver = (say: string, sub: string) => { $('over').hidden = true; overAt = 0; viz.setCam(camMode); arrivedAt = null; legLen = 1; trips.start(); chime.arrive(); alerts.clear(); alerts.show(say, sub, 'plain', 4200); };
+  const showOver = () => {
+    const o = sim.over!, t = trips.since(trips.trip), dl = $('overs'), tow = o.kind === 'charge' || o.kind === 'aground' || o.kind === 'disabled'; towTo = (tow && sim.nearestDock()?.name) || ''; ended.set(sim.body); text('overt', o.title); text('overd', o.detail);
+    dl.replaceChildren(...([['Distance', `${(t.d / 1852).toFixed(1)} nmi`], ['Time', mins(t.t)], ['Self-driven', `${t.d > 1 ? Math.floor((t.self / t.d) * 100 + 0.01) : 0}%`], ['Battery', pc(sim.charge)]] as const).map(([k, v]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; d.append(a, b); return d; }));
+    $('otow').hidden = !towTo; $('otow').textContent = `Tow to ${towTo}`; $('onew').textContent = 'Start again from the last dock'; $('otow').className = 'main'; $('onew').className = towTo ? '' : 'main'; panel.close(); closeSearch(); hidePick(); $('over').hidden = false; $(towTo ? 'otow' : 'onew').focus({ preventScroll: true });
+  };
+  $('otow').onclick = () => { if (!sim.over) return; const n = sim.tow(); if (n) closeOver(`Towed to ${n}`, 'Repairs and charging are under way'); }; $('onew').onclick = () => { if (!sim.over) return; const n = sim.restart(); closeOver('Ready to go', n ? `Repaired and charged at ${n}` : 'Repaired and charged'); };
+
   // ---- readouts ----
   const text = (id: string, v: string) => { const e = $(id); if (e.textContent !== v) e.textContent = v; }, mins = (s: number) => (s < 90 ? `${Math.max(10, Math.round(s / 10) * 10)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} hr ${Math.round((s % 3600) / 60)} min`);
   const ARROW = { left: 'M19 20v-8a5 5 0 0 0-5-5H5M9 3L5 7l4 4', right: 'M5 20v-8a5 5 0 0 1 5-5h9M15 3l4 4-4 4', pin: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 10.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z' };
@@ -235,29 +258,36 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   };
   const hud = () => {
     const b = sim.boat, sh = Math.sin(b.h), ch = Math.cos(b.h), fwd = b.vx * sh + b.vy * ch, parked = !!(sim.moored || sim.anchor) && !ap.engaged, e = sim.env(), clr = world.clearance(b.x, b.y), lim = zoneLimit(clr), body = document.body.classList;
-    body.toggle('engaged', ap.engaged); body.toggle('follow', map.follow); trips.tick(); alerts.tick(); findSpots(); ambient(Math.hypot(b.vx, b.vy), b.throttle, Math.hypot(e.wx, e.wy), paused || document.hidden);
+    body.toggle('engaged', ap.engaged); body.toggle('lost', !!sim.over); body.toggle('follow', map.follow); trips.tick(); alerts.tick(); findSpots(); ambient(Math.hypot(b.vx, b.vy), b.throttle, Math.hypot(e.wx, e.wy), paused || document.hidden);
     text('speed', String(Math.round(sim.speedKn))); const m = $('meter').firstElementChild as HTMLElement; m.style.transform = `scaleY(${Math.abs(b.throttle).toFixed(3)})`; m.classList.toggle('rev', b.throttle < 0); const gear = parked ? 'P' : fwd < -0.25 ? 'R' : ap.engaged || b.throttle > 0.03 ? 'D' : 'N'; for (const g of $('gear').children) g.classList.toggle('on', (g as HTMLElement).dataset.g === gear);
-    const pct = Math.round(sim.charge * 100); text('bpct', `${pct}%`); $('bfill').style.width = `${pct}%`; $('batt').classList.toggle('low', pct < 15); $('start').classList.toggle('ready', !!ap.goal);
+    const pct = Math.round(sim.charge * 100); text('bpct', `${pct}%`); $('bfill').style.width = `${pct}%`; $('batt').classList.toggle('low', pct < 20); { const h = sim.body, wet = h.water > 0.02, worst = Math.min(h.hull, h.motors, h.steering, wet ? 1 - h.water * 3 : 1); $('cond').hidden = worst > 0.985; $('cond').className = wet ? 'bad' : tier(worst); if (worst <= 0.985) { small.set(h); text('condv', wet ? `Water ${pc(Math.min(1, h.water))}` : pc(worst)); } } if (panel.isOpen && panel.tab === 'Boat') live?.(); if (overAt && performance.now() > overAt && $('over').hidden) showOver(); $('start').classList.toggle('ready', !!ap.goal);
     text('zone', lim <= 5 ? 'Harbor' : lim <= 8 ? 'Near shore' : lim <= 14 ? 'Coastal' : 'Open water'); text('stv', `${(sim.streak / 1852).toFixed(1)} nmi`); $('limit').hidden = parked || lim >= 40; text('limitv', String(lim)); $('lnav').classList.toggle('on', dark && !parked); $('lanc').classList.toggle('on', !!sim.anchor);
     { const h = hour0 + (sim.t - hourT) / 3600; if (Math.abs(h - hour) > 0.02) { hour = h; paint(); } } text('clock', clockAt()); text('depth', `${Math.max(0, world.depth(b.x, b.y)).toFixed(1)} m`); text('cur', `${(Math.hypot(e.cx, e.cy) / KN).toFixed(1)} kn`); text('wind', `${(Math.hypot(e.wx, e.wy) / KN).toFixed(0)} kn`);
     const rot = (id: string, x: number, y: number) => { ($(id) as unknown as SVGElement).style.transform = `rotate(${wrap(Math.atan2(x, y) - b.h)}rad)`; }; rot('curA', e.cx, e.cy); rot('windA', e.wx, e.wy);
-    const place = arrivedAt?.name ?? ''; text('stat', paused ? 'Paused' : ap.engaged ? ap.status : ap.status === 'No safe route' ? ap.status : ap.goal ? 'Ready to go' : sim.moored ? 'Docked' : sim.anchor ? 'At anchor' : 'You have the helm'); text('det', ap.engaged ? ap.detail || ap.goal?.name || '' : ap.goal ? (ap.goal.mode === 'dock' ? 'Will dock on arrival' : ap.goal.mode === 'anchor' ? 'Will anchor on arrival' : 'Will hold position on arrival') : parked ? place || 'Tap the water or search to set off' : touch ? 'Steer with the stick' : 'W A S D to drive, Q E to side-step');
+    const place = arrivedAt?.name ?? ''; const fixing = sim.moored && !ap.engaged && (sim.charge < 0.995 || sim.body.hull < 0.995) ? `Charging, ${pct}%${sim.body.hull < 0.995 ? `   Hull ${pc(sim.body.hull)}` : ''}` : ''; text('stat', paused ? 'Paused' : sim.over ? sim.over.title : ap.engaged ? ap.status : ap.status === 'No safe route' ? ap.status : ap.goal ? 'Ready to go' : sim.moored ? 'Docked' : sim.anchor ? 'At anchor' : 'You have the helm'); text('det', ap.engaged ? ap.detail || ap.goal?.name || '' : sim.over ? '' : fixing ? fixing : ap.goal ? (ap.goal.mode === 'dock' ? 'Will dock on arrival' : ap.goal.mode === 'anchor' ? 'Will anchor on arrival' : 'Will hold position on arrival') : parked ? place || 'Tap the water or search to set off' : touch ? 'Steer with the stick' : 'W A S D to drive, Q E to side-step');
     const run = ap.engaged && ap.path, t = run ? nextTurn() : null; if (real) real.turn = t?.at ? { x: t.at[0], y: t.at[1], h: t.at[2], d: t.d } : null;
     $('next').hidden = !t && !arrivedAt; if (t) { $('nextp').setAttribute('d', ARROW[t.k]); text('nextd', near(t.d)); text('nextn', t.n); } else if (arrivedAt) { $('nextp').setAttribute('d', ARROW.pin); text('nextd', 'Arrived'); text('nextn', arrivedAt.name); if (!parked) arrivedAt = null; }
     if (run && ap.remaining > legLen) legLen = ap.remaining; const done = run ? clamp(1 - ap.remaining / Math.max(1, legLen), 0, 1) * 100 : 0; for (const id of ['prog', 'tline']) { const l = $(id); (l.firstElementChild as HTMLElement).style.width = `${done}%`; if (l.children[1]) (l.children[1] as HTMLElement).style.left = `${clamp(done, 2, 98)}%`; }
     $('trip').classList.toggle('has', !!ap.goal); text('go', ap.engaged ? 'Take Over' : 'Start'); $('go').classList.toggle('ready', !ap.engaged); $('touch').hidden = !touch || ap.engaged || (parked && !!ap.goal) || mode !== 'reality'; if (!ap.goal) drawFavs();
-    if (ap.goal) { const s = ap.eta(); text('tname', ap.goal.name); text('tat', ap.path ? clockAt(s) : 'Planning route'); text('tleft', ap.path ? `${mins(s)}   ${near(ap.remaining)}` : ''); text('tbat', ap.path ? `${Math.max(1, Math.round((sim.charge - ap.remaining / 1852 / Math.max(5, trips.range() / Math.max(0.05, sim.charge))) * 100))}% on arrival` : ''); const a = $('arrive'); if (!a.hidden) { const s0 = a.querySelectorAll('small'); s0[0].textContent = 'Tie up at the nearest open berth'; s0[1].textContent = 'Swing on the hook off the shore'; a.querySelectorAll('button').forEach((n) => n.classList.toggle('on', n.dataset.a === ap.goal!.mode)); } }
+    if (ap.goal) { const s = ap.eta(); text('tname', ap.goal.name); text('tat', ap.path ? clockAt(s) : 'Planning route'); text('tleft', ap.path ? `${mins(s)}   ${near(ap.remaining)}` : ''); { const left = Math.round((sim.charge - sim.chargeFor(ap.remaining, ap.cruiseKn)) * 100); text('tbat', !ap.path ? '' : left < 1 ? 'Charge needed' : `${left}% on arrival`); } const a = $('arrive'); if (!a.hidden) { const s0 = a.querySelectorAll('small'); s0[0].textContent = 'Tie up at the nearest open berth'; s0[1].textContent = 'Swing on the hook off the shore'; a.querySelectorAll('button').forEach((n) => n.classList.toggle('on', n.dataset.a === ap.goal!.mode)); } }
     if (mode === 'calm') { const x = $('eta'); x.children[0].textContent = ap.goal && ap.path ? `Arriving ${clockAt(ap.eta())}` : clockAt(); x.children[1].textContent = ap.goal ? ap.goal.name : parked ? place || (sim.anchor ? 'At anchor' : 'Docked') : ''; }
     const pg = $('now').dataset.page; if (pg === '1') drawTrip(); else if (pg === '2') drawEnergy();
   };
   const events = () => {
     if (evN > sim.events.length) evN = 0;
-    for (; evN < sim.events.length; evN++) { const { type, msg } = sim.events[evN];
+    for (; evN < sim.events.length; evN++) { const { type, msg, hit } = sim.events[evN];
       if (type === 'engage') { chime.engage(); alerts.clear(); alerts.sweep(); } else if (type === 'disengage') chime.disengage(); /* like v15, taking over just hands you the helm */
       else if (type === 'recommend') { chime.notice(); alerts.show('Take over recommended', msg, 'blue', 6000); }
       else if (type === 'takeover') { chime.alert(); alerts.show('Take over immediately', msg, 'red', 6000); }
-      else if (type === 'ground') { chime.alert(); alerts.show('Aground', 'Back off slowly into deeper water', 'red', 4500); }
-      else if (type === 'collision') { chime.alert(); alerts.show('Contact', msg, 'red', 4500); }
+      else if (type === 'over') { chime.alert(); setRate(1); const wait = sim.over?.kind === 'sunk' ? 7500 : 2200; overAt = performance.now() + wait; if (camMode === 'helm' || camMode === 'top') viz.setCam('chase'); }
+      else if (type === 'ground' || type === 'collision') {
+        const k = clamp(((hit?.cost ?? 0) * 2.2 + (hit?.kn ?? 0) / 40), 0.04, 1), hard = (hit?.cost ?? 0) > 0.004; chime.crash(k); if (hit) viz.jolt(hit.x, hit.y, k); if (hard) { chime.alert(); setRate(1); }
+        if (type === 'ground') alerts.show('Aground', hard ? msg : 'Back off slowly into deeper water', 'red', 4500); else alerts.show(hard ? 'Collision' : 'Contact', hard ? `${msg}. Hull ${pc(sim.body.hull)}` : msg, hard ? 'red' : 'plain', hard ? 5000 : 2600);
+      }
+      else if (type === 'flood') { chime.alert(); setRate(1); alerts.show('Taking on water', msg, 'red', 5500); }
+      else if (type === 'charge') { chime.notice(); alerts.show(sim.charge < 0.06 ? 'Charge critical' : 'Low charge', msg, sim.charge < 0.11 ? 'red' : 'blue', 5000); }
+      else if (type === 'slow') { chime.notice(); alerts.show('Slowing down', msg, 'blue', 4500); } else if (type === 'divert') { chime.notice(); alerts.show('Changing course', msg, 'blue', 6000); }
+      else if (type === 'wait') { chime.notice(); alerts.show('Not ready to leave', msg, 'blue', 5000); } else if (type === 'edge') alerts.show('Edge of the chart', msg);
       else if (type === 'arrived') { chime.arrive(); setRate(1); const p = world.meta.places.find((v) => msg.endsWith(v.n)), name = msg.replace(/^(Docked|Anchored) at /, ''); if (p?.mode === 'dock') store.set('last', p.n); remember(name); arrivedAt = { name, t: sim.t }; alerts.show('You have arrived', name === msg ? msg : name, 'plain', 5000); }
       else if (msg === 'Rerouting') alerts.show('Rerouting', 'Finding another way through'); else if (msg.startsWith('Anchor down')) alerts.show('Anchor down', msg.replace('Anchor down in ', 'In ') + ' of water'); }
   };

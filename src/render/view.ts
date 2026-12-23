@@ -9,6 +9,8 @@ export interface View {
   zoom: number; readonly cam: THREE.PerspectiveCamera;
   setHour(hour: number, instant?: boolean): void; resize(w: number, h: number): void; drag(dx: number, dy: number): void;
   render(pose: Pose, lead: number, dt: number, rate: number): void; setCam(m: CamMode): void;
+  /** A blow at a point: shakes the camera and throws up water. `k` is 0..1. */
+  jolt(x: number, y: number, k: number): void;
 }
 const ray = new THREE.Raycaster(), p2 = new THREE.Vector2(), p3 = new THREE.Vector3(), sea = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 /** The point on the water under a screen position, or null when that is sky. */

@@ -1,25 +1,39 @@
 // Fixed-step simulation tying the world, boat, traffic and autopilot together. Deterministic for a given seed.
 import { BOAT, World, clamp, segDist, wrap } from './world.ts';
+import type { Seg } from './world.ts';
 import type { Place } from './world.ts';
-import { idle, newBoat, stepBoat } from './physics.ts';
-import type { Boat, Controls, Env } from './physics.ts';
+import { F_MAX, INERTIA, MASS, idle, newBoat, stepBoat, surgeDrag } from './physics.ts';
+import type { Boat, Controls, Env, Extra } from './physics.ts';
+import { REACH, hullOf, hullToDisc, hullToHull, hullToLine, outline, solidsNear } from './contact.ts';
+import type { Shape, Touch } from './contact.ts';
+import { crippled, leak, list, mend, rudderLeft, safeKn, sound, strike, thrustLeft, zoneAt } from './damage.ts';
+import type { Body, FailKind, Failure, Zone } from './damage.ts';
 import { Traffic, label, rng } from './traffic.ts';
-import type { Vessel } from './traffic.ts';
-import { Autopilot, KN, hullPoints } from './autopilot.ts';
+import type { Kind, Vessel } from './traffic.ts';
+import { Autopilot, KN, PROFILES, hullPoints } from './autopilot.ts';
 import type { Goal, Host, PlanFn } from './autopilot.ts';
 import { findAnchorSpot, findBerths } from './berths.ts';
 import type { Berth } from './berths.ts';
 
-export interface SimEvent { t: number; type: string; msg: string }
+/** `hit` comes with a collision: which side, what it cost the hull, and how fast they closed. */
+export interface SimEvent { t: number; type: string; msg: string; hit?: { zone: Zone; cost: number; kn: number; x: number; y: number } }
 export interface SimOpts { seed?: number; density?: number; tide?: number; wind?: number; plan: PlanFn }
 export const DT = 1 / 30;
+const BREACH_SAFE = 0.45; // scraping alone never opens her up
 const USE = 1 / 2600; // battery fraction per second at full throttle
+/** What a boat weighs, for sharing out a blow. Tonnes would be kinder to read, but everything here is in kilograms. */
+const WEIGHT: Record<Kind, number> = { ferry: 190_000, ship: 60_000_000, sailboat: 5500, powerboat: 3200, kayak: 130, whale: 28_000, log: 850, moored: 6500 };
 
 export class Sim implements Host {
   readonly world: World; readonly boat: Boat; readonly traffic: Traffic; readonly ap: Autopilot; readonly plan: PlanFn;
   t = 0; events: SimEvent[] = []; moored: Berth | null = null; anchor: { x: number; y: number; horiz: number; depth: number } | null = null;
   manual: Controls = idle(); charge = 1; streak = 0;
-  stats = { distance: 0, selfDriven: 0, interventions: 0, collisions: 0, groundings: 0, minSep: Infinity, minSepKind: '' };
+  stats = { distance: 0, selfDriven: 0, interventions: 0, collisions: 0, groundings: 0, failures: 0, minSep: Infinity, minSepKind: '' };
+  /** The state of the boat, and why the trip is over once it is. */
+  body: Body = sound(); over: Failure | null = null; aground = 0;
+  /** How much blows hurt and batteries matter: 1 realistic, less is kinder, 0 switches damage and failures off. */
+  harm = 1;
+  private home: Berth | null = null; private stuckT = 0; private flatT = 0; private warned = 1; private sideT = 0; private diverted = false; private cause = ''; private tWatch = 0; private saveKn = 99; private wetSaid = 0;
   tide: number; wind: number; private windDir: number; private _env: Env = { cx: 0, cy: 0, wx: 0, wy: 0, t: 0, sea: 1 }; private tEnv = 0; private hitAt = -99; private groundAt = -99;
 
   constructor(world: World, o: SimOpts) {
@@ -45,13 +59,13 @@ export class Sim implements Host {
     this.wakers = this.traffic.list.filter((v) => Math.hypot(v.vx, v.vy) > 3 && Math.hypot(v.x - this.boat.x, v.y - this.boat.y) < 600);
   }
 
-  emit(type: string, msg: string) { this.events.push({ t: this.t, type, msg }); if (this.events.length > 200) this.events.splice(0, 100); }
-  secureLines(b: Berth) { this.moored = b; this.anchor = null; const o = this.boat; o.vx = o.vy = o.r = 0; }
+  emit(type: string, msg: string, hit?: SimEvent['hit']) { this.events.push(hit ? { t: this.t, type, msg, hit } : { t: this.t, type, msg }); if (this.events.length > 200) this.events.splice(0, 100); }
+  secureLines(b: Berth) { this.moored = this.home = b; this.anchor = null; const o = this.boat; o.vx = o.vy = o.r = 0; }
   castOff() { this.moored = null; }
   dropAnchor(depth: number, horiz: number) { const b = this.boat; this.anchor = { x: b.x + Math.sin(b.h) * 5.5, y: b.y + Math.cos(b.h) * 5.5, horiz, depth }; }
   weighAnchor() { this.anchor = null; }
 
-  startAtBerth(b: Berth) { Object.assign(this.boat, newBoat(b.x, b.y, (b.h + 2 * Math.PI) % (2 * Math.PI))); this.moored = b; this.anchor = null; this.updateEnv(); }
+  startAtBerth(b: Berth) { Object.assign(this.boat, newBoat(b.x, b.y, (b.h + 2 * Math.PI) % (2 * Math.PI))); this.moored = this.home = b; this.anchor = null; this.updateEnv(); }
 
   /** Turns a tapped point or a named place into something the boat can do: dock, anchor or hold. */
   resolve(x: number, y: number, name = '', prefer: Place['mode'] | null = null, radius = 450): Goal | null {
@@ -71,54 +85,132 @@ export class Sim implements Host {
     for (const p of [...this.world.meta.places, ...this.world.meta.labels.filter((l) => l.k === 'water' || kind === 'dock')]) { const q = Math.hypot(p.x - x, p.y - y); if (q < d && p.n !== 'San Francisco Bay') { d = q; best = p.n; } }
     return best || 'Dropped pin';
   }
-  setDestination(g: Goal | null) { this.ap.setGoal(g); }
+  setDestination(g: Goal | null) { this.diverted = false; this.saveKn = 99; this.ap.setGoal(g); }
   engage(): boolean {
-    if (this.ap.engaged || !this.ap.goal) return false; const m = this.moored, a = !!this.anchor; this.manual = idle();
+    if (this.over || this.ap.engaged || !this.ap.goal) return false;
+    if (this.moored && this.harm) {
+      const g = this.ap.goal, d = this.ap.path ? this.ap.path.length : Math.hypot(g.x - this.boat.x, g.y - this.boat.y) * 1.25; if (this.chargeFor(d, 8) > this.charge - 0.05) { this.emit('wait', `Charge to ${Math.min(100, Math.ceil(this.chargeFor(d, 8) * 100 + 6))}% to reach ${g.name}`); return false; }
+      if (crippled(this.body)) { this.emit('wait', 'Repairs are still under way'); return false; }
+    }
+    const m = this.moored, a = !!this.anchor; this.manual = idle();
     const ok = this.ap.engage(m, a); if (ok) this.emit('engage', 'Self-driving on'); return ok;
   }
   disengage(why = 'You took over') { if (!this.ap.engaged) return; this.ap.disengage(); this.stats.interventions++; this.streak = 0; this.emit('disengage', why); }
 
   step() {
-    const dt = DT, b = this.boat; this.t += dt;
+    const dt = DT, b = this.boat, hurt = this.body; this.t += dt;
     if ((this.tEnv -= dt) <= 0) { this.tEnv = 0.2; this.updateEnv(); } this._env.t = this.t;
     this.traffic.step(dt, b);
-    const m = this.manual, active = Math.abs(m.throttle) + Math.abs(m.rudder) + Math.abs(m.sway) > 0.05;
+    const m = this.manual, active = !this.over && Math.abs(m.throttle) + Math.abs(m.rudder) + Math.abs(m.sway) > 0.05;
     if (active) { if (this.ap.engaged) this.disengage(); if (this.moored) this.castOff(); if (this.anchor) this.weighAnchor(); }
-    const c = this.ap.engaged ? this.ap.step(dt) : { ...m, yaw: m.rudder * 0.8 };
-    if (this.moored) { this.charge = Math.min(1, this.charge + dt / 900); const x = b.x, y = b.y, h = b.h; stepBoat(b, idle(), this._env, dt); b.x = x; b.y = y; b.h = h; b.vx = b.vy = b.r = 0; return; }
-    const ox = b.x, oy = b.y, extra = { fx: 0, fy: 0, n: 0 };
+    const c: Controls = this.over ? idle() : this.ap.engaged ? this.ap.step(dt) : { ...m, yaw: m.rudder * 0.8 };
+    if (this.moored) { this.charge = Math.min(1, this.charge + dt / 420); if (this.charge > this.warned + 0.05) this.warned = this.charge; mend(hurt, dt); this.stuckT = this.flatT = 0; const x = b.x, y = b.y, h = b.h; stepBoat(b, idle(), this._env, dt); b.x = x; b.y = y; b.h = h; b.vx = b.vy = b.r = 0; return; }
+    const extra: Extra = { fx: 0, fy: 0, n: 0 };
     if (this.anchor && !this.ap.engaged) {
       const bx = b.x + Math.sin(b.h) * 5.5, by = b.y + Math.cos(b.h) * 5.5, dx = this.anchor.x - bx, dy = this.anchor.y - by, d = Math.hypot(dx, dy), over = d - this.anchor.horiz * 0.9;
       if (over > 0) { const F = Math.min(26_000, over * 2600), fx = (dx / d) * F - b.vx * 2500, fy = (dy / d) * F - b.vy * 2500; extra.fx = fx; extra.fy = fy; extra.n = (fx * Math.cos(b.h) - fy * Math.sin(b.h)) * 5.5; }
     }
-    stepBoat(b, c, this._env, dt, extra); this.contacts(ox, oy);
-    this.charge = Math.max(0.01, this.charge - (Math.abs(b.throttle) + 0.02) * dt * USE); // about 35 nmi of range at cruise
+    if (hurt.water > 0) { extra.water = hurt.water; [extra.lean, extra.dip] = list(hurt); extra.bed = this.world.depth(b.x, b.y); }
+    // Damage and an empty battery leave less to work with, whoever is steering.
+    const power = this.charge <= 0 ? 0 : this.harm && this.charge < 0.05 ? 0.35 : 1, push = thrustLeft(hurt) * power, turn = rudderLeft(hurt) * (power ? 1 : 0);
+    const whole = push === 1 && turn === 1; stepBoat(b, whole ? c : { throttle: clamp(c.throttle, -0.6, 1) * push, rudder: clamp(c.rudder, -1, 1) * turn, sway: c.sway * power, yaw: c.yaw * power }, this._env, dt, extra); this.contacts(dt);
+    this.charge = Math.max(this.harm ? 0 : 0.01, this.charge - (Math.abs(b.throttle) + 0.02) * dt * USE); // about 29 nmi of range at Standard speed
     const v = Math.hypot(b.vx, b.vy) * dt; this.stats.distance += v; if (this.ap.engaged) { this.stats.selfDriven += v; this.streak += v; }
+    this.watch(dt);
   }
 
-  private contacts(ox: number, oy: number) {
-    const b = this.boat, w = this.world, R = BOAT.beam / 2, sp = Math.hypot(b.vx, b.vy); let hit = '', ground = false;
-    const pts = hullPoints(b);
-    for (const [x, y] of pts) {
-      if (w.depth(x, y) < BOAT.draft || !w.inside(x, y)) ground = true;
-      else if (w.structDist(x, y, 8) < R) hit = 'a pier';
+  // ---- what can end a trip ----
+  /** Share of the battery it takes to cover `metres` at `kn`, with something in hand for wind, current and slowing down. */
+  chargeFor(metres: number, kn: number): number { const u = Math.max(1, kn * KN); return (metres * (surgeDrag(u) / F_MAX + 0.02) * USE * 1.15) / u; }
+  private fail(kind: FailKind, title: string, detail: string) { if (this.over || !this.harm) return; this.ap.disengage(); this.manual = idle(); this.streak = 0; this.stats.failures++; this.over = { kind, title, detail, t: this.t }; this.emit('over', title); }
+  private watch(dt: number) {
+    const b = this.boat, h = this.body; if (!this.harm) { if (h.water || h.hull < 1) this.body = sound(); return; }
+    const lost = this.over?.kind === 'sunk'; h.water = clamp(h.water + (lost ? 0.16 : leak(h, this.charge > 0)) * dt, 0, lost ? 2.4 : 1); if (this.over) return;
+    if (h.hull <= 0) { this.fail('sunk', 'Boat lost', `The hull gave way${this.cause ? ` after hitting ${this.cause}` : ''}.`); return; }
+    if (h.water >= 1) { this.fail('sunk', 'Boat lost', `She took on more water than the pumps could clear${this.cause ? ` after hitting ${this.cause}` : ''}.`); return; }
+    const sp = Math.hypot(b.vx, b.vy);
+    if (h.motors <= 0 && sp < 1.5) { this.fail('disabled', 'Motors out', `No drive left${this.cause ? ` after hitting ${this.cause}` : ''}. The boat is drifting.`); return; }
+    if (this.charge <= 0) { this.flatT += dt; if (this.flatT > 6 && (sp < 1.6 || this.flatT > 25)) { this.fail('charge', 'Out of charge', 'The battery is flat and the boat is drifting.'); return; } } else this.flatT = 0;
+    // Aground with less pull astern than it would take to slide off.
+    this.stuckT = this.aground > 0 && sp < 0.15 && this.grip(this.aground) * MASS > F_MAX * 0.6 * thrustLeft(h) ? this.stuckT + dt : 0; if (this.stuckT > 5) { this.fail('aground', 'Hard aground', `Stuck on the bottom, too far up to back off.`); return; }
+    if ((this.tWatch -= dt) > 0) return; this.tWatch = 1;
+    const wet = h.water > 0.45 ? 2 : h.water > 0.03 ? 1 : 0; if (wet > this.wetSaid) this.emit('flood', wet > 1 ? 'She is going down. Get to a dock or into the shallows' : leak(h, this.charge > 0) > 0 ? 'The pumps are not keeping up' : 'Pumps running'); this.wetSaid = wet ? Math.max(wet, this.wetSaid) : 0;
+    for (const p of [0.05, 0.1, 0.2]) if (this.charge < p && this.warned >= p) { this.warned = this.charge; this.emit('charge', p === 0.05 ? 'Power is limited. Get to a dock now' : `${Math.round(this.charge * 100)}% left, about ${Math.round(this.charge / this.chargeFor(1852, 21))} nmi`); break; }
+    this.mindTheBoat();
+  }
+  /** Once a second: hold the self-driving to a speed the boat and battery can take, and head for the nearest dock when neither will do. */
+  private mindTheBoat() {
+    const ap = this.ap, was = ap.limpKn, hurt = safeKn(this.body); if (!ap.engaged || !ap.goal || !ap.path) { ap.limpKn = Math.min(hurt, this.saveKn); return; }
+    // Once slowed to save charge she stays slowed for the rest of the trip, so the pace does not hunt up and down.
+    const spare = this.charge - 0.04, left = ap.remaining, fits = (kn: number) => this.chargeFor(left, kn) <= spare; if (!fits(Math.min(ap.cruiseKn, 99))) this.saveKn = Math.min(this.saveKn, fits(15) ? 15 : 8); ap.limpKn = Math.min(hurt, this.saveKn);
+    if (ap.limpKn < Math.min(was, ap.maxKn ?? 99, PROFILES[ap.profile].kn) - 0.5) this.emit('slow', ap.limpKn < hurt ? `Down to ${ap.limpKn} kn to save charge` : `Down to ${ap.limpKn} kn because of the damage`);
+    const flat = !fits(8), bad = crippled(this.body); if (this.diverted || !(flat || bad) || ap.phase !== 'cruise') return;
+    const n = this.nearestDock(); this.diverted = true; if (!n || (ap.goal.mode === 'dock' && Math.hypot(ap.goal.x - n.x, ap.goal.y - n.y) < 500) || left < 900) return;
+    ap.setGoal(n); this.emit('divert', `${bad ? 'Damaged' : 'Not enough charge'}. Heading for ${n.name}`);
+  }
+  /** The closest harbour with an open berth. */
+  nearestDock(): (Goal & { mode: 'dock' }) | null {
+    const b = this.boat; for (const p of this.world.meta.places.filter((q) => q.mode === 'dock').sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y))) { const g = this.resolve(p.x, p.y, p.n, 'dock'); if (g?.mode === 'dock') return g; } return null;
+  }
+  /** Towed to the nearest harbour, patched up enough to sail. The rest of the repairs and the charging happen at the dock. */
+  tow(): string {
+    const g = this.nearestDock(); if (!g) return ''; const h = this.body; this.reset(g.berth); this.charge = Math.max(this.charge, 0.3);
+    this.body = { ...sound(), hull: Math.max(0.6, h.hull), motors: Math.max(0.6, h.motors), steering: Math.max(0.6, h.steering), bow: Math.min(0.4, h.bow), port: Math.min(0.4, h.port), starboard: Math.min(0.4, h.starboard), stern: Math.min(0.4, h.stern) }; return g.name;
+  }
+  /** Back to the last dock with the boat as good as new. */
+  restart(): string { const b = this.home ?? this.nearestDock()!.berth; this.reset(b); this.charge = 1; this.body = sound(); return this.nameNear(b.x, b.y, 'dock'); }
+  private reset(b: Berth) { if (this.ap.engaged) this.ap.disengage(); this.ap.setGoal(null); this.ap.status = 'Ready'; this.ap.limpKn = 99; this.manual = idle(); this.over = null; this.stuckT = this.flatT = this.aground = 0; this.warned = 1; this.wetSaid = 0; this.saveKn = 99; this.diverted = false; this.cause = ''; this.streak = 0; this.startAtBerth(b); }
+
+  // ---- contact ----
+  /** How hard the bottom holds her, in m/s2, for how far up it she has run. */
+  private grip(up: number) { const g = 0.9 + 6.5 * up * up; return this.harm ? g : Math.min(1, g); }
+  private contacts(dt: number) {
+    const b = this.boat, w = this.world; let me: Shape | null = null; const hull = () => (me ??= outline(b)), seen = new Set<Seg>();
+    for (const g of w.near(b.x, b.y, REACH + 3)) {
+      if (seen.has(g)) continue; seen.add(g); if (segDist(b.x, b.y, g.ax, g.ay, g.bx, g.by) - g.r > REACH) continue;
+      const t = hullToLine(hull(), g.ax, g.ay, g.bx, g.by, g.r, b.x, b.y); if (t.gap < 0) { const k = g.s.k; this.collide(t, k === 'pylon' ? 'a bridge pier' : k === 'wall' ? 'a sea wall' : k === 'ruin' ? 'old pilings' : k === 'lowbridge' ? 'a low bridge' : 'a pier', k === 'pier' || k === 'ruin' ? 1 : 1.3, null, false, dt); me = null; }
     }
-    for (const q of w.meta.hazards) if (Math.abs(q.x - b.x) < 20 && Math.abs(q.y - b.y) < 20) for (const [x, y] of pts) if (Math.hypot(q.x - x, q.y - y) < q.r * 0.5 + R) hit = `a ${q.k}`;
+    for (const q of solidsNear(w, b.x, b.y, REACH + 6)) { if (Math.hypot(q.x - b.x, q.y - b.y) - q.r > REACH) continue; const t = hullToDisc(hull(), q.x, q.y, q.r); if (t.gap < 0) { this.collide(t, q.what, q.kind === 'rock' ? 1.6 : 0.7, null, q.kind === 'rock', dt); me = null; } }
     for (const v of this.traffic.list) {
-      if (Math.abs(v.x - b.x) > 250 || Math.abs(v.y - b.y) > 250) continue; const sep = this.separation(v, pts);
-      if (sep < this.stats.minSep) { this.stats.minSep = sep; this.stats.minSepKind = v.kind; } if (sep < 0) hit = `a ${label(v)}`;
+      if (Math.abs(v.x - b.x) > 250 || Math.abs(v.y - b.y) > 250) continue; const t = this.touch(v, hull());
+      if (t.gap < this.stats.minSep) { this.stats.minSep = t.gap; this.stats.minSepKind = v.kind; } if (t.gap < 0) { this.collide(t, `a ${label(v)}`, v.kind === 'kayak' || v.kind === 'whale' ? 0.35 : 0.9, v, v.kind === 'log', dt); me = null; }
     }
-    if (ground || hit) {
-      b.x = ox; b.y = oy; const k = ground ? 0.2 : -0.25; b.vx *= k; b.vy *= k; b.r *= 0.3;
-      if (ground && this.t - this.groundAt > 8) { this.stats.groundings++; this.emit('ground', 'Aground'); } if (ground) this.groundAt = this.t;
-      if (hit && this.t - this.hitAt > 8) { this.stats.collisions++; this.emit('collision', `Hit ${hit}${sp > 0.5 ? ` at ${(sp / KN).toFixed(0)} kn` : ''}`); } if (hit) this.hitAt = this.t;
-    }
+    // The bottom: friction that grows the further up she runs. The edge of the chart: a soft wall.
+    let up = 0; for (const [x, y] of hullPoints(b)) if (w.inside(x, y)) up = Math.max(up, BOAT.draft - w.depth(x, y));
+    const X = w.halfX - 12, Y = w.halfY - 12; if (Math.abs(b.x) > X || Math.abs(b.y) > Y) { if (Math.abs(b.x) > X) { b.x = clamp(b.x, -X, X); b.vx = 0; } if (Math.abs(b.y) > Y) { b.y = clamp(b.y, -Y, Y); b.vy = 0; } if (this.t - this.sideT > 12) this.emit('edge', 'This is as far as the chart goes'); this.sideT = this.t; }
+    this.aground = Math.max(0, up); if (up <= 0) return;
+    const sp = Math.hypot(b.vx, b.vy), stop = this.grip(up) * dt;
+    if (this.t - this.groundAt > 8) {
+      this.stats.groundings++; const cost = this.harm ? strike(this.body, Math.min(170_000, 0.5 * MASS * sp * sp * 0.28) * this.harm, 'bow', 1, true) : 0; this.cause = 'the bottom'; this.emit('ground', cost > 0.01 ? `Ran onto the bottom at ${(sp / KN).toFixed(0)} kn` : 'Touched the bottom', { zone: 'bow', cost, kn: sp / KN, x: b.x, y: b.y });
+      if (this.ap.engaged) { this.ap.disengage(); this.streak = 0; this.emit('takeover', 'Aground. Back off slowly into deeper water'); }
+    } this.groundAt = this.t;
+    const k = up > 1.5 || sp <= stop ? 0 : 1 - stop / sp; b.vx *= k; b.vy *= k; b.r *= Math.exp(-dt * (1 + up * 6)); // over 1.5 m up is dry land
   }
+  /** Shares out the momentum of a contact, pushes the two apart, and works out the harm. */
+  private collide(t: Touch, what: string, hardness: number, v: Vessel | null, below: boolean, dt: number) {
+    const b = this.boat, { nx, ny } = t, dx = t.x - b.x, dy = t.y - b.y, im = 1 / MASS, iv = v ? 1 / WEIGHT[v.kind] : 0, back = Math.min(1.2, -t.gap + 0.01), mine = im / (im + iv);
+    b.x += nx * back * mine; b.y += ny * back * mine; if (v && mine < 1) { v.x -= nx * back * (1 - mine); v.y -= ny * back * (1 - mine); }
+    const arm = (ax: number, ay: number) => ax * dy - ay * dx, vx = b.vx + b.r * dy - (v?.vx ?? 0), vy = b.vy - b.r * dx - (v?.vy ?? 0), vn = vx * nx + vy * ny; // speed of the hull where they meet
+    let cost = 0; const ahead = dx * Math.sin(b.h) + dy * Math.cos(b.h), across = dx * Math.cos(b.h) - dy * Math.sin(b.h), zone = zoneAt(ahead, across);
+    if (vn < 0) {
+      const an = arm(nx, ny), Kn = im + (an * an) / INERTIA + iv, e = vn < -0.6 ? 0.16 : 0, J = (-(1 + e) * vn) / Kn, tx = -ny, ty = nx, vt = vx * tx + vy * ty, at = arm(tx, ty), Kt = im + (at * at) / INERTIA + iv, Q = clamp(-vt / Kt, -0.28 * J, 0.28 * J);
+      const fx = nx * J + tx * Q, fy = ny * J + ty * Q; b.vx += fx * im; b.vy += fy * im; b.r = clamp(b.r + arm(fx, fy) / INERTIA, -0.9, 0.9);
+      if (v && v.kind !== 'ship') { v.px = (v.px ?? 0) - fx * iv; v.py = (v.py ?? 0) - fy * iv; const m = Math.hypot(v.px, v.py); if (m > 9) { v.px *= 9 / m; v.py *= 9 / m; } if (vn < -1) v.halt = 40; }
+      if (this.harm) cost = strike(this.body, ((0.5 * vn * vn) / Kn) * this.harm, zone, hardness, below);
+      // Scraping along something takes the shine off, and more if it goes on.
+      if (this.harm && !cost && Math.abs(vt) > 1.2) { const q = Math.abs(vt) * 0.0012 * dt * hardness * this.harm; this.body.hull = Math.max(0.02, this.body.hull - q); this.body[zone] = Math.min(BREACH_SAFE, this.body[zone] + q * 2); }
+    }
+    const kn = Math.max(0, -vn) / KN, fresh = this.t - this.hitAt > 8; if (vn < -0.3 || fresh) this.cause = `${what}${kn > 0.8 ? ` at ${kn.toFixed(0)} kn` : ''}`;
+    if (fresh && kn < 0.6 && !cost) return; // resting on the fenders
+    if (fresh) this.stats.collisions++; if (fresh || cost > 0.03) this.emit('collision', `Hit ${this.cause}`, { zone, cost, kn, x: t.x, y: t.y }); this.hitAt = this.t;
+    if (v?.kind === 'kayak' && kn > 3) this.fail('incident', 'You hit a kayaker', 'The Coast Guard is on its way. Your trip ends here.'); else if (v?.kind === 'whale' && kn > 4) this.fail('incident', 'You hit a whale', 'Boats must stay 100 yards from whales. Your trip ends here.');
+    if (cost > 0.1 && this.ap.engaged) { this.ap.disengage(); this.streak = 0; this.emit('takeover', `Hit ${this.cause}`); }
+  }
+  private touch(v: Vessel, me: Shape): Touch { const far = Math.hypot(v.x - this.boat.x, v.y - this.boat.y) - Math.hypot(v.len, v.beam) / 2 - REACH; if (far > 0) { const g = this.rough(v); if (g > 10) return { gap: g, nx: 0, ny: 1, x: 0, y: 0 }; } return hullToHull(me, hullOf(v)); }
+  /** Quick estimate of the gap, good enough at a distance. */
+  private rough(v: Vessel) { const H = Math.max(0, v.len / 2 - v.beam / 2), sx = Math.sin(v.h) * H, sy = Math.cos(v.h) * H; let m = Infinity; for (const [x, y] of hullPoints(this.boat)) m = Math.min(m, segDist(x, y, v.x - sx, v.y - sy, v.x + sx, v.y + sy)); return m - v.beam / 2 - BOAT.beam / 2; }
   /** Hull-to-hull gap to a vessel in metres. */
-  separation(v: Vessel, pts = hullPoints(this.boat)): number {
-    const H = v.len / 2 - v.beam / 2, sx = Math.sin(v.h) * H, sy = Math.cos(v.h) * H; let m = Infinity;
-    for (const [x, y] of pts) m = Math.min(m, segDist(x, y, v.x - sx, v.y - sy, v.x + sx, v.y + sy) - v.beam / 2 - BOAT.beam / 2); return m;
-  }
+  separation(v: Vessel, me: Shape | null = null): number { const g = this.rough(v); return g > 10 ? g : hullToHull(me ?? outline(this.boat), hullOf(v)).gap; }
   get speedKn() { return Math.hypot(this.boat.vx, this.boat.vy) / KN; }
   get courseDelta() { return wrap(Math.atan2(this.boat.vx, this.boat.vy) - this.boat.h); }
 }

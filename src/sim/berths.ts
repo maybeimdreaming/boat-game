@@ -1,5 +1,6 @@
 // Finds places the boat can physically lie alongside or anchor, straight from the charted structures and depths.
 import { BOAT, World } from './world.ts';
+import { solidsNear } from './contact.ts';
 import type { Traffic } from './traffic.ts';
 
 export interface Berth { x: number; y: number; h: number; ox: number; oy: number; off: number } // (ox,oy): unit vector pointing away from the pier
@@ -8,7 +9,7 @@ export interface AnchorSpot { x: number; y: number; depth: number }
 const HALF = BOAT.length / 2, RB = BOAT.beam / 2, FENDER = 0.6;
 
 function hullFree(w: World, x: number, y: number, tx: number, ty: number, gap: number, depth: number): boolean {
-  for (const q of w.meta.hazards) if (Math.abs(q.x - x) < 25 && Math.abs(q.y - y) < 25) for (let k = -2; k <= 2; k++) if (Math.hypot(q.x - x - tx * (HALF - RB * 0.6) * (k / 2), q.y - y - ty * (HALF - RB * 0.6) * (k / 2)) < q.r * 0.5 + RB + 0.8) return false; // charted rocks and wrecks
+  for (const q of solidsNear(w, x, y, 25)) for (let k = -2; k <= 2; k++) if (Math.hypot(q.x - x - tx * (HALF - RB * 0.6) * (k / 2), q.y - y - ty * (HALF - RB * 0.6) * (k / 2)) < q.r + RB + 0.8) return false; // charted rocks, wrecks and buoys
   for (let k = -2; k <= 2; k++) {
     const px = x + tx * (HALF - RB * 0.6) * (k / 2), py = y + ty * (HALF - RB * 0.6) * (k / 2);
     if (w.depth(px, py) < depth || w.structDist(px, py, 12) < RB + gap) return false;
@@ -45,6 +46,7 @@ export function findAnchorSpot(w: World, tr: Traffic, x: number, y: number, radi
   for (let R = 0; R <= radius; R += 30) for (let k = 0, n = Math.max(1, Math.round(R / 5)); k < n; k++) {
     const a = (k / n) * 6.283, px = x + Math.cos(a) * R, py = y + Math.sin(a) * R, d = w.depth(px, py);
     if (d < 2.4 || d > 16 || w.clearance(px, py) < Math.min(110, 34 + d * 5) || !w.reachable(px, py)) continue;
+    if (solidsNear(w, px, py, 34 + d * 5).length) continue;
     if (tr.list.some((v) => (v.kind === 'moored' || v.kind === 'log') && Math.hypot(v.x - px, v.y - py) < 80)) continue;
     let lane = false; for (const r of lanes) for (let i = 0; i < r.p.length && !lane; i += 4) lane = Math.hypot(r.p[i] - px, r.p[i + 1] - py) < 130;
     if (!lane) return { x: px, y: py, depth: d };

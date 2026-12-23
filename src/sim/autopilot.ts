@@ -9,6 +9,8 @@ import type { Boat, Controls, Env } from './physics.ts';
 import { foresee, label } from './traffic.ts';
 import type { Traffic, Vessel } from './traffic.ts';
 import type { AnchorSpot, Berth } from './berths.ts';
+import { solidsNear } from './contact.ts';
+import type { Solid } from './contact.ts';
 import { HAND_DOCK, HAND_PACE, JUDGE, awaken } from './brain.ts';
 import type { Brain, Decision, DockSet, Pace } from './brain.ts';
 import { SHIPPED, SHIPPED_VERSION } from './weights.ts';
@@ -57,7 +59,9 @@ export class Autopilot {
 
   constructor(host: Host) { this.host = host; }
 
-  get cruiseKn() { return Math.min(this.maxKn ?? 99, PROFILES[this.profile].kn); }
+  /** Speed the boat can take just now: lower when she is damaged or short of charge. */
+  limpKn = 99;
+  get cruiseKn() { return Math.min(this.maxKn ?? 99, PROFILES[this.profile].kn, this.limpKn); }
   get remaining() { return this.path ? Math.max(0, this.path.length - this.s) : 0; }
   /** Estimated seconds to arrival from the speed profile. */
   eta(): number {
@@ -104,7 +108,7 @@ export class Autopilot {
 
   /** The planner works on a 10 m grid, so near walls and piers ease the route out to where the real geometry leaves room. */
   private clearOf(p: number[]): number[] {
-    const w = this.host.world, rocks = this.brain ? w.meta.hazards.filter((h) => { for (let i = 0; i < p.length; i += 4) if (Math.hypot(p[i] - h.x, p[i + 1] - h.y) < 60) return true; return false; }) : [], solid = (x: number, y: number, m: number) => { m = w.structDist(x, y, m); for (const h of rocks) m = Math.min(m, Math.hypot(h.x - x, h.y - y) - h.r * 0.5); return m; };
+    const w = this.host.world, rocks = new Set<Solid>(), solid = (x: number, y: number, m: number) => { m = w.structDist(x, y, m); for (const h of rocks) m = Math.min(m, Math.hypot(h.x - x, h.y - y) - h.r); return m; }; for (let i = 0; i < p.length; i += 4) for (const h of solidsNear(w, p[i], p[i + 1], 60)) rocks.add(h);
     const n = p.length / 2, q = p.slice(), WANT = 15, held = (i: number) => Math.min(Math.hypot(p[2 * i] - p[0], p[2 * i + 1] - p[1]), Math.hypot(p[2 * i] - p[2 * n - 2], p[2 * i + 1] - p[2 * n - 1])) < 32;
     const live: number[] = []; for (let i = 1; i < n - 1; i++) if (!held(i) && solid(q[2 * i], q[2 * i + 1], 40) < 40) live.push(i);
     for (let it = 0; it < 40; it++) for (const i of live) {
@@ -301,10 +305,10 @@ export class Autopilot {
     x[9] = (e.wx * b.ox + e.wy * b.oy) / 12; x[10] = Math.abs(e.wx * b.oy - e.wy * b.ox) / 12; return B.dock(x);
   }
 
-  private rocks: { x: number; y: number; r: number }[] = [];
-  /** Charted rocks and wrecks near the boat, which structures and depth alone do not show. Only the learned driver looks. */
-  private findRocks() { const { boat, world } = this.host; this.rocks = this.brain ? world.meta.hazards.filter((q) => Math.abs(q.x - boat.x) < 700 && Math.abs(q.y - boat.y) < 700) : []; }
-  private rockDist(x: number, y: number, m: number): number { for (const q of this.rocks) { const d = Math.hypot(q.x - x, q.y - y) - q.r * 0.5; if (d < m) m = d; } return m; }
+  private rocks: Solid[] = [];
+  /** Charted rocks, wrecks and buoys near the boat, which structures and depth alone do not show. */
+  private findRocks() { const { boat, world } = this.host; this.rocks = solidsNear(world, boat.x, boat.y, 700); }
+  private rockDist(x: number, y: number, m: number): number { for (const q of this.rocks) { const d = Math.hypot(q.x - x, q.y - y) - q.r; if (d < m) m = d; } return m; }
   /** What the judge saw of each candidate at the last decision, JUDGE.length numbers each. */
   readonly feats = new Float32Array(NC * NF); private roll = new Float64Array(N_ROLL * 7); private helm = new Float64Array(N_ROLL * 5); private span = new Int16Array(MAX_OBS * 2); private ob = new Float64Array(MAX_OBS * N_ROLL * 4); private still: [number, number, number] | null = null; private kept = 0; private hand = HAND_DOCK.handOver; private endV = HAND_DOCK.endSpeed; private clearS = 0; private slow = 0; private boxed = false; private away = 0;
   /** The learned local planner: rolls every side-step and speed 45 s ahead, throws out those that would hit something, and lets the brain pick from the rest. */

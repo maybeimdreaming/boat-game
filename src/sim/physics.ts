@@ -38,7 +38,10 @@ const DIR = WAVES.map(([d, l, a, c]) => [(Math.sin(d) * 2 * Math.PI) / l, (Math.
 
 const slew = (v: number, to: number, rate: number) => v + clamp(to - v, -rate, rate);
 
-export function stepBoat(b: Boat, c: Controls, e: Env, dt: number, extra: { fx: number; fy: number; n: number } = { fx: 0, fy: 0, n: 0 }) {
+/** Outside forces, and water aboard: 0 dry, 1 swamped, more once she is going down. `lean` and `dip` say which side and end it lies in. */
+export interface Extra { fx: number; fy: number; n: number; water?: number; lean?: number; dip?: number; /** Depth of the bottom, where a sunken boat comes to rest. */ bed?: number }
+
+export function stepBoat(b: Boat, c: Controls, e: Env, dt: number, extra: Extra = { fx: 0, fy: 0, n: 0 }) {
   b.throttle = slew(b.throttle, clamp(c.throttle, -0.6, 1), 0.9 * dt); b.rudder = slew(b.rudder, clamp(c.rudder, -1, 1), 2.2 * dt);
   b.sway = slew(b.sway, clamp(c.sway, -1, 1), 2 * dt); b.yaw = slew(b.yaw, clamp(c.yaw, -1, 1), 2.5 * dt);
   const sh = Math.sin(b.h), ch = Math.cos(b.h);
@@ -51,7 +54,7 @@ export function stepBoat(b: Boat, c: Controls, e: Env, dt: number, extra: { fx: 
   b.vx += ((X * sh + Y * ch + extra.fx) / MASS) * dt; b.vy += ((X * ch - Y * sh + extra.fy) / MASS) * dt;
   b.r += (N / INERTIA) * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.h = (b.h + b.r * dt + 2 * Math.PI) % (2 * Math.PI);
 
-  float(b, e, u, dt);
+  float(b, e, u, dt, extra);
 }
 
 // ---- how the hull floats ----
@@ -66,7 +69,7 @@ export const trimAt = (u: number) => 0.072 * bell(u, 6.4, 2.3) + 0.040 * step01(
 /** How far she sinks into the hollow of her own wave, then lifts onto the plane. */
 export const riseAt = (u: number) => 0.27 * step01(5.5, 12, u) - 0.07 * bell(u, 4.6, 1.6);
 
-function float(b: Boat, e: Env, u: number, dt: number) {
+function float(b: Boat, e: Env, u: number, dt: number, x0: Extra) {
   const sh = Math.sin(b.h), ch = Math.cos(b.h), sea = e.sea * (e.shelter?.(b.x, b.y) ?? 1), au = Math.abs(u), damp = 56_000 * (1 + au / 11), ph = DIR.map(([, , w]) => (w * e.t) % (2 * Math.PI));
   let F = -MASS * G, P = -SKEW, R = 0, bow = 0, st = 0, sb = 0, pt = 0, twist = 0, slam = 0;
   // The attitude she runs at: lift and trim from speed, the nod when power comes on or off, the lean into a turn once she
@@ -84,8 +87,9 @@ function float(b: Boat, e: Env, u: number, dt: number) {
     const w = 0.5; if (x > 4) { bow += h * w; twist += h * Math.sign(y); } else if (x < -4) { st += h * w; twist -= h * Math.sign(y); } if (y > 0) sb += h / 5; else pt += h / 5;
   });
   R -= MASS * G * 0.6 * (b.roll - lean);
+  const water = x0.water ?? 0; if (water > 0) { const W = MASS * G * 1.5 * water; F -= W; R += W * 0.42 * (x0.lean ?? 0); P -= W * 1.3 * (x0.dip ?? 0); }
   b.heaveV += (F / MH) * dt; b.pitchV += (P / IP) * dt; b.rollV += (R / IR - b.rollV * 0.5) * dt;
-  b.heave = clamp(b.heave + b.heaveV * dt, -2.5, 2.5); b.pitch = clamp(b.pitch + b.pitchV * dt, -0.35, 0.35); b.roll = clamp(b.roll + b.rollV * dt, -0.4, 0.4);
+  const deep = Math.max(water > 1 ? -2.5 - (water - 1) * 4 : -2.5, water > 0 ? 0.6 - Math.max(1.2, x0.bed ?? 99) : -99); if (b.heave < deep) b.heaveV = Math.max(0, b.heaveV); b.heave = clamp(b.heave + b.heaveV * dt, deep, 2.5); b.pitch = clamp(b.pitch + b.pitchV * dt, -0.35, 0.35); b.roll = clamp(b.roll + b.rollV * dt, -0.4, 0.4);
   b.slam = Math.max(b.slam * Math.exp(-dt * 4), clamp(slam, 0, 2));
   // Waves also shove: she surges down slopes, is set sideways, and her bow is nudged about.
   const along = ((bow - st) / 10.2) * G * 0.32 + b.slam * 0.25 * clamp(u / 6, 0, 1), across = ((sb - pt) / 2.0) * G * 0.12; b.vx -= (along * sh + across * ch) * dt; b.vy -= (along * ch - across * sh) * dt; b.r -= twist * 0.05 * dt;

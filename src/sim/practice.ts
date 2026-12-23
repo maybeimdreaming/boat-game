@@ -143,8 +143,8 @@ export interface Lesson { x: Float32Array; q: Float32Array }
 type Bag = Record<string, unknown>;
 /** Remembers the whole state of a sim so a moment can be lived again. The traffic's dice must be a `dice()`. */
 export function snapshot(sim: Sim, die: { a: number }): () => void {
-  const S = sim as unknown as Bag, A = sim.ap as unknown as Bag, keep = (o: Bag) => { const c = { ...o }; return () => { for (const k of Object.keys(c)) if (k !== 'world' && k !== 'ap' && k !== 'boat' && k !== 'traffic' && o[k] !== c[k]) o[k] = c[k]; }; };
-  const back = [keep(S), keep(A), keep(S._env as Bag), keep(S.stats as Bag), keep(sim.boat as unknown as Bag), ...sim.traffic.list.map((v) => keep(v as unknown as Bag))], wet = sim.boat.wet.slice(), ctl = { ...sim.ap.controls }, ev = sim.events.length, a = die.a;
+  const S = sim as unknown as Bag, A = sim.ap as unknown as Bag, keep = (o: Bag) => { const c = { ...o }; return () => { for (const k of Object.keys(o)) if (!(k in c)) o[k] = undefined; for (const k of Object.keys(c)) if (k !== 'world' && k !== 'ap' && k !== 'boat' && k !== 'traffic' && o[k] !== c[k]) o[k] = c[k]; }; };
+  const back = [keep(S), keep(A), keep(S._env as Bag), keep(S.stats as Bag), keep(sim.boat as unknown as Bag), keep(sim.body as unknown as Bag), ...sim.traffic.list.map((v) => keep(v as unknown as Bag))], wet = sim.boat.wet.slice(), ctl = { ...sim.ap.controls }, ev = sim.events.length, a = die.a;
   return () => { for (const f of back) f(); sim.boat.wet = wet.slice(); Object.assign(sim.ap.controls, ctl); sim.events.length = Math.min(sim.events.length, ev); die.a = a; };
 }
 export const dice = (seed: number) => { const s = { a: seed }, f = () => { s.a = (s.a + 0x6d2b79f5) | 0; let t = Math.imul(s.a ^ (s.a >>> 15), 1 | s.a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; return { s, f }; };

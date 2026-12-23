@@ -52,7 +52,7 @@ export class Ocean {
         void main() {
           vec2 sd = vQ - uShip.xy; float sn = sin(uShip.z), cs = cos(uShip.z); vec2 sl0 = vec2(dot(sd, vec2(sn, cs)), dot(sd, vec2(cs, -sn)));
           // Leave out water that would be inside the hull, but keep it under a bow that has lifted clear.
-          if (vD < 9.0) { bool aft = sl0.x < -6.0; if (aft ? sl0.x > -7.1 && abs(sl0.y) < 1.6 : hull(sl0, -0.22) > 0.5) { float u5 = pow(clamp((sl0.x + 6.15) / 12.3, 0.0, 1.0), 5.0), keel = aft ? -0.60 : -0.72 + 0.98 * u5, edge = 0.02 + 0.55 * u5; if (vP.y > uAtt.x + sl0.x * uAtt.y - sl0.y * uAtt.z + (aft ? keel : mix(keel, edge, min(abs(sl0.y) / 1.7, 1.0)))) discard; } }
+          if (vD < 9.0 && uAtt.x > -1.15) { bool aft = sl0.x < -6.0; if (aft ? sl0.x > -7.1 && abs(sl0.y) < 1.6 : hull(sl0, -0.22) > 0.5) { float u5 = pow(clamp((sl0.x + 6.15) / 12.3, 0.0, 1.0), 5.0), keel = aft ? -0.60 : -0.72 + 0.98 * u5, edge = 0.02 + 0.55 * u5; if (vP.y > uAtt.x + sl0.x * uAtt.y - sl0.y * uAtt.z + (aft ? keel : mix(keel, edge, min(abs(sl0.y) / 1.7, 1.0)))) discard; } }
           float t = uSimT, z = texture2D(uZ, vec2(vQ.x / (2.0 * uHalf.x) + 0.5, 0.5 - vQ.y / (2.0 * uHalf.y))).r * 10.0, dep = max(-z, 0.0);
           vec3 V = cameraPosition - vP; float L = length(V); V /= L; vec2 dx = dFdx(vQ), dy = dFdy(vQ); float px = sqrt(min(dot(dx, dx), dot(dy, dy))), pm = sqrt(max(dot(dx, dx), dot(dy, dy)));
           // Wind lays darker, rougher patches on the water that race along with it.

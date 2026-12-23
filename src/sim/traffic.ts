@@ -8,6 +8,8 @@ export interface Vessel {
   route?: number[]; seg: number; dir: 1 | -1; wait: number; goal?: [number, number]; cruise: number; off: number; seen: boolean;
   /** Rate of turn in rad/s, which real vessels broadcast. */
   turn?: number;
+  /** Drift from being hit, m/s east and north, and how long she lies stopped afterwards. */
+  px?: number; py?: number; halt?: number;
 }
 export const rng = (a: number) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
@@ -61,7 +63,7 @@ export class Traffic {
 
   step(dt: number, own: { x: number; y: number; vx: number; vy: number }) {
     for (const v of this.list) {
-      if (v.kind === 'log' || v.kind === 'moored') { if (v.kind === 'moored') v.h = wrap(4.5 + Math.sin(v.id * 7.3) * 0.25); continue; }
+      if (v.kind === 'log' || v.kind === 'moored') { if (v.px || v.py) this.move(v, v.h, dt); if (v.kind === 'moored') v.h = wrap(4.5 + Math.sin(v.id * 7.3) * 0.25); continue; }
       let want = v.cruise, tx: number, ty: number;
       if (v.route) {
         const p = v.route, n = p.length / 2;
@@ -96,13 +98,15 @@ export class Traffic {
       const err = wrap(Math.atan2(tx - v.x, ty - v.y) - v.h), bend = Math.abs(err) > 1.57 ? 1 : Math.sin(Math.abs(err)); if (bend > 0.1) want = Math.min(want, Math.max(v.kind === 'ship' ? 2.5 : 1.5, (top * Math.hypot(tx - v.x, ty - v.y)) / (2 * bend)));
       // Nobody drives on into a boat sitting right under the bow.
       if (v.kind !== 'ship' && v.kind !== 'whale' && d < v.len / 2 + 45) { const sh = Math.sin(v.h), ch = Math.cos(v.h), on = dx * sh + dy * ch - v.len / 2; if (on > -6 && on < 12 + (v.spd * v.spd) / 2 && Math.abs(dx * ch - dy * sh) < v.beam / 2 + 9) want = 0; }
+      if (v.halt && v.halt > 0) { v.halt -= dt; want = 0; }
       v.spd += clamp(want - v.spd, -acc * dt * 1.6, acc * dt);
       const turn = v.kind === 'ship' ? top : top * clamp(v.spd / 1.5, 0.15, 1); // hardly any steering without way on
       this.move(v, v.h + clamp(err, -turn * dt, turn * dt), dt);
     }
   }
   private move(v: Vessel, h: number, dt: number) {
-    v.turn = dt > 0 ? wrap(h - v.h) / dt : 0; v.h = wrap(h); v.vx = Math.sin(v.h) * v.spd; v.vy = Math.cos(v.h) * v.spd; v.x += v.vx * dt; v.y += v.vy * dt;
+    v.turn = dt > 0 ? wrap(h - v.h) / dt : 0; v.h = wrap(h); v.vx = Math.sin(v.h) * v.spd; v.vy = Math.cos(v.h) * v.spd;
+    if (v.px || v.py) { const k = Math.exp(-dt / (v.kind === 'moored' ? 2 : 5)); v.px = Math.abs(v.px ?? 0) < 0.01 ? 0 : v.px! * k; v.py = Math.abs(v.py ?? 0) < 0.01 ? 0 : v.py! * k; if (this.w.depth(v.x + v.px * dt, v.y + v.py * dt) > 0.8) { v.vx += v.px; v.vy += v.py; } } v.x += v.vx * dt; v.y += v.vy * dt;
   }
   private pick(v: Vessel): [number, number] {
     const R = this.rnd, small = v.kind === 'kayak', lo = small ? 20 : 55, reach = small ? 250 : v.kind === 'whale' ? 500 : 1800;
