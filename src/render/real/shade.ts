@@ -31,7 +31,7 @@ export function shaded(fragmentShader: string, sun: string, open: string): strin
 const TILES = 4, SOFT = 0.022; // tiles to a side when drawing from above; how blurred the sun's edge is, in radians
 export class Shade {
   readonly size: number; readonly n: number; private tops: THREE.WebGLRenderTarget[]; private maps: THREE.WebGLRenderTarget[]; private at = [new THREE.Vector2(1e9, 0), new THREE.Vector2(1e9, 0)]; private tile = -1; private step = -1; private steps: number; private fresh = false;
-  private cam: THREE.OrthographicCamera; private scene = new THREE.Scene(); private quad: THREE.Mesh; private flat = new THREE.Scene(); private lens = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private sweep: THREE.ShaderMaterial; private dir = new THREE.Vector2(); private tan = new THREE.Vector2(); private sea = new THREE.Color(-6, 0, 0); /* well under the waves, so the open sea never shades itself */
+  private cam: THREE.OrthographicCamera; private scene = new THREE.Scene(); private quad: THREE.Mesh; private flat = new THREE.Scene(); private lens = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private sweep: THREE.ShaderMaterial; private dir = new THREE.Vector2(); private tan = new THREE.Vector2(); private done = new THREE.Vector3(0, -1, 0); /* where the sun was at the last sweep */ private sea = new THREE.Color(-6, 0, 0); /* well under the waves, so the open sea never shades itself */
 
   constructor(low: boolean) {
     this.size = low ? 6144 : 8192; this.n = low ? 1024 : 2048; this.steps = Math.log2(this.n); const o = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter } as const;
@@ -58,7 +58,7 @@ export class Shade {
     if (last) { this.tile = -1; this.fresh = true; }
   }
   private pass(r: THREE.WebGLRenderer, sun: THREE.Vector3) {
-    const u = this.sweep.uniforms; if (this.step < 0) { this.step = 0; const l = Math.hypot(sun.x, sun.z) || 1, a = Math.atan2(Math.max(sun.y, 0.02), l); this.dir.set(sun.x / l, -sun.z / l); this.tan.set(Math.tan(a + SOFT), Math.tan(Math.max(0.012, a - SOFT))); u.t.value = this.tops[this.fresh ? 1 : 0].texture; }
+    const u = this.sweep.uniforms; if (this.step < 0) { if (!this.fresh && sun.angleTo(this.done) < 0.004) return; /* nothing has moved: a quarter of a degree of sun is about a minute */ this.done.copy(sun); this.step = 0; const l = Math.hypot(sun.x, sun.z) || 1, a = Math.atan2(Math.max(sun.y, 0.02), l); this.dir.set(sun.x / l, -sun.z / l); this.tan.set(Math.tan(a + SOFT), Math.tan(Math.max(0.012, a - SOFT))); u.t.value = this.tops[this.fresh ? 1 : 0].texture; }
     const k = 2 ** this.step, cell = this.size / this.n; u.first.value = this.step ? 0 : 1; u.last.value = this.step === this.steps - 1 ? 1 : 0; (u.go.value as THREE.Vector2).copy(this.dir).multiplyScalar(k / this.n); (u.drop.value as THREE.Vector2).copy(this.tan).multiplyScalar(k * cell);
     const [live, a, b] = this.maps; r.setRenderTarget(a); r.render(this.flat, this.lens); u.t.value = a.texture; this.maps = [live, b, a];
     if (++this.step < this.steps) return; this.step = -1; this.maps = [a, live, b]; if (this.fresh) { this.fresh = false; this.tops.reverse(); this.at.reverse(); }

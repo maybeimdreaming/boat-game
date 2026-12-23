@@ -45,7 +45,7 @@ export class Land {
   constructor(w: World, c: CityData, photo: THREE.Texture, low: boolean) {
     this.q = low ? 0.45 : 1; const warm = (this.palmy = w.meta.look === 'tropic'), bay = !w.meta.id; uLand.uPhoto.value = photo; uLand.uSize.value.set(w.halfX, w.halfY);
     const built = builtMap(c); uCover.value = coverTexture(c, built); const ground = groundMaterial(uLand, low);
-    this.terrain = new Terrain(w, ground); this.group.add(this.terrain.group);
+    this.terrain = new Terrain(w, ground); for (const o of this.terrain.group.children) o.renderOrder = 20; /* after what stands on it, so ground hidden behind houses costs nothing */ this.group.add(this.terrain.group);
 
     // ---- buildings ----
     const nx = Math.ceil((2 * w.halfX) / CELL), key = (x: number, y: number) => Math.floor((y + w.halfY) / CELL) * nx + Math.floor((x + w.halfX) / CELL), map = new Map<number, Cell>(), cell = (k: number) => { let e = map.get(k); if (!e) { e = { x: ((k % nx) + 0.5) * CELL - w.halfX, y: (Math.floor(k / nx) + 0.5) * CELL - w.halfY, r: CELL * 0.72, inst: null, n: 0, extra: [], trees: null, near: [], plant: null, nt: 0, pts: null }; map.set(k, e); this.cells.push(e); } return e; };
@@ -71,7 +71,7 @@ export class Land {
       for (const p of pts) { const q = w.row(p.y) * w.w + w.col(p.x); if (q >= 0 && q < taken.length) taken[q] = 1; } taken[Math.max(0, w.row(cy) * w.w + w.col(cx))] = 1;
       if (h > 55 && id > 0.35) { const s1 = 0.80 + R() * 0.10, f1 = 0.72 + R() * 0.18; stage(1, z - 1.5, z + h * f1); stage(s1, z + h * f1, z + h); if (id > 0.7) stage(s1 * 0.66, z + h, z + h + 4 + R() * 7); } else { stage(1, z - 1.5, z + h); if (h > 22) stage(0.42 + R() * 0.2, z + h, z + h + 3 + R() * 3.5); }
     }
-    const polys: THREE.BufferGeometry[] = [], slab = (i: number) => ({ set visible(v: boolean) { all.setVisibleAt(i, v); } }); for (const [k, b] of big) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); g.setAttribute('aB', new THREE.Float32BufferAttribute(b.b, 4)); g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3)); cell(k).extra.push(slab(polys.length)); polys.push(g); } const all = batch(polys, fmat); this.group.add(all); this.solid.push(all);
+    const polys: THREE.BufferGeometry[] = [], slab = (i: number) => ({ set visible(v: boolean) { all.setVisibleAt(i, v); } }); for (const [k, b] of big) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); g.setAttribute('aB', new THREE.Float32BufferAttribute(b.b, 4)); g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3)); cell(k).extra.push(slab(polys.length)); polys.push(g); } const all = batch(polys, fmat); all.sortObjects = true; all.renderOrder = 1; this.group.add(all); this.solid.push(all);
 
     // ---- trees: where the land-cover map says forest, thinner in parks and streets, scrub on slopes too steep to build on ----
     const kinds = warm ? warmSpecies(low) : species(low), SIZES = warm ? WARM : TREE, farG = this.crown, nearM = treeMaterial(false, low), farM = treeMaterial(true, low), byCell = new Map<number, number[][]>(), sx = (2 * w.halfX) / c.cw, sy = (2 * w.halfY) / c.ch, dens = low ? 0.35 : 1, col = new THREE.Color();
@@ -181,8 +181,8 @@ export class Land {
     this.terrain.update(x, y, budget, 15_000); this.lamps.uniforms.uPx.value = px; const night = U.uNight.value > 0.02; if (++this.frames === 3) for (const m of this.warming.splice(0)) { this.group.remove(m); m.geometry.dispose(); } for (let i = 0, n = budget; i < this.later.length && n > 0; i++) { const l = this.later[i]; if (Math.hypot(l.x - x, l.y - y) < l.r) { l.make(); this.later.splice(i--, 1); n -= 4; } } for (const [m, r] of this.props) { const s = (m as THREE.InstancedMesh).boundingSphere ?? m.geometry.boundingSphere!; m.visible = Math.hypot(s.center.x - x, -s.center.z - y) - s.radius < r; }
     for (const c of this.cells) {
       const d = Math.max(0, Math.hypot(c.x - x, c.y - y) - c.r), f = clamp(1.25 - d / (5200 * this.q + 1500), 0.1, 1) * (d > 13_000 * Math.max(0.6, this.q) ? 0 : 1);
-      if (c.inst) { c.inst.visible = f > 0; c.inst.count = Math.ceil(c.n * f); c.inst.layers.set(d > 3800 ? FAR : 0); } for (const e of c.extra) { e.visible = d < 15_000; e.layers?.set(d > 3800 ? FAR : 0); }
-      if (c.trees) { const g = clamp(1.2 - d / (3000 * this.q + 600), 0, 1), close = d < 380 * this.q + 100; if (close && c.plant) { c.plant(); c.plant = null; } for (const m of c.near) m.visible = close; c.trees.visible = !close && g > 0.03 && d < 6500; c.trees.count = Math.ceil(c.nt * Math.max(0.12, g)); c.trees.layers.set(d > 2600 ? FAR : 0); c.far = d > (this.q < 1 ? 700 : 1300); c.trees.geometry = c.far ? this.speck : this.crown; } if (c.pts) c.pts.visible = night && d < 14_000;
+      const near = 1 + d * 1e-4; /* nearest first, for the same reason */ if (c.inst) { c.inst.renderOrder = near; c.inst.visible = f > 0; c.inst.count = Math.ceil(c.n * f); c.inst.layers.set(d > 3800 ? FAR : 0); } for (const e of c.extra) { e.visible = d < 15_000; e.layers?.set(d > 3800 ? FAR : 0); }
+      if (c.trees) { const g = clamp(1.2 - d / (3000 * this.q + 600), 0, 1), close = d < 380 * this.q + 100; if (close && c.plant) { c.plant(); c.plant = null; } for (const m of c.near) m.visible = close; c.trees.renderOrder = 10 + near; c.trees.visible = !close && g > 0.03 && d < 6500; c.trees.count = Math.ceil(c.nt * Math.max(0.12, g)); c.trees.layers.set(d > 2600 ? FAR : 0); c.far = d > (this.q < 1 ? 700 : 1300); c.trees.geometry = c.far ? this.speck : this.crown; } if (c.pts) c.pts.visible = night && d < 14_000;
     }
   }
 }
