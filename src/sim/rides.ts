@@ -4,8 +4,9 @@ import type { Sim } from './sim.ts';
 import type { Place, World } from './world.ts';
 import { stations } from './stations.ts';
 import { readLook, stranger, type Look } from './look.ts';
+import { KN, PROFILES, paceLimit, type ProfileName } from './autopilot.ts';
 import { crippled } from './damage.ts';
-import { KEPT, grace, readReviews, reasons, tipFor, waitCost, words, type Fault, type Review, type Trip } from './reviews.ts';
+import { KEPT, grace, readReviews, reasons, speedTip, tipFor, waitCost, words, type Fault, type Review, type Trip } from './reviews.ts';
 
 /** `offer`: waiting for an answer. `pickup`: on the way to them. `board` and `leave`: stepping on and off. `ride`: under way. */
 export type Leg = 'offer' | 'pickup' | 'board' | 'ride' | 'leave';
@@ -14,7 +15,7 @@ export interface Party extends Trip { name: string; people: Look[]; /** Where th
 export interface Ride { /** Where people are getting on, or last did. */ from: Place; /** The next stop. */ to: Place; /** Every stop still to come, that one first, in the order that makes the shortest trip. */ way: Place[]; /** In the order they are dropped off. */ parties: Party[]; /** How far away they were waiting when they asked. */ away: number; busy: number; leg: Leg; /** Seconds in this leg. */ t: number; clock: number; /** The boat was driving itself when the leg began, so it carries on by itself. */ drive: boolean; /** Set when they get off without paying. */ void: boolean; /** How many times somebody has joined along the way. */ joins: number }
 /** Somebody at another dock who asks to be picked up while the boat is out with others aboard. */
 export interface Call { party: Party; /** Metres to where they are waiting when they asked, and what picking them up adds to the trip. */ away: number; extra: number; t: number }
-export interface Receipt { name: string; to: string; fare: number; tip: number; stars: number; said: string; /** What decided the stars, in a few words. */ why: string }
+export interface Receipt { name: string; to: string; fare: number; tip: number; /** How much of the tip was for speed. */ fast: number; stars: number; said: string; /** What decided the stars, in a few words. */ why: string }
 /** The parties still to be delivered, how many people that is, what they will pay, and the docks they want in turn. */
 export const waiting = (r: Ride) => r.parties.filter((p) => !p.out), heads = (l: Party[]) => l.reduce((n, p) => n + p.people.length, 0), worth = (l: Party[]) => l.reduce((n, p) => n + p.fare, 0);
 /** Names in a row: Ada, Ben and Cleo. */
@@ -50,14 +51,15 @@ export function plan(start: Spot, l: readonly Party[]): { m: number; way: Place[
   };
   go(start, l.map((p) => ({ p, on: p.on || gap(p.from, start) < 600 })), 0, [], []); return best;
 }
-/** Seconds the app says it will take to cover so many metres and tie up at so many stops, at the pace the player has set. */
-const est = (sim: Sim, m: number, stops: number) => (m * 1.12) / (Math.min(27, Math.max(9, sim.ap.cruiseKn)) * PACE) + STOP * stops, PACE = 0.45, STOP = 110;
+/** Seconds the app says it will take to cover so many metres and tie up at so many stops, at the pace the player has set. Never quicker than Standard, so anybody in a hurry gets there early. */
+const est = (sim: Sim, m: number, stops: number) => (m * 1.12) / (Math.min(PROFILES.Standard.kn, Math.max(9, sim.ap.cruiseKn)) * PACE) + STOP * stops, PACE = 0.45, STOP = 110;
+type Pace = { as: ProfileName; kn: number };
 /** Somebody who has only just asked. */
 const fresh = (): Trip => ({ eta: STOP, wait: 0, at: 0, due: 0, held: 0, lost: {}, stars: 5 });
 
 export class Rides {
   on = false; ride: Ride | null = null; /** A request that has come in while others are aboard. */ call: Call | null = null; last: Receipt | null = null;
-  /** Charging for the next stop, up to this much, or 0. */ topUp = 0; /** The stop the estimates already have a course for. */ private charted: Place | null = null;
+  /** Charging for the next stop, up to this much, or 0. */ topUp = 0; /** The stop the estimates already have a course for. */ private charted: Place | null = null; private quoted: Pace | null = null;
   /** Whether the skipper is a sock, for those who remark on it. */ sock = true;
   /** Trips finished, dollars earned, and the average of the stars. */
   count = 0; total = 0; rating = 5; /** What people wrote, the newest first, how many have been carried, and all their tips. */ reviews: Review[] = []; people = 0; tips = 0; private rest = 5; private ring = 25; private R: () => number; private hurt = 0; private hits = 0; private tickets = 0; private chats = 0; private near: string | null = null; private off = 0; /** Requests turned down or left to lapse in a row. */ private snubs = 0; /** Who is speaking. */ who = '';
@@ -134,7 +136,7 @@ export class Rides {
       type Flat<T> = Omit<T, 'to' | 'from' | 'parties' | 'way'> & { to: string; from: string }; const j = JSON.parse(text || 'null') as (Flat<Ride> & { way: string[]; parties: Flat<Party>[] }) | null, w: World = sim.world, dock = (n: string) => w.meta.places.find((p) => p.mode === 'dock' && p.n === n), fine = (...a: number[]) => a.every((v) => Number.isFinite(v)), num = (v: unknown, or: number) => (typeof v === 'number' && Number.isFinite(v) ? v : or); if (!j) return;
       const from = dock(j.from), to = dock(j.to); if (!from || !to || !['pickup', 'board', 'ride', 'leave'].includes(j.leg) || !fine(j.away, j.busy, j.t, j.clock, j.joins) || !Array.isArray(j.parties) || !j.parties.length || !Array.isArray(j.way)) return; const way = j.way.map(dock).filter((p) => p !== undefined); if (way.length !== j.way.length || way[0] !== to) return;
       const parties = j.parties.map((p): Party | null => { const to = dock(p.to), from = dock(p.from); return to && from && typeof p.name === 'string' && Array.isArray(p.people) && p.people.length && fine(p.nmi, p.fare, p.stars, p.due) ? { name: p.name, people: p.people.map((l) => readLook(JSON.stringify(l))), from, to, nmi: p.nmi, fare: p.fare, stars: p.stars, due: p.due, eta: num(p.eta, STOP), wait: num(p.wait, 0), at: num(p.at, 0), held: num(p.held, 0), lost: Object.fromEntries(Object.entries(p.lost ?? {}).filter(([k, v]) => ['bump', 'ticket', 'rough', 'late', 'wait'].includes(k) && Number.isFinite(v))), on: p.on === true, out: p.out === true } : null; }).filter((p) => p !== null); if (parties.length !== j.parties.length || heads(parties.filter((p) => !p.out)) > CREW) return;
-      this.ride = { from, to, way, parties, away: j.away, busy: j.busy, leg: j.leg, t: j.t, clock: j.clock, drive: j.drive === true, void: j.void === true, joins: j.joins }; this.off = 0; this.charted = this.ride.leg === 'pickup' ? from : to; this.hurt = this.damage(sim); this.hits = sim.stats.collisions + sim.stats.groundings; this.tickets = sim.police?.tickets ?? 0; this.chats = 1;
+      this.ride = { from, to, way, parties, away: j.away, busy: j.busy, leg: j.leg, t: j.t, clock: j.clock, drive: j.drive === true, void: j.void === true, joins: j.joins }; this.off = 0; this.charted = this.ride.leg === 'pickup' ? from : to; this.quoted = this.pace(sim); this.hurt = this.damage(sim); this.hits = sim.stats.collisions + sim.stats.groundings; this.tickets = sim.police?.tickets ?? 0; this.chats = 1;
     } catch { /* nobody aboard, then */ }
   }
 
@@ -161,14 +163,14 @@ export class Rides {
     for (const p of on) { this.dock(p, 'bump', bump); if (n > this.tickets) this.dock(p, 'ticket', 1); if (roll > 0.24) this.dock(p, 'rough', (roll - 0.24) * 3.6 * dt); if (r.clock > p.due + grace(p) && (p.lost.late ?? 0) < 2) this.dock(p, 'late', 0.0035 * dt); } if (n > this.tickets) this.tickets = n;
   }
   /** A review from everybody who has just got off badly, or been left with nothing to say but this. */
-  private pan(r: Ride, why: string, text: string) { this.score(1); const p = waiting(r).find((q) => q.on); if (p) this.write({ name: partyName(p), from: p.from.n, to: p.to.n, stars: 1, tip: 0, text, why: [{ text: why, good: false }] }); }
+  private pan(r: Ride, why: string, text: string) { this.score(1); const p = waiting(r).find((q) => q.on); if (p) this.write({ name: partyName(p), from: p.from.n, to: p.to.n, stars: 1, tip: 0, fast: 0, text, why: [{ text: why, good: false }] }); }
   private write(v: Review) { this.reviews.unshift(v); this.reviews.length = Math.min(this.reviews.length, KEPT); }
   /** The first few marks count for less, so one bad day does not finish you. */
   private score(s: number) { const n = Math.min(this.count, 40) + 4; this.rating = (this.rating * n + s) / (n + 1); }
   /** Everyone for this dock pays and gets off. The trip is done when the last of them has. */
   private settle(sim: Sim, r: Ride, here: Party[]): 'paid' {
-    let fare = 0, tip = 0, marks = 0; for (const p of here) { const s = Math.round(p.stars * 2) / 2, why = reasons(p, r.clock), t = tipFor(p.fare, s, why.filter((w) => w.good).length); p.out = true; this.score(s); marks += s; fare += p.fare; tip += t; this.write({ name: partyName(p), from: p.from.n, to: p.to.n, stars: s, tip: t, text: words(p, r.clock, (a) => this.pick(a), this.apt(r.drive)), why }); } this.tips += tip; const [said] = this.reviews.slice(0, here.length).sort((a, b) => a.stars - b.stars);
-    const s = marks / here.length; this.off = heads(here); r.from = here[0].to; this.total += fare + tip; if (waiting(r).length) this.hail(sim, r, here[0].to); else this.count++; this.last = { name: listed(here.map((p) => p.name)), to: here[0].to.n, fare, tip, stars: s, said: said.text, why: said.why[0]?.text ?? '' }; this.to(r, 'leave'); return 'paid';
+    let fare = 0, tip = 0, fast = 0, marks = 0; for (const p of here) { const s = Math.round(p.stars * 2) / 2, why = reasons(p, r.clock), f = speedTip(p.fare, s, (r.clock - p.at) / Math.max(1, p.due - p.at)), t = tipFor(p.fare, s, why.filter((w) => w.good).length) + f; p.out = true; this.score(s); marks += s; fare += p.fare; tip += t; fast += f; this.write({ name: partyName(p), from: p.from.n, to: p.to.n, stars: s, tip: t, fast: f, text: words(p, r.clock, (a) => this.pick(a), this.apt(r.drive)), why }); } this.tips += tip; const [said] = this.reviews.slice(0, here.length).sort((a, b) => a.stars - b.stars);
+    const s = marks / here.length; this.off = heads(here); r.from = here[0].to; this.total += fare + tip; if (waiting(r).length) this.hail(sim, r, here[0].to); else this.count++; this.last = { name: listed(here.map((p) => p.name)), to: here[0].to.n, fare, tip, fast, stars: s, said: said.text, why: said.why[0]?.text ?? '' }; this.to(r, 'leave'); return 'paid';
   }
 
   /** Whether one more party fits: seats, battery, the length of the trip, and nobody aboard taken far out of their way. Gives the extra distance, or null. */
@@ -176,10 +178,15 @@ export class Rides {
     const l = waiting(r), was = plan(start, l), now = plan(start, [...l, one]); if (now.way.length > 5 || now.m > Math.max(most, was.m * 1.05) || sim.chargeFor(now.m * 1.35, Math.min(24, sim.ap.cruiseKn)) > sim.charge - 0.12) return null;
     for (const p of l) { const a = was.off.get(p)!, b = now.off.get(p)!; if (b - a > Math.max(1800, a * 0.35)) return null; } one.due = est(sim, now.off.get(one)!, now.way.indexOf(one.to) + 1); return now.m - was.m;
   }
-  /** Once there is a course to the next stop, allows for whatever a straight line doesn't show, so nobody blames the skipper for the shape of the coast or a slow harbor. */
+  /** The pace the estimates go by: the player's own, but never quicker than Standard, so that Hurry gets there early. */
+  private pace(sim: Sim) { const as = sim.ap.profile === 'Hurry' ? 'Standard' as const : sim.ap.profile; return { as, kn: Math.min(sim.ap.maxKn ?? 99, PROFILES[as].kn) }; }
+  /** Seconds to the end of her course at that pace, slow zones and all. */
+  private span(sim: Sim, { as, kn }: Pace) { const path = sim.ap.path!; let t = 0; for (let s = sim.ap.s; s < path.length; s += 40) { const [x, y] = path.at(s); t += 40 / (Math.max(1.6, Math.min(kn, paceLimit(as, sim.world.clearance(x, y)))) * KN); } return t * 1.05 + 90; }
+  /** Once there is a course to the next stop, allows for whatever a straight line doesn't show, so nobody blames the skipper for the shape of the coast or a slow harbor.
+   *  Asking for a quicker pace after that brings the estimates forward: only going faster than Standard counts as early. */
   private chart(sim: Sim, r: Ride) {
-    const to = r.leg === 'pickup' ? r.from : r.leg === 'ride' ? r.to : null, g = sim.ap.goal, path = sim.ap.path; if (!to || r.void || to === this.charted || !path || !g || gap(g, to) > 600) return; this.charted = to;
-    const more = sim.ap.eta() + 30 - est(sim, gap(sim.boat, to), 1); if (more > 0) for (const p of waiting(r)) if (p.on) p.due += more; else p.eta += more;
+    const to = r.leg === 'pickup' ? r.from : r.leg === 'ride' ? r.to : null, g = sim.ap.goal; if (!to || r.void || !sim.ap.path || !g || gap(g, to) > 600) return; const now = this.pace(sim), was = this.quoted; if (to === this.charted && was && was.as === now.as && was.kn === now.kn) return;
+    const more = to !== this.charted || !was ? Math.max(0, this.span(sim, now) - est(sim, gap(sim.boat, to), 1)) : Math.min(0, this.span(sim, now) - this.span(sim, was)); if (to !== this.charted || more < 0 || !was) this.quoted = now; this.charted = to; for (const p of waiting(r)) if (p.on) p.due += more; else p.eta += more;
   }
   /** Seconds until the boat should reach `p`, by way of any stops before it. */
   private soon(sim: Sim, r: Ride, p: Place) { let at: Spot = sim.boat, m = 0, n = 0; for (const s of r.way) { m += gap(at, s); n++; if (s === p) break; at = s; } return est(sim, m, n); }

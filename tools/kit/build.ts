@@ -8,15 +8,15 @@ export interface Building { x: number; y: number; w: number; l: number; a: numbe
 type RGB = readonly [number, number, number];
 /** A square picture of the whole place from above. */
 export class Picture {
-  readonly s: number; readonly rgb: Uint8Array; private kx: number; private ky: number; private c: Canvas;
-  constructor(c: Canvas, s: number) { this.c = c; this.s = s; this.rgb = new Uint8Array(s * s * 3); this.kx = s / (2 * c.halfX); this.ky = s / (2 * c.halfY); }
+  /** Width and height in dots. */ readonly s: number; readonly t: number; readonly rgb: Uint8Array; private kx: number; private ky: number; private c: Canvas;
+  constructor(c: Canvas, s: number) { this.c = c; this.s = s; this.t = Math.round((s * c.h) / c.w / 4) * 4; this.rgb = new Uint8Array(s * this.t * 3); this.kx = s / (2 * c.halfX); this.ky = this.t / (2 * c.halfY); }
   px(x: number) { return (x + this.c.halfX) * this.kx; }
   py(y: number) { return (this.c.halfY - y) * this.ky; }
-  dot(i: number, j: number, [r, g, b]: RGB, a = 1) { if (i < 0 || j < 0 || i >= this.s || j >= this.s) return; const o = (j * this.s + i) * 3, q = this.rgb; q[o] += (r - q[o]) * a; q[o + 1] += (g - q[o + 1]) * a; q[o + 2] += (b - q[o + 2]) * a; }
+  dot(i: number, j: number, [r, g, b]: RGB, a = 1) { if (i < 0 || j < 0 || i >= this.s || j >= this.t) return; const o = (j * this.s + i) * 3, q = this.rgb; q[o] += (r - q[o]) * a; q[o + 1] += (g - q[o + 1]) * a; q[o + 2] += (b - q[o + 2]) * a; }
   /** Fills a convex or concave outline, with soft edges. */
   fill(p: readonly Pt[], col: RGB, a = 1) {
     const q = p.map(([x, y]): Pt => [this.px(x), this.py(y)]); let y0 = 1e9, y1 = -1e9, x0 = 1e9, x1 = -1e9; for (const [x, y] of q) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-    for (let j = Math.max(0, Math.floor(y0)); j <= Math.min(this.s - 1, y1); j++) for (let i = Math.max(0, Math.floor(x0)); i <= Math.min(this.s - 1, x1); i++) { let n = 0; for (const [u, v] of [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) if (inside(q, i + u, j + v)) n++; if (n) this.dot(i, j, col, (a * n) / 4); }
+    for (let j = Math.max(0, Math.floor(y0)); j <= Math.min(this.t - 1, y1); j++) for (let i = Math.max(0, Math.floor(x0)); i <= Math.min(this.s - 1, x1); i++) { let n = 0; for (const [u, v] of [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) if (inside(q, i + u, j + v)) n++; if (n) this.dot(i, j, col, (a * n) / 4); }
   }
   line(p: readonly Pt[], half: number, col: RGB, a = 1) { for (let k = 1; k < p.length; k++) { const [ax, ay] = p[k - 1], [bx, by] = p[k], l = Math.hypot(bx - ax, by - ay) || 1, nx = (-(by - ay) / l) * half, ny = ((bx - ax) / l) * half, ex = ((bx - ax) / l) * half * 0.4, ey = ((by - ay) / l) * half * 0.4; this.fill([[ax + nx - ex, ay + ny - ey], [bx + nx + ex, by + ny + ey], [bx - nx + ex, by - ny + ey], [ax - nx - ex, ay - ny - ey]], col, a); } }
 }
@@ -36,9 +36,9 @@ export class Builder {
 
   // ---- ground ----
   private ground() {
-    const { c, pic } = this, S = pic.s; // sand by the water, then grass, seen through a little noise
-    for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
-      const x = ((i + 0.5) / S) * 2 * c.halfX - c.halfX, y = c.halfY - ((j + 0.5) / S) * 2 * c.halfY, o = (j * S + i) * 3, d = c.shoreDist(x, y); if (d < -60) { pic.rgb[o] = 58; pic.rgb[o + 1] = 104; pic.rgb[o + 2] = 108; continue; }
+    const { c, pic } = this, S = pic.s, N = pic.t; // sand by the water, then grass, seen through a little noise
+    for (let j = 0; j < N; j++) for (let i = 0; i < S; i++) {
+      const x = ((i + 0.5) / S) * 2 * c.halfX - c.halfX, y = c.halfY - ((j + 0.5) / N) * 2 * c.halfY, o = (j * S + i) * 3, d = c.shoreDist(x, y); if (d < -60) { pic.rgb[o] = 58; pic.rgb[o + 1] = 104; pic.rgb[o + 2] = 108; continue; }
       const k = c.shoreAt(x, y), n = noise(x, y, 120, 3), m = noise(x, y, 21, 9, 2); let q: RGB = [96 + 16 * n + 14 * m, 116 + 14 * n + 14 * m, 66 + 10 * n + 10 * m]; const edge = k === 'beach' ? 46 : k === 'rock' ? 14 : k === 'wall' ? 7 : 0;
       if (k === 'marsh') q = [54 + 12 * n + 10 * m, 76 + 12 * n + 12 * m, 42 + 8 * m]; if (d < edge + 14 * (n + 0.3)) q = k === 'wall' ? [176 + 14 * m, 170 + 14 * m, 156 + 12 * m] : [226 + 12 * m, 212 + 12 * m, 178 + 12 * m]; pic.rgb[o] = q[0]; pic.rgb[o + 1] = q[1]; pic.rgb[o + 2] = q[2];
     }
@@ -49,7 +49,7 @@ export class Builder {
     const v = { forest: 2, park: 6, grass: 4, scrub: 3, paved: 1, sand: 0 }[k], col: RGB = ({ forest: [52, 78, 44], park: [84, 112, 60], grass: [120, 146, 78], scrub: [112, 118, 74], paved: [150, 147, 141], sand: [226, 212, 178] } as const)[k]; this.cells(p, (i, x, y) => { if (this.c.shoreDist(x, y) > 6) this.cover[i] = v; }); this.paintIn(p, col, a);
   }
   private cells(p: readonly Pt[], f: (i: number, x: number, y: number) => void) { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of p) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } const c = this.c; for (let r = Math.max(0, Math.floor((c.halfY - y1) / 20)); r <= Math.min(this.ch - 1, (c.halfY - y0) / 20); r++) for (let q = Math.max(0, Math.floor((x0 + c.halfX) / 20)); q <= Math.min(this.cw - 1, (x1 + c.halfX) / 20); q++) { const x = (q + 0.5) * 20 - c.halfX, y = c.halfY - (r + 0.5) * 20; if (inside(p, x, y)) f(r * this.cw + q, x, y); } }
-  private paintIn(p: readonly Pt[], col: RGB, a: number) { const { pic, c } = this, S = pic.s; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of p) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } for (let j = Math.max(0, Math.floor(pic.py(y1))); j <= Math.min(S - 1, pic.py(y0)); j++) for (let i = Math.max(0, Math.floor(pic.px(x0))); i <= Math.min(S - 1, pic.px(x1)); i++) { const x = ((i + 0.5) / S) * 2 * c.halfX - c.halfX, y = c.halfY - ((j + 0.5) / S) * 2 * c.halfY, d = c.shoreDist(x, y); if (d < 8 || !inside(p, x, y)) continue; const m = 14 * noise(x, y, 30, 21, 2); pic.dot(i, j, [col[0] + m, col[1] + m, col[2] + m], a * smooth(8, 24, d)); } }
+  private paintIn(p: readonly Pt[], col: RGB, a: number) { const { pic, c } = this, S = pic.s, N = pic.t; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of p) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } for (let j = Math.max(0, Math.floor(pic.py(y1))); j <= Math.min(N - 1, pic.py(y0)); j++) for (let i = Math.max(0, Math.floor(pic.px(x0))); i <= Math.min(S - 1, pic.px(x1)); i++) { const x = ((i + 0.5) / S) * 2 * c.halfX - c.halfX, y = c.halfY - ((j + 0.5) / N) * 2 * c.halfY, d = c.shoreDist(x, y); if (d < 8 || !inside(p, x, y)) continue; const m = 14 * noise(x, y, 30, 21, 2); pic.dot(i, j, [col[0] + m, col[1] + m, col[2] + m], a * smooth(8, 24, d)); } }
 
   // ---- what is where, on a 5 m grid ----
   private spot(x: number, y: number) { const i = Math.floor((x + this.c.halfX) / 5), j = Math.floor((this.c.halfY - y) / 5); return i < 0 || j < 0 || i >= this.tw || j >= this.c.h * 2 ? -1 : j * this.tw + i; }
@@ -125,7 +125,7 @@ export class Builder {
   /** Red and green marks in pairs along a channel, red to starboard coming in from the first point. */
   buoys(p: readonly Pt[], half: number, every: number, o: { beacons?: boolean; from?: number; name?: string } = {}) { let i = 1; for (const q of along(p, every, false, o.from ?? every / 2)) { for (const [side, k] of [[-1, 'red'], [1, 'green']] as const) { const x = q.x - q.ty * half * side, y = q.y + q.tx * half * side; if (this.c.shoreDist(x, y) > -14) continue; this.navaids.push({ k, b: o.beacons ? 0 : 1, x: r1(x), y: r1(y), n: `${o.name ?? 'Channel'} ${k === 'red' ? i * 2 : i * 2 - 1}` }); } i++; } }
   /** A landmark with a model of its own, and the ground it stands on kept clear. */
-  sight(k: Sight['k'], x: number, y: number, a = 0) { this.sights.push({ k, x: r1(x), y: r1(y), a: Math.round(a * 1000) / 1000 }); }
+  sight(k: Sight['k'], x: number, y: number, a = 0, dock?: string) { this.sights.push({ k, x: r1(x), y: r1(y), a: Math.round(a * 1000) / 1000, ...(dock && { dock }) }); }
   mark1(k: Navaid['k'], x: number, y: number, n: string, buoy = false) { this.navaids.push({ k, b: buoy ? 1 : 0, x: r1(x), y: r1(y), n }); }
   rock(x: number, y: number, r = 5, awash = false, k: Hazard['k'] = 'rock') { this.hazards.push({ k, x: r1(x), y: r1(y), r, awash: awash ? 1 : 0 }); }
 }

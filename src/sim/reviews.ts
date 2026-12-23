@@ -5,7 +5,7 @@ export type Fault = 'bump' | 'ticket' | 'rough' | 'late' | 'wait';
 /** What a party has been through so far. All times in seconds. */
 export interface Trip { /** How long they were told the boat would be, and how long they stood there. */ eta: number; wait: number; /** When they got on, and when they should get off, on the ride's own clock. */ at: number; due: number; /** Time spent aboard at a dock while the boat charged. */ held: number; /** Stars lost, by reason. */ lost: Partial<Record<Fault, number>>; stars: number }
 export interface Why { text: string; good: boolean }
-export interface Review { name: string; from: string; to: string; stars: number; tip: number; text: string; why: Why[] }
+export interface Review { name: string; from: string; to: string; stars: number; tip: number; /** How much of the tip was for speed. */ fast: number; text: string; why: Why[] }
 export const KEPT = 30;
 
 const MIN = 60, mins = (s: number) => Math.max(1, Math.round(s / MIN)), N = (n: number) => `${n} minute${n > 1 ? 's' : ''}`;
@@ -36,6 +36,8 @@ export function words(p: Trip, clock: number, pick: <T>(a: readonly T[]) => T, f
 }
 /** The tip as a share of the fare: nothing under three stars, and more when there was something to like. */
 export const tipFor = (fare: number, stars: number, good: number) => (stars >= 3 ? Math.round(fare * (stars - 2.5) * 0.07 * (1 + 0.2 * good)) : 0);
+/** The extra for beating the estimate by a good stretch, up to three fifths of the fare, for riders who still liked the trip. `part` is the time it took over the time they were told. */
+export const speedTip = (fare: number, stars: number, part: number) => (stars >= 3 ? Math.round(fare * Math.min(0.6, Math.max(0, 0.84 - part) * 3.6) * (stars - 2.5) * 0.4) : 0);
 /** What the recent reviews complain about most, as something to do about it. */
 export function advice(l: readonly Review[]): string {
   const n = (t: RegExp) => l.slice(0, 10).filter((r) => r.why.some((w) => !w.good && t.test(w.text))).length, all: [number, string][] = [[n(/^Picked/), 'Riders are waiting too long. Take requests closer by, or go a little faster.'], [n(/^Arrived.*charging/), 'Riders are sitting through charging stops. Plug in between rides.'], [n(/^Arrived/), 'Trips are running late. Pick a faster speed profile, or turn down extra stops.'], [n(/bumped|hit/), 'Riders notice every bump. Give docks and other boats more room.'], [n(/patrol/), 'Riders don\u2019t enjoy meeting the harbor patrol. Mind the limit.'], [n(/rough/), 'Riders are getting thrown about. Slow down in waves and turns.']];
@@ -46,7 +48,7 @@ export const standing = (rating: number) => (rating >= 4.7 ? 'People ask for you
 /** Reads back what was stored, dropping anything that isn't a review. */
 export function readReviews(j: unknown): Review[] {
   const s = (v: unknown): v is string => typeof v === 'string', n = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v); if (!Array.isArray(j)) return [];
-  return (j as Partial<Review>[]).filter((r): r is Review => !!r && s(r.name) && s(r.from) && s(r.to) && s(r.text) && n(r.stars) && n(r.tip) && Array.isArray(r.why) && r.why.every((w) => !!w && s(w.text) && typeof w.good === 'boolean')).slice(0, KEPT);
+  return (j as Partial<Review>[]).filter((r): r is Review => !!r && s(r.name) && s(r.from) && s(r.to) && s(r.text) && n(r.stars) && n(r.tip) && Array.isArray(r.why) && r.why.every((w) => !!w && s(w.text) && typeof w.good === 'boolean')).slice(0, KEPT).map((r) => ({ ...r, fast: n(r.fast) ? r.fast : 0 }));
 }
 /** How many of the kept reviews gave each number of stars, five first. */
 export const spread = (l: readonly Review[]) => [5, 4, 3, 2, 1].map((n) => l.filter((r) => Math.max(1, Math.round(r.stars)) === n).length);

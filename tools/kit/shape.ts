@@ -105,15 +105,15 @@ export class Canvas {
 
   /** Adds land. `rough` metres of wander in the shoreline makes it look natural; `rise` is how much higher it gets well inland. */
   land(p: readonly Pt[], o: { shore?: Shore; rough?: number; rise?: number; reach?: number } = {}): this {
-    const s = SHORES.indexOf(o.shore ?? 'wall'), k = o.rough ?? 0; this.each(this.solid(p, o.reach ?? 600), (i, d, x, y) => { if (k) d += k * noise(x, y, k * 9, 31) + k * 0.4 * noise(x, y, k * 2.6, 57, 2); if (d > this.sd[i]) { this.sd[i] = d; this.shore[i] = s; } if (d > 0 && o.rise) this.up[i] = Math.max(this.up[i], o.rise * smooth(20, 500, d)); }); return this;
+    const s = SHORES.indexOf(o.shore ?? 'wall'), k = o.rough ?? 0; this.each(this.solid(p, o.reach ?? Math.max(600, 16 / PROFILE[SHORES[s]].down)), (i, d, x, y) => { if (k) d += k * noise(x, y, k * 9, 31) + k * 0.4 * noise(x, y, k * 2.6, 57, 2); if (d > this.sd[i]) { this.sd[i] = d; this.shore[i] = s; } if (d > 0 && o.rise) this.up[i] = Math.max(this.up[i], o.rise * smooth(20, 500, d)); }); return this;
   }
   /** Cuts water out of the land: an outline, dug to `depth`. */
   cut(p: readonly Pt[], depth: number, o: { shore?: Shore; rough?: number } = {}): this {
-    const s = SHORES.indexOf(o.shore ?? 'wall'), k = o.rough ?? 0; this.each(this.solid(p, 600), (i, d, x, y) => { if (k) d += k * noise(x, y, k * 9, 77); if (-d < this.sd[i]) { this.sd[i] = -d; this.shore[i] = s; } if (d > -30) this.dug[i] = Math.max(this.dug[i], depth); }); return this;
+    const s = SHORES.indexOf(o.shore ?? 'wall'), k = o.rough ?? 0; this.each(this.solid(p, 600), (i, d, x, y) => { if (k) d += k * noise(x, y, k * 9, 77); if (-d < this.sd[i]) { this.sd[i] = -d; if (d > -260) this.shore[i] = s; } if (d > -30) this.dug[i] = Math.max(this.dug[i], depth); }); return this;
   }
   /** Cuts a canal or river: a line and half its width. */
   canal(p: readonly Pt[], half: number, depth: number, o: { shore?: Shore; rough?: number } = {}): this {
-    const s = SHORES.indexOf(o.shore ?? 'wall'), k = o.rough ?? 0; this.each(this.near([p], false, half + 600), (i, d, x, y) => { d -= half; if (k) d += k * noise(x, y, k * 9, 91); if (d < this.sd[i]) { this.sd[i] = d; this.shore[i] = s; } if (d < 30) this.dug[i] = Math.max(this.dug[i], depth); }); return this;
+    const s = SHORES.indexOf(o.shore ?? 'wall'), k = o.rough ?? 0; this.each(this.near([p], false, half + 600), (i, d, x, y) => { d -= half; if (k) d += k * noise(x, y, k * 9, 91); if (d < this.sd[i]) { this.sd[i] = d; if (d < 260) this.shore[i] = s; } if (d < 30) this.dug[i] = Math.max(this.dug[i], depth); }); return this;
   }
   /** Dredges a channel through open water. It keeps its depth close to the shore, where the bottom would otherwise shelve. */
   dredge(p: readonly Pt[], half: number, depth: number, edge = 50): this { this.each(this.near([p], false, half + edge), (i, d) => { this.dug[i] = Math.max(this.dug[i], depth * (1 - smooth(half, half + edge, d))); }); return this; }
