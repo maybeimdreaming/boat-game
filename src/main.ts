@@ -1,16 +1,15 @@
 import '@fontsource-variable/inter';
 import './style.css';
 import * as THREE from 'three';
-import { gunzip, unpack, clamp, wrap } from './sim/world.ts';
-import type { Meta, World } from './sim/world.ts';
+import { World, clamp, gunzip, wrap } from './sim/world.ts';
+import type { Meta } from './sim/world.ts';
 import { DT, Sim } from './sim/sim.ts';
 import { findBerths } from './sim/berths.ts';
 import type { Berth } from './sim/berths.ts';
 import { KN, PROFILES, zoneLimit } from './sim/autopilot.ts';
 import type { Goal, PlanFn, ProfileName } from './sim/autopilot.ts';
-import { SimpleView } from './render/simple.ts';
-import { RealView } from './render/real/real.ts';
-import { unpackCity } from './render/real/land.ts';
+import type { SimpleView } from './render/simple.ts';
+import type { Prep, RealView } from './render/real/real.ts';
 import type { CityData } from './render/real/land.ts';
 import { screenAt, sunAt, waterAt } from './render/view.ts';
 import type { CamMode, View } from './render/view.ts';
@@ -25,25 +24,33 @@ const app = $('app'), root = document.documentElement, q = new URLSearchParams(l
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 
 const phone = matchMedia('(pointer: coarse)').matches, wantReal = () => (q.get('view') ?? store.get('view') ?? 'real') !== 'simple';
-interface Scenery { city: CityData; photo: THREE.Texture }
+const simpleCode = () => import('./render/simple.ts').then((m) => m.SimpleView); // each way of drawing loads only when it's wanted
+let drawer: THREE.WebGLRenderer | null = null; const renderer = () => (drawer ??= new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('viz'), antialias: !phone, powerPreference: 'high-performance' }));
+interface Scenery { city: CityData; photo: THREE.Texture; make: (sim: Sim) => Promise<RealView> }
 let sceneryP: Promise<Scenery> | null = null;
 const scenery = () => (sceneryP ??= (async () => {
   const get = async (f: string) => { const r = await fetch(`./data/${f}`); if (!r.ok) throw new Error(`${f} ${r.status}`); return r; };
-  const [city, img] = await Promise.all([get('city.bin').then((r) => r.arrayBuffer()).then(gunzip).then(unpackCity), get(phone ? 'land-small.jpg' : 'land.jpg').then((r) => r.blob()).then((b) => createImageBitmap(b))]); return { city, photo: new THREE.Texture(img) };
+  const code = import('./render/real/real.ts'), prep: Promise<Prep> = code.then((m) => new m.Prep(renderer(), startHour(), phone)), [m, p, city, photo] = await Promise.all([code, prep, get('city.bin').then((r) => r.arrayBuffer()).then(gunzip).then(async (b) => (await code).unpackCity(b)), get(phone ? 'land-small.jpg' : 'land.jpg').then((r) => r.blob()).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then(async (i) => { const t = new THREE.Texture(i); (await prep).photo(t, phone); return t; })]);
+  return { city, photo, make: async (sim: Sim) => { const v = new m.RealView(renderer(), sim, city, photo, phone, p); const box = $('stage').getBoundingClientRect(); await v.ready(box.width, box.height); return v; } };
 })().catch((e) => { sceneryP = null; throw e; }));
 
-async function load(): Promise<World> {
+const startHour = () => clamp(Number(q.get('hour') ?? store.get('hour') ?? 18.35) || 18.35, 0, 24);
+
+/** Downloads the map and has a worker unpack it; the same worker then plans routes. */
+async function load(): Promise<{ world: World; plan: PlanFn }> {
+  const wk = new Worker(new URL('./planner.worker.ts', import.meta.url), { type: 'module' });
   const bar = $('lbar'), [meta, bin] = await Promise.all([fetch('./data/sfbay.json').then((r) => { if (!r.ok) throw new Error(`map ${r.status}`); return r.json() as Promise<Meta>; }), (async () => {
     const r = await fetch('./data/sfbay.bin'); if (!r.ok || !r.body) throw new Error(`map ${r.status}`); const total = Number(r.headers.get('content-length')) || 1_700_000, rd = r.body.getReader(), parts: Uint8Array[] = []; let n = 0;
     for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; bar.style.width = `${Math.min(92, (n / total) * 92)}%`; }
     return new Blob(parts as BlobPart[]).arrayBuffer();
   })()]);
-  return unpack(meta, await gunzip(bin));
+  const g = await new Promise<{ z: Int16Array; cur: Int8Array; clear: Uint8Array; reach: Uint8Array }>((ok, no) => { wk.onmessage = (e) => (e.data.error ? no(new Error(e.data.error)) : ok(e.data)); wk.onerror = (e) => no(new Error(e.message || 'worker')); wk.postMessage({ meta, bin }, [bin]); });
+  return { world: new World(meta, g.z, g.cur, g), plan: workerPlanner(wk) };
 }
 
-function workerPlanner(w: World): PlanFn {
-  const wk = new Worker(new URL('./planner.worker.ts', import.meta.url), { type: 'module' }), wait = new Map<number, (p: number[] | null) => void>(); let id = 0;
-  wk.postMessage({ grid: { w: w.w, h: w.h, dx: w.dx, dy: w.dy, clear: w.clear } });
+function workerPlanner(wk: Worker): PlanFn {
+  const wait = new Map<number, (p: number[] | null) => void>(); let id = 0;
+  wk.onerror = null;
   wk.onmessage = (e: MessageEvent<{ id: number; path: number[] | null }>) => { wait.get(e.data.id)?.(e.data.path); wait.delete(e.data.id); };
   return (...a) => new Promise((ok) => { wait.set(++id, ok); wk.postMessage({ id, q: a }); });
 }
@@ -51,16 +58,15 @@ function workerPlanner(w: World): PlanFn {
 let prompt: (Event & { prompt(): Promise<void> }) | null = null;
 const install = async () => { await prompt?.prompt(); prompt = null; };
 
-function start(world: World, land: Scenery | null) {
-  const sim = new Sim(world, { seed: Number(q.get('seed')) || (Math.random() * 1e6) | 0, plan: workerPlanner(world) }), ap = sim.ap;
+async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scenery | null) {
+  const sim = new Sim(world, { seed: Number(q.get('seed')) || (Math.random() * 1e6) | 0, plan }), ap = sim.ap;
   const home = world.meta.places.find((p) => p.n === (q.get('from') ?? store.get('last') ?? 'Sausalito') && p.mode === 'dock') ?? world.meta.places[0]; sim.startAtBerth(findBerths(world, home.x, home.y, 450, 1)[0]);
-  const touch = phone, t0 = performance.now(), vizC = $<HTMLCanvasElement>('viz'), mapC = $<HTMLCanvasElement>('map'), stage = $('stage'), map = new ChartMap(mapC, sim), miniC = $<HTMLCanvasElement>('mini'), mini = new ChartMap(miniC, sim, true);
-  const renderer = new THREE.WebGLRenderer({ canvas: vizC, antialias: !touch, powerPreference: 'high-performance' }); let real: RealView | null = null, simple: SimpleView | null = null, viz!: View, camMode: CamMode = 'chase';
-  if (land) try { real = new RealView(renderer, sim, land.city, land.photo, touch); } catch (e) { console.error(e); }
-  if (import.meta.env.DEV) console.info(`scene built in ${Math.round(performance.now() - t0)} ms`, touch ? 'light' : 'full');
+  const touch = phone, vizC = $<HTMLCanvasElement>('viz'), mapC = $<HTMLCanvasElement>('map'), stage = $('stage'), map = new ChartMap(mapC, sim), miniC = $<HTMLCanvasElement>('mini'), mini = new ChartMap(miniC, sim, true);
+  let real: RealView | null = null, simple: SimpleView | null = null, Simple: Awaited<ReturnType<typeof simpleCode>> | null = null, viz!: View, camMode: CamMode = 'chase';
+  if (land) try { real = await land.make(sim); } catch (e) { console.error(e); } if (!real) Simple = await simpleCode();
   const alerts = new Alerts($('alert'), $('glow')), trips = new Trips(sim, store.get, store.set);
   type Mode = 'reality' | 'map' | 'calm'; let mode: Mode = 'reality', back: Mode = 'reality';
-  let paused = false, rate = clamp(Number(q.get('rate')) || 1, 1, 20), hour = clamp(Number(q.get('hour') ?? store.get('hour') ?? 18.35) || 18.35, 0, 24), dark = false, evN = 0, arrivedAt: { name: string; t: number } | null = null, legLen = 1;
+  let paused = false, rate = clamp(Number(q.get('rate')) || 1, 1, 20), hour = startHour(), dark = false, evN = 0, arrivedAt: { name: string; t: number } | null = null, legLen = 1;
   const flag = (k: string, d = true) => { const v = store.get(k); return v === null ? d : v === '1'; }, setFlag = (k: string, v: boolean) => store.set(k, v ? '1' : '0');
 
   // ---- view, camera, time of day ----
@@ -73,8 +79,9 @@ function start(world: World, land: Scenery | null) {
   const TIMES = [['Dawn', 6.05], ['Day', 13.5], ['Sunset', 18.35], ['Night', 22]] as const;
   const CAMS = [['chase', 'Chase'], ['helm', 'Helm'], ['orbit', 'Cinematic'], ['top', 'Overhead']] as const, setCam = (m: CamMode) => { camMode = m; viz.setCam(m); };
   const setView = async (k: 'real' | 'simple') => {
-    if (k === 'real' && !real) { alerts.show('Loading Reality View', '', 'plain', 20_000); try { const l = await scenery(); real = new RealView(renderer, sim, l.city, l.photo, touch); alerts.clear(); } catch (e) { console.error(e); alerts.show('Reality View unavailable', 'It didn\u2019t load. Try again later.'); } if (!real) return; showFlags(); }
-    viz = k === 'real' ? real! : (simple ??= new SimpleView(renderer, sim, touch)); store.set('view', k); $('tags').replaceChildren(); tagEl.clear(); viz.setCam(camMode); paint(true); fit(); panel.redraw();
+    if (k === 'real' && !real) { alerts.show('Loading Reality View', '', 'plain', 20_000); try { land = await scenery(); real = await land.make(sim); alerts.clear(); } catch (e) { console.error(e); alerts.show('Reality View unavailable', 'It didn\u2019t load. Try again later.'); } if (!real) return; showFlags(); }
+    if (k === 'simple' && !simple) { Simple ??= await simpleCode(); simple = new Simple(renderer(), sim, touch); }
+    viz = k === 'real' ? real! : simple!; store.set('view', k); $('tags').replaceChildren(); tagEl.clear(); viz.setCam(camMode); paint(true); fit(); panel.redraw();
   };
   const showFlags = () => { if (real) real.show = { labels: flag('labels'), sensing: flag('sensing') }; };
   const setMode = (m: Mode) => {
@@ -252,7 +259,7 @@ function start(world: World, land: Scenery | null) {
 }
 
 let startedAt = 0; // when the game began (0: still loading) - see the update check below
-Promise.all([load(), wantReal() ? scenery().catch((e) => { console.error(e); return null; }) : null]).then(([w, land]) => { $('lbar').style.width = '100%'; $('lmsg').textContent = 'Building the bay'; setTimeout(() => { start(w, land); startedAt = performance.now(); requestAnimationFrame(() => requestAnimationFrame(() => $('load').classList.add('done'))); }, 40); }).catch((e) => { console.error(e); $('load').classList.add('err'); $('lmsg').textContent = 'The map didn\u2019t load. Check your connection and reload.'; });
+Promise.all([load(), wantReal() ? scenery().catch((e) => { console.error(e); return null; }) : null]).then(([w, land]) => { $('lbar').style.width = '100%'; $('lmsg').textContent = 'Building the bay'; return new Promise((ok) => setTimeout(ok, 30)).then(() => start(w, land)).then(() => { startedAt = performance.now(); requestAnimationFrame(() => requestAnimationFrame(() => $('load').classList.add('done'))); }); }).catch((e) => { console.error(e); $('load').classList.add('err'); $('lmsg').textContent = 'The map didn\u2019t load. Check your connection and reload.'; });
 
 // ---- installable, offline-capable app, kept up to date ----
 // The service worker serves the saved copy first (that's what makes it work offline), so on every

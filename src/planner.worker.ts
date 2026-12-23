@@ -1,4 +1,15 @@
+// Off the main thread: unpacks the map at start-up, then answers route questions.
 import { Planner } from './sim/planner.ts';
 import type { Grid } from './sim/planner.ts';
+import { gunzip, unpack } from './sim/world.ts';
+import type { Meta } from './sim/world.ts';
+
+const say = (m: unknown, t: Transferable[] = []) => (self as unknown as Worker).postMessage(m, t);
 let p: Planner | null = null;
-self.onmessage = (e: MessageEvent<{ grid?: Grid; id?: number; q?: [number, number, number, number] }>) => { const { grid, id, q } = e.data; if (grid) p = new Planner(grid); else if (p && q) self.postMessage({ id, path: p.plan(...q) }); };
+self.onmessage = async (e: MessageEvent<{ meta?: Meta; bin?: ArrayBuffer; grid?: Grid; id: number; q: [number, number, number, number, object?] }>) => {
+  const { meta, bin, grid, id, q } = e.data;
+  if (meta && bin) {
+    try { const w = unpack(meta, await gunzip(bin)); p = new Planner({ w: w.w, h: w.h, dx: w.dx, dy: w.dy, clear: w.clear.slice() }); say({ z: w.z, cur: w.cur.slice(), clear: w.clear, reach: w.reach }, [w.z.buffer, w.clear.buffer, w.reach.buffer]); } catch (x) { say({ error: String(x) }); }
+  } else if (grid) p = new Planner(grid);
+  else say({ id, path: p!.plan(...q) });
+};

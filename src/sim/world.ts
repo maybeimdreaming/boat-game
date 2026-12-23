@@ -45,7 +45,8 @@ export class World {
   readonly segs: Seg[] = [];
   private hash = new Map<number, Seg[]>();
 
-  constructor(meta: Meta, z: Int16Array, cur: Int8Array) {
+  /** `done` holds the clearance and reach grids when a worker has already worked them out. */
+  constructor(meta: Meta, z: Int16Array, cur: Int8Array, done?: { clear: Uint8Array; reach: Uint8Array }) {
     this.meta = meta; this.z = z; this.cur = cur;
     this.w = meta.w; this.h = meta.h; this.dx = meta.dx; this.dy = meta.dy;
     this.halfX = (this.w * this.dx) / 2; this.halfY = (this.h * this.dy) / 2;
@@ -56,8 +57,8 @@ export class World {
         this.addSeg({ ax: s.p[2 * i], ay: s.p[2 * i + 1], bx: s.p[2 * j], by: s.p[2 * j + 1], r: s.r, s });
       }
     }
-    this.clear = this.buildClearance();
-    this.reach = this.buildReach();
+    this.clear = done?.clear ?? this.buildClearance();
+    this.reach = done?.reach ?? this.buildReach();
   }
 
   private addSeg(g: Seg) {
