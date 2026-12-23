@@ -15,7 +15,7 @@ import type { CityData } from './render/real/land.ts';
 import { screenAt, sunAt, waterAt } from './render/view.ts';
 import type { CamMode, View } from './render/view.ts';
 import { ChartMap } from './ui/map.ts';
-import { Cheats, Gate } from './sim/cheats.ts';
+import { Cheats, Combo, Gate, swipeOf } from './sim/cheats.ts';
 import { drawCheats, tapsOpen } from './ui/cheats.ts';
 import { FREE_CHARGE, FREE_MEND, Purse, START_CASH, TOW, chargeCost, repairCost, stationAt, stations } from './sim/stations.ts';
 import { drawCharacter, fresh } from './ui/character.ts';
@@ -327,13 +327,13 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   st.onpointerdown = (e) => { st.setPointerCapture(e.pointerId); mv(e); }; st.onpointermove = (e) => { if (st.hasPointerCapture(e.pointerId)) mv(e); }; st.onpointerup = st.onpointercancel = end;
   for (const b of $('thr').querySelectorAll('button')) { b.onpointerdown = () => { side = Number(b.dataset.s); readKeys(); }; b.onpointerup = b.onpointercancel = b.onpointerleave = () => { side = 0; readKeys(); }; }
   // Look around, zoom and tap. Three fingers down for Calm Mode, one finger up to leave it.
-  const vp = new Map<number, [number, number]>(); let vs = 0, travel = 0, downT = 0, fingers = 0, swipe = 0; const vspan = () => { const p = [...vp.values()]; return p.length === 2 ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 0; };
-  const down = (e: PointerEvent) => { try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ } if (!vp.size) { travel = swipe = fingers = 0; downT = performance.now(); } vp.set(e.pointerId, [e.clientX, e.clientY]); fingers = Math.max(fingers, vp.size); vs = vspan(); };
+  const vp = new Map<number, [number, number]>(); let vs = 0, travel = 0, downT = 0, fingers = 0, swipe = 0, from = [0, 0]; const combo = new Combo(); const vspan = () => { const p = [...vp.values()]; return p.length === 2 ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 0; };
+  const down = (e: PointerEvent) => { try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ } if (!vp.size) { travel = swipe = fingers = 0; downT = performance.now(); from = [e.clientX, e.clientY]; } vp.set(e.pointerId, [e.clientX, e.clientY]); fingers = Math.max(fingers, vp.size); vs = vspan(); };
   const move = (e: PointerEvent) => {
     const p = vp.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; vp.set(e.pointerId, [e.clientX, e.clientY]); travel += Math.hypot(dx, dy); swipe += dy / vp.size;
     if (vp.size === 3 && swipe > 70 && mode !== 'calm') { setMode('calm'); vp.clear(); } else if (mode === 'calm') { if (swipe < -60) { setMode(back); vp.clear(); } } else if (vp.size === 2) { const s = vspan(); if (vs) viz.zoom = clamp((viz.zoom * vs) / s, 0.5, 5); vs = s; } else if (vp.size === 1 && travel > 6) viz.drag(dx, dy);
   };
-  const up = (e: PointerEvent) => { const had = vp.delete(e.pointerId); if (had && e.type === 'pointerup' && fingers === 1 && travel <= 6 && performance.now() - downT < 450) { const r = vizC.getBoundingClientRect(); tap(e.clientX - r.left, e.clientY - r.top); } };
+  const up = (e: PointerEvent) => { const had = vp.delete(e.pointerId); if (had && !vp.size && travel > 6 && !cheats.unlocked && combo.hit(mode === 'reality' && !posing && fingers === 1 && e.type === 'pointerup' && e.pointerType !== 'mouse' ? swipeOf(e.clientX - from[0], e.clientY - from[1], performance.now() - downT) : null, performance.now())) unlock(); if (had && e.type === 'pointerup' && fingers === 1 && travel <= 6 && performance.now() - downT < 450) { const r = vizC.getBoundingClientRect(); tap(e.clientX - r.left, e.clientY - r.top); } };
   vizC.onpointerdown = down; vizC.onpointermove = move; vizC.onpointerup = vizC.onpointercancel = up;
   vizC.addEventListener('wheel', (e) => { e.preventDefault(); if (mode === 'reality') viz.zoom = clamp(viz.zoom * Math.exp(e.deltaY * 0.001), 0.5, 5); }, { passive: false });
 

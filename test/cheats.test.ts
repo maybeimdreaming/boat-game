@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { loadWorld, makeSim } from './load.ts';
-import { Cheats, Gate, Listener, NORMAL, Taps, opens } from '../src/sim/cheats.ts';
+import { Cheats, Combo, Gate, Listener, NORMAL, Taps, opens, swipeOf } from '../src/sim/cheats.ts';
 import { DT } from '../src/sim/sim.ts';
+import type { Dir } from '../src/sim/cheats.ts';
 import type { Sim } from '../src/sim/sim.ts';
 import { sound } from '../src/sim/damage.ts';
 import { Purse, stations } from '../src/sim/stations.ts';
@@ -63,6 +64,18 @@ test('holding the same keys still takes the helm, and by hand they work at once'
 test('seven taps in a row open the box, and slower or fewer do not', () => {
   const n = (gap: number, k: number, x = new Taps()) => Array.from({ length: k }, (_, i) => x.hit(i * gap)).filter(Boolean).length; assert.equal(n(200, 6), 0); assert.equal(n(200, 7), 1); assert.equal(n(1500, 20), 0); const x = new Taps(); for (let i = 0; i < 6; i++) x.hit(i * 100); x.miss(); assert.equal(x.hit(700), false);
 });
+const WAY: Dir[] = ['right', 'right', 'up', 'left', 'left', 'down', 'down', 'up'], feed = (way: (Dir | null)[], gap = 500, c = new Combo()) => way.map((d, i) => c.hit(d, i * gap));
+test('swipes in the right order open the page, wherever they start, and nothing else does', () => {
+  assert.deepEqual(feed(WAY).filter(Boolean).length, 1); assert.equal(feed(WAY).at(-1), true); assert.equal(feed(['up', 'right', ...WAY]).at(-1), true, 'after a few others'); assert.equal(feed(['right', ...WAY]).at(-1), true, 'one too many at the start');
+  assert.ok(!feed(WAY, 2500).includes(true), 'too slow'); assert.ok(!feed([...WAY.slice(0, 4), null, ...WAY.slice(4)]).includes(true), 'a drag in the middle'); assert.ok(!feed(WAY.slice(1)).includes(true)); assert.ok(!feed([...WAY].reverse()).includes(true));
+  const n = (d: Dir) => WAY.filter((v) => v === d).length; assert.equal(n('left'), n('right')); assert.equal(n('up'), n('down'));
+});
+test('looking around for a long while does not open it by chance', () => {
+  let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647, c = new Combo(), D: Dir[] = ['up', 'down', 'left', 'right']; let n = 0; for (let i = 0; i < 5000; i++) if (c.hit(r() < 0.35 ? null : D[Math.floor(r() * 4)], i * 700)) n++; assert.equal(n, 0);
+});
+test('a swipe is quick, long enough and straight', () => {
+  assert.equal(swipeOf(90, 10, 200), 'right'); assert.equal(swipeOf(-60, 20, 200), 'left'); assert.equal(swipeOf(5, -80, 200), 'up'); assert.equal(swipeOf(-9, 80, 200), 'down'); for (const [x, y, t] of [[90, 0, 900], [20, 0, 100], [60, 50, 200], [0, 0, 50]]) assert.equal(swipeOf(x, y, t), null);
+});
 test('nothing players read gives the page away', () => {
-  for (const f of ['README.md', 'ROADMAP.md', 'index.html']) assert.doesNotMatch(fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), /cheat|ahsok|hidden (page|menu)/i, f);
+  for (const f of ['README.md', 'ROADMAP.md', 'index.html']) assert.doesNotMatch(fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), /cheat|ahsok|hidden (page|menu)|right, right|secret (sequence|swipe)/i, f);
 });
