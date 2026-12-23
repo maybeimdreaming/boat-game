@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { loadWorld, makeSim } from './load.ts';
 import { CREW, OFFER, Rides, fareFor, heads, listed, partyName, plan, reachOf, waiting, worth, type Party, type Ride } from '../src/sim/rides.ts';
 import { DT } from '../src/sim/sim.ts';
-import { stations } from '../src/sim/stations.ts';
+import { Purse, stations } from '../src/sim/stations.ts';
 
 const world = loadWorld(), seeded = (s: number) => () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const set = (seed: number, at = 'Pier 39') => { const sim = makeSim(world, { density: 0, seed }), rides = new Rides(seeded(seed)); sim.startAtBerth(stations(world).find((s) => s.name === at)!.berths[0]); rides.on = true; return { sim, rides }; };
@@ -79,4 +79,11 @@ test('a request that is turned down or forgotten changes nothing for those aboar
 test('the way round picks people up before it drops them', () => {
   const at = (n: string) => world.meta.places.find((p) => p.n === n)!, P = (from: string, to: string, on: boolean) => ({ name: from, people: [], from: at(from), to: at(to), nmi: 1, fare: 1, stars: 5, due: 0, on, out: false }) as Party, a = P('Sausalito', 'Tiburon', true), b = P('Ayala Cove', 'Tiburon', false);
   assert.deepEqual(plan(at('Fort Baker'), [a, b]).way.map((p) => p.n), ['Ayala Cove', 'Tiburon']); assert.deepEqual(plan(at('Fort Baker'), [a]).way.map((p) => p.n), ['Tiburon']); assert.deepEqual(plan(at('Fort Baker'), []).way, []);
+});
+test('with people aboard she leaves as soon as the battery will get them there, not when it is full', () => {
+  const go = (cash: number, limit: number) => {
+    const x = set(3), purse = new Purse(); purse.cash = cash; purse.limit = limit; x.sim.ap.profile = 'Hurry'; until(x, 'offer', 60); only(x.rides.ride!, 'Pier 39', 'Sausalito'); x.sim.charge = 0.12; x.rides.accept(x.sim); let told = 0, left = 0, at = 0, t = 0;
+    for (; t < 1500 && !x.rides.last; t += DT) { x.sim.step(); purse.step(x.sim); x.rides.step(x.sim, DT); told = Math.max(told, x.rides.topUp); if (!left && !x.sim.moored) { left = t; at = x.sim.charge; } } assert.ok(x.rides.last, `dropped off, with $${cash} and a limit of ${limit}`); assert.equal(x.sim.stats.failures, 0); assert.ok(x.sim.charge > 0.04, `${x.sim.charge} left`); assert.ok(at < 0.4, `left at ${at}`); assert.ok(told > 0.12 && told < 0.4, `${told}`); return left;
+  };
+  assert.ok(go(500, 1) < 100); go(0, 1); go(500, 0.4); // nothing in hand, or a low charge limit, must not keep them waiting for ever
 });
