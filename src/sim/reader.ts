@@ -11,7 +11,7 @@ import { clamp, wrap } from './world.ts';
 export interface Find { cam: number; x: number; y: number; d: number; dir: number; along: number; across: number; wide: number; tall: number; /** Direction its near side lies in, when it is big enough to tell. */ lie: number | null; edge: boolean; c: [number, number, number]; box: [number, number, number, number] }
 /** What has been found is numbered from here, clear of the game's own numbers. */
 export const FOUND = 20_000;
-const LEAST = 0.45, AIRS = [120, 200, 320, 500, 800, 1300, 2200, 4000, 9000], EYES = new WeakMap<Picture, { ref: Float32Array; thr: Float32Array; n: number; sea: number[] | null; odd: number }>();
+const LEAST = 0.45, AIRS = [120, 200, 320, 500, 800, 1300, 2200, 4000, 9000], EYES = new WeakMap<Picture, { ref: Float32Array; thr: Float32Array; n: number; sea: number[] | null; odd: number; far: Float32Array }>();
 
 /** Reads one picture taken from `o`. */
 export function read(p: Picture, cam: number, o: { x: number; y: number; h: number }, lenses: readonly { a: number; fov: number }[] = []): Find[] {
@@ -20,7 +20,7 @@ export function read(p: Picture, cam: number, o: { x: number; y: number; h: numb
   // What plain sky and plain water look like, and how much each row varies by itself. Further from that than waves and grain ever go, and it is something.
   // Water fades towards the colour of the sky with distance, at a rate that depends on the haze. So the sea close to and the sky settle every row between,
   // for whichever haze fits the most of the picture, and a ship that fills the view is not taken for the sea. This changes slowly, so it is done every few pictures.
-  let e = EYES.get(p); if (!e) EYES.set(p, (e = { ref: new Float32Array(TALL * 3).fill(-1), thr: new Float32Array(TALL).fill(17), n: 0, sea: null, odd: 0 })); const { ref, thr } = e;
+  let e = EYES.get(p); if (!e) EYES.set(p, (e = { ref: new Float32Array(TALL * 3).fill(-1), thr: new Float32Array(TALL).fill(17), n: 0, sea: null, odd: 0, far: new Float32Array(TALL).fill(1) })); const { ref, thr, far } = e;
   const off = (r: number, x: number) => { const q = (r * WIDE + x) * 3, e = r * 3; return Math.max(Math.abs(px[q] - ref[e]), Math.abs(px[q + 1] - ref[e + 1]), Math.abs(px[q + 2] - ref[e + 2])); }, land = (r: number, x: number) => { const q = (r * WIDE + x) * 3; return landish(px[q], px[q + 1], px[q + 2]); };
   if (e.n++ % 12 === 0) {
     const mid = (r: number, k: number) => { let n = 0; for (let x = (r * 5) % 9; x < WIDE; x += 9) { const q = (r * WIDE + x) * 3; if (!landish(px[q], px[q + 1], px[q + 2])) v[n++] = px[q + k]; } return n < 9 ? -1 : v.subarray(0, n).sort()[n >> 1]; };
@@ -28,7 +28,7 @@ export function read(p: Picture, cam: number, o: { x: number; y: number; h: numb
     if (sea[0] >= 0 && (!e.sea || sea.every((q, k) => Math.abs(q - e!.sea![k]) < 12) || ++e.odd > 4)) { e.sea = sea; e.odd = 0; } // something alongside can cover the nearest water for a moment
     const near = e.sea ?? sky, back = (d: number, clear: number) => Math.exp(-(d - (eye * f) / (DOWN - 2)) / clear); let most = -1, air = 9000;
     for (const clear of AIRS) { let n = 0; for (let r = UP + 1; r < TALL; r += r < UP + 12 ? 1 : 5) { const q = back((eye * f) / (r + 0.5 - UP), clear); for (let x = (r * 11) % 23; x < WIDE; x += 23) { const i = (r * WIDE + x) * 3; let m = 0; for (let k = 0; k < 3; k++) m = Math.max(m, Math.abs(px[i + k] - sky[k] - (near[k] - sky[k]) * q)); if (m < 14) n += 1 - m / 14; } } if (n > most) { most = n; air = clear; } }
-    for (let r = 0; r < TALL; r++) { const q = r < UP ? 0 : Math.min(1, back((eye * f) / (r + 0.5 - UP), air)); for (let k = 0; k < 3; k++) { const m = sky[k] + (near[k] - sky[k]) * q, g = r < UP ? -1 : mid(r, k); ref[r * 3 + k] = g >= 0 && Math.abs(g - m) < 7 ? g : m; } }
+    for (let r = 0; r < TALL; r++) { const q = r < UP ? 0 : Math.min(1, back((eye * f) / (r + 0.5 - UP), air)); far[r] = q; for (let k = 0; k < 3; k++) { const m = sky[k] + (near[k] - sky[k]) * q, g = r < UP ? -1 : mid(r, k); ref[r * 3 + k] = g >= 0 && Math.abs(g - m) < 7 ? g : m; } }
     for (let r = 0; r < TALL; r++) { let n = 0; for (let x = (r * 7) % 13; x < WIDE; x += 13) if (!land(r, x)) { const m = off(r, x); if (m < 27) v[n++] = m; } if (n > 8) thr[r] = clamp(v.subarray(0, n).sort()[n >> 1] * 3.2 + 3, 4 + ref[1] * 0.052, 26); }
   }
   const foot = new Float32Array(WIDE), top = new Float32Array(WIDE), rs = new Float32Array(WIDE), gs = new Float32Array(WIDE), bs = new Float32Array(WIDE), shore = new Uint8Array(WIDE);
@@ -36,7 +36,7 @@ export function read(p: Picture, cam: number, o: { x: number; y: number; h: numb
   // Close to, where everything is many rows tall, two rows in three are skipped and the edge found by stepping back down.
   for (let r = TALL - 1; r >= UP; r -= r > UP + 22 ? 3 : 1) {
     const a = ref[r * 3], b = ref[r * 3 + 1], c = ref[r * 3 + 2], w = thr[r]; let i = r * WIDE * 3; for (let x = 0; x < WIDE; x++, i += 3) {
-      const d = px[i] - a, l = px[i + 1] - b, g = px[i + 2] - c; if ((d <= w && d >= -w && l <= w && l >= -w && g <= w && g >= -w) || foot[x]) continue; const brown = landish(px[i], px[i + 1], px[i + 2]);
+      const d = px[i] - a, l = px[i + 1] - b, g = px[i + 2] - c; if ((d <= w && d >= -w && l <= w && l >= -w && g <= w && g >= -w) || foot[x]) continue; const q = far[r], brown = landish(px[i], px[i + 1], px[i + 2]) || (q < 0.85 && q > 0.06 && landish(ref[0] + (px[i] - ref[0]) / q, ref[1] + (px[i + 1] - ref[1]) / q, ref[2] + (px[i + 2] - ref[2]) / q)); // as it would look with the haze taken away
       if (brown) { if (shore[x]) continue; let t = r; while (t > UP && (land(t - 1, x) || off(t - 1, x) >= thr[t - 1])) t--; if (t <= UP + 1) { shore[x] = 1; continue; } } // brown or green all the way up to the horizon is land; with water beyond it, it is afloat
       if (r > UP && (off(r - 1, x) < thr[r - 1] || land(r - 1, x)) && off(r, x) < w * 2) continue; // a glint, not a hull
       let low = r; while (low < TALL - 1 && r > UP + 19 && low < r + 3 && off(low + 1, x) >= thr[low + 1] && (brown || !land(low + 1, x))) low++;
