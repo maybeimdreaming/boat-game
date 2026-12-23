@@ -40,6 +40,8 @@ export class Sim implements Host {
   shore = { charge: 1, fast: true, mend: 1, quick: true };
   /** Multiplies what a knock does to her. */
   tough = 1;
+  /** Off while the self-driving is not paid for. */
+  selfDriving = true;
   /** The harbor patrol, when there is one. */
   police: Police | null = null;
   /** The berth she is being pulled in to on her lines, after the skipper has thrown them. */
@@ -107,7 +109,7 @@ export class Sim implements Host {
   setDestination(g: Goal | null) { this.diverted = false; this.saveKn = 99; this.ap.setGoal(g); }
   engage(): boolean {
     this.tying = null;
-    if (this.over || this.ap.engaged || !this.ap.goal) return false;
+    if (this.over || this.ap.engaged || !this.ap.goal) return false; if (!this.selfDriving) { this.emit('unpaid', 'Self-driving is not paid for'); return false; }
     if (this.moored && this.harm) {
       const g = this.ap.goal, d = this.ap.path ? this.ap.path.length : Math.hypot(g.x - this.boat.x, g.y - this.boat.y) * 1.25; if (this.chargeFor(d, 8) > this.charge - 0.05) { this.emit('wait', `Charge to ${Math.min(100, Math.ceil(this.chargeFor(d, 8) * 100 + 6))}% to reach ${g.name}`); return false; }
       if (crippled(this.body)) { this.emit('wait', 'Too damaged to leave. Repairs are under way'); return false; }

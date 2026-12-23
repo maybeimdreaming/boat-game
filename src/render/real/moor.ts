@@ -48,7 +48,8 @@ export class Moorings {
     for (const s of stations(w)) for (const b of s.berths) this.post(w, b);
   }
   private many(g: THREE.BufferGeometry, m: THREE.Material, n: number) { const q = new THREE.InstancedMesh(g, m, n); q.castShadow = q.receiveShadow = true; q.frustumCulled = false; q.count = 0; this.group.add(q); return q; }
-  private deck(w: World, b: Berth) { for (const s of w.near(b.x, b.y, 7)) if (s.s.k === 'pier') return s.s.h; return 1.6; }
+  /** Height of the pier beside a berth. */
+  deck(w: World, b: Berth) { for (const s of w.near(b.x, b.y, 7)) if (s.s.k === 'pier') return s.s.h; return 1.6; }
   /** Stands a charging post at a berth, unless there is one already. */
   private post(w: World, b: Berth) {
     if (this.posted.some((q) => Math.hypot(q.x - b.x, q.y - b.y) < 7)) return; const i = this.posted.length < POSTS ? this.posted.push(b) - 1 : POSTS - 1; this.posted[i] = b;
