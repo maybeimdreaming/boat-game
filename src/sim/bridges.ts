@@ -5,6 +5,7 @@ import type { Drawbridge, Gate, World } from './world.ts';
 import type { BoatSpec } from './boats.ts';
 import type { Path } from './planner.ts';
 import type { Sim } from './sim.ts';
+import type { Vessel } from './traffic.ts';
 
 export type BridgeState = 'shut' | 'warning' | 'opening' | 'open' | 'closing';
 /** Seconds each step takes, how long the road gets between openings, and the shortest and longest the span stays up. */
@@ -41,7 +42,7 @@ export class Draw {
 }
 
 export class Bridges {
-  readonly list: Draw[]; private look = 0; private busy = new Map<Draw, boolean>();
+  readonly list: Draw[]; private look = 0; private busy = new Map<Draw, boolean>(); /** Boats too tall to go under everything, listed again every quarter second. */ private high: Vessel[] = [];
   constructor(w: World) { this.list = w.gates.map((g) => new Draw(g)); this.solid(); }
   /** Tells the map which spans are down for a given boat. Several sims can share one map, so this is said again at every step. */
   private solid(tall = HEADROOM) { for (const b of this.list) b.gate.shut = !b.fits(tall); }
@@ -50,7 +51,7 @@ export class Bridges {
   step(sim: Sim, dt: number) {
     if (!this.list.length) return;
     const tall = headroom(sim.spec);
-    if ((this.look -= dt) <= 0) { this.look = 0.25; for (const b of this.list) this.busy.set(b, this.wanted(sim, b, tall)); }
+    if ((this.look -= dt) <= 0) { this.look = 0.25; this.high = sim.traffic.list.filter((v) => TALL_KINDS.has(v.kind)); for (const b of this.list) this.busy.set(b, this.wanted(sim, b, tall)); }
     for (const b of this.list) {
       b.t += dt; const near = Math.hypot(sim.boat.x - b.x, sim.boat.y - b.y) < 900, say = (m: string) => { if (near) sim.emit('bridge', m); }, to = (s: BridgeState) => { b.state = s; b.t = 0; };
       if (b.d.every && (b.clock += dt) >= b.d.every) { b.clock -= b.d.every; b.asked = true; }
@@ -66,14 +67,13 @@ export class Bridges {
   /** A tall boat beneath the span, or within `m` metres of it. */
   private under(sim: Sim, b: Draw, m: number, tall = headroom(sim.spec)): boolean {
     const is = (x: number, y: number, len: number) => { const [a, c] = b.from(x, y); return Math.abs(a) < b.d.w / 2 + len / 2 + m && Math.abs(c) < b.half + 2; };
-    return (b.mattersFor(tall) && is(sim.boat.x, sim.boat.y, sim.spec.length)) || sim.traffic.list.some((v) => TALL_KINDS.has(v.kind) && is(v.x, v.y, v.len));
+    return (b.mattersFor(tall) && is(sim.boat.x, sim.boat.y, sim.spec.length)) || this.high.some((v) => is(v.x, v.y, v.len));
   }
   /** Whether somebody is under it or on the way through. Boats that need it open also ask for it, and lie off until it is. */
   private wanted(sim: Sim, b: Draw, tall = headroom(sim.spec)): boolean {
     let any = this.under(sim, b, 14, tall); const coming = (x: number, y: number, vx: number, vy: number, len: number) => { const [a, c] = b.from(x, y), v = -(vx * b.nx + vy * b.ny) * Math.sign(a), t = v > 0.4 ? (Math.abs(a) - len / 2) / v : 1e9; return Math.abs(a) < 420 && t < 40 && Math.abs(c + (vx * b.ny - vy * b.nx) * t) < b.half + 6; };
     const o = sim.boat; if (b.mattersFor(tall) && !sim.moored && coming(o.x, o.y, o.vx, o.vy, sim.spec.length)) any = true;
-    for (const v of sim.traffic.list) {
-      if (!TALL_KINDS.has(v.kind)) continue;
+    for (const v of this.high) {
       if (Math.abs(v.x - b.x) > 420 || Math.abs(v.y - b.y) > 420) { if (v.held === b) v.held = undefined; continue; }
       const held = v.held === b, go = coming(v.x, v.y, v.vx, v.vy, v.len) || held;
       if (!go) continue; const [a] = b.from(v.x, v.y), gap = Math.abs(a) - v.len / 2 - b.d.w / 2; if (b.state === 'open' || b.matters === false) { v.held = undefined; any = true; } else if (gap > 6 || held) { v.held = gap < 45 + v.spd * v.spd ? b : undefined; if (!b.d.every) b.asked = true; }

@@ -55,7 +55,7 @@ export const wrap = (a: number) => { a = (a + Math.PI) % (2 * Math.PI); return a
 export function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
   const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
   const t = l2 ? clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0, 1) : 0;
-  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+  const ex = px - ax - t * dx, ey = py - ay - t * dy; return Math.sqrt(ex * ex + ey * ey); // several times quicker than Math.hypot, and asked for thousands of times a second
 }
 
 const HASH = 50;
