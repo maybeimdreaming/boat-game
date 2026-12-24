@@ -8,12 +8,12 @@ import type { Leg } from './load.ts';
 const TOURS = [
   { stops: ['Pepperwood', 'Argyle Pier', 'Paddle Lagoon', 'Market Wharf', 'Regatta Cove'], seed: 1, tide: 0.25, wind: 6 },
   { stops: ['Market Wharf', 'Bellwether', 'Foghorn Rock', 'Hammock Cove', 'Pepperwood'], seed: 2, tide: 0.75, wind: 8 },
-  { stops: ['Argyle Pier', 'Juniper Cove', 'Kiln Harbor', 'Quill Marina', 'Bathhouse Cove'], seed: 3, tide: 0.25, wind: 9 },
-  { stops: ['Fort Thimble', 'Ropewalk Harbor', 'Lookout Cove', 'Bellwether', 'Argyle Pier'], seed: 4, tide: 0.6, wind: 5 },
-  { stops: ['Juniper Cove', 'Fort Thimble', 'Regatta Cove', 'Foghorn Rock', 'Paddle Lagoon'], seed: 5, tide: 0.0, wind: 7 },
-  { stops: ['Quill Marina', 'Pepperwood', 'Bathhouse Cove', 'Juniper Cove', 'Market Wharf'], seed: 6, tide: 0.75, wind: 4 },
-  { stops: ['Ropewalk Harbor', 'Kiln Harbor', 'Lookout Cove', 'Fort Thimble', 'Argyle Pier'], seed: 7, tide: 0.25, wind: 9 },
-  { stops: ['Bellwether', 'Quill Marina', 'Hammock Cove', 'Ropewalk Harbor', 'Foghorn Rock'], seed: 8, tide: 0.5, wind: 6 },
+  { stops: ['Argyle Pier', 'Juniper Cove', 'Kiln Harbor', 'Quill Marina', 'The Biscuits'], seed: 3, tide: 0.25, wind: 9 },
+  { stops: ['Fort Thimble', 'Breaker Harbor', 'Lookout Cove', 'Bathhouse Cove', 'Argyle Pier'], seed: 4, tide: 0.6, wind: 5 },
+  { stops: ['Carnival Pier', 'Ironside Harbor', 'Quill Marina', 'Saltpan Landing'], seed: 5, tide: 0.0, wind: 7 },
+  { stops: ['Bellwether', 'Grebe Water', 'Willowbend'], seed: 6, tide: 0.75, wind: 4 },
+  { stops: ['Ropewalk Harbor', 'Tannery Basin', 'Carnival Pier', 'Foghorn Rock'], seed: 7, tide: 0.25, wind: 9 },
+  { stops: ['Breaker Harbor', 'Driftwood Beach', 'Sandpiper Lagoon'], seed: 8, tide: 0.5, wind: 6 },
 ];
 // Weather that changes on the way, with swimmers, crab pots, tows and the rest about: what is met is settled by the seed.
 const WILD = [

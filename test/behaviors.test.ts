@@ -37,6 +37,6 @@ test('the anchor holds for half an hour in wind and current', () => {
 });
 test('a harbour entrance beside a wall is taken cleanly at every pace', () => {
   for (const [seed, profile] of [[2, 'Hurry'], [6, 'Hurry'], [7, 'Hurry'], [3, 'Standard']] as const) {
-    const sim = makeSim(world, { seed }); sim.moored = null; sim.ap.profile = profile; Object.assign(sim.boat, { x: 3560, y: -4300, h: 3, vx: 0, vy: -6 }); go(sim, 'Ropewalk Harbor'); run(sim, 900, () => !sim.ap.engaged); clean(sim); assert.ok(sim.moored, `${seed} ${profile} ${sim.ap.status}`);
+    const sim = makeSim(world, { seed }); sim.moored = null; sim.ap.profile = profile; Object.assign(sim.boat, { x: -11_200, y: -6550, h: 1.57, vx: 6, vy: 0 }); go(sim, 'Breaker Harbor'); run(sim, 900, () => !sim.ap.engaged); clean(sim); assert.ok(sim.moored, `${seed} ${profile} ${sim.ap.status}`);
   }
 });
