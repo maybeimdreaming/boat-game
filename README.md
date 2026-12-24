@@ -42,7 +42,7 @@ Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&
   - `planner.ts`: long-range route (A*), run in a web worker in the browser
   - `autopilot.ts`: local planning around traffic, path following, docking, anchoring, emergency braking
   - `cameras.ts`: the seven cameras the self-driving sees with. Other vessels reach the autopilot only through them
-  - `picture.ts` and `reader.ts`: the picture each camera takes, and finding other vessels in it from the pixels alone. Off until you turn it on under Controls, Cameras. Without it, `cameras.ts` works out what each camera could make out
+  - `picture.ts` and `reader.ts`: the picture each camera takes, and finding other vessels in it from the pixels alone. The pictures always show under Controls, Cameras, and she steers by them only when you turn that on there. Without it, `cameras.ts` works out what each camera could make out
   - `bridges.ts`: drawbridges, which open to a horn or a timetable; `weather.ts`: changing wind, sea, rain, fog and drifting squalls; `hazards.ts`: swimmers, crab pots, races, tows and the rest
   - `berths.ts`: finds places to dock or anchor from the charted piers and depths
 - `src/render/simple.ts` is the plain view. `src/render/real/` is the reality view:
@@ -54,7 +54,7 @@ Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&
   - `yacht.ts`, `vessels.ts`: the boats, built in code
   - `overlay.ts`: the planned path, tracked vessels, berth outline and close-range sensing
   - `post.ts`: corner shading, bloom, shafts of light from a low sun, tone curve and grading
-  - Phones get a lighter version that aims for an even 60 frames a second, and resolution drops automatically if frames run slow. A phone that still can't keep up stops drawing the shore in the water. Frame rate under Display shows how it is doing
+  - Phones get a lighter version that aims for an even 60 frames a second. One that can't keep up first gives up the shore in the water, then sharpness, and at last holds an even 30. Frame rate under Display shows how it is doing
 - `src/ui/` holds the map, alerts, Controls panel, trip figures and sounds, and `mind.ts`, which draws every way ahead the driver is weighing; `src/main.ts` joins them up.
 - `src/sim/moor.ts` is tying up and anchoring by hand, and `src/sim/save.ts` writes a trip down so a reload carries on where it was. Links that set up a trip of their own (`from`, `to` or `seed`) leave the saved one alone.
 - `test/` runs self-driving trips with no graphics and fails on any contact or grounding, and checks how the hull floats. `npm test` for the normal set, `SOAK=4 npm test` for many more conditions.
@@ -107,7 +107,7 @@ Ideas for what comes next are in [ROADMAP.md](ROADMAP.md).
 
 ## How the driver learns
 
-The boat plans several dozen ways ahead four times a second. A small neural network (`src/sim/brain.ts`, 650 weights) scores them, and also sets corner speed, braking, look-ahead and how docking is handled, each within fixed limits. Rules outside the network throw out any way ahead that would hit something, and without usable weights the hand-written driver takes over. The weights in `src/sim/weights.ts` come from practice in short, hard situations (`src/sim/practice.ts`), and the game can go on practising in a background worker (`src/sim/learner.ts`). It adopts a new version only when that version does better on fixed check runs and again on fresh ones, so improvements are rare. The Learning page in Controls shows the progress, and can switch the learned driver off, draw what it is thinking, or forget what it learned on this device.
+The boat plans several dozen ways ahead four times a second. A small neural network (`src/sim/brain.ts`, 650 weights) scores them, and also sets corner speed, braking, look-ahead and how docking is handled, each within fixed limits. Rules outside the network throw out any way ahead that would hit something, and without usable weights the hand-written driver takes over. The weights in `src/sim/weights.ts` come from practice in short, hard situations (`src/sim/practice.ts`), half of them in the dark, rain or fog, and the game can go on practising in a background worker (`src/sim/learner.ts`). It adopts a new version only when that version does better on fixed check runs and again on fresh ones, so improvements are rare. The Learning page in Controls shows the progress, and can switch the learned driver off, draw what it is thinking, or forget what it learned on this device.
 
 Some rules are fixed and never learned: slow for the posted limit, stop for anything solid ahead, move clear of a vessel bearing down while waiting, and come back to the route once the way is clear.
 
