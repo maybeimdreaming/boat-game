@@ -54,7 +54,7 @@ Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&
   - `yacht.ts`, `vessels.ts`: the boats, built in code
   - `overlay.ts`: the planned path, tracked vessels, berth outline and close-range sensing
   - `post.ts`: corner shading, bloom, shafts of light from a low sun, tone curve and grading
-  - Phones get a lighter version that aims for an even 60 frames a second, and resolution drops automatically if frames run slow. A phone that still can't keep up stops drawing the shore in the water. Frame rate under Display shows how it is doing
+  - Phones get a lighter version that aims for an even 60 frames a second. One that can't keep up first gives up the shore in the water, then sharpness, and at last holds an even 30. Frame rate under Display shows how it is doing
 - `src/ui/` holds the map, alerts, Controls panel, trip figures and sounds, and `mind.ts`, which draws every way ahead the driver is weighing; `src/main.ts` joins them up.
 - `src/sim/moor.ts` is tying up and anchoring by hand, and `src/sim/save.ts` writes a trip down so a reload carries on where it was. Links that set up a trip of their own (`from`, `to` or `seed`) leave the saved one alone.
 - `test/` runs self-driving trips with no graphics and fails on any contact or grounding, and checks how the hull floats. `npm test` for the normal set, `SOAK=4 npm test` for many more conditions.
