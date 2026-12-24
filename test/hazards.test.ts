@@ -7,7 +7,7 @@ import type { Sim } from '../src/sim/sim.ts';
 import type { Kind, Vessel } from '../src/sim/traffic.ts';
 
 const world = loadWorld(), place = (n: string) => world.meta.places.find((p) => p.n === n)!, run = (sim: Sim, sec: number, each: () => void = () => {}) => { for (let i = 0; i < sec / DT; i++) { sim.step(); each(); } };
-const cruising = (seed = 2, profile: 'Standard' | 'Hurry' = 'Standard') => { const sim = makeSim(world, { density: 0, seed }), p = place('Pier 39'); sim.ap.profile = profile; sim.setDestination(sim.resolve(p.x, p.y, p.n, p.mode)); assert.ok(sim.engage()); run(sim, 200); assert.ok(sim.speedKn > 19); return sim; };
+const cruising = (seed = 2, profile: 'Standard' | 'Hurry' = 'Standard') => { const sim = makeSim(world, { density: 0, seed }), p = place('Argyle Pier'); sim.ap.profile = profile; sim.setDestination(sim.resolve(p.x, p.y, p.n, p.mode)); assert.ok(sim.engage()); run(sim, 200); assert.ok(sim.speedKn > 19); return sim; };
 const drop = (sim: Sim, kind: Kind, ahead: number, side: number, len: number, beam: number, spd = 0, turn = 0): Vessel => { const [x, y, tx, ty] = sim.ap.path!.at(sim.ap.s + ahead), h = Math.atan2(tx, ty) + turn, v: Vessel = { id: 9000 + sim.traffic.list.length, kind, x: x + ty * side, y: y - tx * side, h, spd, vx: Math.sin(h) * spd, vy: Math.cos(h) * spd, len, beam, name: '', seg: 0, dir: 1, wait: 0, cruise: spd, off: 0, seen: false, own: true }; sim.traffic.list.push(v); return v; };
 const clean = (sim: Sim, why: string) => assert.equal(sim.stats.collisions + sim.stats.groundings, 0, `${why}: ${JSON.stringify(sim.events.slice(-3))}`);
 

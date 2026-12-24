@@ -32,7 +32,7 @@ test('an easy setting from before is back to normal, and is still there if the p
   const c = new Cheats(); assert.deepEqual(c.carry({ harm: '1', money: '1', police: null }), []); assert.equal(c.carry({ harm: '0', money: '0', police: '0' }).length, 3); assert.deepEqual(c.now, NORMAL); c.unlocked = true; assert.deepEqual([c.now.harm, c.now.noMoney, c.now.noPatrol], ['0', true, true]);
 });
 test('an endless battery uses nothing and never keeps her at the dock', () => {
-  const sim = makeSim(world, { density: 0, seed: 2, wind: 4, tide: 0 }), p = world.meta.places.find((q) => q.n === 'Pier 39')!; sim.charge = 0.06; sim.setDestination(sim.resolve(p.x, p.y, p.n, p.mode)); assert.equal(sim.engage(), false); sim.drain = 0; assert.ok(sim.engage());
+  const sim = makeSim(world, { density: 0, seed: 2, wind: 4, tide: 0 }), p = world.meta.places.find((q) => q.n === 'Argyle Pier')!; sim.charge = 0.06; sim.setDestination(sim.resolve(p.x, p.y, p.n, p.mode)); assert.equal(sim.engage(), false); sim.drain = 0; assert.ok(sim.engage());
   const far = makeSim(world, { density: 0, seed: 2 }); far.drain = 0; far.moored = null; far.manual.throttle = 1; const c = far.charge; for (let i = 0; i < 300; i++) far.step(); assert.equal(far.charge, c);
 });
 test('free charging and free repairs cost nothing and fill her right up', () => {
@@ -53,7 +53,7 @@ const keyboard = (tick: (ms: number) => void, sim: Sim, word: string, down: numb
   const keys = new Set<string>(), read = () => { sim.manual.rudder = -Number(keys.has('a')); sim.manual.throttle = -0.6 * Number(keys.has('s')); }, gate = new Gate((c) => { keys.add(c); read(); }); let now = 0, got = false; const pass = (ms: number) => { for (let i = 0; i < ms; i += 30) { now += 30; tick(30); sim.step(); } };
   for (const c of word) { const w = gate.hear(c, now, sim.ap.engaged || !!sim.moored); if (w === 'done') { got = true; gate.drop(); keys.clear(); read(); break; } if (w === 'wait') gate.hold(c); else { keys.add(c); read(); } pass(down); gate.drop(c); keys.delete(c); read(); pass(gap); } pass(300); return got;
 };
-const under = () => { const sim = makeSim(world, { density: 0, seed: 2, wind: 4, tide: 0 }), p = world.meta.places.find((q) => q.n === 'Pier 39')!; sim.setDestination(sim.resolve(p.x, p.y, p.n, p.mode)); assert.ok(sim.engage()); for (let i = 0; i < 30 * 60; i++) sim.step(); assert.ok(sim.ap.engaged); return sim; };
+const under = () => { const sim = makeSim(world, { density: 0, seed: 2, wind: 4, tide: 0 }), p = world.meta.places.find((q) => q.n === 'Argyle Pier')!; sim.setDestination(sim.resolve(p.x, p.y, p.n, p.mode)); assert.ok(sim.engage()); for (let i = 0; i < 30 * 60; i++) sim.step(); assert.ok(sim.ap.engaged); return sim; };
 test('typing the word leaves her tied up, or driving herself', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] }); const tick = (ms: number) => t.mock.timers.tick(ms), a = tied(100, 0.8).sim; assert.ok(keyboard(tick, a, 'ahsok', 90, 90)); assert.ok(a.moored); assert.ok(!a.manual.rudder && !a.manual.throttle);
   const b = under(); assert.ok(keyboard(tick, b, 'ahsok', 90, 90)); assert.ok(b.ap.engaged); assert.equal(b.stats.interventions, 0);

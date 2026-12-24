@@ -49,7 +49,7 @@ test('running ends the trip when they catch up', () => {
   let caught = 0, got = 0; for (const r of RUNS) { const q = stopped(r, true); if (!q) continue; drive(q, () => 1, 260, (s) => !!s.over || q.said.includes('escaped')); if (q.sim.over?.kind === 'police') caught++; else got++; } assert.ok(caught >= 5 && caught > got, `caught ${caught}, got away ${got}`);
 });
 test('the self-driving pulls over and gets a ticket like anyone else, then carries on', () => {
-  const q = RUNS.map((r) => stopped(r)).find((v) => !!v)!; assert.ok(q); const p = world.meta.places.find((v) => v.n === 'Sausalito')!; q.sim.manual = { throttle: 0, rudder: 0, sway: 0, yaw: 0 }; q.sim.setDestination(q.sim.resolve(p.x, p.y, p.n, 'dock')); assert.ok(q.sim.engage());
+  const q = RUNS.map((r) => stopped(r)).find((v) => !!v)!; assert.ok(q); const p = world.meta.places.find((v) => v.n === 'Pepperwood')!; q.sim.manual = { throttle: 0, rudder: 0, sway: 0, yaw: 0 }; q.sim.setDestination(q.sim.resolve(p.x, p.y, p.n, 'dock')); assert.ok(q.sim.engage());
   let ticket = false; for (let i = 0; i < 180 * 30 && !ticket; i++) { q.sim.step(); ticket = q.sim.events.some((e) => e.type === 'ticket'); } assert.ok(ticket); assert.ok(q.sim.ap.engaged); const x = q.sim.boat.x, y = q.sim.boat.y; for (let i = 0; i < 60 * 30; i++) q.sim.step(); assert.ok(Math.hypot(q.sim.boat.x - x, q.sim.boat.y - y) > 100, 'she carries on afterwards');
 });
 test('other people call it in, and the patrol that comes does not always find you', () => {

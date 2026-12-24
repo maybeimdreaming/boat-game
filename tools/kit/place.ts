@@ -14,10 +14,10 @@ export interface PlaceDef {
   id: string; /** What it is called in the game. */ name: string; /** One line for the menu. */ about: string; /** The harbour a new trip starts from, and the ones offered first. */ start: string; favourites: string[];
   /** False keeps it out of the menu; `?place=<id>` still opens it. */ ready: boolean; /** Who to thank for the data. */ credit: string;
   /** Middle of the place in one shared frame, metres east and north, in whole tiles of 640 m. Places must not overlap. */ at: [number, number];
-  look: Meta['look']; /** What the weather is usually like. Leave a part out for the usual. */ climate?: Meta['climate']; /** Swimmers, crab pots, jet skis and the rest: how many, or exactly where. */ wild?: Meta['wild']; /** Boats under way, in place of the usual crowd. */ busy?: Meta['busy'];
+  look: Meta['look']; fogbank?: Meta['fogbank']; /** What the weather is usually like. Leave a part out for the usual. */ climate?: Meta['climate']; /** Swimmers, crab pots, jet skis and the rest: how many, or exactly where. */ wild?: Meta['wild']; /** Boats under way, in place of the usual crowd. */ busy?: Meta['busy'];
   draw(): { b: Builder; places: Place[]; labels: Label[]; /** Ferries and ships: points to pass through, joined by a safe route. */ routes: { k: TrafficRoute['k']; n: string; via: Pt[]; clear?: number }[]; /** Where the tide comes in: water cells here follow the sea. */ sea(x: number, y: number): boolean; /** Strongest current, m/s. */ tide: number };
 }
-export interface Baked { meta: Meta; world: World; bin: Uint8Array; b: Builder }
+export interface Baked { meta: Meta; world: World; bin: Uint8Array; b: Builder; /** Ferry routes that found no water. */ lost: string[] }
 
 /** Steady flow over the seabed, driven by a tide that reaches the inner waters later: fast in the narrows, slack in the corners. */
 function tides(z: Int16Array, w: number, h: number, sea: (x: number, y: number) => boolean, peak: number): { cur: Int8Array; cw: number; ch: number } {
@@ -43,12 +43,12 @@ function exposure(z: Int16Array, w: number, h: number, sea: (x: number, y: numbe
 export function bake(def: PlaceDef): Baked {
   const { b, places, labels, routes, sea, tide } = def.draw(), c = b.c, z = c.heights(), { w, h } = c; if (def.at.some((v) => v % 640)) throw new Error('`at` must be in whole tiles of 640 m');
   const { cur, cw, ch } = tides(z, w, h, sea, tide), { open, ow, oh } = exposure(z, w, h, sea);
-  const meta: Meta = { id: def.id, name: def.name, at: def.at, look: def.look, climate: def.climate, wild: def.wild, busy: def.busy, lon0: 0, lat0: 0, w, h, dx: CELL, dy: CELL, curW: cw, curH: ch, openW: ow, openH: oh, structures: b.structures, navaids: b.navaids, hazards: b.hazards, bridges: [], spans: b.spans, drawbridges: b.drawbridges, roads: b.roads, sights: b.sights, places, labels, anchorages: [], routes: [], attribution: def.credit };
+  const meta: Meta = { id: def.id, name: def.name, at: def.at, look: def.look, fogbank: def.fogbank, climate: def.climate, wild: def.wild, busy: def.busy, w, h, dx: CELL, dy: CELL, curW: cw, curH: ch, openW: ow, openH: oh, structures: b.structures, navaids: b.navaids, hazards: b.hazards, bridges: b.bridges, spans: b.spans, drawbridges: b.drawbridges, roads: b.roads, sights: b.sights, places, labels, routes: [], attribution: def.credit };
   const n = w * h, bin = new Uint8Array(n * 2 + cur.length + open.length); for (let y = 0, i = 0; y < h; y++) for (let x = 0, p = 0; x < w; x++, i++) { const d = (z[i] - p) & 0xffff; p = z[i]; bin[i] = d & 255; bin[n + i] = d >> 8; } bin.set(new Uint8Array(cur.buffer), n * 2); bin.set(open, n * 2 + cur.length);
-  const world = unpack(meta, bin); if (routes.length) { const planner = new Planner(world); for (const r of routes) { const p: number[] = []; for (let i = 0; i + 1 < r.via.length; i++) { const q = planner.plan(...r.via[i], ...r.via[i + 1], { minClear: r.clear ?? 30, comfort: 250 }); if (!q) throw new Error(`no water for ${r.n} between ${r.via[i]} and ${r.via[i + 1]}`); p.push(...q); } meta.routes.push({ k: r.k, n: r.n, p: p.map(Math.round).filter((_, i) => ((i / 2) | 0) % 3 === 0 || i >= p.length - 2) }); } }
+  const world = unpack(meta, bin), lost: string[] = []; if (routes.length) { const planner = new Planner(world); for (const r of routes) { const p: number[] = []; for (let i = 0; i + 1 < r.via.length; i++) { const q = planner.plan(...r.via[i], ...r.via[i + 1], { minClear: r.clear ?? 30, comfort: 250 }); if (!q) { lost.push(`no water for ${r.n} between ${r.via[i]} and ${r.via[i + 1]}`); continue; } p.push(...q); } meta.routes.push({ k: r.k, n: r.n, p: p.map(Math.round).filter((_, i) => ((i / 2) | 0) % 3 === 0 || i >= p.length - 2) }); } }
   // Nothing may stand where the boat can go: the simulation would not know about it.
   const before = b.buildings.length, keep = b.buildings.filter((q) => { if (q.w > 40 || q.l > 40) for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) { const X = q.x + (Math.cos(q.a) * q.w * u - Math.sin(q.a) * q.l * v) / 2, Y = q.y + (Math.sin(q.a) * q.w * u + Math.cos(q.a) * q.l * v) / 2; if (world.reachable(X, Y) && world.clearance(X, Y) > 14) return false; } return !(world.reachable(q.x, q.y) && world.clearance(q.x, q.y) > 14 && world.structDist(q.x, q.y, 12) > 6); }); b.buildings.length = 0; for (const q of keep) b.buildings.push(q); if (keep.length < before) console.log(`${before - keep.length} buildings stood in the water and were left out`);
-  return { meta, world, bin, b };
+  return { meta, world, bin, b, lost };
 }
 
 /** What a boat needs from a place. Returns what is wrong with it. */

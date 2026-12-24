@@ -116,7 +116,7 @@ export class Yacht {
     this.group.add(k.build(uber), wind, screens, this.radar, this.wheel);
 
     // Name and hailing port on the garage door.
-    const name = canvasTex(1024, 256, (c) => { c.clearRect(0, 0, 1024, 256); c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.font = '500 116px "Inter Variable", sans-serif'; c.letterSpacing = '6px'; c.fillText('Hands Free', 512, 134); c.font = '500 40px "Inter Variable", sans-serif'; c.letterSpacing = '10px'; c.fillStyle = '#b9c1cb'; c.fillText('SAN FRANCISCO', 512, 206); });
+    const name = canvasTex(1024, 256, (c) => { c.clearRect(0, 0, 1024, 256); c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.font = '500 116px "Inter Variable", sans-serif'; c.letterSpacing = '6px'; c.fillText('Hands Free', 512, 134); c.font = '500 40px "Inter Variable", sans-serif'; c.letterSpacing = '10px'; c.fillStyle = '#b9c1cb'; c.fillText('PEPPERWOOD', 512, 206); });
     const plate = new THREE.Mesh(surf(10, 2, (a, v) => tran((a * 2 - 1) * 0.46, 0.40 + v * 0.31, 0.020)), new THREE.MeshStandardMaterial({ map: name, transparent: true, roughness: 0.25, metalness: 0.7, depthWrite: false, emissive: 0xffffff, emissiveMap: name, emissiveIntensity: 0.12 })); plate.receiveShadow = true; this.group.add(plate);
     // Ensign on a raked staff, streaming with the wind the boat feels.
     const flagT = canvasTex(380, 200, (c) => { for (let i = 0; i < 13; i++) { c.fillStyle = i % 2 ? '#f2f0ec' : '#a81c2c'; c.fillRect(0, (i * 200) / 13, 380, 200 / 13 + 1); } c.fillStyle = '#26315c'; c.fillRect(0, 0, 152, 108); c.fillStyle = '#f2f0ec'; for (let r = 0; r < 9; r++) for (let i = 0; i < (r % 2 ? 5 : 6); i++) { c.beginPath(); c.arc(13 + i * 25 + (r % 2 ? 12.5 : 0), 11 + r * 10.7, 3.4, 0, 7); c.fill(); } });

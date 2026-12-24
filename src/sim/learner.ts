@@ -25,7 +25,7 @@ import { SHIPPED, SHIPPED_TRIPS, SHIPPED_VERSION } from './weights.ts';
 
 export interface Store { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void }
 export interface LearnerOpts {
-  /** Folder holding sfbay.json and sfbay.bin. Default: ./data/ beside the page. */ data?: string; /** Share of one CPU core to use, 0..1. Default 0.5. */ duty?: number;
+  /** Folder holding the maps. Default: ./data/ beside the page. */ data?: string; /** Share of one CPU core to use, 0..1. Default 0.5. */ duty?: number;
   /** For tests. */ store?: Store | null; worker?: () => Pick<Worker, 'postMessage' | 'terminate' | 'onmessage' | 'onerror'>;
 }
 export interface Learner {

@@ -1,24 +1,18 @@
-// The waterfront roads you see from a boat - the Embarcadero, Marina Boulevard and Bridgeway - with traffic that keeps moving day and night.
+// The main roads you see from a boat, with traffic that keeps moving day and night.
 import * as THREE from 'three';
 import type { World } from '../../sim/world.ts';
 import { air } from './atmosphere.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-interface Road { name: string; half: number; lanes: number[]; p: [number, number][] /* in aerial-photo pixels, 4096 across */; m?: THREE.Vector3[] /* or in metres, with a height where the road is off the ground */; high?: boolean }
-const px = (s: number, ox: number, oy: number, l: number[]) => { const o: [number, number][] = []; for (let i = 0; i < l.length; i += 2) o.push([l[i] / s + ox, l[i + 1] / s + oy]); return o; };
-const ROADS: Road[] = [
-  { name: 'Embarcadero', half: 13, lanes: [4.6, 8.0, -4.6, -8.0], p: px(3, 2150, 2430, [190, 297, 330, 303, 450, 321, 530, 355, 610, 415, 675, 456, 740, 522, 800, 587, 850, 668, 895, 745, 945, 825, 1000, 900, 1070, 985, 1150, 1100, 1220, 1215, 1290, 1320, 1350, 1410]) },
-  { name: 'Marina Boulevard', half: 10, lanes: [2.6, 6.0, -2.6, -6.0], p: px(4, 1530, 2540, [0, 405, 170, 372, 340, 335, 540, 300, 640, 275, 760, 258, 930, 235, 1100, 205, 1320, 165]) },
-  { name: 'Bridgeway', half: 6, lanes: [2.2, -2.2], p: px(4, 1080, 1300, [0, 330, 80, 395, 180, 480, 270, 575, 338, 690, 340, 850, 345, 1020, 300, 1130, 282, 1200, 280, 1310]) },
-];
+interface Road { name: string; half: number; lanes: number[]; m: THREE.Vector3[] /* metres, with a height where the road is off the ground */; high?: boolean }
 const STEP = 10, GAP = 4; // metres between road samples; samples between cars
 
 /** Road ribbons and cars, plus where the median lamps and palms go: x, y up, z, repeated. */
 export function streets(w: World): { meshes: THREE.Mesh[]; lamps: number[]; palms: number[] } {
   const meshes: THREE.Mesh[] = [], lamps: number[] = [], palms: number[] = [], road = roadMaterial(), car = carMaterial(), body = carGeometry();
-  const own = w.meta.roads?.map((r): Road => ({ name: r.n, half: r.half, lanes: r.lanes, p: [], high: !!r.h, m: Array.from({ length: r.p.length / 2 }, (_, i) => new THREE.Vector3(r.p[2 * i], r.h?.[i] ?? 0, -r.p[2 * i + 1])) }));
-  for (const r of own ?? (w.meta.id ? [] : ROADS)) {
-    const c = new THREE.CatmullRomCurve3(r.m ?? r.p.map(([x, y]) => new THREE.Vector3((x / 4096 - 0.5) * 2 * w.halfX, 0, (y / 4096 - 0.5) * 2 * w.halfY)), false, 'centripetal'), n = Math.round(c.getLength() / STEP), P = c.getSpacedPoints(n), T = P.map((_, i) => P[Math.min(n, i + 1)].clone().sub(P[Math.max(0, i - 1)]).normalize());
+  const own = (w.meta.roads ?? []).map((r): Road => ({ name: r.n, half: r.half, lanes: r.lanes, high: !!r.h, m: Array.from({ length: r.p.length / 2 }, (_, i) => new THREE.Vector3(r.p[2 * i], r.h?.[i] ?? 0, -r.p[2 * i + 1])) }));
+  for (const r of own) {
+    const c = new THREE.CatmullRomCurve3(r.m, false, 'centripetal'), n = Math.round(c.getLength() / STEP), P = c.getSpacedPoints(n), T = P.map((_, i) => P[Math.min(n, i + 1)].clone().sub(P[Math.max(0, i - 1)]).normalize());
     const raw = P.map((q, i) => { let h = 1.6; for (const s of [-1, -0.5, 0, 0.5, 1]) h = Math.max(h, w.height(q.x - T[i].z * s * r.half, -(q.z + T[i].x * s * r.half))); return h; }); if (r.high) for (const q of P) q.y += 0.14; else P.forEach((q, i) => { let h = 0; for (let k = -3; k <= 3; k++) h = Math.max(h, raw[Math.min(n, Math.max(0, i + k))] - Math.abs(k) * 0.25); q.y = h + 0.14; });
     const at = (i: number, s: number, y = 0): [number, number, number] => [P[i].x - T[i].z * s, P[i].y + y, P[i].z + T[i].x * s], pos: number[] = [], lat: number[] = [], ix: number[] = [], prof: [number, number][] = [[-r.half - 0.6, -1.6], [-r.half, 0.0], [r.half, 0.0], [r.half + 0.6, -1.6]];
     for (let i = 0; i <= n; i++) for (const [s, y] of prof) { pos.push(...at(i, s, y)); lat.push(s, i * STEP, r.half); } for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { const a = i * 4 + k; ix.push(a, a + 1, a + 4, a + 1, a + 5, a + 4); }

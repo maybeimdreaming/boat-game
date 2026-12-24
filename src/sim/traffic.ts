@@ -62,7 +62,7 @@ export class Traffic {
     };
     const room = { sailboat: [90, 250], powerboat: [120, 250], kayak: [30, 110], whale: [240, 250], log: [60, 250] } as const;
     for (const { k, n, at } of w.meta.busy ?? [{ k: 'sailboat', n: 48 }, { k: 'powerboat', n: 16 }, { k: 'kayak', n: 10 }, { k: 'whale', n: 3 }, { k: 'log', n: 60 }] as Busy[]) spots(k, n, room[k][0], room[k][1], at);
-    for (const p of w.meta.places) if (p.moored || (p.mode === 'anchor' && /Richardson|Clipper/.test(p.n))) spots('moored', p.moored ?? 14, 40, 250, [p.x, p.y, 420], 75);
+    for (const p of w.meta.places) if (p.moored) spots('moored', p.moored, 40, 250, [p.x, p.y, 420], 75);
   }
 
   private onRoute(v: Vessel, r: TrafficRoute) {

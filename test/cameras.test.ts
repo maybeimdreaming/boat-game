@@ -27,7 +27,7 @@ test('something that goes out of sight is remembered for a little while, moving 
 });
 test('the driver goes round what it sees, and has no other way of knowing', async () => {
   // The same trip twice, with a moored boat on the route: once with the cameras working and once with them covered.
-  const trip = async (blind: boolean) => { const sim = makeSim(world, { density: 0, seed: 4, wind: 3, tide: 0 }), p = world.meta.places.find((q) => q.n === 'Pier 39')!; sim.harm = 0; sim.setDestination(sim.resolve(p.x, p.y, p.n, 'dock')); assert.ok(sim.engage()); for (let i = 0; i < 30 * 200 && !(sim.ap.phase === 'cruise' && sim.ap.path && sim.stats.distance > 600); i++) { sim.step(); if (i % 60 === 0) await null; }
+  const trip = async (blind: boolean) => { const sim = makeSim(world, { density: 0, seed: 4, wind: 3, tide: 0 }), p = world.meta.places.find((q) => q.n === 'Argyle Pier')!; sim.harm = 0; sim.setDestination(sim.resolve(p.x, p.y, p.n, 'dock')); assert.ok(sim.engage()); for (let i = 0; i < 30 * 200 && !(sim.ap.phase === 'cruise' && sim.ap.path && sim.stats.distance > 600); i++) { sim.step(); if (i % 60 === 0) await null; }
     const [x, y] = sim.ap.path!.at(sim.ap.s + 420); sim.traffic.list.push({ ...put('sailboat', 1, 0), kind: 'moored', x, y }); if (blind) sim.eyes.step = () => {}; for (let i = 0; i < 30 * 90; i++) sim.step(); return sim.stats; };
   const sees = await trip(false), blind = await trip(true); assert.equal(sees.collisions, 0); assert.ok(sees.minSep > 8, `${sees.minSep} m clear`); assert.ok(blind.collisions > 0 || blind.minSep < 3, `covered, she still missed it by ${blind.minSep} m`);
 });

@@ -8,11 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node --test 'test/*.test.ts'",
-    "map:fetch": "node tools/fetch-noaa.ts",
-    "map:bake": "node tools/bake.ts",
-    "world:fetch": "node tools/fetch-world.ts",
-    "world:bake": "node tools/bake-world.ts"
+    "test": "node --test 'test/*.test.ts'"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",

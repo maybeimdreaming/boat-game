@@ -43,6 +43,16 @@ export function read(text: string | null, w: World): Saved | null {
   } catch { return null; }
 }
 
+/** A trip saved on a map that has since been taken away: she waits at the first dock instead, with her charge, her damage, her tickets and the hour of the tide as they were. Never so low or so broken that she could be stuck there.
+ *  `maps` are the names of the maps there are now. Returns false, and changes nothing, for any other save. */
+export function carry(sim: Sim, text: string | null, maps: readonly string[], law?: Police): boolean {
+  try {
+    const s = JSON.parse(text ?? '') as Saved, fit = (v: number, lo: number, hi: number) => (Number.isFinite(v) ? clamp(v, lo, hi) : hi); if (s?.v !== 1 || typeof s.map !== 'string' || maps.includes(s.map) || !Number.isFinite(s.charge) || !s.body) return false; const body = sound(), was: Body = s.over ? body : s.body;
+    for (const k of Object.keys(body) as (keyof Body)[]) body[k] = k === 'hull' || k === 'motors' || k === 'steering' ? fit(was[k], 0.5, 1) : Number.isFinite(was[k]) ? clamp(was[k], 0, 1) : body[k]; body.water = 0; sim.body = body; sim.charge = fit(s.charge, 0.3, 1); if (Number.isFinite(s.tide)) sim.tide = s.tide - sim.t / 44_712;
+    if (law && s.law && nums([s.law.tickets, s.law.worst], 2)) law.tickets = Math.max(0, s.law.tickets); return true;
+  } catch { return false; }
+}
+
 /** Puts a fresh sim where the save left off. Returns true if she was driving herself, and should be set going again. */
 export function restore(sim: Sim, s: Saved, law?: Police): boolean {
   const berth = ([x, y, h, ox, oy, off]: Spot): Berth => ({ x, y, h, ox, oy, off }), b = sim.boat, body = sound(); for (const k of Object.keys(body) as (keyof Body)[]) body[k] = clamp(s.body[k], 0, k === 'water' ? 2.4 : 1);

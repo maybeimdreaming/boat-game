@@ -4,13 +4,13 @@ import { Planner, tolls } from '../src/sim/planner.ts';
 import { Sim } from '../src/sim/sim.ts';
 import type { SimOpts } from '../src/sim/sim.ts';
 import { findBerths } from '../src/sim/berths.ts';
-import { placeInfo } from '../src/places.ts';
+import { FIRST, placeInfo } from '../src/places.ts';
 import { unpack } from '../src/sim/world.ts';
 import type { Meta, World } from '../src/sim/world.ts';
 
 const dir = new URL('../public/data/', import.meta.url);
-/** Any place by its name in src/places.json. The Bay unless told otherwise. */
-export function loadWorld(id = 'sfbay'): World {
+/** Any place by its name in src/places.json. The first in the list unless told otherwise. */
+export function loadWorld(id = FIRST.id): World {
   const meta: Meta = JSON.parse(fs.readFileSync(new URL(`${id}.json`, dir), 'utf8'));
   return unpack(meta, new Uint8Array(zlib.gunzipSync(fs.readFileSync(new URL(`${id}.bin`, dir)))));
 }

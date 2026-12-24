@@ -49,7 +49,7 @@ test('something rattles at speed, a little at first, and again once the code is 
   const h = new Hunt(CLUES).load(JSON.stringify({ v: 1, notes: Object.fromEntries(CLUES.map((v) => [v.id, 9])), solved: CLUES.slice(1).map((v) => v.id), rattles: 9 })); assert.ok(h.answer(c, c.answers[0])); assert.equal(shake(h), 'rattle'); h.open = true; assert.equal(shake(new Hunt().load(JSON.stringify(h.save()))), undefined);
 });
 test('one card points a player who has not noticed to the hunt, and never comes twice', () => {
-  const c = CLUES[0], other = findBerths(world, ...((p) => [p.x, p.y] as const)(world.meta.places.find((p) => p.n === 'Pier 39')!), 450, 1)[0], old = JSON.stringify({ v: 1, notes: {}, solved: [], open: false, rattles: 1 }); // a save from before the card existed
+  const c = CLUES[0], other = findBerths(world, ...((p) => [p.x, p.y] as const)(world.meta.places.find((p) => p.n === 'Argyle Pier')!), 450, 1)[0], old = JSON.stringify({ v: 1, notes: {}, solved: [], open: false, rattles: 1 }); // a save from before the card existed
   const play = (h: Hunt, sec: number, sail: 'stay' | 'dock' | 'out') => { const sim = makeSim(world, { density: 0, seed: 1 }), got: number[] = []; if (sail !== 'stay') { sim.moored = null; Object.assign(sim.boat, { x: 3000, y: 5000, vx: 0, vy: 0 }); } for (let i = 0; i < sec * 30; i++) { if (sail === 'dock' && i === 60) sim.startAtBerth(other); sim.step(); if (h.step(sim)?.type === 'card') got.push(sim.t); } return got; };
   for (const save of [null, old]) {
     assert.equal(play(new Hunt().load(save), 60, 'stay').length, 0, 'not before setting off'); assert.equal(play(new Hunt().load(save), 200, 'out').length, 0); const out = play(new Hunt().load(save), 400, 'out'); assert.equal(out.length, 1); assert.ok(out[0] > 290);

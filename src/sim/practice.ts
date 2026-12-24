@@ -1,4 +1,4 @@
-// Where the driver practises: short, hard situations set up on the real bay, a score for how each went, and the
+// Where the driver practises: short, hard situations set up on the first map in the list, a score for how each went, and the
 // evolution-strategy step that turns scores into better weights. No DOM: tools/train.ts runs it in Node to make the
 // shipped weights, and practice.worker.ts runs the same code on the player's own machine.
 import { World, clamp, wrap } from './world.ts';
@@ -57,7 +57,7 @@ export class Gym {
   readonly world: World; private planner: Planner; private bank = new Map<number, number[]>(); private berths: { b: Berth; n: string }[] | null = null; private legs = new Map<string, number[] | null>();
   constructor(world: World) { this.world = world; this.planner = new Planner(world); }
 
-  /** A real planned route across the bay. Held-out routes are never the same as practice ones. */
+  /** A planned route across the map. Held-out routes are never the same as practice ones. */
   private route(i: number, held: boolean): number[] {
     const key = held ? 100_000 + i : i, old = this.bank.get(key); if (old) return old; const w = this.world, R = rng(key * 9973 + 17), P = w.meta.places;
     const end = (): [number, number] => {

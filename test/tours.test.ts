@@ -6,20 +6,20 @@ import { Worker } from 'node:worker_threads';
 import type { Leg } from './load.ts';
 
 const TOURS = [
-  { stops: ['Sausalito', 'Pier 39', 'Richardson Bay', 'Ferry Building', 'Clipper Cove'], seed: 1, tide: 0.25, wind: 6 },
-  { stops: ['Ferry Building', 'Tiburon', 'Alcatraz Landing', 'Paradise Cove', 'Sausalito'], seed: 2, tide: 0.75, wind: 8 },
-  { stops: ['Pier 39', 'Ayala Cove', 'Brickyard Cove', 'Berkeley Marina', 'Aquatic Park'], seed: 3, tide: 0.25, wind: 9 },
-  { stops: ['Fort Baker', 'South Beach Harbor', 'Kirby Cove', 'Tiburon', 'Pier 39'], seed: 4, tide: 0.6, wind: 5 },
-  { stops: ['Ayala Cove', 'Fort Baker', 'Clipper Cove', 'Alcatraz Landing', 'Richardson Bay'], seed: 5, tide: 0.0, wind: 7 },
-  { stops: ['Berkeley Marina', 'Sausalito', 'Aquatic Park', 'Ayala Cove', 'Ferry Building'], seed: 6, tide: 0.75, wind: 4 },
-  { stops: ['South Beach Harbor', 'Brickyard Cove', 'Kirby Cove', 'Fort Baker', 'Pier 39'], seed: 7, tide: 0.25, wind: 9 },
-  { stops: ['Tiburon', 'Berkeley Marina', 'Paradise Cove', 'South Beach Harbor', 'Alcatraz Landing'], seed: 8, tide: 0.5, wind: 6 },
+  { stops: ['Pepperwood', 'Argyle Pier', 'Paddle Lagoon', 'Market Wharf', 'Regatta Cove'], seed: 1, tide: 0.25, wind: 6 },
+  { stops: ['Market Wharf', 'Bellwether', 'Foghorn Rock', 'Hammock Cove', 'Pepperwood'], seed: 2, tide: 0.75, wind: 8 },
+  { stops: ['Argyle Pier', 'Juniper Cove', 'Kiln Harbor', 'Quill Marina', 'Bathhouse Cove'], seed: 3, tide: 0.25, wind: 9 },
+  { stops: ['Fort Thimble', 'Ropewalk Harbor', 'Lookout Cove', 'Bellwether', 'Argyle Pier'], seed: 4, tide: 0.6, wind: 5 },
+  { stops: ['Juniper Cove', 'Fort Thimble', 'Regatta Cove', 'Foghorn Rock', 'Paddle Lagoon'], seed: 5, tide: 0.0, wind: 7 },
+  { stops: ['Quill Marina', 'Pepperwood', 'Bathhouse Cove', 'Juniper Cove', 'Market Wharf'], seed: 6, tide: 0.75, wind: 4 },
+  { stops: ['Ropewalk Harbor', 'Kiln Harbor', 'Lookout Cove', 'Fort Thimble', 'Argyle Pier'], seed: 7, tide: 0.25, wind: 9 },
+  { stops: ['Bellwether', 'Quill Marina', 'Hammock Cove', 'Ropewalk Harbor', 'Foghorn Rock'], seed: 8, tide: 0.5, wind: 6 },
 ];
 // Weather that changes on the way, with swimmers, crab pots, tows and the rest about: what is met is settled by the seed.
 const WILD = [
-  { stops: ['Berkeley Marina', 'Sausalito', 'Aquatic Park', 'Ayala Cove'], seed: 104, tide: 0.92, wind: 5, sky: 'changing', profile: 'Hurry' },
-  { stops: ['South Beach Harbor', 'China Basin', 'Fort Baker', 'Pier 39'], seed: 105, tide: 0.15, wind: 5, sky: 'squalls', profile: 'Standard' },
-  { stops: ['Ferry Building', 'Alcatraz Landing', 'Tiburon', 'Paradise Cove'], seed: 106, tide: 0.38, wind: 5, sky: 'fog', profile: 'Chill' },
+  { stops: ['Quill Marina', 'Pepperwood', 'Bathhouse Cove', 'Juniper Cove'], seed: 104, tide: 0.92, wind: 5, sky: 'changing', profile: 'Hurry' },
+  { stops: ['Ropewalk Harbor', 'Tannery Basin', 'Fort Thimble', 'Argyle Pier'], seed: 105, tide: 0.15, wind: 5, sky: 'squalls', profile: 'Standard' },
+  { stops: ['Market Wharf', 'Foghorn Rock', 'Bellwether', 'Hammock Cove'], seed: 106, tide: 0.38, wind: 5, sky: 'fog', profile: 'Chill' },
 ];
 // SOAK=n repeats every tour n more times with fresh traffic, tide, wind and driving profile.
 const base = [...TOURS] as (typeof TOURS[number] & { profile?: string })[];

@@ -30,6 +30,6 @@ test('the reader is given nothing but the picture', () => {
   const p = new Painter(CAMERAS), v = put('powerboat', 100, 0), pic = p.take(0, world, O, [v], DAY); assert.equal(read(pic, 0, O).length, 1); pic.px.set(p.take(0, world, O, [], DAY).px); assert.equal(read(pic, 0, O).length, 0); // paint her out, and she is gone
 });
 test('she drives a crossing by the pictures alone', async () => {
-  const sim = makeSim(world, { seed: 6, tide: 0.25, wind: 6 }), p = world.meta.places.find((q) => q.n === 'Fort Baker')!; sim.eyes.pictures = true; sim.setDestination(sim.resolve(p.x, p.y, p.n, p.mode)); assert.ok(sim.engage()); for (let i = 0; i < 30 * 1200; i++) { sim.step(); if (i % 60 === 0) await null; if (!sim.ap.engaged) break; }
+  const sim = makeSim(world, { seed: 6, tide: 0.25, wind: 6 }), p = world.meta.places.find((q) => q.n === 'Fort Thimble')!; sim.eyes.pictures = true; sim.setDestination(sim.resolve(p.x, p.y, p.n, p.mode)); assert.ok(sim.engage()); for (let i = 0; i < 30 * 1200; i++) { sim.step(); if (i % 60 === 0) await null; if (!sim.ap.engaged) break; }
   assert.ok(sim.moored, sim.ap.status); assert.equal(sim.stats.collisions + sim.stats.groundings, 0);
 });
