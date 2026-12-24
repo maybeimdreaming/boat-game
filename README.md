@@ -1,6 +1,6 @@
 # boat-game
 
-A boat that drives itself across the real San Francisco Bay. Pick a destination; it casts off, plans a route, avoids traffic, and docks or anchors on its own. Take the helm whenever you like.
+A boat that drives itself around big, made-up waters: Foghorn Bay, where you start, and Flamingo Coast. Pick a destination; it casts off, plans a route, avoids traffic, and docks or anchors on its own. Take the helm whenever you like.
 
 **Not for navigation.** This is a game.
 
@@ -17,7 +17,7 @@ A boat that drives itself across the real San Francisco Bay. Pick a destination;
 | W A S D or arrows | Throttle and rudder (this also takes over) |
 | Q, E | Side thrusters |
 | T | Tie up at the berth beside you, or drop the anchor |
-| M | Full-screen satellite map or chart |
+| M | Full-screen map, as a picture from above or a chart |
 | K | Calm Mode: just the water, the time and the arrival |
 | H | Horn, which also asks a drawbridge to open |
 | C | Change camera: chase, helm, cinematic, overhead |
@@ -32,7 +32,7 @@ Tap the water, in the view or on the map, to send the boat there. Near a harbour
 
 The boat button on the bottom bar opens Controls: speed profile, top speed, learning, view, camera, length of the day, sound, trips and shortcuts. The clock runs with the game, so the light changes as you travel. Tap the dots on the left-hand card for trip and energy figures.
 
-Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&cam=chase`
+Handy when testing: `?seed=3&from=Pepperwood&to=Argyle%20Pier&go&view=real&hour=18.4&cam=chase`
 
 ## How it works
 
@@ -46,10 +46,10 @@ Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&
   - `bridges.ts`: drawbridges, which open to a horn or a timetable; `weather.ts`: changing wind, sea, rain, fog and drifting squalls; `hazards.ts`: swimmers, crab pots, races, tows and the rest
   - `berths.ts`: finds places to dock or anchor from the charted piers and depths
 - `src/render/simple.ts` is the plain view. `src/render/real/` is the reality view:
-  - `atmosphere.ts`: sky, clouds, sun, stars, haze and the Golden Gate fog bank, shared by every material
+  - `atmosphere.ts`: sky, clouds, sun, stars, haze and a place's fog bank, shared by every material
   - `ocean.ts`, `wakes.ts`, `splash.ts`: the sea, moved by the same waves the hull feels, plus a wave simulation on the GPU for wakes and foam, and the water the bow throws
   - `clouds.ts`: the clouds; `ripples.ts`: the fine detail of the water surface
-  - `land.ts`: aerial photo over real elevation, piers and bridges, drawn in a few batches; `facade.ts` and `ground.ts` for buildings and terrain up close, `shore.ts`, `streets.ts`, `trees.ts` and `landmarks.ts` for the rest
+  - `land.ts`: the painted ground over its hills, piers and bridges, drawn in a few batches; `facade.ts` and `ground.ts` for buildings and terrain up close, `shore.ts`, `streets.ts`, `trees.ts` and `landmarks.ts` for the rest
   - `shade.ts`: sun shadows over the whole neighbourhood. The shore is drawn from straight above as a map of heights, then swept toward the sun a little each frame, and every lit surface and the sea look it up
   - `yacht.ts`, `vessels.ts`: the boats, built in code
   - `overlay.ts`: the planned path, tracked vessels, berth outline and close-range sensing
@@ -129,23 +129,10 @@ New places are drawn in code, not taken from charts. A drawing in `tools/places/
 - `tools/kit/shape.ts`: curves, islands, and the canvas that turns shapes into a height grid
 - `tools/kit/build.ts`: piers, marinas, bridges, streets, buildings, buoys, and the picture seen from above
 - `tools/kit/place.ts`: tide, swell, ferry routes, the checks, and writing the files
-- `tools/places/test-cove.ts` is the smallest example, 2.5 km across with one drawbridge. `tools/places/flamingo.ts` is the full-sized one
+- `tools/places/test-cove.ts` is the smallest example, 2.5 km across with one drawbridge. `tools/places/foghorn.ts` and `tools/places/flamingo.ts` are the full-sized ones
 
-A place can set its look (`tropic` has pale sand, clear water, palms and pastel buildings) and the crowd on the water (`busy`), and stand lighthouses, harbour cranes, lifeguard huts and police stations on its shore (`sights`; a police station names the `dock` it stands by). Every place is on the same 10 m grid and says where it lies in one shared frame (`at`), so places could be joined later.
+A place can set its look (`bay` has dry golden hills, `tropic` has pale sand, clear water, palms and pastel buildings) and the crowd on the water (`busy`), and stand landmarks on its shore (`sights`): lighthouses, harbour cranes, lifeguard huts, a fog horn, a market hall with its clock, a big wheel, and police stations, each naming the `dock` it stands by. Hills are drawn as ridges (`ridge()`) with cliffs where they meet the sea, streets and houses keep off ground that is too steep, and `grand()` puts up a great suspension or cable-stayed bridge. A `fogbank` is where the fog sits. Every place is on the same 10 m grid and says where it lies in one shared frame (`at`), so places could be joined later.
 
-## Map data of the Bay
+The first place in `src/places.json` is the one a new game starts in. A trip saved in a place that is no longer listed starts again at the first dock there, with its money, charge and tickets kept.
 
-Everything is built from public data, and the results are committed in `public/data/`:
-
-    npm run map:fetch   # raw data into data-raw/ (not committed)
-    npm run map:bake    # public/data/sfbay.json and sfbay.bin
-    npm run world:fetch # aerial photos, land cover and buildings
-    npm run world:bake  # public/data/city.bin and land.jpg (needs ImageMagick)
-
-- Depth and terrain: NOAA NCEI coastal elevation models, sampled at 10 m
-- Shoreline, piers, bridge piers, buoys, rocks, wrecks, anchorages: NOAA electronic navigational charts (ENC Direct to GIS)
-- Buildings, about 128,000 of them with their real footprints: © OpenStreetMap contributors, under the [Open Database License](https://www.openstreetmap.org/copyright). `city.bin` is derived from that database and carries the same licence
-- Aerial photo: USGS National Agriculture Imagery Program
-- Woodland: National Land Cover Database (MRLC), filled in from the aerial photo
-
-Made up rather than measured: other vessels, wind, waves, weather, and building facades and window lights. Buildings with no recorded height get a typical one. Tidal current is computed by flowing water over the real seafloor and scaling it to a typical strong tide, so its shape is plausible but it is not a tide prediction. Bridge towers stand on charted footprints; their shapes are simplified.
+Everything in both places is invented: the shores, depths, hills, streets, buildings, names, tides and weather. The game holds no charts, aerial photos, elevation or building data from anywhere.

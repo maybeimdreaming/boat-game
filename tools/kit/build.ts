@@ -1,5 +1,5 @@
 // What stands on the canvas: piers, jetties, bridges, streets, buildings, and the picture of the ground seen from above.
-import type { Drawbridge, Hazard, Navaid, Road, Sight, Span, Structure } from '../../src/sim/world.ts';
+import type { Bridge, Drawbridge, Hazard, Navaid, Road, Sight, Span, Structure } from '../../src/sim/world.ts';
 import { CELL, Canvas, along, clamp, inside, lengthOf, noise, rng, smooth } from './shape.ts';
 import type { Pt } from './shape.ts';
 
@@ -31,9 +31,14 @@ export interface District {
 const WHITE: RGB[] = [[214, 210, 200], [196, 190, 180], [178, 172, 164], [222, 214, 198], [160, 158, 156]], TILE: RGB[] = [[176, 116, 88], [160, 104, 80], [200, 190, 172], [186, 176, 160], [140, 134, 128], [208, 204, 196]];
 
 export class Builder {
-  readonly c: Canvas; readonly structures: Structure[] = []; readonly navaids: Navaid[] = []; readonly hazards: Hazard[] = []; readonly spans: Span[] = []; readonly drawbridges: Drawbridge[] = []; readonly roads: Road[] = []; readonly sights: Sight[] = []; readonly buildings: Building[] = [];
-  readonly pic: Picture; /** 0 other, 1 built-up, 2 forest, 3 shrub, 4 grass, 5 open developed, 6 wooded, on 20 m cells. */ readonly cover: Uint8Array; readonly cw: number; readonly ch: number; private taken: Uint8Array; private tw: number;
-  constructor(c: Canvas, picture = 4096) { this.c = c; this.pic = new Picture(c, picture); this.cw = c.w / 2; this.ch = c.h / 2; this.cover = new Uint8Array(this.cw * this.ch); this.tw = c.w * 2; this.taken = new Uint8Array(this.tw * c.h * 2); this.ground(); }
+  readonly c: Canvas; readonly structures: Structure[] = []; readonly navaids: Navaid[] = []; readonly hazards: Hazard[] = []; readonly spans: Span[] = []; readonly drawbridges: Drawbridge[] = []; readonly bridges: Bridge[] = []; readonly roads: Road[] = []; readonly sights: Sight[] = []; readonly buildings: Building[] = [];
+  readonly pic: Picture; /** 0 other, 1 built-up, 2 forest, 3 shrub, 4 grass, 5 open developed, 6 wooded, on 20 m cells. */ readonly cover: Uint8Array; readonly cw: number; readonly ch: number; private ground_: Int16Array | null = null; private taken: Uint8Array; private tw: number;
+  /** The finished ground, for a place with hills: nothing is built on a steep slope. */ private readonly z: Int16Array | null; private readonly dry: boolean;
+  /** Height of the ground in metres, and how steep it is: 1 is 45 degrees. */
+  height(x: number, y: number) { const c = this.c, z = this.z; return z ? z[clamp(c.row(y), 0, c.h - 1) * c.w + clamp(c.col(x), 0, c.w - 1)] / 10 : 2; }
+  slope(x: number, y: number) { return this.z ? Math.hypot(this.height(x + 15, y) - this.height(x - 15, y), this.height(x, y + 15) - this.height(x, y - 15)) / 30 : 0; }
+  /** `dry` paints open country as a dry coast has it: straw-coloured hills with dark woods on their shady sides. */
+  constructor(c: Canvas, picture = 4096, o: { dry?: boolean } = {}) { this.c = c; this.dry = o.dry ?? false; this.z = c.hilly ? c.heights() : null; this.ground_ = this.z; this.pic = new Picture(c, picture); this.cw = c.w / 2; this.ch = c.h / 2; this.cover = new Uint8Array(this.cw * this.ch); this.tw = c.w * 2; this.taken = new Uint8Array(this.tw * c.h * 2); this.ground(); }
 
   // ---- ground ----
   private ground() {
@@ -41,9 +46,14 @@ export class Builder {
     for (let j = 0; j < N; j++) for (let i = 0; i < S; i++) {
       const x = ((i + 0.5) / S) * 2 * c.halfX - c.halfX, y = c.halfY - ((j + 0.5) / N) * 2 * c.halfY, o = (j * S + i) * 3, d = c.shoreDist(x, y); if (d < -60) { pic.rgb[o] = 58; pic.rgb[o + 1] = 104; pic.rgb[o + 2] = 108; continue; }
       const k = c.shoreAt(x, y), n = noise(x, y, 120, 3), m = noise(x, y, 21, 9, 2); let q: RGB = [96 + 16 * n + 14 * m, 116 + 14 * n + 14 * m, 66 + 10 * n + 10 * m]; const edge = k === 'beach' ? 46 : k === 'rock' ? 14 : k === 'wall' ? 7 : 0;
-      if (k === 'marsh') q = [54 + 12 * n + 10 * m, 76 + 12 * n + 12 * m, 42 + 8 * m]; if (d < edge + 14 * (n + 0.3)) q = k === 'wall' ? [176 + 14 * m, 170 + 14 * m, 156 + 12 * m] : [226 + 12 * m, 212 + 12 * m, 178 + 12 * m]; pic.rgb[o] = q[0]; pic.rgb[o + 1] = q[1]; pic.rgb[o + 2] = q[2];
+      if (this.dry) { const g = k === 'marsh' ? smooth(420, 160, d + 220 * n) : 0, u = this.hillside(x, y, n, m), v = [112 + 22 * n + 14 * m, 112 + 18 * n + 14 * m, 68 + 10 * m]; q = [0, 1, 2].map((i) => u[i] + (v[i] - u[i]) * g) as unknown as RGB; } else if (k === 'marsh') q = [54 + 12 * n + 10 * m, 76 + 12 * n + 12 * m, 42 + 8 * m]; if (d < edge + 14 * (n + 0.3)) q = k === 'wall' ? [176 + 14 * m, 170 + 14 * m, 156 + 12 * m] : [226 + 12 * m, 212 + 12 * m, 178 + 12 * m]; pic.rgb[o] = q[0]; pic.rgb[o + 1] = q[1]; pic.rgb[o + 2] = q[2];
     }
-    for (let r = 0; r < this.ch; r++) for (let q = 0; q < this.cw; q++) { const x = (q + 0.5) * 20 - c.halfX, y = c.halfY - (r + 0.5) * 20, d = c.shoreDist(x, y); if (d > 4) { const k = c.shoreAt(x, y); this.cover[r * this.cw + q] = k === 'marsh' ? 2 : d < 30 ? 0 : 4; } }
+    for (let r = 0; r < this.ch; r++) for (let q = 0; q < this.cw; q++) { const x = (q + 0.5) * 20 - c.halfX, y = c.halfY - (r + 0.5) * 20, d = c.shoreDist(x, y); if (d > 4) { const k = c.shoreAt(x, y); this.cover[r * this.cw + q] = this.dry ? (k === 'marsh' && d < 260 ? 3 : d < 30 ? 0 : this.wooded(x, y) > 0 ? 2 : this.wooded(x, y) > -0.16 ? 3 : 4) : k === 'marsh' ? 2 : d < 30 ? 0 : 4; } }
+  }
+  /** Above 0 where trees have taken hold: slopes that face away from the sun, and hollows. */
+  private wooded(x: number, y: number) { const s = this.z ? (this.height(x, y - 40) - this.height(x, y + 40)) / 80 : 0; return clamp(s, -0.5, 0.5) * 0.9 + 0.55 * noise(x, y, 900, 31, 3) + (this.height(x, y) > 14 ? -0.17 : -0.34); }
+  private hillside(x: number, y: number, n: number, m: number): RGB {
+    const w = this.wooded(x, y), t = smooth(-0.16, 0.05, w), st = smooth(0.42, 0.75, this.slope(x, y)), G: RGB = [158 + 16 * n + 16 * m, 142 + 14 * n + 14 * m, 92 + 10 * n + 12 * m], W: RGB = [62 + 14 * m, 80 + 14 * m, 48 + 10 * m], R: RGB = [126 + 26 * m, 114 + 22 * m, 96 + 18 * m]; return [0, 1, 2].map((i) => { const v = G[i] + (W[i] - G[i]) * t; return v + (R[i] - v) * st; }) as unknown as RGB;
   }
   /** Sets the land cover inside an outline, and tints the picture to suit. */
   plant(p: readonly Pt[], k: 'forest' | 'park' | 'grass' | 'scrub' | 'paved' | 'sand', a = 0.8) {
@@ -58,7 +68,7 @@ export class Builder {
   private mark(p: readonly Pt[], half: number) { for (const q of along(p, 4, false, 0)) for (let o = -half; o <= half; o += 4) { const X = q.x - q.ty * o, Y = q.y + q.tx * o, k = this.spot(X, Y), [mx, my] = this.mid(X, Y); if (k >= 0 && Math.abs((my - q.y) * q.tx - (mx - q.x) * q.ty) <= half) this.taken[k] = 1; } }
   /** Keeps buildings out of an outline. */
   reserve(p: readonly Pt[]) { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of p) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } [x0, y1] = this.mid(x0, y1); for (let y = y1; y >= y0; y -= 5) for (let x = x0; x <= x1; x += 5) if (inside(p, x, y)) { const k = this.spot(x, y); if (k >= 0) this.taken[k] = 1; } }
-  private clear(x: number, y: number, w: number, l: number, a: number, back: number): boolean { const c = Math.cos(a), s = Math.sin(a), nu = Math.ceil(w / 8), nv = Math.ceil(l / 8); for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const u = (i / nu - 0.5) * w, v = (j / nv - 0.5) * l, X = x + u * c - v * s, Y = y + u * s + v * c, K = 1 - 5 / Math.max(w, l, 10), k = this.spot(x + (X - x) * K, y + (Y - y) * K); if (k < 0 || this.taken[k] || this.c.shoreDist(X, Y) < back) return false; } return Math.abs(x) < this.c.halfX - 40 && Math.abs(y) < this.c.halfY - 40; }
+  private clear(x: number, y: number, w: number, l: number, a: number, back: number): boolean { const c = Math.cos(a), s = Math.sin(a), nu = Math.ceil(w / 8), nv = Math.ceil(l / 8); for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const u = (i / nu - 0.5) * w, v = (j / nv - 0.5) * l, X = x + u * c - v * s, Y = y + u * s + v * c, K = 1 - 5 / Math.max(w, l, 10), k = this.spot(x + (X - x) * K, y + (Y - y) * K); if (k < 0 || this.taken[k] || this.c.shoreDist(X, Y) < back) return false; } if (this.z && this.slope(x, y) > 0.3) return false; return Math.abs(x) < this.c.halfX - 40 && Math.abs(y) < this.c.halfY - 40; }
 
   // ---- buildings ----
   /** Puts up one building if there is room. `w` runs across, `l` along the direction `a`. */
@@ -70,7 +80,7 @@ export class Builder {
   /** Lays out streets over an outline and builds along them. */
   district(d: District) {
     const R = rng(d.seed ?? 1), a = d.turn ?? 0, c = Math.cos(a), s = Math.sin(a), st = d.street ?? 11, [bu, bv] = d.block; let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9; for (const [x, y] of d.area) { const u = x * c + y * s, v = y * c - x * s; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
-    const B = d.bend ?? 0, sd = (d.seed ?? 1) % 997, only = d.only, at = (U: number, V: number): Pt => { const u = B ? U + B * noise(U, V, 420, sd + 3, 2) : U, v = B ? V + B * noise(U + 7000, V, 420, sd + 4, 2) : V; return [u * c - v * s, u * s + v * c]; }, ok = (x: number, y: number, m = 8) => this.c.shoreDist(x, y) > m && inside(d.area, x, y) && (!only || only(x, y)), face = (U: number, V: number) => { if (!B) return a; const p = at(U, V - 7), q = at(U, V + 7); return Math.atan2(q[1] - p[1], q[0] - p[0]) - Math.PI / 2; };
+    const B = d.bend ?? 0, sd = (d.seed ?? 1) % 997, only = this.z ? (x: number, y: number) => this.slope(x, y) < 0.34 && (!d.only || d.only(x, y)) : d.only, at = (U: number, V: number): Pt => { const u = B ? U + B * noise(U, V, 420, sd + 3, 2) : U, v = B ? V + B * noise(U + 7000, V, 420, sd + 4, 2) : V; return [u * c - v * s, u * s + v * c]; }, ok = (x: number, y: number, m = 8) => this.c.shoreDist(x, y) > m && inside(d.area, x, y) && (!only || only(x, y)), face = (U: number, V: number) => { if (!B) return a; const p = at(U, V - 7), q = at(U, V + 7); return Math.atan2(q[1] - p[1], q[0] - p[0]) - Math.PI / 2; };
     this.cells(d.area, (i, x, y) => { if (this.c.shoreDist(x, y) > 10 && (!only || only(x, y))) this.cover[i] = d.ground === 'garden' ? 5 : 1; }); this.paintIn(d.area, d.tint ?? (d.ground === 'garden' ? [104, 126, 72] : [158, 154, 146]), d.ground === 'garden' ? 0.6 : 0.82, only);
     const street = (p: Pt, q: Pt) => { const n = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 14); this.lane(Array.from({ length: n + 1 }, (_, k) => at(p[0] + ((q[0] - p[0]) * k) / n, p[1] + ((q[1] - p[1]) * k) / n)), st / 2, (x, y) => ok(x, y, 14)); };
     const us: number[] = [], vs: number[] = []; for (let u = u0 + bu * 0.4; u < u1 + bu; u += bu) us.push(u); for (let v = v0 + bv * 0.4; v < v1 + bv; v += bv) vs.push(v); for (const u of us) street([u, v0 - B], [u, v1 + B]); for (const v of vs) street([u0 - B, v], [u1 + B, v]);
@@ -103,13 +113,13 @@ export class Builder {
   /** A main road. Cars drive on it, and buildings keep off it. */
   road(n: string, p: Pt[], half = 10, lanes = [2.6, 6, -2.6, -6]) { this.mark(p, half + 3); this.pic.line(p, half, [112, 111, 110]); this.roads.push({ n, half, lanes, p: p.flat().map(r1) }); }
   /** A road over water: a deck on columns, climbing to `high` metres at its middle part, broken by a drawbridge where one is given. `p` runs from shore to shore. */
-  causeway(n: string, p: Pt[], o: { w?: number; low?: number; /** Where it climbs: metres along, and the height of the deck there. */ humps?: { s: number; h: number; flat: number; slope?: number }[]; draws?: { s: number; gap: number; h: number; k?: Drawbridge['k']; n?: string; every?: number; phase?: number }[]; every?: number } = {}) {
+  causeway(n: string, p: Pt[], o: { w?: number; low?: number; /** Where it climbs: metres along, and the height of the deck there. */ humps?: { s: number; h: number; flat: number; slope?: number; /** Metres between the columns either side of the top, for boats to pass. */ gap?: number }[]; draws?: { s: number; gap: number; h: number; k?: Drawbridge['k']; n?: string; every?: number; phase?: number }[]; every?: number } = {}) {
     const w = o.w ?? 18, low = o.low ?? 5, L = lengthOf(p), P = along(p, 8, false, 0), draws = (o.draws ?? []).slice().sort((a, b) => a.s - b.s), THICK = 1.6;
     const deck = (s: number) => { let h = low; for (const q of o.humps ?? []) h = Math.max(h, q.h - Math.max(0, Math.abs(s - q.s) - q.flat) * (q.slope ?? 0.05)); for (const q of draws) h = Math.max(h, q.h + THICK - Math.max(0, Math.abs(s - q.s) - q.gap / 2 - 12) * 0.045); return Math.max(Math.min(h, 2 + Math.min(s, L - s) * 0.055), 2); };
     const point = (s: number) => { let i = 0; while (i < P.length - 2 && P[i + 1].s < s) i++; const q = P[i], d = s - q.s; return { x: q.x + q.tx * d, y: q.y + q.ty * d, tx: q.tx, ty: q.ty }; }, block = (s: number, across: number, hw: number, hl: number, k: Structure['k'] = 'pylon') => { const q = point(s), X = q.x - q.ty * across, Y = q.y + q.tx * across, c: Pt[] = ([[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]] as Pt[]).map(([u, v]) => [X + q.tx * u - q.ty * v, Y + q.ty * u + q.tx * v]); this.structures.push({ k, r: 0.8, h: Math.max(1.6, deck(s) - THICK), c: 1, p: c.flat().map(r1) }); };
     let from = 0; const stretch = (a: number, b: number) => {
       if (b - a < 12) return; const m = Math.max(2, Math.ceil((b - a) / 16)), q = Array.from({ length: m + 1 }, (_, i) => { const s = a + ((b - a) * i) / m, t = point(s); return [r1(t.x), r1(t.y), r1(deck(s))]; }); this.spans.push({ n, w, p: q.flat() }); this.roads.push({ n, half: w / 2 - 1, lanes: w > 15 ? [2.6, 6, -2.6, -6] : [2.4, -2.4], p: q.flatMap((v) => [v[0], v[1]]), h: q.map((v) => v[2]) });
-      const every = o.every ?? 32; for (let s = a + every * 0.6; s < b - 8; s += every) { const t = point(s); if (this.c.shoreDist(t.x, t.y) < 2) for (const e of [-0.3, 0.3]) block(s, e * w, 0.9, 0.9); }
+      const every = o.every ?? 32; for (let s = a + every * 0.6; s < b - 8; s += every) { const t = point(s); if ((o.humps ?? []).some((q) => q.gap && Math.abs(s - q.s) < q.gap / 2)) continue; if (this.c.shoreDist(t.x, t.y) < 2) for (const e of [-0.3, 0.3]) block(s, e * w, 0.9, 0.9); }
     };
     for (const d of draws) {
       const a = d.s - d.gap / 2, b = d.s + d.gap / 2, A = point(a), B = point(b); stretch(from, a); from = b; for (const [s, q] of [[a - 5, A], [b + 5, B]] as const) { block(s, 0, w / 2 + 1, 5); void q; }
@@ -118,6 +128,15 @@ export class Builder {
       for (const [s, e] of [[a - 0.5, -1], [b + 0.5, 1]] as const) for (const side of [1, -1]) { const q = point(s), o0 = side * (w / 2 + 2), X = (o2: number, f: number): Pt => [q.x - q.ty * o2 + q.tx * f * e, q.y + q.tx * o2 + q.ty * f * e]; this.structures.push({ k: 'wall', r: 0.7, h: 2.2, c: 0, p: [...X(o0, 0), ...X(o0 + side * 26, 7)].map(r1) }); }
     }
     stretch(from, L); this.mark(p, w / 2 + 3); this.pic.line(p, w / 2, [150, 148, 144]);
+  }
+
+  /** A great bridge: a deck through points with heights, hung from towers. Piers hold up the parts away from the towers, `every` metres. */
+  grand(n: string, p: [number, number, number][], towers: [number, number, number][], o: { w?: number; every?: number; k?: Bridge['k']; tint?: number; /** Metres either side of a tower with no piers. */ hang?: number } = {}) {
+    const w = o.w ?? 24, line = p.map(([x, y]): Pt => [x, y]), h = (x: number, y: number) => { let b = 0, m = 1e9; for (let i = 1; i < p.length; i++) for (let k = 0; k <= 20; k++) { const u = k / 20, X = p[i - 1][0] + (p[i][0] - p[i - 1][0]) * u, Y = p[i - 1][1] + (p[i][1] - p[i - 1][1]) * u, D = Math.hypot(X - x, Y - y); if (D < m) { m = D; b = p[i - 1][2] + (p[i][2] - p[i - 1][2]) * u; } } return b; };
+    this.bridges.push({ n, w, deck: p, towers, k: o.k ?? 'cable', ...(o.tint !== undefined && { tint: o.tint }) }); const box = (x: number, y: number, tx: number, ty: number, hl: number, hw: number, top: number) => this.structures.push({ k: 'pylon', r: 0.8, h: r1(top), c: 1, p: ([[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]] as Pt[]).flatMap(([u, v]) => [r1(x + tx * u - ty * v), r1(y + ty * u + tx * v)]) });
+    const P = along(line, 4, false, 0), near = (x: number, y: number) => P.reduce((m, q) => (Math.hypot(q.x - x, q.y - y) < Math.hypot(m.x - x, m.y - y) ? q : m)); for (const [x, y] of towers) { const q = near(x, y); if (this.c.shoreDist(x, y) < 4) box(x, y, q.tx, q.ty, 13, w / 2 + 12, 7); }
+    const every = o.every ?? 96, hang = o.hang ?? 420; for (const q of along(line, every, false, every / 2)) { if (towers.some(([x, y]) => Math.hypot(x - q.x, y - q.y) < hang)) continue; if (o.k !== 'harp' && towers.length > 1 && q.s > near(towers[0][0], towers[0][1]).s && q.s < near(towers.at(-1)![0], towers.at(-1)![1]).s) continue; const top = h(q.x, q.y) - 3.5; if (top - Math.max(0, this.height(q.x, q.y)) < 5) continue; for (const e of [-0.3, 0.3]) box(q.x - q.ty * e * w, q.y + q.tx * e * w, q.tx, q.ty, 2.2, 1.9, top); }
+    this.mark(line, w / 2 + 3); this.pic.line(line, w / 2, [150, 148, 144]);
   }
 
   // ---- the waterfront ----
@@ -135,7 +154,6 @@ export class Builder {
     for (const q of along(line, o.every ?? 52, o.closed ?? true, 20)) { if (R() > (o.chance ?? 0.75)) continue; const d = c.shoreDist(q.x, q.y); if (Math.abs(d) > 9) continue; const [sx, sy] = c.seaward(q.x, q.y), x = q.x + sx * d, y = q.y + sy * d, far = o.room ?? 62; if (deep(x + sx * (L + 4), y + sy * (L + 4)) < 1.2 || c.shoreDist(x + sx * far, y + sy * far) > -18 || c.shoreDist(x + sx * (L + 14), y + sy * (L + 14)) > -L) continue;
       const E: Pt = [x + sx * L, y + sy * L]; if (this.fairways.some(([a, d, r]) => Math.hypot(a - E[0], d - E[1]) < r) || this.structures.some((s) => Math.hypot(s.p[0] - E[0], s.p[1] - E[1]) < 34)) continue; this.pier([[x - sx * 4, y - sy * 4], E], 1.1); if (R() < 0.6) this.pier([[E[0] - sy * 7, E[1] + sx * 7], [E[0] + sy * 7, E[1] - sx * 7]], 1.1); n++; } return n;
   }
-  private ground_: Int16Array | null = null;
 
   // ---- marks ----
   /** Red and green marks in pairs along a channel, red to starboard coming in from the first point. */

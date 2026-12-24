@@ -23,7 +23,7 @@ import { Rain } from '../rain.ts';
 import { Shade } from './shade.ts';
 import { REACH, RIDE } from '../hazards.ts';
 import { isThing } from '../../sim/traffic.ts';
-import { FAR, Land, boulderMaterial, pierMaterial, setLandmarks, uLand } from './land.ts';
+import { FAR, Land, boulderMaterial, pierMaterial, setLook, uLand } from './land.ts';
 import { groundMaterial } from './ground.ts';
 import { wallMaterial } from './shore.ts';
 import { carMaterial, roadMaterial } from './streets.ts';
@@ -84,7 +84,7 @@ export class RealView implements View {
 
   constructor(r: THREE.WebGLRenderer, sim: Sim, city: CityData, photo: THREE.Texture, low: boolean, prep: Prep) {
     this.r = r; this.prep = prep; this.scene = prep.scene; this.atmo = prep.atmo; this.yacht = prep.yacht; this.sim = sim; const w = sim.world; this.low = low; this.scale = Math.min(devicePixelRatio, low ? 1.6 : 1.75); this.sharp = new Sharpness(low ? Math.min(devicePixelRatio, 2) : Math.max(1.4, Math.min(devicePixelRatio * 1.4, 2)), this.scale, low ? 1.25 : 0.75); if (low) this.sharp.relief = (last) => this.lighten(last); /* a fast machine draws more finely than the screen can show, which steadies edges and far windows */ this.cam.layers.enable(FAR); this.scene.matrixWorldAutoUpdate = false; /* done once a frame, below */
-    this.wn = prep.wn; this.wakes = prep.wakes; this.post = prep.post; this.ocean = prep.sea(w); setLandmarks(w); this.land = new Land(w, city, photo, low); this.land.update(sim.boat.x, sim.boat.y, 5000, 900); this.shade = new Shade(low);
+    this.wn = prep.wn; this.wakes = prep.wakes; this.post = prep.post; this.ocean = prep.sea(w); setLook(w); this.land = new Land(w, city, photo, low); this.land.update(sim.boat.x, sim.boat.y, 5000, 900); this.shade = new Shade(low);
     this.flash = new Dots(200, true); const fm = this.flash.pts.material as THREE.ShaderMaterial; fm.uniforms.uEx = uOver.uEx; fm.uniforms.uPx = this.flash.px; fm.blending = THREE.AdditiveBlending; fm.fragmentShader = 'varying vec4 vC; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vC.rgb * 3.0, vC.a * exp(-r * r * 6.0)); }';
     this.moor = new Moorings(this.yacht.cleats, this.yacht.bow, w); this.yacht.group.add(this.moor.anchor); this.riders = new Riders(this.yacht.group, (q, b) => this.moor.deck(q, b)); this.scene.add(this.riders.group); this.bags = new Bags(air(new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.32 }), 'plain'), this.yacht.group); this.scene.add(this.bags.group);
     { const m = (color: number, roughness: number, metalness = 0) => air(new THREE.MeshStandardMaterial({ color, roughness, metalness }), 'plain'); if (sim.bridges.list.length) { const skin = { steel: m(0x5f7f8c, 0.5, 0.35), road: m(0x3a3d40, 0.95), stone: m(0x9b9a92, 0.9), glass: m(0x0d141a, 0.1, 0.3), stripe: m(0xe9e6da, 0.7) }; this.spans = sim.bridges.list.map((b) => new BridgeModel(b, skin)); for (const s of this.spans) this.scene.add(s.group); } }

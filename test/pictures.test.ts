@@ -8,7 +8,7 @@ import { read } from '../src/sim/reader.ts';
 import type { Kind, Vessel } from '../src/sim/traffic.ts';
 
 const world = loadWorld(), DIM: Partial<Record<Kind, [number, number]>> = { log: [5, 0.8], kayak: [4.5, 0.8], powerboat: [9, 3], sailboat: [11, 3.4], ship: [290, 40], ferry: [40, 11], swimmer: [1.8, 0.6], pot: [0.6, 0.6], container: [6.1, 2.4], barge: [68, 18], towline: [105, 0.6], mark: [1.4, 1.4] }, DAY = { light: 1, clear: 9000 };
-const O = (() => { for (let x = -9000; x < 9000; x += 200) for (let y = -9000; y < 9000; y += 200) { let ok = world.clearance(x, y) > 200; for (let a = 0; a < 6.28 && ok; a += 0.2) for (let s = 100; s <= 1200 && ok; s += 100) ok = world.depth(x + Math.sin(a) * s, y + Math.cos(a) * s) > 1; if (ok) return { x, y, h: 0.7 }; } throw new Error('no open water'); })();
+const O = (() => { for (let x = -9000; x < 9000; x += 200) for (let y = -9000; y < 9000; y += 200) { let ok = world.clearance(x, y) > 200 && !world.meta.navaids.some((n) => Math.hypot(n.x - x, n.y - y) < 1800) && !world.meta.structures.some((s) => Math.hypot(s.p[0] - x, s.p[1] - y) < 1800); for (let a = 0; a < 6.28 && ok; a += 0.2) for (let s = 100; s <= 1200 && ok; s += 100) ok = world.depth(x + Math.sin(a) * s, y + Math.cos(a) * s) > 1; if (ok) return { x, y, h: 0.7 }; } throw new Error('no open water'); })();
 const put = (kind: Kind, d: number, bearing: number, id = 1, h = O.h + Math.PI / 2, spd = 0): Vessel => { const a = O.h + bearing; return { id, kind, x: O.x + Math.sin(a) * d, y: O.y + Math.cos(a) * d, h, spd, vx: Math.sin(h) * spd, vy: Math.cos(h) * spd, len: DIM[kind]![0], beam: DIM[kind]![1], name: '', seg: 0, dir: 1, wait: 0, cruise: 0, off: 0, seen: false }; };
 /** Watches for `sec` seconds while everything moves as it says. */
 const watch = (list: Vessel[], sec: number, light = 1, clear = 9000) => { const e = new Eyes(); e.pictures = true; e.light = light; e.sight = clear * 2.2; for (let i = 0; i < sec * 30; i++) { for (const v of list) { v.x += v.vx / 30; v.y += v.vy / 30; } e.step(world, O, list, 1 / 30); } return e; };
@@ -33,7 +33,7 @@ test('the reader is given nothing but the picture', () => {
   const p = new Painter(CAMERAS), v = put('powerboat', 100, 0), pic = p.take(0, world, O, [v], DAY); assert.equal(read(pic, 0, O).length, 1); pic.px.set(p.take(0, world, O, [], DAY).px); assert.equal(read(pic, 0, O).length, 0); // paint her out, and she is gone
 });
 test('she drives a crossing by the pictures alone', async () => {
-  const sim = makeSim(world, { seed: 6, tide: 0.25, wind: 6 }), p = world.meta.places.find((q) => q.n === 'Fort Baker')!; sim.eyes.pictures = true; sim.setDestination(sim.resolve(p.x, p.y, p.n, p.mode)); assert.ok(sim.engage()); for (let i = 0; i < 30 * 1200; i++) { sim.step(); if (i % 60 === 0) await null; if (!sim.ap.engaged) break; }
+  const sim = makeSim(world, { seed: 6, tide: 0.25, wind: 6 }), p = world.meta.places.find((q) => q.n === 'Fort Thimble')!; sim.eyes.pictures = true; sim.setDestination(sim.resolve(p.x, p.y, p.n, p.mode)); assert.ok(sim.engage()); for (let i = 0; i < 30 * 1200; i++) { sim.step(); if (i % 60 === 0) await null; if (!sim.ap.engaged) break; }
   assert.ok(sim.moored, sim.ap.status); assert.equal(sim.stats.collisions + sim.stats.groundings, 0);
 });
 test('anyone may look at the pictures without her steering by them, even while time stands still', () => {

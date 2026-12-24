@@ -20,7 +20,7 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 
 - [x] **Title screen:** "Sock Boy's Boat Adventure".
 - [x] **Story intro** after "Set sail", and from Story on the title screen: Sock Boy is broke, owns a very good boat that bills by the day, drives for Schlooper, and hopes to find the lost artifact. Each page has its own camera angle ([src/ui/story.ts](src/ui/story.ts)); prices come from the game's own numbers.
-- [x] **The Artifact.** A small tablet, hidden on Sock Boy's own boat the whole time. Each place has a trail of notes and a riddle, each riddle is worth three digits, and the whole code opens a compartment from the Boat page. The Bay and Flamingo Coast have their clues; the others add theirs when they open.
+- [x] **The Artifact.** A small tablet, hidden on Sock Boy's own boat the whole time. Each place has a trail of notes and a riddle, each riddle is worth three digits, and the whole code opens a compartment from the Boat page. Foghorn Bay and Flamingo Coast have their clues; the others add theirs when they open.
 - [ ] **Start screen.** The FSD visualization page, before the world, where you choose from a few different boat types.
 - [x] **Player character creation** (simple). The default option for the character's head is a sock.
 
@@ -32,13 +32,13 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 
 ## 4. Places
 
-Replaces today's Bay map with at least four big places, each based on a real one but not a copy: far more detail, drawbridges, more to avoid, and weather that pushes the boat around. Two first, so the structure is there to build the rest on. They may join up into one huge world later, so nothing should assume a place stands alone.
+At least four big places, each based on a real one but not a copy: far more detail, drawbridges, more to avoid, and weather that pushes the boat around. Two first, so the structure is there to build the rest on, and all of it drawn from scratch with no outside map data. They may join up into one huge world later, so nothing should assume a place stands alone.
 
-- [x] **Drawbridges.** Any place can have them (`drawbridges` in its map file). They open to the horn or keep a timetable, stay up for whoever is underneath, and the self-driving calls ahead, waits and goes through. Two are on today's map, with a dock at China Basin behind one.
+- [x] **Drawbridges.** Any place can have them (`drawbridges` in its map file). They open to the horn or keep a timetable, stay up for whoever is underneath, and the self-driving calls ahead, waits and goes through. Foghorn Bay has seven and Flamingo Coast 26.
 - [x] **Weather that changes on the way.** Fair, breezy, grey, rain and fog come and go, and squalls and fog banks drift across the map. It pushes the hull, builds the sea, and cuts how far people and the cameras can see, so the self-driving slows to suit. A place can set its own habits (`climate` in its map file). Pick one under Display, or let it change.
 - [x] **More to steer round.** Swimmers off the beaches, strings of crab pots that foul the propeller, a dinghy race, jet skis, a tug with a barge on a long line, a dredger and lost containers. The cameras have to spot them like anything else. A place says how many, or exactly where (`wild` in its map file).
 - [x] **Flamingo Coast.** The first one, based on Miami's coast and drawn from scratch, 36 by 49 km: a beach city, a second town with streets of water, a river up to a lake in the sawgrass, a shallow bay full of sandbars, five long keys, mangrove islets, a reef and an island far out on its own bank. 22 harbours, 14 anchorages, 26 drawbridges and six police stations.
-- [ ] **SoCal's Bay.** Reworked from the current map. Drawn from scratch with the kit, because in the end no place should use outside map data; the Bay is the last one that does.
+- [x] **Foghorn Bay.** Where a new game starts, and the bay that took the place of the old map. Drawn from scratch, 28 by 26 km: a hilly city with its piers, a great bridge over the gap to the sea with fog behind it, a second one across the middle, working docks and a carnival pier on the far shore, wooded headlands with small harbours, islands, salt ponds and a river up to the vineyards. 16 harbours, 9 anchorages, seven drawbridges and six police stations.
 - [ ] **The Great Leaks.**
 - [ ] **New York's harbors.**
 - [x] **The sketchy passenger.** Somebody who now and then asks Schlooper for a ride from a dock near a police station, wherever a place has one. How it goes is in `src/sim/deckster.ts`, which is all spoilers.

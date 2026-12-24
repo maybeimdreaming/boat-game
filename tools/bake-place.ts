@@ -15,4 +15,4 @@ const png = arg('--preview'); if (png) { // the picture of the ground with depth
   for (const a of meta.navaids) put(a.x, a.y, a.k === 'red' ? [220, 20, 20] : a.k === 'green' ? [0, 150, 60] : [240, 200, 0], 2); for (const h of meta.hazards) put(h.x, h.y, [120, 0, 160], 1); for (const p of meta.places) put(p.x, p.y, p.mode === 'dock' ? [255, 90, 0] : [0, 40, 255], 6); for (const r of meta.routes) for (let k = 0; k < r.p.length; k += 2) put(r.p[k], r.p[k + 1], [255, 255, 255]);
   execFileSync('convert', ['-size', `${S}x${N}`, '-depth', '8', 'rgb:-', png], { input: img, maxBuffer: 1e9 });
 }
-const bad = check(out, def.start); for (const s of bad) console.log('PROBLEM', s); if (process.argv.includes('--check') || (bad.length && def.ready)) { if (bad.length) process.exitCode = 1; } else console.log('MB', ship(def, out));
+const bad = [...out.lost, ...check(out, def.start)]; for (const s of bad) console.log('PROBLEM', s); if (process.argv.includes('--check') || (bad.length && def.ready)) { if (bad.length) process.exitCode = 1; } else console.log('MB', ship(def, out));

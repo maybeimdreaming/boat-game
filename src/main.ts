@@ -30,7 +30,7 @@ import { Police } from './sim/police.ts';
 import { WISHES } from './sim/weather.ts';
 import { label } from './sim/traffic.ts';
 import { DAY, DAY_PRICE, FREE_DAYS, Subscription } from './sim/subscription.ts';
-import { read, restore, save } from './sim/save.ts';
+import { carry, read, restore, save } from './sim/save.ts';
 import { knit } from './ui/knit.ts';
 import { HuntPages } from './ui/hunt.ts';
 import { Schlooper } from './ui/schlooper.ts';
@@ -44,7 +44,7 @@ import { Swipes } from './ui/swipes.ts';
 import { Mind } from './ui/mind.ts';
 import { Trips } from './ui/trips.ts';
 import { createLearner } from './sim/learner.ts';
-import { keyFor, placeInfo } from './places.ts';
+import { PLACES, keyFor, placeInfo } from './places.ts';
 import { PLACE, choosePlace } from './ui/places.ts';
 import { ambient, chime, hush, setAmbient, setSound, setVolume, wake } from './ui/sound.ts';
 
@@ -53,8 +53,8 @@ const app = $('app'), root = document.documentElement, q = new URLSearchParams(l
 const PER_PLACE = ['last', 'recent', 'trip', 'owed'], here = placeInfo(PLACE), key = (k: string) => (PER_PLACE.includes(k) ? keyFor(here, k) : k); // the harbours and the trip under way belong to the place; money, looks and settings go everywhere
 const store = { get: (k: string) => { try { return localStorage.getItem(key(k)); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(key(k), v); } catch { /* private mode */ } } };
 
-$('lmsg').textContent = `Loading ${here.name}`; $('lcredit').textContent = `${here.id === 'sfbay' ? 'Map data: NOAA, USGS and \u00a9 OpenStreetMap contributors. ' : here.credit + ' '}Not for navigation.`;
-// The knitted name greets you while the bay loads and stays for the title screen. Links that already say where to go skip it.
+$('lmsg').textContent = `Loading ${here.name}`; $('lcredit').textContent = `${here.credit} Not for navigation.`;
+// The knitted name greets you while the place loads and stays for the title screen. Links that already say where to go skip it.
 const titled = q.get('title') !== '0' && !q.has('to'), wordmark = () => { const wide = innerWidth > innerHeight; knit($<HTMLCanvasElement>('knit'), wide ? [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT ADVENTURE', rows: 10 }] : [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT', rows: 13 }, { text: 'ADVENTURE', rows: 13 }], Math.min(innerWidth - 32, wide ? Math.min(760, innerHeight * 1.05) : 460)); };
 wordmark(); void document.fonts.load("850 40px 'Inter Variable'").then(wordmark); addEventListener('resize', () => { if (!$('load').classList.contains('done')) wordmark(); });
 
@@ -97,7 +97,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const sim = new Sim(world, { seed: Number(q.get('seed')) || (Math.random() * 1e6) | 0, weather: true, hazards: 1, plan }), ap = sim.ap;
   const home = world.meta.places.find((p) => p.n === (q.get('from') ?? store.get('last') ?? here.start) && p.mode === 'dock') ?? world.meta.places[0]; sim.startAtBerth(findBerths(world, home.x, home.y, 450, 1)[0]);
   // The trip carries on where it was left. A link that sets up a trip of its own neither reads the saved one nor writes over it.
-  const law = new Police(), keep = !['from', 'to', 'seed'].some((k) => q.has(k)), saved = keep ? read(store.get('trip'), world) : null; let resume = !!saved && restore(sim, saved, law); let asleep = titled && !!saved && !sim.moored && !sim.over; // out on the water, she waits for the title screen
+  const law = new Police(), keep = !['from', 'to', 'seed'].some((k) => q.has(k)), saved = keep ? read(store.get('trip'), world) : null; if (keep && !saved) carry(sim, store.get('trip'), PLACES.map((p) => p.name), law); let resume = !!saved && restore(sim, saved, law); let asleep = titled && !!saved && !sim.moored && !sim.over; // out on the water, she waits for the title screen
   const sky = sim.weather!, link = WISHES.find((w) => w === q.get('weather')) ?? 'changing'; let bolts = sky.flashes; if (link !== 'changing') sky.ask(link, sim.boat.x, sim.boat.y, true);
   const touch = phone, vizC = $<HTMLCanvasElement>('viz'), mapC = $<HTMLCanvasElement>('map'), stage = $('stage'), map = new ChartMap(mapC, sim), miniC = $<HTMLCanvasElement>('mini'), mini = new ChartMap(miniC, sim, true);
   let real: RealView | null = null, simple: SimpleView | null = null, Simple: Awaited<ReturnType<typeof simpleCode>> | null = null, viz!: View, camMode: CamMode = 'chase';
@@ -247,7 +247,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const learner = createLearner(ap, { duty: 0.4 }), mind = new Mind($<HTMLCanvasElement>('mind')); let learned = learner.version, drawn = 0, brain = ap.brain, live: (() => void) | null = null; if (!flag('brain')) ap.brain = null;
   const practise = () => { if (!flag('learn', !phone) || !flag('brain') || q.get('learn') === '0') learner.stop(); else if (!document.hidden) { learner.start(); learner.rest(false); } else learner.rest(true); }; setTimeout(practise, 15_000); document.addEventListener('visibilitychange', practise);
   learner.onUpdate((l) => { brain = ap.brain ?? brain; if (!flag('brain')) ap.brain = null; const fresh = l.version !== learned, now = performance.now(); learned = l.version; if (panel.isOpen && panel.tab === 'Learning') { if (fresh) panel.redraw(); else if (now - drawn > 400) { drawn = now; live?.(); } } });
-  const count = (n: number) => n.toLocaleString('en-US'), DOING = { idle: 'Not practising', loading: 'Loading the bay', measuring: 'Measuring the current driver', practising: 'Practising', checking: 'Checking a new version' };
+  const count = (n: number) => n.toLocaleString('en-US'), DOING = { idle: 'Not practising', loading: 'Loading the map', measuring: 'Measuring the current driver', practising: 'Practising', checking: 'Checking a new version' };
 
   let reading = flag('reading', !phone); // how she drives on a computer; a phone has less to spend, so there it waits to be asked for
 
@@ -318,7 +318,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     { icon: 'info', name: 'About', draw: (p) => {
       p.head('Sock Boy\u2019s Boat Adventure'); p.note(`A boat that drives itself. You are sailing ${here.name}. This is a game and must not be used for navigation.`); if (prompt) p.button('Install app', () => void install());
       p.head('Keyboard'); p.stats([['Start self-driving or take over', 'Space'], ['Throttle and rudder', 'W A S D'], ['Side thrusters', 'Q E'], ['Tie up or drop anchor', 'T'], ['Map, Calm Mode', 'M, K'], ['Camera, view', 'C, V'], ['Horn, and ask a drawbridge to open', 'H'], ['Pause, slower, faster', 'P , .']]); p.head('Controller'); p.stats(LAYOUT);
-      p.head('Data'); p.note(here.credit); if (here.credit.includes('OpenStreetMap')) p.link('OpenStreetMap copyright and license', 'https://www.openstreetmap.org/copyright'); p.link('Licenses for the code and lettering used here', './licenses.txt');
+      p.head('The map'); p.note(here.credit); p.link('Licenses for the code and lettering used here', './licenses.txt');
     } },
     { icon: 'key', name: 'Cheats', hidden: () => !cheats.unlocked, draw: (p) => drawCheats(p, { cheats, use: useCheats, clock: drawClock, hide: () => { cheats.unlocked = false; useCheats(); panel.open('Self-Driving'); chime.tap(); alerts.show('Back to the normal game', '', 'plain', 3000); }, sky: () => sky.name, cash: (n) => { purse.earn(n); bank(); chime.tap(); alerts.show('Wallet', usd(purse.cash), 'plain', 1600); } }) },
   ]);

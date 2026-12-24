@@ -14,7 +14,7 @@ const spawn = (sim: Sim, kind: Kind, ahead: number, side: number, len: number, b
   if (spd) v.goal = [v.x + Math.sin(h) * 5000, v.y + Math.cos(h) * 5000]; sim.traffic.list.push(v); return v;
 };
 const clean = (sim: Sim) => { assert.equal(sim.stats.collisions, 0, JSON.stringify(sim.events.slice(-3))); assert.equal(sim.stats.groundings, 0); };
-const openWater = (sim: Sim) => { go(sim, 'Pier 39'); run(sim, 200); assert.ok(sim.speedKn > 19, `${sim.speedKn} kn`); };
+const openWater = (sim: Sim) => { go(sim, 'Argyle Pier'); run(sim, 200); assert.ok(sim.speedKn > 19, `${sim.speedKn} kn`); };
 
 test('touching the controls hands over at once and self-driving can resume', () => {
   const sim = makeSim(world, { density: 0, seed: 2 }); openWater(sim);
@@ -32,11 +32,11 @@ test('any tapped point gives a reachable goal or a clear no', () => {
   assert.ok(goals > 60 && none > 10, `${goals} goals, ${none} refused`);
 });
 test('the anchor holds for half an hour in wind and current', () => {
-  const sim = makeSim(world, { density: 0, seed: 3, wind: 11, tide: 0.25 }); go(sim, 'Paradise Cove'); run(sim, 1800, () => !sim.ap.engaged); assert.ok(sim.anchor); const a = sim.anchor; run(sim, 1800);
+  const sim = makeSim(world, { density: 0, seed: 3, wind: 11, tide: 0.25 }); go(sim, 'Hammock Cove'); run(sim, 1800, () => !sim.ap.engaged); assert.ok(sim.anchor); const a = sim.anchor; run(sim, 1800);
   assert.ok(Math.hypot(sim.boat.x - a.x, sim.boat.y - a.y) < a.horiz + 14, 'dragged'); clean(sim);
 });
 test('a harbour entrance beside a wall is taken cleanly at every pace', () => {
   for (const [seed, profile] of [[2, 'Hurry'], [6, 'Hurry'], [7, 'Hurry'], [3, 'Standard']] as const) {
-    const sim = makeSim(world, { seed }); sim.moored = null; sim.ap.profile = profile; Object.assign(sim.boat, { x: 3560, y: -4300, h: 3, vx: 0, vy: -6 }); go(sim, 'South Beach Harbor'); run(sim, 900, () => !sim.ap.engaged); clean(sim); assert.ok(sim.moored, `${seed} ${profile} ${sim.ap.status}`);
+    const sim = makeSim(world, { seed }); sim.moored = null; sim.ap.profile = profile; Object.assign(sim.boat, { x: -11_200, y: -6550, h: 1.57, vx: 6, vy: 0 }); go(sim, 'Breaker Harbor'); run(sim, 900, () => !sim.ap.engaged); clean(sim); assert.ok(sim.moored, `${seed} ${profile} ${sim.ap.status}`);
   }
 });

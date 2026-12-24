@@ -12,7 +12,7 @@ import type { Text } from '../src/sim/texts.ts';
 import { stations } from '../src/sim/stations.ts';
 import { rng } from '../src/sim/traffic.ts';
 
-const world = loadWorld('flamingo'), bay = loadWorld(), HOME = 'Pelican Cut Marina', at = (n: string) => world.meta.places.find((p) => p.n === n)!;
+const world = loadWorld('flamingo'), bare = loadWorld('test-cove') /* has no police station */, HOME = 'Pelican Cut Marina', at = (n: string) => world.meta.places.find((p) => p.n === n)!;
 interface Game { sim: Sim; rides: Rides; guest: Deckster; law: Police; said: string[]; news: string[]; texts: Text[] }
 const game = (done: number, seed = 3, density = 0): Game => { const sim = makeSim(world, { density, seed, weather: density > 0, hazards: density }), rides = new Rides(rng(seed)), law = new Police(), guest = new Deckster(rng(seed + 1), null, String(done)); sim.police = law; sim.startAtBerth(stations(world).find((s) => s.name === HOME)!.berths[0]); rides.on = true; rides.guest = guest; return { sim, rides, guest, law, said: [], news: [], texts: [] }; };
 const play = async (g: Game, sec: number, want: string | (() => boolean)) => { for (let i = 0; i < sec * 30; i++) { g.sim.step(); const r = g.rides.step(g.sim, 1 / 30); if (r) { g.said.push(r); if (r === 'bust' || r === 'taken') g.news.push(g.guest.news.title); g.texts.push(...g.rides.texts.splice(0)); } if (typeof want === 'string' ? r === want : want()) return true; if (i % 200 === 0) await null; } return false; };
@@ -20,13 +20,13 @@ const offered = async (g: Game) => { assert.ok(await play(g, 60, 'offer')); asse
 const where = (g: Game) => `${g.rides.ride?.leg} ${g.rides.ride?.odd?.stage} ${g.sim.ap.status} ${g.sim.boat.x.toFixed(0)},${g.sim.boat.y.toFixed(0)} ${g.said.join()}`;
 
 test('he only waits where there is a police station in sight, and his spots are far out in deep water', () => {
-  const docks = watched(world); assert.ok(docks.length >= 3 && docks.includes(at(HOME)), docks.map((p) => p.n).join()); for (const p of docks) assert.ok(nowhere(world, p, 24_000, rng(2)), p.n); assert.deepEqual(watched(bay), []); const R = rng(4), seen = new Set<string>();
+  const docks = watched(world); assert.ok(docks.length >= 3 && docks.includes(at(HOME)), docks.map((p) => p.n).join()); for (const p of docks) assert.ok(nowhere(world, p, 24_000, rng(2)), p.n); assert.deepEqual(watched(bare), []); const R = rng(4), seen = new Set<string>();
   for (let i = 0; i < 12; i++) { const p = nowhere(world, at(HOME), 20_000, R)!; assert.ok(p); seen.add(`${p.x},${p.y}`); assert.ok(world.depth(p.x, p.y) > 20 && world.clearance(p.x, p.y) >= 240 && Math.hypot(p.x - at(HOME).x, p.y - at(HOME).y) > 2500); } assert.ok(seen.size > 6, 'a different one each time');
 });
 test('he turns up now and then, never first, never twice running, and never where there is no station', () => {
   let odd = 0, twice = 0, last = -9; const sim = makeSim(world, { density: 0, seed: 2 }), rides = new Rides(rng(5)), guest = (rides.guest = new Deckster(rng(6))); rides.on = true; sim.startAtBerth(stations(world).find((s) => s.name === HOME)!.berths[0]);
   for (let i = 0; i < 300; i++) { rides.ride = null; rides.rest = 0; while (!rides.ride) { rides.rest = 0; rides.step(sim, 1); } const r = rides.ride as Ride; if (r.odd) { odd++; assert.ok(rides.count >= 2); if (i - last < 2) twice++; last = i; rides.tipped(r, r.parties[0], 0, '', ''); (guest as unknown as { last: number }).last = rides.count; } else rides.count++; }
-  assert.ok(odd > 25 && odd < 80, `${odd} of 300`); assert.equal(twice, 0); const b = makeSim(bay, { density: 0 }); rides.reset(); rides.count = 9; for (let i = 0; i < 60; i++) { rides.ride = null; assert.equal(guest.find(b, rides), null); }
+  assert.ok(odd > 25 && odd < 80, `${odd} of 300`); assert.equal(twice, 0); const b = makeSim(bare, { density: 0 }); rides.reset(); rides.count = 9; for (let i = 0; i < 60; i++) { rides.ride = null; assert.equal(guest.find(b, rides), null); }
 });
 test('out to sea, a few bags over the side, home again, and a big tip', async () => {
   const g = game(0); await offered(g); const o = g.rides.ride!.odd!, from = g.sim.boat.x; g.rides.accept(g.sim); assert.ok(await play(g, 400, 'aboard'), where(g)); assert.equal(g.sim.ap.goal?.name, SPOT, 'the spot is in the GPS'); assert.equal(upright(g.rides.ride), false);

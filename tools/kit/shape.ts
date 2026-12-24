@@ -7,6 +7,8 @@ export type Shore = 'wall' | 'beach' | 'marsh' | 'rock';
 const SHORES: Shore[] = ['wall', 'beach', 'marsh', 'rock'];
 /** Rise per metre inland, the most the first strip rises, and fall per metre out into the water. */
 const PROFILE: Record<Shore, { up: number; top: number; down: number }> = { wall: { up: 0.17, top: 1.7, down: 0.30 }, beach: { up: 0.045, top: 2.4, down: 0.022 }, marsh: { up: 0.02, top: 0.7, down: 0.012 }, rock: { up: 0.22, top: 2.4, down: 0.12 } };
+/** Metres in from the shore before a hill stands at its full height. */
+const CLIFF: Record<Shore, number> = { wall: 260, beach: 190, marsh: 420, rock: 95 };
 export const CELL = 10;
 
 export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -58,6 +60,8 @@ export class Canvas {
   /** How deep the water is away from the shore, and how deep it has been dredged. */
   readonly bed: Float32Array; readonly dug: Float32Array; private readonly bar: Float32Array;
   private readonly shore: Uint8Array; private readonly up: Float32Array;
+  /** Hills, metres above the flat. Made when the first one is raised. */
+  private high: Float32Array | null = null; get hilly() { return !!this.high; }
 
   /** Sides are in cells of 10 m. Multiples of 64 keep places on the same tiles, should they ever be joined. */
   constructor(w: number, h: number, bed: (x: number, y: number) => number) {
@@ -107,6 +111,11 @@ export class Canvas {
   land(p: readonly Pt[], o: { shore?: Shore; rough?: number; rise?: number; reach?: number } = {}): this {
     const s = SHORES.indexOf(o.shore ?? 'wall'), k = o.rough ?? 0; this.each(this.solid(p, o.reach ?? Math.max(600, 16 / PROFILE[SHORES[s]].down)), (i, d, x, y) => { if (k) d += k * noise(x, y, k * 9, 31) + k * 0.4 * noise(x, y, k * 2.6, 57, 2); if (d > this.sd[i]) { this.sd[i] = d; this.shore[i] = s; } if (d > 0 && o.rise) this.up[i] = Math.max(this.up[i], o.rise * smooth(20, 500, d)); }); return this;
   }
+  /** Raises a range of hills along a line: `half` metres to its foot on either side and about `height` metres at the crest, cut by gullies. Only land rises, steeply behind a rocky shore and gently behind the rest. */
+  ridge(p: readonly Pt[], half: number, height: number, o: { seed?: number; gully?: number; uneven?: number } = {}): this {
+    const H = (this.high ??= new Float32Array(this.w * this.h)), q = o.seed ?? 1, g = o.gully ?? 0.55, e = o.uneven ?? 0.5; this.each(this.near([p.length > 1 ? p : [p[0], [p[0][0] + 1, p[0][1]]]], false, half * 1.15), (i, d, x, y) => {
+      const t = clamp(1 - (d + half * 0.14 * noise(x, y, half * 0.7, 200 + q, 3)) / half, 0, 1); if (!t) return; const s = t * t * (3 - 2 * t), v = 1 - Math.abs(noise(x, y, half * 0.55, 300 + q, 3)), h = height * s * (1 - e * 0.5 * (1 + noise(x, y, half * 0.95, 400 + q, 2)) * 0.8) * (1 - g * (1 - s * 0.8) * v ** 4) + Math.min(6, height * 0.04) * s * noise(x, y, 90, 500 + q, 2); const a = H[i]; H[i] = Math.max(a, h) + 0.22 * Math.min(a, h); }); return this;
+  }
   /** Cuts water out of the land: an outline, dug to `depth`. */
   cut(p: readonly Pt[], depth: number, o: { shore?: Shore; rough?: number } = {}): this {
     const s = SHORES.indexOf(o.shore ?? 'wall'), k = o.rough ?? 0; this.each(this.solid(p, 600), (i, d, x, y) => { if (k) d += k * noise(x, y, k * 9, 77); if (-d < this.sd[i]) { this.sd[i] = -d; if (d > -260) this.shore[i] = s; } if (d > -30) this.dug[i] = Math.max(this.dug[i], depth); }); return this;
@@ -125,10 +134,15 @@ export class Canvas {
 
   /** The finished ground, in tenths of a metre above the water, row 0 in the north. */
   heights(): Int16Array {
-    const z = new Int16Array(this.w * this.h);
+    const z = new Int16Array(this.w * this.h), P0 = SHORES.map((s) => PROFILE[s]); let fall: Float32Array | null = null, top: Float32Array | null = null;
+    if (this.high) { // where one kind of shore gives way to another, the slope under water and the lie of the land change over a few hundred metres
+      const soft = (f: (s: number) => number) => { let a = Float32Array.from(this.shore, f), o = new Float32Array(a.length); const { w, h } = this, R = 13, N = 2 * R + 1; for (let k = 0; k < 2; k++) { for (let r = 0; r < h; r++) { let s = 0; const at = (c: number) => a[r * w + clamp(c, 0, w - 1)]; for (let c = -R; c <= R; c++) s += at(c); for (let c = 0; c < w; c++) { o[r * w + c] = s / N; s += at(c + R + 1) - at(c - R); } } [a, o] = [o, a]; for (let c = 0; c < w; c++) { let s = 0; const at = (r: number) => a[clamp(r, 0, h - 1) * w + c]; for (let r = -R; r <= R; r++) s += at(r); for (let r = 0; r < h; r++) { o[r * w + c] = s / N; s += at(r + R + 1) - at(r - R); } } [a, o] = [o, a]; } return a; };
+      fall = soft((s) => Math.log(P0[s].down)); top = soft((s) => P0[s].top);
+    }
     for (let r = 0, i = 0; r < this.h; r++) for (let c = 0; c < this.w; c++, i++) {
       const s = this.sd[i], P = PROFILE[SHORES[this.shore[i]]], x = this.x(c), y = this.y(r); let v: number;
-      if (s > 0) v = Math.min(P.top, s * P.up) + this.up[i] + Math.min(1, s / 200) * 0.35 * (1 + noise(x, y, 340, 5)); else v = -Math.max(Math.min(this.bed[i], this.bar[i], -s * P.down + (s < -3 ? 0.15 : 0)), Math.min(this.dug[i], -s * 0.30));
+      if (s > 0) v = Math.min(top ? top[i] : P.top, s * P.up) + this.up[i] + Math.min(1, s / 200) * 0.35 * (1 + noise(x, y, 340, 5)); else v = -Math.max(Math.min(this.bed[i], this.bar[i], -s * (fall ? Math.exp(fall[i]) : P.down) + (s < -3 ? 0.15 : 0)), Math.min(this.dug[i], -s * 0.30));
+      if (s > 0 && this.high) v += this.high[i] * smooth(3, CLIFF[SHORES[this.shore[i]]], s);
       if (s > 0) v = Math.max(0.1, v); else v = Math.min(-0.1, v); z[i] = Math.abs(v) < 12 ? Math.round(v * 10) : Math.round(v * 2) * 5;
     }
     return z;

@@ -22,3 +22,8 @@ test('a small place drawn with the kit can be baked, checked and sailed', () => 
   assert.ok(world.shelter(1150, -1150) > world.shelter(-560, 300)); // the swell stays outside
   const sim = makeSim(world, { seed: 5, density: 0.2, tide: 0.25, wind: 6 }); for (const to of ['East Dock', 'Cove Anchorage', 'West Dock']) { const l = runLeg(sim, to, 1800); assert.ok(l.ok, `${to}: ${l.note} ${l.end}`); assert.equal(l.collisions + l.groundings, 0, `${to}: ${l.note}`); }
 });
+test('every dock in the first place can be used, and its police stations stand by docks', () => {
+  const w = loadWorld(PLACES[0].id), docks = w.meta.places.filter((p) => p.mode === 'dock'), police = (w.meta.sights ?? []).filter((s) => s.k === 'police');
+  assert.ok(docks.length >= 16, `${docks.length} docks`); assert.ok(police.length >= 6); for (const s of police) assert.ok(docks.some((d) => d.n === s.dock), `${s.dock}`);
+  const sim = makeSim(w, { seed: 3 }); for (const d of docks) assert.ok(sim.resolve(d.x, d.y, d.n, 'dock', 60), `${d.n} has no berth`);
+});

@@ -22,11 +22,11 @@ const KEYS: [number, Key][] = [
 export const U = {
   ...uShade,
   uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Vector3() }, uZen: { value: new THREE.Vector3() }, uHor: { value: new THREE.Vector3() }, uHorS: { value: new THREE.Vector3() }, uAmb: { value: new THREE.Vector3() }, uCl: { value: new THREE.Vector3() }, uCd: { value: new THREE.Vector3() },
-  uHaze: { value: 0 }, uStars: { value: 0 }, uGlowK: { value: 1 }, uNight: { value: 0 }, uT: { value: 0 }, uNoise: { value: null as THREE.Texture | null }, uSkyA: { value: null as THREE.Texture | null }, uSkyB: { value: null as THREE.Texture | null }, uSkyK: { value: 0 }, uCloudLod: { value: 0.4 }, uDisc: { value: 1 }, uKey: { value: new THREE.Vector3(0, 1, 0) }, uFog: { value: 1 }, uMoon: { value: new THREE.Vector3(0, 1, 0) }, uTurn: { value: new THREE.Matrix3() }, uMurk: { value: 0 }, /** 0 for the Bay's colours and buildings, 1 for a warm coast's. */ uLook: { value: 0 },
+  uHaze: { value: 0 }, uStars: { value: 0 }, uGlowK: { value: 1 }, uNight: { value: 0 }, uT: { value: 0 }, uNoise: { value: null as THREE.Texture | null }, uSkyA: { value: null as THREE.Texture | null }, uSkyB: { value: null as THREE.Texture | null }, uSkyK: { value: 0 }, uCloudLod: { value: 0.4 }, uDisc: { value: 1 }, uKey: { value: new THREE.Vector3(0, 1, 0) }, uFog: { value: 0 }, uBank: { value: new THREE.Vector4() }, uMoon: { value: new THREE.Vector3(0, 1, 0) }, uTurn: { value: new THREE.Matrix3() }, uMurk: { value: 0 }, /** 0 for a cool bay's colours and buildings, 1 for a warm coast's. */ uLook: { value: 0 },
 };
 
 export const SKY_GLSL = /* glsl */ `
-uniform vec3 uSun, uSunC, uZen, uHor, uHorS, uAmb, uCl, uCd, uKey, uMoon; uniform mat3 uTurn; uniform float uLook, uFog, uHaze, uStars, uGlowK, uNight, uT, uDisc; uniform sampler2D uNoise, uSkyA, uSkyB; uniform float uSkyK, uCloudLod;
+uniform vec3 uSun, uSunC, uZen, uHor, uHorS, uAmb, uCl, uCd, uKey, uMoon; uniform mat3 uTurn; uniform vec4 uBank; uniform float uLook, uFog, uHaze, uStars, uGlowK, uNight, uT, uDisc; uniform sampler2D uNoise, uSkyA, uSkyB; uniform float uSkyK, uCloudLod;
 ${COVER_GLSL}
 ${SHADE_GLSL}
 // How much sun reaches a point between the clouds.
@@ -56,12 +56,12 @@ vec3 skyFull(vec3 d) {
 }
 // How clear the air is all the way out along a direction. The haze lies low, so in fog the sky goes first at the horizon, and towers fade into it.
 float clearSky(vec3 d) { return exp(-uHaze * 240.0 * smoothstep(0.0004, 0.0026, uHaze) / max(d.y, 0.02)); } // thin haze leaves the clouds alone
-// The summer fog bank: a low layer that pours in through the Golden Gate and thins out over the bay.
-float bank(vec3 p) { float y = -p.z, west = smoothstep(-4350.0, -6900.0, p.x) * smoothstep(500.0, -700.0, y) + smoothstep(-7200.0, -9500.0, p.x) * smoothstep(-900.0, 600.0, y); if (west < 0.01) return 0.0;
+// The summer fog bank: a low layer that lies off the coast, pours in through a gap in it and thins out over the water behind. uBank says where (Meta.fogbank).
+float bank(vec3 p) { float west = min(1.0, smoothstep(uBank.x, uBank.y, p.x) * smoothstep(uBank.w, uBank.w * 0.4, abs(-p.z - uBank.z)) + smoothstep(uBank.y - 700.0, uBank.y - 2900.0, p.x)); if (west < 0.01) return 0.0;
   float n = texture2D(uNoise, p.xz / 5200.0 + uT * vec2(0.0011, 0.0002)).r * 0.65 + texture2D(uNoise, p.xz / 1500.0 + uT * vec2(0.0021, 0.0)).r * 0.35, top = 18.0 + 135.0 * n * west; return west * smoothstep(top + 28.0, top - 22.0, p.y) * smoothstep(0.22, 0.55, n + west * 0.25); }
 vec4 fogBank(vec3 ro, vec3 v, float L) {
-  if (uFog < 0.01 || min(ro.x, ro.x + v.x * L) > -4350.0) return vec4(0.0);
-  float a = 0.0, b = L; if (v.x < -1e-4) a = max(0.0, (-4350.0 - ro.x) / v.x); if (v.y > 1e-4) b = min(b, (190.0 - ro.y) / v.y); if (v.x < -1e-4) b = min(b, (-11500.0 - ro.x) / v.x); if (b <= a) return vec4(0.0);
+  if (uFog < 0.01 || min(ro.x, ro.x + v.x * L) > uBank.x) return vec4(0.0);
+  float a = 0.0, b = L; if (v.x < -1e-4) a = max(0.0, (uBank.x - ro.x) / v.x); if (v.y > 1e-4) b = min(b, (190.0 - ro.y) / v.y); if (v.x < -1e-4) b = min(b, (uBank.y - 4600.0 - ro.x) / v.x); if (b <= a) return vec4(0.0);
   float od = 0.0, st = (b - a) / 6.0; for (int i = 0; i < 6; i++) od += bank(ro + v * (a + st * (float(i) + 0.5))); od *= st * 0.0019 * uFog;
   float s = pow(max(dot(v, uSun), 0.0), 4.0); return vec4(mix(uCd, uCl, 0.42 + 0.3 * smoothstep(-0.02, 0.2, uSun.y)) * 0.86 + uCl * s * 0.55 + vec3(1.0, 0.6, 0.3) * uNight * 0.02, 1.0 - exp(-od)); }
 vec3 air(vec3 c, vec3 p) {

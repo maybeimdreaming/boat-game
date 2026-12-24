@@ -17,7 +17,7 @@ const HEAD = /* glsl */ `
   float h1(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   vec2 landUv(vec2 p) { return vec2(p.x / (2.0 * uSize.x) + 0.5, 0.5 - p.y / (2.0 * uSize.y)); }
   vec3 paint(float k, float look) { if (look > 0.5) return k < 0.36 ? vec3(0.84, 0.83, 0.80) : k < 0.50 ? vec3(0.82, 0.76, 0.62) : k < 0.59 ? vec3(0.82, 0.60, 0.47) : k < 0.67 ? vec3(0.55, 0.74, 0.66) : k < 0.75 ? vec3(0.52, 0.69, 0.78) : k < 0.84 ? vec3(0.83, 0.58, 0.57) : k < 0.92 ? vec3(0.84, 0.72, 0.42) : vec3(0.66, 0.62, 0.58); // white and cream, with art-deco pastels
-    // San Francisco stucco and clapboard: mostly white and cream, then pastels, then brick
+    // Stucco and clapboard: mostly white and cream, then pastels, then brick
     return k < 0.20 ? vec3(0.80, 0.78, 0.72) : k < 0.36 ? vec3(0.79, 0.72, 0.57) : k < 0.46 ? vec3(0.77, 0.61, 0.34) : k < 0.52 ? vec3(0.42, 0.53, 0.56) : k < 0.59 ? vec3(0.50, 0.58, 0.44) : k < 0.70 ? vec3(0.78, 0.53, 0.40) : k < 0.79 ? vec3(0.74, 0.62, 0.50) : k < 0.88 ? vec3(0.46, 0.21, 0.135) : k < 0.94 ? vec3(0.34, 0.37, 0.40) : vec3(0.60, 0.53, 0.43); }
   vec3 cladding(float k, float look) { if (look > 0.5) return k < 0.46 ? vec3(0.80, 0.79, 0.77) : k < 0.62 ? vec3(0.70, 0.66, 0.58) : k < 0.80 ? vec3(0.30, 0.42, 0.50) : k < 0.92 ? vec3(0.42, 0.52, 0.56) : vec3(0.76, 0.62, 0.52);
     // towers: glass, granite, bronze, white concrete

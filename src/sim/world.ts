@@ -6,7 +6,8 @@ import type { Climate } from './weather.ts';
 export interface Structure { k: 'pier' | 'wall' | 'ruin' | 'pylon' | 'lowbridge'; r: number; h: number; c: 0 | 1; p: number[] }
 export interface Navaid { k: 'red' | 'green' | 'yellow' | 'white' | 'mixed'; b: 0 | 1; x: number; y: number; n: string }
 export interface Hazard { k: 'rock' | 'wreck' | 'obstruction'; x: number; y: number; r: number; awash: 0 | 1 }
-export interface Bridge { n: string; w: number; deck: number[][]; towers: number[][] }
+/** A great bridge: its deck and towers as x, y and height. `harp` hangs from fans of straight stays, and the usual kind from a swept cable. Its piers are ordinary structures. */
+export interface Bridge { n: string; w: number; deck: number[][]; towers: number[][]; k?: 'cable' | 'harp'; /** Colour of the steel. */ tint?: number }
 /** A bridge that opens. `a` to `b` is the opening span only, from pier face to pier face across the channel; the fixed road and piers either side are ordinary
  *  structures ('lowbridge', 'pylon'). Leave about 45 m between the faces or the route planner finds no way through. */
 export interface Drawbridge {
@@ -24,16 +25,17 @@ export interface Label { n: string; x: number; y: number; k: 'land' | 'water' }
 export interface TrafficRoute { k: 'ferry' | 'ship'; n: string; p: number[] }
 /** So many boats of a kind, all over the place or within `at[2]` metres of a spot. */
 export interface Busy { k: 'sailboat' | 'powerboat' | 'kayak' | 'whale' | 'log'; n: number; at?: [number, number, number] }
-export interface Sight { k: 'lighthouse' | 'crane' | 'hut' | 'police'; x: number; y: number; a?: number; /** The dock it stands by, for a police station: a name from `places`. */ dock?: string }
+export interface Sight { k: 'lighthouse' | 'crane' | 'hut' | 'police' | 'horn' | 'clock' | 'wheel' | 'lions' | 'flags'; x: number; y: number; a?: number; /** The dock it stands by, for a police station: a name from `places`. */ dock?: string }
 export interface Meta {
-  /** The place's name in src/places.json. Missing on the first map, the Bay. */ id?: string;
+  /** The place's name in src/places.json. */ id: string;
   /** The middle of this map in one frame shared by every place, metres east and north, in whole tiles of 640 m, so that places could one day be joined. */ at?: [number, number];
-  /** Colours, plants and building styles: the Bay's, or a warm coast's. */ look?: 'bay' | 'tropic';
+  /** Colours, plants and building styles: a cool hilly bay's, or a warm coast's. */ look?: 'bay' | 'tropic';
+  /** A fog bank that hangs off the coast and pours in through a gap: where it has thinned out to nothing and where it is thick (metres east), and the middle and half width of the gap (metres north). */ fogbank?: [number, number, number, number];
   /** Size of the grid that says how much ocean swell gets in, packed after the currents. */ openW?: number; openH?: number;
   spans?: Span[]; roads?: Road[];
-  name: string; lon0: number; lat0: number; w: number; h: number; dx: number; dy: number; curW: number; curH: number;
+  name: string; w: number; h: number; dx: number; dy: number; curW: number; curH: number;
   structures: Structure[]; navaids: Navaid[]; hazards: Hazard[]; bridges: Bridge[]; places: Place[]; labels: Label[];
-  anchorages: { n: string; p: number[] }[]; routes: TrafficRoute[]; attribution: string;
+  routes: TrafficRoute[]; attribution: string;
   drawbridges?: Drawbridge[]; /** What the weather is usually like; weather.ts has the defaults. */ climate?: Partial<Climate>; /** How much there is to steer round besides boats, or where; hazards.ts has the usual amounts. */ wild?: Wild;
   /** Who is out on the water; traffic.ts has the usual crowd. */ busy?: Busy[]; /** Landmarks drawn from a model; render/sights.ts has them. `a` is where each faces, radians from east. */ sights?: Sight[];
 }
@@ -66,7 +68,7 @@ export class World {
   readonly halfX: number; readonly halfY: number;
   /** Distance in metres to the nearest cell the boat cannot use (capped). 0 = blocked. */
   readonly clear: Uint8Array;
-  /** 1 where a cell is connected to the open bay for this boat. */
+  /** 1 where a cell is connected to open water for this boat. */
   readonly reach: Uint8Array;
   readonly segs: Seg[] = [];
   /** Not part of the clearance grid, so routes may be planned through them. */
@@ -203,7 +205,7 @@ export class World {
 
   private buildReach(): Uint8Array {
     const { w, h, clear } = this, out = new Uint8Array(w * h), q = new Int32Array(w * h);
-    // Seed from the most open cell near the middle of the bay.
+    // Seed from the most open cell near the middle of the map.
     let s = 0, best = -1;
     for (let r = h * 0.4 | 0; r < h * 0.6; r += 5) for (let c = w * 0.4 | 0; c < w * 0.65; c += 5) {
       const i = r * w + c; if (clear[i] > best) { best = clear[i]; s = i; }
@@ -217,7 +219,7 @@ export class World {
   }
 }
 
-/** Splits the packed binary (see tools/bake.ts) back into its grids. */
+/** Splits the packed binary (see tools/kit/place.ts) back into its grids. */
 export function unpack(meta: Meta, raw: Uint8Array): World {
   const { w, h, curW, curH } = meta, n = w * h, z = new Int16Array(n);
   for (let y = 0, i = 0; y < h; y++) for (let x = 0, p = 0; x < w; x++, i++) {

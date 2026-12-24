@@ -22,8 +22,8 @@ test('a timetabled bridge opens by itself and does not answer a horn', () => {
 });
 test('the self-driving asks, waits, and goes through, in and out, at every pace', () => {
   for (const [seed, profile] of [[1, 'Sloth'], [2, 'Chill'], [3, 'Standard'], [4, 'Hurry']] as const) {
-    const sim = makeSim(world, { seed, tide: 0.25 * seed, wind: 5 }, 'South Beach Harbor'); sim.ap.profile = profile; let up = 0; const b = sim.bridges.list[0], was = sim.step.bind(sim); let least = 1; sim.step = () => { was(); up = Math.max(up, b.up); if (Math.abs(b.from(sim.boat.x, sim.boat.y)[0]) < 14 && Math.abs(b.from(sim.boat.x, sim.boat.y)[1]) < b.half) least = Math.min(least, b.up); };
-    for (const to of ['China Basin', 'South Beach Harbor']) { up = 0; const l = runLeg(sim, to, 2400); console.log(profile, to, l.ok, l.sec, l.collisions, l.groundings, l.minSep, l.sepKind, l.note, l.end); assert.ok(l.ok, `${profile} ${to}: ${l.note} ${l.end}`); assert.equal(l.collisions + l.groundings, 0, l.note); assert.equal(up, 1, 'it opened'); } assert.ok(least > 0.9, `went under it at ${least}`);
+    const sim = makeSim(world, { seed, tide: 0.25 * seed, wind: 5 }, 'Ropewalk Harbor'); sim.ap.profile = profile; let up = 0; const b = sim.bridges.list[0], was = sim.step.bind(sim); let least = 1; sim.step = () => { was(); up = Math.max(up, b.up); if (Math.abs(b.from(sim.boat.x, sim.boat.y)[0]) < 14 && Math.abs(b.from(sim.boat.x, sim.boat.y)[1]) < b.half) least = Math.min(least, b.up); };
+    for (const to of ['Tannery Basin', 'Ropewalk Harbor']) { up = 0; const l = runLeg(sim, to, 2400); console.log(profile, to, l.ok, l.sec, l.collisions, l.groundings, l.minSep, l.sepKind, l.note, l.end); assert.ok(l.ok, `${profile} ${to}: ${l.note} ${l.end}`); assert.equal(l.collisions + l.groundings, 0, l.note); assert.equal(up, 1, 'it opened'); } assert.ok(least > 0.9, `went under it at ${least}`);
   }
 });
 test('a saved trip brings the bridge back as it was', () => {

@@ -26,7 +26,7 @@ test('touching the controls lets the lines go, and once tied up casts her off', 
   sim.manual.sway = 0; run(sim, 4); assert.ok(sim.tieUp()); run(sim, 30, () => !!sim.moored); assert.ok(sim.moored); sim.manual.throttle = 0.5; sim.step(); assert.equal(sim.moored, null);
 });
 test('the anchor goes down by hand and holds, but not in deep water or under way', () => {
-  const p = world.meta.places.find((q) => q.n === 'Paradise Cove')!, sim = makeSim(world, { density: 0, seed: 3, wind: 9, tide: 0.25 }), g = sim.resolve(p.x, p.y, p.n, 'anchor')!; sim.moored = null; Object.assign(sim.boat, { x: g.x, y: g.y, vx: 0, vy: 0, r: 0 });
+  const p = world.meta.places.find((q) => q.n === 'Hammock Cove')!, sim = makeSim(world, { density: 0, seed: 3, wind: 9, tide: 0.25 }), g = sim.resolve(p.x, p.y, p.n, 'anchor')!; sim.moored = null; Object.assign(sim.boat, { x: g.x, y: g.y, vx: 0, vy: 0, r: 0 });
   assert.ok(sim.anchorHere()); const a = { ...sim.anchor! }; run(sim, 900); assert.ok(Math.hypot(sim.boat.x - a.x, sim.boat.y - a.y) < a.horiz + 14); sim.manual.throttle = 0.5; sim.step(); assert.equal(sim.anchor, null);
   sim.manual.throttle = 0; sim.boat.vx = 4; assert.equal(sim.anchorSpot(), null); sim.boat.vx = 0; let deep: [number, number] | null = null; for (let x = -8000; x < 8000 && !deep; x += 200) for (let y = -8000; y < 8000 && !deep; y += 200) if (world.depth(x, y) > 25 && world.clearance(x, y) > 200) deep = [x, y]; [sim.boat.x, sim.boat.y] = deep!; assert.equal(sim.anchorSpot(), null);
 });

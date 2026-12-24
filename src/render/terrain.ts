@@ -83,11 +83,11 @@ export function buildStructures(w: World, mat: THREE.Material, want: (s: Structu
   group.add(batch(parts, mat)); return group;
 }
 
-export function buildBridges(w: World, plain: THREE.Material, gate: THREE.Material): THREE.Group {
+export function buildBridges(w: World, plain: THREE.Material, bold: THREE.Material): THREE.Group {
   const G = new THREE.Group(), box = (m: THREE.Material, a: THREE.Vector3, b: THREE.Vector3, wd: number, ht: number) => { const q = new THREE.Mesh(new THREE.BoxGeometry(wd, ht, a.distanceTo(b)), m); q.position.copy(a).add(b).multiplyScalar(0.5); q.lookAt(b); G.add(q); };
   const V = (x: number, y: number, h: number) => new THREE.Vector3(x, h, -y);
   for (const br of w.meta.bridges) {
-    const m = br.n.startsWith('Golden') ? gate : plain, d = br.deck, height = (x: number, y: number) => { let best = 60, bd = 1e9; for (const p of d) { const q = Math.hypot(p[0] - x, p[1] - y); if (q < bd) { bd = q; best = p[2]; } } return best; };
+    const m = br.k === 'harp' ? plain : bold, d = br.deck, height = (x: number, y: number) => { let best = 60, bd = 1e9; for (const p of d) { const q = Math.hypot(p[0] - x, p[1] - y); if (q < bd) { bd = q; best = p[2]; } } return best; };
     for (let i = 1; i < d.length; i++) box(m, V(d[i - 1][0], d[i - 1][1], d[i - 1][2]), V(d[i][0], d[i][1], d[i][2]), br.w, 6);
     const dir = (i: number) => { const t = br.towers, a = t[Math.max(0, i - 1)], b = t[Math.min(t.length - 1, i + 1)], q = a === b ? [d.at(-1)![0] - d[0][0], d.at(-1)![1] - d[0][1]] : [b[0] - a[0], b[1] - a[1]], L = Math.hypot(q[0], q[1]); return [q[0] / L, q[1] / L]; };
     br.towers.forEach(([x, y, h], i) => {

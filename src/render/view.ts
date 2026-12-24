@@ -25,7 +25,7 @@ export function waterAt(cam: THREE.PerspectiveCamera, px: number, py: number, w:
 export function screenAt(cam: THREE.PerspectiveCamera, x: number, y: number, z: number, w: number, h: number): [number, number] | null {
   p3.set(x, z, -y).project(cam); return p3.z > 1 || Math.abs(p3.x) > 1.05 || Math.abs(p3.y) > 1.05 ? null : [((p3.x + 1) / 2) * w, ((1 - p3.y) / 2) * h];
 }
-/** Sun direction for a local solar hour on a late-summer day in San Francisco: [east, up, north]. */
+/** Sun direction for a local solar hour on a late-summer day at about 38 degrees north: [east, up, north]. */
 export function sunAt(hour: number): [number, number, number] {
   const la = 0.6602, de = 0.16, H = ((hour - 12.2) / 12) * Math.PI, up = Math.sin(la) * Math.sin(de) + Math.cos(la) * Math.cos(de) * Math.cos(H);
   return [-Math.cos(de) * Math.sin(H), up, Math.cos(la) * Math.sin(de) - Math.sin(la) * Math.cos(de) * Math.cos(H)];

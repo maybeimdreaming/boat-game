@@ -4,7 +4,7 @@
 // three digits a place, in this order. List a place only once players can really go there, or they would be left needing
 // a clue from a map they cannot open. Progress is kept by `id`, so places can be added, reordered or taken away later
 // without upsetting anyone's save, and a compartment that has been opened stays open.
-import { BAY } from './clues/bay.ts';
+import { FOGHORN } from './clues/foghorn.ts';
 import { FLAMINGO } from './clues/flamingo.ts';
 
 /** Somewhere to look: tied up at a named harbor, or passing within `r` metres of a point. */
@@ -25,4 +25,4 @@ export interface PlaceClue {
   /** Three digits: this place's part of the code. */
   digits: string;
 }
-export const CLUES: readonly PlaceClue[] = [BAY, FLAMINGO];
+export const CLUES: readonly PlaceClue[] = [FOGHORN, FLAMINGO];

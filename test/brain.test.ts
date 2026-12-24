@@ -11,7 +11,7 @@ import { Traffic } from '../src/sim/traffic.ts';
 import { loadWorld, makeSim, runLeg } from './load.ts';
 
 const world = loadWorld(), gym = new Gym(world);
-const under = (seed: number, brain: Brain | null | undefined, sec: number) => { const sim = makeSim(world, { seed, tide: 0.25, wind: 7 }); if (brain !== undefined) sim.ap.brain = brain; const p = world.meta.places.find((q) => q.n === 'Pier 39')!; sim.setDestination(sim.resolve(p.x, p.y, p.n, p.mode)); sim.engage(); for (let i = 0; i < sec * 30; i++) sim.step(); return sim; };
+const under = (seed: number, brain: Brain | null | undefined, sec: number) => { const sim = makeSim(world, { seed, tide: 0.25, wind: 7 }); if (brain !== undefined) sim.ap.brain = brain; const p = world.meta.places.find((q) => q.n === 'Argyle Pier')!; sim.setDestination(sim.resolve(p.x, p.y, p.n, p.mode)); sim.engage(); for (let i = 0; i < sec * 30; i++) sim.step(); return sim; };
 
 test('the shipped weights load and are in charge', () => {
   assert.ok(usable(SHIPPED), 'weights'); assert.equal(SHIPPED.length, SIZE); assert.ok(SHIPPED_VERSION >= 1);
@@ -21,7 +21,7 @@ test('the shipped weights load and are in charge', () => {
 test('the same trip comes out the same every time', () => { const a = under(5, undefined, 200), b = under(5, undefined, 200); assert.deepEqual([a.boat.x, a.boat.y, a.boat.h], [b.boat.x, b.boat.y, b.boat.h]); });
 test('missing or damaged weights fall back to the hand-written driver', () => {
   const nan = newborn(); nan[5] = NaN; for (const w of [null, undefined, new Float32Array(3), nan, unpackWeights('not base64!'), unpackWeights('')]) assert.equal(awaken(w), null);
-  const sim = makeSim(world, { seed: 1, tide: 0.25, wind: 6 }); sim.ap.brain = awaken(nan); const l = runLeg(sim, 'Pier 39'); assert.ok(l.ok, l.note); assert.equal(sim.ap.decision.learned, false); assert.equal(l.collisions, 0);
+  const sim = makeSim(world, { seed: 1, tide: 0.25, wind: 6 }); sim.ap.brain = awaken(nan); const l = runLeg(sim, 'Argyle Pier'); assert.ok(l.ok, l.note); assert.equal(sim.ap.decision.learned, false); assert.equal(l.collisions, 0);
 });
 test('no weights, however bad, can choose a way that hits something while a clear one exists', () => {
   let seen = 0; for (let k = 0; k < 6; k++) {
@@ -64,7 +64,7 @@ test('boxed in, she moves clear of a ship or ferry bearing down on her, and does
   for (const n of [1020000231, 1020000553]) { const { sim, limit } = gym.setup('sail', n, true); sim.ap.setGoal(sim.ap.goal); while (sim.t < limit && sim.ap.engaged && sim.ap.phase === 'cruise') sim.step(); assert.equal(sim.stats.collisions, 0, String(n)); assert.ok(sim.ap.phase !== 'cruise' || sim.speedKn > 3, `${n} still stuck`); }
 });
 test('after going round something she comes back to her route', () => {
-  const sim = makeSim(world, { seed: 3, density: 0, tide: 0.25, wind: 5 }), p = world.meta.places.find((q) => q.n === 'Pier 39')!; sim.setDestination(sim.resolve(p.x, p.y, p.n, p.mode)); sim.engage(); while (sim.ap.phase !== 'cruise' || sim.ap.s < 1200) sim.step();
+  const sim = makeSim(world, { seed: 3, density: 0, tide: 0.25, wind: 5 }), p = world.meta.places.find((q) => q.n === 'Argyle Pier')!; sim.setDestination(sim.resolve(p.x, p.y, p.n, p.mode)); sim.engage(); while (sim.ap.phase !== 'cruise' || sim.ap.s < 1200) sim.step();
   const at = sim.ap.path!.at(sim.ap.s + 260); sim.traffic.list.push({ id: 900, kind: 'moored', x: at[0], y: at[1], h: 0, spd: 0, vx: 0, vy: 0, len: 10, beam: 3.2, name: '', seg: 0, dir: 1, wait: 0, cruise: 0, off: 0, seen: false });
   let widest = 0; const from = sim.ap.s; while (sim.ap.s < from + 900) { sim.step(); widest = Math.max(widest, Math.abs(sim.ap.offset)); } assert.ok(widest > 10, `side-step ${widest}`); assert.ok(Math.abs(sim.ap.offset) < 6, `still ${sim.ap.offset.toFixed(0)} m off`); assert.equal(sim.stats.collisions, 0);
 });
