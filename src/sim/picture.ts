@@ -9,7 +9,7 @@ import { clamp, wrap } from './world.ts';
 
 /** Pixels across and down, and the row the horizon sits on. */
 export const WIDE = 640, UP = 56, DOWN = 72, TALL = UP + DOWN;
-export interface Picture { /** Goes up by one each time it is taken again. */ n: number; cam: Camera; f: number; /** Red, green and blue for each pixel, row by row from the top. */ px: Uint8Array;
+export interface Picture { /** The same for all the cameras of one boat. */ set: object; /** Goes up by one each time it is taken again. */ n: number; cam: Camera; f: number; /** Red, green and blue for each pixel, row by row from the top. */ px: Uint8Array;
   /** The same sea and sky with nothing on it, a few times over with different waves, to paint each new picture on. */ blank: Uint8Array[]; air: string }
 export interface Air { /** 1 by day, down to 0 on a dark night. */ light: number; /** Metres to where haze, fog or rain has hidden two thirds of the contrast. */ clear: number }
 type C = [number, number, number];
@@ -24,7 +24,7 @@ const DARK: Partial<Record<Kind, true>> = { kayak: true, whale: true, log: true,
 const noise = (() => { const R = rng(77), a = new Int8Array(65536); for (let i = 0; i < a.length; i++) a[i] = Math.round((R() + R() + R() - 1.5) * 9); return a; })();
 export class Painter {
   readonly pics: Picture[]; private n = 0; private ridge = new Float32Array((WIDE / CELL + 1) * STEPS); private shore = new Float32Array(WIDE / CELL + 1);
-  constructor(cams: readonly Camera[]) { this.pics = cams.map((cam) => ({ n: 0, cam, f: WIDE / 2 / Math.tan(cam.fov / 2), px: new Uint8Array(WIDE * TALL * 3), blank: Array.from({ length: 3 }, () => new Uint8Array(WIDE * TALL * 3)), air: '' })); }
+  constructor(cams: readonly Camera[]) { this.pics = cams.map((cam) => ({ set: this, n: 0, cam, f: WIDE / 2 / Math.tan(cam.fov / 2), px: new Uint8Array(WIDE * TALL * 3), blank: Array.from({ length: 3 }, () => new Uint8Array(WIDE * TALL * 3)), air: '' })); }
 
   /** Takes a new picture with one camera. */
   take(i: number, w: World, o: { x: number; y: number; h: number }, others: readonly Vessel[], air: Air): Picture {

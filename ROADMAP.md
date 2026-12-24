@@ -48,7 +48,7 @@ Replaces today's Bay map with at least four big places, each based on a real one
 ## 5. Self-driving
 
 - [x] **Cameras.** Seven, fitted where you can see them on the boat. Other vessels exist for the self-driving only while a camera can make them out: what is behind land or a ship, too far off, or unlit at night, she does not know about.
-- [x] **Cameras that take pictures.** Each of the seven takes a small picture four times a second, and other vessels are found in the pixels: where a hull meets the water gives how far off it is, and following it gives its course and speed. The Cameras page shows the pictures with a box round what she has found. Anyone can look at them. Steering by them costs more, so that is a switch and starts off.
+- [x] **Cameras that take pictures.** Each of the seven takes a small picture four times a second, and other vessels are found in the pixels: where a hull meets the water gives how far off it is, and following it gives its course and speed. The Cameras page shows the pictures with a box round what she has found. Anyone can look at them. She steers by them on a computer; on a phone, where it costs more, that is a switch and starts off.
 - [ ] **Cameras, further.** Shore, piers, bridges and depth still come from the chart. Next: the shore by sight, and telling more kinds of boat apart.
 - [x] **Speed limits as people treat them.** The slower profiles mostly keep to the limit, Standard goes a little over, and Hurry goes as fast as it safely can where it is.
 - [ ] **More intense model learning,** trained the way FSD is trained.

@@ -13,6 +13,8 @@ export interface Find { cam: number; x: number; y: number; d: number; dir: numbe
 export const FOUND = 20_000;
 const LEAST = 0.45, AIRS = [120, 200, 320, 500, 800, 1300, 2200, 4000, 9000], EYES = new WeakMap<Picture, { ref: Float32Array; thr: Float32Array; n: number; sea: number[] | null; odd: number; far: Float32Array }>();
 
+/** What each camera last made of the sky. They all look at the same one, so the middle view of the seven is used, and a ship that fills a picture to the top is not taken for it. */
+const SHARED = new WeakMap<object, number[][]>();
 /** Reads one picture taken from `o`. */
 export function read(p: Picture, cam: number, o: { x: number; y: number; h: number }, lenses: readonly { a: number; fov: number }[] = []): Find[] {
   const { px, f, cam: C } = p, out: Find[] = [], v = new Uint8Array(WIDE), sh = Math.sin(o.h), ch = Math.cos(o.h), ex = o.x + C.x * ch + C.y * sh, ey = o.y - C.x * sh + C.y * ch, a = o.h + C.a, sa = Math.sin(a), ca = Math.cos(a), eye = C.z;
@@ -22,10 +24,11 @@ export function read(p: Picture, cam: number, o: { x: number; y: number; h: numb
   // for whichever haze fits the most of the picture, and a ship that fills the view is not taken for the sea. This changes slowly, so it is done every few pictures.
   let e = EYES.get(p); if (!e) EYES.set(p, (e = { ref: new Float32Array(TALL * 3).fill(-1), thr: new Float32Array(TALL).fill(17), n: 0, sea: null, odd: 0, far: new Float32Array(TALL).fill(1) })); const { ref, thr, far } = e;
   const off = (r: number, x: number) => { const q = (r * WIDE + x) * 3, e = r * 3; return Math.max(Math.abs(px[q] - ref[e]), Math.abs(px[q + 1] - ref[e + 1]), Math.abs(px[q + 2] - ref[e + 2])); }, land = (r: number, x: number) => { const q = (r * WIDE + x) * 3; return landish(px[q], px[q + 1], px[q + 2]); };
-  if (e.n++ % 12 === 0) {
+  if (e.n++ < 3 || e.n % 12 === 0) {
     const mid = (r: number, k: number) => { let n = 0; for (let x = (r * 5) % 9; x < WIDE; x += 9) { const q = (r * WIDE + x) * 3; if (!landish(px[q], px[q + 1], px[q + 2])) v[n++] = px[q + k]; } return n < 9 ? -1 : v.subarray(0, n).sort()[n >> 1]; };
     const sky = [mid(2, 0), mid(2, 1), mid(2, 2)], sea = [0, 1, 2].map((k) => (mid(TALL - 2, k) + mid(TALL - 5, k)) / 2); if (sky[0] < 0) for (let k = 0; k < 3; k++) sky[k] = ref[k] >= 0 ? ref[k] : 90;
     if (sea[0] >= 0 && (!e.sea || sea.every((q, k) => Math.abs(q - e!.sea![k]) < 12) || ++e.odd > 4)) { e.sea = sea; e.odd = 0; } // something alongside can cover the nearest water for a moment
+    if (lenses.length) { let all = SHARED.get(p.set); if (!all) SHARED.set(p.set, (all = [])); all[cam] = sky.slice(); const a = all.filter(Boolean); if (a.length > 2) for (let k = 0; k < 3; k++) sky[k] = a.map((c) => c[k]).sort((x, y) => x - y)[a.length >> 1]; }
     const near = e.sea ?? sky, back = (d: number, clear: number) => Math.exp(-(d - (eye * f) / (DOWN - 2)) / clear); let most = -1, air = 9000;
     for (const clear of AIRS) { let n = 0; for (let r = UP + 1; r < TALL; r += r < UP + 12 ? 1 : 5) { const q = back((eye * f) / (r + 0.5 - UP), clear); for (let x = (r * 11) % 23; x < WIDE; x += 23) { const i = (r * WIDE + x) * 3; let m = 0; for (let k = 0; k < 3; k++) m = Math.max(m, Math.abs(px[i + k] - sky[k] - (near[k] - sky[k]) * q)); if (m < 14) n += 1 - m / 14; } } if (n > most) { most = n; air = clear; } }
     for (let r = 0; r < TALL; r++) { const q = r < UP ? 0 : Math.min(1, back((eye * f) / (r + 0.5 - UP), air)); far[r] = q; for (let k = 0; k < 3; k++) { const m = sky[k] + (near[k] - sky[k]) * q, g = r < UP ? -1 : mid(r, k); ref[r * 3 + k] = g >= 0 && Math.abs(g - m) < 7 ? g : m; } }

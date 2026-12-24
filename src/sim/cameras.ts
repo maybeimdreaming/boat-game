@@ -29,11 +29,11 @@ export interface Track { as: Vessel; /** The camera with the best view, how many
 export class Eyes {
   readonly tracks = new Map<number, Track>(); /** What the driver steers by. */ list: Vessel[] = []; /** 1 by day, down to 0 on a dark night. */ light = 1; /** Metres anyone can see through the rain and fog. The weather sets it. */ sight = Infinity; private t = 0;
   /** Find other vessels by reading pictures. Off works out what each camera could see instead, which costs far less: phones, fast time and practice use that. */
-  pictures = false; private painter: Painter | null = null; private follower: Follower | null = null; private turn = 0; private was = false;
+  pictures = false; /** Vessels big enough that they must broadcast by radio who they are, where, how long and which way they are going. She takes that for the ones in view, since a hull that fills a whole picture cannot be measured from it. */ private static readonly radio = new Set<Kind>(['ship', 'ferry', 'tug', 'dredger']); private painter: Painter | null = null; private follower: Follower | null = null; private turn = 0; private was = false;
   /** The latest picture from each camera, while pictures are on. */
   get pics(): readonly Picture[] { return this.was && this.painter ? this.painter.pics : []; }
 
-  private show: Painter | null = null; private next = 0; private shown = -1e9;
+  private show: Painter | null = null; private next = 0; private ears = 0; private heard = new Map<number, Track>(); private shown = -1e9;
   /** The seven pictures for somebody to look at, whether or not she steers by them, and also while time is stopped. Call it every frame with the clock in milliseconds: it takes `most` at a time or fewer, and gets round them all a few times a second. */
   look(w: World, o: { x: number; y: number; h: number }, others: readonly Vessel[], now: number, most = 2): readonly Picture[] {
     const P = (this.show ??= new Painter(CAMERAS)), air = { light: this.light, clear: Math.min(9000, this.sight / 2.2) }; if (now - this.shown > 1500) for (let i = 0; i < CAMERAS.length; i++) P.take(i, w, o, others, air); else if (now - this.shown < 34) return P.pics; else for (let n = Math.min(most, Math.floor((now - this.shown) / 34)); n > 0; n--) P.take(this.next++ % CAMERAS.length, w, o, others, air); this.shown = now; return P.pics;
@@ -46,11 +46,11 @@ export class Eyes {
 
   sees(id: number) { const k = this.tracks.get(id); return !!k && k.looks > 1 && k.gone === 0; }
   /** What the driver has for a given vessel, if anything. For drawing only: with pictures on it has no idea which of the game's boats it is looking at, so this goes by where they are. */
-  about(v: Vessel, o: { x: number; y: number }): Track | null { if (!this.was) return this.tracks.get(v.id) ?? null; let best: Track | null = null, m = Math.max(18, Math.hypot(v.x - o.x, v.y - o.y) * 0.12) + v.len / 2; for (const k of this.tracks.values()) { const d = Math.hypot(k.as.x - v.x, k.as.y - v.y); if (d < m) { m = d; best = k; } } return best; }
+  about(v: Vessel, o: { x: number; y: number }): Track | null { if (!this.was || Eyes.radio.has(v.kind)) return this.tracks.get(v.id) ?? null; let best: Track | null = null, m = Math.max(18, Math.hypot(v.x - o.x, v.y - o.y) * 0.12) + v.len / 2; for (const k of this.tracks.values()) { const d = Math.hypot(k.as.x - v.x, k.as.y - v.y); if (d < m) { m = d; best = k; } } return best; }
   /** Whether something the driver is minding is this one of the game's boats. For drawing only. */
   same(f: Vessel | null, v: Vessel, o: { x: number; y: number }) { return !!f && (this.was ? this.about(v, o)?.as.id === f.id : f.id === v.id); }
   step(w: World, o: { x: number; y: number; h: number }, others: readonly Vessel[], dt: number) {
-    if (this.pictures !== this.was) { this.was = this.pictures; this.tracks.clear(); this.list = []; this.follower = null; } if (this.pictures) { this.watch(w, o, others, dt); return; }
+    if (this.pictures !== this.was) { this.was = this.pictures; this.tracks.clear(); this.heard.clear(); this.list = []; this.follower = null; } if (this.pictures) { this.watch(w, o, others, dt); return; }
     // Between looks everything is carried on the way it was going.
     for (const k of this.tracks.values()) { const v = k.as, turn = (v.turn ?? 0) * dt; v.x += v.vx * dt; v.y += v.vy * dt; if (turn && v.spd > 0.05) { const c = Math.cos(turn), s = Math.sin(turn), vx = v.vx; v.vx = vx * c + v.vy * s; v.vy = v.vy * c - vx * s; v.h = wrap(v.h + turn); } }
     if ((this.t -= dt) > 0) return; this.t = LOOK; const lit = 0.35 + 0.65 * this.light, live = new Set<number>();
@@ -65,7 +65,16 @@ export class Eyes {
   private watch(w: World, o: { x: number; y: number; h: number }, others: readonly Vessel[], dt: number) {
     const F = (this.follower ??= new Follower()), P = (this.painter ??= new Painter(CAMERAS)); F.advance(dt); for (const k of F.leads.values()) k.gone += dt;
     if ((this.t -= dt) <= 0) { this.t += ROUND / CAMERAS.length; if (this.t < -ROUND) this.t = 0; for (let n = 0; n < 2; n++) { const i = this.turn++ % CAMERAS.length; F.take(read(P.take(i, w, o, others, { light: this.light, clear: Math.min(9000, this.sight / 2.2) }), i, o, CAMERAS), i, o, (x, y) => w.depth(x, y) < 0.3); if (this.t > 0) break; this.t += ROUND / CAMERAS.length; } }
-    this.list = []; this.tracks.clear(); for (const [id, k] of F.leads) { if (k.gone > (k.looks < 5 ? 0.5 : Math.min(5, KEEP(k.as)) * Math.min(1, k.looks / 40 + 0.2))) { F.leads.delete(id); continue; } const d = Math.hypot(k.s[0] - o.x, k.s[1] - o.y); if (k.looks < 5 || Math.sqrt(Math.max(k.P[0], k.P[5])) > Math.max(12, d * 0.13)) continue; /* not sure enough of it to steer by */ this.list.push(k.as); this.tracks.set(id, { as: k.as, cam: k.cam, px: k.px, d: k.d, gone: k.gone < ROUND * 2 ? 0 : k.gone, looks: k.looks, box: k.box }); }
+    const lit = 0.35 + 0.65 * this.light, told: Vessel[] = []; if ((this.ears -= dt) <= 0) { this.ears = ROUND; const old = this.heard; this.heard = new Map(); for (const v of others) { if (!Eyes.radio.has(v.kind)) continue; const at = this.best(w, o, others, v, lit), k = old.get(v.id); if (at) this.heard.set(v.id, { as: { ...v }, cam: at[0], px: at[1], d: at[2], gone: 0, looks: (k?.looks ?? 0) + 1 }); else if (k && k.gone < 12) { k.gone += ROUND; this.heard.set(v.id, k); } } }
+    else for (const k of this.heard.values()) { const v = k.as, t = (v.turn ?? 0) * dt; v.x += v.vx * dt; v.y += v.vy * dt; if (t && v.spd > 0.05) { v.h = wrap(v.h + t); v.vx = Math.sin(v.h) * v.spd; v.vy = Math.cos(v.h) * v.spd; } }
+    this.list = []; this.tracks.clear(); for (const [id, k] of this.heard) { this.tracks.set(id, k); if (k.looks > 1) { this.list.push(k.as); told.push(k.as); } }
+    for (const [id, k] of F.leads) { if (k.gone > (k.looks < 5 ? 0.5 : Math.min(5, KEEP(k.as)) * Math.min(1, k.looks / 40 + 0.2))) { F.leads.delete(id); continue; } const d = Math.hypot(k.s[0] - o.x, k.s[1] - o.y); if (k.looks < 5 || Math.sqrt(Math.max(k.P[0], k.P[5])) > Math.max(12, d * 0.13)) continue; /* not sure enough of it to steer by */ if (told.some((v) => this.hides(v, k.s[0], k.s[1], o))) continue; /* part of something that has said what it is */ this.list.push(k.as); this.tracks.set(id, { as: k.as, cam: k.cam, px: k.px, d: k.d, gone: k.gone < ROUND * 2 ? 0 : k.gone, looks: k.looks, box: k.box }); }
+  }
+  /** Whether a place seen from the boat is on a big hull, or beyond it where it could not be seen. */
+  private hides(v: Vessel, x: number, y: number, o: { x: number; y: number }) {
+    const s = Math.sin(v.h), c = Math.cos(v.h), dx = x - v.x, dy = y - v.y, d = Math.hypot(x - o.x, y - o.y), slack = 12 + d * 0.08; if (Math.abs(dx * s + dy * c) < v.len / 2 + slack && Math.abs(dx * c - dy * s) < v.beam / 2 + slack) return true;
+    // Where the line of sight to it crosses her middle.
+    const ex = x - o.x, ey = y - o.y, n = ex * c - ey * s, u = Math.abs(n) < 1e-6 ? 9 : ((v.x - o.x) * c - (v.y - o.y) * s) / n; if (u < 0 || u > 1.15) return false; return Math.abs((o.x + ex * u - v.x) * s + (o.y + ey * u - v.y) * c) < v.len / 2 + 4;
   }
   /** The camera with the clearest view of her: which, how many pixels across, how far off. */
   private best(w: World, o: { x: number; y: number; h: number }, others: readonly Vessel[], v: Vessel, lit: number): [number, number, number] | null {

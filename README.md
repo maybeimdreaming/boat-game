@@ -42,7 +42,7 @@ Handy when testing: `?seed=3&from=Sausalito&to=Pier%2039&go&view=real&hour=18.4&
   - `planner.ts`: long-range route (A*), run in a web worker in the browser
   - `autopilot.ts`: local planning around traffic, path following, docking, anchoring, emergency braking
   - `cameras.ts`: the seven cameras the self-driving sees with. Other vessels reach the autopilot only through them
-  - `picture.ts` and `reader.ts`: the picture each camera takes, and finding other vessels in it from the pixels alone. The pictures always show under Controls, Cameras, and she steers by them only when you turn that on there. Without it, `cameras.ts` works out what each camera could make out
+  - `picture.ts` and `reader.ts`: the picture each camera takes, and finding other vessels in it from the pixels alone. The pictures always show under Controls, Cameras, and on a computer she steers by them. On a phone that waits until you turn it on there. Ships, ferries, tugs and dredgers in view broadcast their size and course, as real ones must, since a hull that fills a picture cannot be measured from it. Without the pictures, `cameras.ts` works out what each camera could make out
   - `bridges.ts`: drawbridges, which open to a horn or a timetable; `weather.ts`: changing wind, sea, rain, fog and drifting squalls; `hazards.ts`: swimmers, crab pots, races, tows and the rest
   - `berths.ts`: finds places to dock or anchor from the charted piers and depths
 - `src/render/simple.ts` is the plain view. `src/render/real/` is the reality view:

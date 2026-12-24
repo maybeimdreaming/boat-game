@@ -249,7 +249,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   learner.onUpdate((l) => { brain = ap.brain ?? brain; if (!flag('brain')) ap.brain = null; const fresh = l.version !== learned, now = performance.now(); learned = l.version; if (panel.isOpen && panel.tab === 'Learning') { if (fresh) panel.redraw(); else if (now - drawn > 400) { drawn = now; live?.(); } } });
   const count = (n: number) => n.toLocaleString('en-US'), DOING = { idle: 'Not practising', loading: 'Loading the bay', measuring: 'Measuring the current driver', practising: 'Practising', checking: 'Checking a new version' };
 
-  let reading = flag('reading', false); // off until asked for: the pictures cost more, and most of all on a phone
+  let reading = flag('reading', !phone); // how she drives on a computer; a phone has less to spend, so there it waits to be asked for
 
   // ---- the state of the boat ----
   const big = boatDiagram(), small = boatDiagram(), ended = boatDiagram(); $('cond').prepend(small.el); $('overb').append(ended.el); $('cond').onclick = () => panel.open('Boat'); $('cash').onclick = () => panel.open('Dock');
@@ -274,7 +274,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     } },
     { icon: 'cam', name: 'Cameras', draw: (p) => {
       const E = sim.eyes, seen = (i: number) => [...E.tracks.values()].filter((k) => k.looks > 1 && k.cam === i && !k.gone).sort((a, b) => a.d - b.d), say = (i: number) => { const k = seen(i), c = CAMERAS[i]; return `${c.name} (${Math.round((c.fov * 180) / Math.PI)}\u00b0): ${k.length ? `${k.length} in view, ${label(k[0].as)} at ${near(k[0].d)}` : 'clear'}`; };
-      p.head('What she can see'); p.note('Seven cameras on the hardtop find every other vessel for the self-driving. If none of them can make something out, she does not know it is there. Shore, piers and depth come from the chart.');
+      p.head('What she can see'); p.note('Seven cameras on the hardtop find every other vessel for the self-driving. If none of them can make something out, she does not know it is there. Ships, ferries and tugs in view also say by radio how long they are and where they are going, as real ones must. Shore, piers and depth come from the chart.');
       const views = CAMERAS.map(() => ({ ...p.screen(WIDE, TALL), n: -1 })), im = new ImageData(WIDE, TALL); im.data.fill(255); let from: unknown = null;
       p.head('Steering'); p.toggle('Find boats by reading the pictures', 'She steers by what she finds in the pictures above. Off uses less battery, and works out what each camera could see instead', () => reading, (v) => { reading = v; setFlag('reading', v); });
       live = () => { const all = E.pics.length ? E.pics : E.look(world, sim.boat, sim.traffic.list, performance.now(), phone ? 1 : 2), fresh = all !== from; from = all; all.forEach((q, i) => { const o = views[i], { g, say: tell } = o, d = im.data; if (o.n === q.n && !fresh) return; o.n = q.n; for (let a = 0, b = 0; b < q.px.length; a += 4, b += 3) { d[a] = q.px[b]; d[a + 1] = q.px[b + 1]; d[a + 2] = q.px[b + 2]; } g.putImageData(im, 0, 0); g.lineWidth = 2; for (const k of seen(i)) { const at = E.frame(k, sim.boat); if (!at) continue; const f = ap.focus?.id === k.as.id, [x0, y0, x1, y1] = at; g.strokeStyle = f ? '#ffa52e' : '#2ecc6f'; g.strokeRect(x0 - 3, Math.max(1, y0 - 3), x1 - x0 + 6, Math.min(TALL - 2, y1) - Math.max(1, y0 - 3) + 3); } tell(say(i)); }); }; live();
