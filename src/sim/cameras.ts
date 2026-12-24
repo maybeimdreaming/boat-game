@@ -34,9 +34,9 @@ export class Eyes {
   get pics(): readonly Picture[] { return this.was && this.painter ? this.painter.pics : []; }
 
   private show: Painter | null = null; private next = 0; private shown = -1e9;
-  /** The seven pictures for somebody to look at, whether or not she steers by them, and also while time is stopped. Call it every frame with the clock in milliseconds: it takes one or two at a time, and gets round them all a few times a second. */
-  look(w: World, o: { x: number; y: number; h: number }, others: readonly Vessel[], now: number): readonly Picture[] {
-    const P = (this.show ??= new Painter(CAMERAS)), air = { light: this.light, clear: Math.min(9000, this.sight / 2.2) }; if (now - this.shown > 1500) for (let i = 0; i < CAMERAS.length; i++) P.take(i, w, o, others, air); else if (now - this.shown < 34) return P.pics; else for (let n = Math.min(2, Math.floor((now - this.shown) / 34)); n > 0; n--) P.take(this.next++ % CAMERAS.length, w, o, others, air); this.shown = now; return P.pics;
+  /** The seven pictures for somebody to look at, whether or not she steers by them, and also while time is stopped. Call it every frame with the clock in milliseconds: it takes `most` at a time or fewer, and gets round them all a few times a second. */
+  look(w: World, o: { x: number; y: number; h: number }, others: readonly Vessel[], now: number, most = 2): readonly Picture[] {
+    const P = (this.show ??= new Painter(CAMERAS)), air = { light: this.light, clear: Math.min(9000, this.sight / 2.2) }; if (now - this.shown > 1500) for (let i = 0; i < CAMERAS.length; i++) P.take(i, w, o, others, air); else if (now - this.shown < 34) return P.pics; else for (let n = Math.min(most, Math.floor((now - this.shown) / 34)); n > 0; n--) P.take(this.next++ % CAMERAS.length, w, o, others, air); this.shown = now; return P.pics;
   }
   /** Where something is in the picture of the camera that has it: left, top, right and bottom, or nothing when it is out of the frame. */
   frame(k: Track, o: { x: number; y: number; h: number }): [number, number, number, number] | null {
