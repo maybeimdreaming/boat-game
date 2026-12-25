@@ -34,7 +34,9 @@ if (!isMainThread) {
   parentPort!.on('message', (j: Job) => parentPort!.postMessage(arms.map((arm) => ('trip' in j ? trip(j.trip, arm) : { ...gym.play(j.group, j.n, brains[arm], j.held), group: j.group, n: j.n, arm, km: 0 }))));
 } else if (process.argv.includes('--harbors')) {
   const { harborMatrix } = await import('../test/harbor-matrix.ts');
-  const rows = [...harborMatrix(Number(arg('soak', '0')))];
+  const repeats = Number(arg('soak', '0'));
+  if (!Number.isSafeInteger(repeats) || repeats < 0) throw Error('Expected a nonnegative integer for --soak');
+  const rows = [...harborMatrix(repeats)];
   console.table(rows);
   if (!rows.every(row => row.ok)) process.exitCode = 1;
 } else {

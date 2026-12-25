@@ -1,4 +1,5 @@
 import { loadWorld, makeSim } from './load.ts';
+import { outline } from '../src/sim/contact.ts';
 import { BOATS } from '../src/sim/boats.ts';
 import { stations, marinaPilings } from '../src/sim/stations.ts';
 import { Police } from '../src/sim/police.ts';
@@ -40,8 +41,11 @@ export function* harborMatrix(repeats = 0) {
         const b = sim.boat;
         const out = (b.x - center.x) * center.ox + (b.y - center.y) * center.oy > 9.5;
         if (out !== outside) {
-          const along = (b.x - center.x) * center.oy - (b.y - center.y) * center.ox;
-          if (Math.abs(along) + boat.length / 2 > 8.3 - piles[0].r) throw Error('Missed canopy opening ' + boat.id + ' ' + along);
+          const hull = outline(b, sim.spec);
+          for (let k = 0; k < hull.length; k += 2) {
+            const along = (hull[k] - center.x) * center.oy - (hull[k + 1] - center.y) * center.ox;
+            if (Math.abs(along) >= 8.3 - piles[0].r) throw Error('Missed canopy opening ' + boat.id + ' ' + along);
+          }
           crossings++;
           outside = out;
         }
