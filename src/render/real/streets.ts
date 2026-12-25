@@ -2,31 +2,51 @@
 import * as THREE from 'three';
 import type { World } from '../../sim/world.ts';
 import { air } from './atmosphere.ts';
-import { light } from '../level.ts';
+import { Cars } from '../cars.ts';
+import { drawing, light } from '../level.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-interface Road { name: string; half: number; lanes: number[]; m: THREE.Vector3[] /* metres, with a height where the road is off the ground */; high?: boolean }
-const STEP = 10, GAP = 4; // metres between road samples; samples between cars
+const CELL = 900, SIGHT = { full: 1500, balanced: 1100, light: 800 }, MOST = { full: 160, balanced: 110, light: 60 };
 
-/** Road ribbons and cars, plus where the median lamps and palms go: x, y up, z, repeated. */
+/** Road surfaces, a patch of map at a time, plus where the median lamps and palms go: x, y up, z, repeated. The deck of a great bridge brings its own surface, and so does an opening span. */
 export function streets(w: World): { meshes: THREE.Mesh[]; lamps: number[]; palms: number[] } {
-  const meshes: THREE.Mesh[] = [], lamps: number[] = [], palms: number[] = [], road = roadMaterial(), car = carMaterial(), body = carGeometry();
-  const own = (w.meta.roads ?? []).map((r): Road => ({ name: r.n, half: r.half, lanes: r.lanes, high: !!r.h, m: Array.from({ length: r.p.length / 2 }, (_, i) => new THREE.Vector3(r.p[2 * i], r.h?.[i] ?? 0, -r.p[2 * i + 1])) }));
-  for (const r of own) {
-    const c = new THREE.CatmullRomCurve3(r.m, false, 'centripetal'), n = Math.round(c.getLength() / STEP), P = c.getSpacedPoints(n), T = P.map((_, i) => P[Math.min(n, i + 1)].clone().sub(P[Math.max(0, i - 1)]).normalize());
-    const raw = P.map((q, i) => { let h = 1.6; for (const s of [-1, -0.5, 0, 0.5, 1]) h = Math.max(h, w.height(q.x - T[i].z * s * r.half, -(q.z + T[i].x * s * r.half))); return h; }); if (r.high) for (const q of P) q.y += 0.14; else P.forEach((q, i) => { let h = 0; for (let k = -3; k <= 3; k++) h = Math.max(h, raw[Math.min(n, Math.max(0, i + k))] - Math.abs(k) * 0.25); q.y = h + 0.14; });
-    const at = (i: number, s: number, y = 0): [number, number, number] => [P[i].x - T[i].z * s, P[i].y + y, P[i].z + T[i].x * s], pos: number[] = [], lat: number[] = [], ix: number[] = [], prof: [number, number][] = [[-r.half - 0.6, -1.6], [-r.half, 0.0], [r.half, 0.0], [r.half + 0.6, -1.6]];
-    for (let i = 0; i <= n; i++) for (const [s, y] of prof) { pos.push(...at(i, s, y)); lat.push(s, i * STEP, r.half); } for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { const a = i * 4 + k; ix.push(a, a + 1, a + 4, a + 1, a + 5, a + 4); } const SPAN = 100; // also drawn a stretch at a time
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aR', new THREE.Float32BufferAttribute(lat, 3)); g.setIndex(ix); g.computeVertexNormals(); for (let i = 0; i < n; i += SPAN) { const q = new THREE.BufferGeometry(), to = Math.min(n, i + SPAN); for (const k of Object.keys(g.attributes)) q.setAttribute(k, g.attributes[k]); q.setIndex(ix.slice(i * 18, to * 18)); q.boundingSphere = new THREE.Sphere().setFromPoints(P.slice(i, to + 1)); q.boundingSphere.radius += r.half + 3; const m = new THREE.Mesh(q, road); m.receiveShadow = true; meshes.push(m); }
-    for (let i = 1; i < n; i++) { if (i % 3 === 0) lamps.push(...at(i, r.half > 7 ? 0 : r.half + 1)); else if (r.half > 11 && i % 3 === 1) palms.push(...at(i, (i % 2) * 0.8 - 0.4)); }
-    // Each car crosses one stretch, then hands over to the next stretch's car, which takes on its colour: an endless stream with no path lookups.
-    // Split along the road, so only the stretch in view is drawn.
-    const M = Math.floor(n / GAP), LONG = 40; for (let k0 = 0; k0 < M; k0 += LONG) {
-      const A: number[] = [], B: number[] = [], S: number[] = [], k1 = Math.min(M, k0 + LONG); r.lanes.forEach((s, l) => { for (let k = k0; k < k1; k++) { const a = at(k * GAP, s), b = at((k + 1) * GAP, s), fwd = s > 0; A.push(...(fwd ? a : b)); B.push(...(fwd ? b : a)); S.push(fwd ? k : M - k, (l * 0.377) % 1, 10.5 + l * 0.9 + (r.half > 11 ? 2 : 0), (STEP * GAP)); } });
-      const cg = new THREE.InstancedBufferGeometry(); for (const k of Object.keys(body.attributes)) cg.setAttribute(k, body.attributes[k]); cg.index = body.index; cg.setAttribute('aA', new THREE.InstancedBufferAttribute(new Float32Array(A), 3)); cg.setAttribute('aB', new THREE.InstancedBufferAttribute(new Float32Array(B), 3)); cg.setAttribute('aS', new THREE.InstancedBufferAttribute(new Float32Array(S), 4)); cg.instanceCount = S.length / 4; cg.boundingSphere = new THREE.Sphere().setFromPoints(P.slice(k0 * GAP, k1 * GAP + 1)); cg.boundingSphere.radius += r.half + 4; meshes.push(new THREE.Mesh(cg, car));
-    }
+  const meshes: THREE.Mesh[] = [], lamps: number[] = [], palms: number[] = [], road = roadMaterial(), all = w.meta.roads ?? [], UP = 0.14, cells = new Map<string, { p: number[]; r: number[]; ix: number[] }>();
+  const cell = (x: number, y: number) => { const k = `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`; let c = cells.get(k); if (!c) cells.set(k, (c = { p: [], r: [], ix: [] })); return c; };
+  const nodes = new Map<number, { x: number; y: number; h: number; arms: { r: (typeof all)[number]; dx: number; dy: number; len: number; at: (d: number) => [number, number, number] }[] }>();
+  all.forEach((r) => {
+    const n = r.p.length / 2, P = Array.from({ length: n }, (_, i) => ({ x: r.p[2 * i], y: r.p[2 * i + 1], h: (r.h?.[i] ?? 2) + UP, s: 0, nx: 0, ny: 0 })); for (let i = 1; i < n; i++) P[i].s = P[i - 1].s + Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y); const L = P[n - 1].s;
+    // Points to the right of the way it runs, square to the bend.
+    for (let i = 0; i < n; i++) { const d = (a: number, b: number) => { const l = Math.hypot(P[b].x - P[a].x, P[b].y - P[a].y) || 1; return [(P[b].y - P[a].y) / l, -(P[b].x - P[a].x) / l]; }, [ax, ay] = d(Math.max(0, i - 1), Math.max(1, i)), [bx, by] = d(Math.min(n - 2, i), Math.min(n - 1, i + 1)), k = Math.max(0.5, 1 + ax * bx + ay * by); P[i].nx = (ax + bx) / k; P[i].ny = (ay + by) / k; }
+    const at = (d: number): [number, number, number] => { let i = 1; while (i < n - 1 && P[i].s < d) i++; const a = P[i - 1], b = P[i], t = Math.min(1, Math.max(0, (d - a.s) / (b.s - a.s || 1))); return [a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.h + (b.h - a.h) * t]; };
+    if (r.e) for (const z of [0, 1] as const) { const [x, y, h] = at(z ? L : 0), [qx, qy] = at(z ? Math.max(0, L - 12) : Math.min(L, 12)), l = Math.hypot(qx - x, qy - y) || 1; let N = nodes.get(r.e[z]); if (!N) nodes.set(r.e[z], (N = { x, y, h, arms: [] })); N.arms.push({ r, dx: (qx - x) / l, dy: (qy - y) / l, len: L, at: z ? (d) => at(L - d) : at }); }
+    if (r.own || r.gate !== undefined) return; const prof: [number, number][] = [[-r.half - 0.6, -1.6], [-r.half, 0], [r.half, 0], [r.half + 0.6, -1.6]]; let c = cell(0, 0), base = -1; const row = (q: (typeof P)[number]) => { const g = w.height(q.x, q.y), wall = g > 0.3 ? Math.min(5, Math.max(1.6, q.h - g + 0.9)) : 1.6; /* banked up, it stands between walls */ for (const [s, y] of prof) { c.p.push(q.x + q.nx * s, q.h + (y ? -wall : 0), -(q.y + q.ny * s)); c.r.push(s, q.s, r.half); } };
+    for (let i = 1; i < n; i++) { const m = cell(P[i].x, P[i].y); if (m !== c || base < 0) { c = m; row(P[i - 1]); } base = c.p.length / 3 - 4; row(P[i]); for (let k = 0; k < 3; k++) { const a = base + k; c.ix.push(a, a + 1, a + 4, a + 1, a + 5, a + 4); } }
+    for (let s = 24, i = 0; s < L - 24; s += 10, i++) { if (i % 3 === 1 && r.half <= 11) continue; const [x, y, h] = at(s), [qx, qy] = at(s + 1), side = i % 3 === 0 ? (r.half > 7 ? 0 : r.half + 1) : r.half > 11 && i % 3 === 1 ? 0.01 : -1; if (side < 0) continue; (i % 3 === 0 ? lamps : palms).push(x + (qy - y) * side, h, -(y - (qx - x) * side)); }
+  });
+  // Where roads meet, the lines stop: a patch of plain tarmac over the ends. Where one ends for good, room to turn round.
+  for (const N of nodes.values()) {
+    const A = N.arms.filter((a) => a.r.gate === undefined && !a.r.own); if (!A.length || (N.arms.length === 2 && (A.length < 2 || A[0].dx * A[1].dx + A[0].dy * A[1].dy < -0.985))) continue; const c = cell(N.x, N.y), rim: [number, number, number][] = [], wide = Math.max(...A.map((a) => a.r.half)), H = N.h + 0.03;
+    if (N.arms.length < 3) { const R = N.arms.length === 1 ? Math.max(11, wide + 2) : wide; for (let k = 0; k < 16; k++) rim.push([N.x + Math.cos((k * Math.PI) / 8) * R, N.y + Math.sin((k * Math.PI) / 8) * R, H]); }
+    else for (const a of A) { const [x, y, h] = a.at(Math.min(a.len * 0.4, wide * 1.15 + 3)); for (const s of [-1, 1]) rim.push([x + a.dy * s * a.r.half, y - a.dx * s * a.r.half, h + 0.03]); }
+    rim.sort((p, q) => Math.atan2(p[1] - N.y, p[0] - N.x) - Math.atan2(q[1] - N.y, q[0] - N.x)); const base = c.p.length / 3; c.p.push(N.x, H, -N.y); c.r.push(2.5, 0, 10.5); for (const [x, y, h] of rim) { c.p.push(x, h, -y); c.r.push(2.5, 0, 10.5); } for (let k = 0; k < rim.length; k++) c.ix.push(base, base + 1 + k, base + 1 + ((k + 1) % rim.length));
   }
+  for (const c of cells.values()) { if (!c.ix.length) continue; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(c.p, 3)); g.setAttribute('aR', new THREE.Float32BufferAttribute(c.r, 3)); g.setIndex(c.ix); g.computeVertexNormals(); g.computeBoundingSphere(); const m = new THREE.Mesh(g, road); m.receiveShadow = true; meshes.push(m); }
   return { meshes, lamps, palms };
+}
+
+/** The cars near the boat, all in one draw call. */
+export class Traffic {
+  readonly mesh: THREE.InstancedMesh; private cars: Cars; private look: THREE.InstancedBufferAttribute;
+  constructor(w: World) {
+    const most = MOST[drawing.level]; this.cars = new Cars(w.meta.roads ?? [], w.halfX, w.halfY, most, SIGHT[drawing.level]); const g = carGeometry(); this.look = new THREE.InstancedBufferAttribute(new Float32Array(most), 1); this.look.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aS', this.look);
+    this.mesh = new THREE.InstancedMesh(g, carMaterial(), most); this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.frustumCulled = false; this.mesh.count = 0;
+  }
+  /** `down` tells whether an opening span is shut, by its place on the map's list. */
+  update(dt: number, x: number, y: number, down: (gate: number) => boolean) {
+    if (!this.cars.lanes.length) return; this.cars.step(dt, x, y, down); const l = this.cars.list, m = this.mesh.instanceMatrix.array as Float32Array, k = this.look.array as Float32Array;
+    for (let i = 0; i < l.length; i++) { const c = l[i], a = i * 16, f = Math.hypot(c.dx, c.dy) || 1, sx = -c.dy / f, sz = -c.dx / f; m[a] = sx; m[a + 1] = 0; m[a + 2] = sz; m[a + 3] = 0; m[a + 4] = -c.dh * c.dx / f; m[a + 5] = f; m[a + 6] = c.dh * c.dy / f; m[a + 7] = 0; m[a + 8] = c.dx; m[a + 9] = c.dh; m[a + 10] = -c.dy; m[a + 11] = 0; m[a + 12] = c.x; m[a + 13] = c.h + 0.14; m[a + 14] = -c.y; m[a + 15] = 1; k[i] = c.look; }
+    this.mesh.count = l.length; this.mesh.instanceMatrix.needsUpdate = true; this.look.needsUpdate = true;
+  }
 }
 export function roadMaterial() {
   return air(new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide }), 'road', (s) => {
@@ -47,9 +67,8 @@ function carGeometry(): THREE.BufferGeometry {
 export function carMaterial() {
   return air(new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.1 }), 'car', (s) => {
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-      attribute vec3 aA, aB; attribute vec4 aS; attribute float aK; varying float vK; varying vec3 vPaint; uniform float uT; float ch(float n) { return fract(sin(n * 12.9898) * 43758.5453); }`)
-      .replace('#include <beginnormal_vertex>', `float go = aS.y + uT * aS.z / aS.w, who = aS.x - floor(go) + aS.y * 71.0, r1 = ch(who), r2 = ch(who + 0.37); vec3 dir = normalize(aB - aA); mat3 rot = mat3(vec3(dir.z, 0.0, -dir.x), vec3(0.0, 1.0, 0.0), vec3(dir.x, 0.0, dir.z)); vec3 objectNormal = rot * normal;`)
-      .replace('#include <begin_vertex>', `float van = step(0.86, r2); vec3 q = position * vec3(1.0 + 0.1 * van, 1.0 + (0.75 + 0.35 * r1) * van * step(0.7, position.y), 1.0 + 0.22 * van) * step(0.42, r1); vec3 transformed = mix(aA, aB, fract(go)) + rot * q; vK = aK; if (van > 0.5 && aK > 0.5 && aK < 1.5) vK = 0.0;
+      attribute float aS, aK; varying float vK; varying vec3 vPaint; float ch(float n) { return fract(sin(n * 12.9898) * 43758.5453); }`)
+      .replace('#include <begin_vertex>', `float r1 = ch(aS * 91.7), r2 = ch(aS * 57.3 + 0.37), van = step(0.86, r2); vec3 transformed = position * vec3(1.0 + 0.1 * van, 1.0 + (0.75 + 0.35 * r1) * van * step(0.7, position.y), 1.0 + 0.14 * van); vK = aK; if (van > 0.5 && aK > 0.5 && aK < 1.5) vK = 0.0;
         vPaint = r2 < 0.26 ? vec3(0.62) : r2 < 0.44 ? vec3(0.035) : r2 < 0.60 ? vec3(0.27, 0.28, 0.29) : r2 < 0.70 ? vec3(0.34, 0.03, 0.03) : r2 < 0.80 ? vec3(0.04, 0.10, 0.26) : r2 < 0.86 ? vec3(0.62, 0.42, 0.05) : vec3(0.60, 0.60, 0.57);`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vK; varying vec3 vPaint;').replace('#include <color_fragment>', 'diffuseColor.rgb = vK < 0.5 ? vPaint : vK < 1.5 ? vec3(0.03, 0.035, 0.04) : vK < 2.5 ? vec3(0.8) : vK < 3.5 ? vec3(0.35, 0.02, 0.02) : vec3(0.02);')
       .replace('#include <emissivemap_fragment>', 'if (vK > 1.5 && vK < 3.5) totalEmissiveRadiance += (vK < 2.5 ? vec3(1.0, 0.92, 0.76) * 9.0 : vec3(1.0, 0.04, 0.02) * 4.5) * (0.04 + uNight);'); });

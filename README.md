@@ -201,6 +201,7 @@ New places are drawn in code, not taken from charts. A drawing in `tools/places/
 
 - `tools/kit/shape.ts`: curves, islands, and the canvas that turns shapes into a height grid
 - `tools/kit/build.ts`: piers, marinas, bridges, streets, buildings, buoys, and the picture seen from above
+- `tools/kit/net.ts` and `tools/kit/docks.ts`: joins the roads, bridges and docks of a finished drawing to each other and to the land
 - `tools/kit/place.ts`: tide, swell, ferry routes, the checks, and writing the files
 - `tools/places/test-cove.ts` is the smallest example, 2.5 km across with one drawbridge. `tools/places/foghorn.ts`, `tools/places/flamingo.ts` and `tools/places/great-leaks.ts` are the full-sized ones
 

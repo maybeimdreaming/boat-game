@@ -9,6 +9,8 @@ import type { Label, Meta, Place, TrafficRoute } from '../../src/sim/world.ts';
 import { CELL } from './shape.ts';
 import type { Pt } from './shape.ts';
 import type { Builder, Building } from './build.ts';
+import { landDocks } from './docks.ts';
+import { Net } from './net.ts';
 
 export interface PlaceDef {
   id: string; /** What it is called in the game. */ name: string; /** One line for the menu. */ about: string; /** The harbour a new trip starts from, and the ones offered first. */ start: string; favourites: string[];
@@ -41,11 +43,11 @@ function exposure(z: Int16Array, w: number, h: number, sea: (x: number, y: numbe
 }
 
 export function bake(def: PlaceDef): Baked {
-  const { b, places, labels, routes, sea, tide } = def.draw(), c = b.c, z = c.heights(), { w, h } = c; if (def.at.some((v) => v % 640)) throw new Error('`at` must be in whole tiles of 640 m');
+  const { b, places, labels, routes, sea, tide } = def.draw(), c = b.c, cut = landDocks(b, places.filter((p) => p.mode === 'dock')), net = new Net(b).run(), z = c.heights(), { w, h } = c; net.grade(z); if (def.at.some((v) => v % 640)) throw new Error('`at` must be in whole tiles of 640 m');
   const { cur, cw, ch } = tides(z, w, h, sea, tide), { open, ow, oh } = exposure(z, w, h, sea);
   const meta: Meta = { id: def.id, name: def.name, at: def.at, look: def.look, fogbank: def.fogbank, climate: def.climate, wild: def.wild, busy: def.busy, w, h, dx: CELL, dy: CELL, curW: cw, curH: ch, openW: ow, openH: oh, structures: b.structures, navaids: b.navaids, hazards: b.hazards, bridges: b.bridges, spans: b.spans, drawbridges: b.drawbridges, roads: b.roads, sights: b.sights, places, labels, routes: [], attribution: def.credit };
   const n = w * h, bin = new Uint8Array(n * 2 + cur.length + open.length); for (let y = 0, i = 0; y < h; y++) for (let x = 0, p = 0; x < w; x++, i++) { const d = (z[i] - p) & 0xffff; p = z[i]; bin[i] = d & 255; bin[n + i] = d >> 8; } bin.set(new Uint8Array(cur.buffer), n * 2); bin.set(open, n * 2 + cur.length);
-  const world = unpack(meta, bin), lost: string[] = []; if (routes.length) { const planner = new Planner(world); for (const r of routes) { const p: number[] = []; for (let i = 0; i + 1 < r.via.length; i++) { const q = planner.plan(...r.via[i], ...r.via[i + 1], { minClear: r.clear ?? 30, comfort: 250 }); if (!q) { lost.push(`no water for ${r.n} between ${r.via[i]} and ${r.via[i + 1]}`); continue; } p.push(...q); } meta.routes.push({ k: r.k, n: r.n, p: p.map(Math.round).filter((_, i) => ((i / 2) | 0) % 3 === 0 || i >= p.length - 2) }); } }
+  const world = unpack(meta, bin), lost: string[] = [...net.loose, ...cut]; if (routes.length) { const planner = new Planner(world); for (const r of routes) { const p: number[] = []; for (let i = 0; i + 1 < r.via.length; i++) { const q = planner.plan(...r.via[i], ...r.via[i + 1], { minClear: r.clear ?? 30, comfort: 250 }); if (!q) { lost.push(`no water for ${r.n} between ${r.via[i]} and ${r.via[i + 1]}`); continue; } p.push(...q); } meta.routes.push({ k: r.k, n: r.n, p: p.map(Math.round).filter((_, i) => ((i / 2) | 0) % 3 === 0 || i >= p.length - 2) }); } }
   // Nothing may stand where the boat can go: the simulation would not know about it.
   const before = b.buildings.length, keep = b.buildings.filter((q) => { if (q.w > 40 || q.l > 40) for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) { const X = q.x + (Math.cos(q.a) * q.w * u - Math.sin(q.a) * q.l * v) / 2, Y = q.y + (Math.sin(q.a) * q.w * u + Math.cos(q.a) * q.l * v) / 2; if (world.reachable(X, Y) && world.clearance(X, Y) > 14) return false; } return !(world.reachable(q.x, q.y) && world.clearance(q.x, q.y) > 14 && world.structDist(q.x, q.y, 12) > 6); }); b.buildings.length = 0; for (const q of keep) b.buildings.push(q); if (keep.length < before) console.log(`${before - keep.length} buildings stood in the water and were left out`);
   return { meta, world, bin, b, lost };

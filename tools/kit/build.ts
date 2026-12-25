@@ -4,6 +4,8 @@ import { CELL, Canvas, along, clamp, inside, lengthOf, noise, rng, smooth } from
 import type { Pt } from './shape.ts';
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
+/** Steepest a road climbs onto a bridge, and how far the tarmac of a great bridge lies above the line its deck is drawn along. */
+const RAMP = 0.055, GRAND = 0.35;
 export interface Building { x: number; y: number; w: number; l: number; a: number; h: number; /** A true outline, for the tall and the odd-shaped. */ p?: Pt[] | null }
 export type RGB = readonly [number, number, number];
 /** A square picture of the whole place from above. */
@@ -29,6 +31,8 @@ export interface District {
   /** Metres the streets wander off a straight grid. */ bend?: number; /** Leaves out any spot it says no to. */ only?: (x: number, y: number) => boolean; /** Colour of the ground, and of the low roofs. */ tint?: RGB; roofs?: RGB[];
 }
 const WHITE: RGB[] = [[214, 210, 200], [196, 190, 180], [178, 172, 164], [222, 214, 198], [160, 158, 156]], TILE: RGB[] = [[176, 116, 88], [160, 104, 80], [200, 190, 172], [186, 176, 160], [140, 134, 128], [208, 204, 196]];
+
+const onLine = (p: number[], x: number, y: number) => { for (let i = 0; i + 5 < p.length; i += 3) { const dx = p[i + 3] - p[i], dy = p[i + 4] - p[i + 1], t = clamp(((x - p[i]) * dx + (y - p[i + 1]) * dy) / (dx * dx + dy * dy || 1), 0, 1); if (Math.hypot(p[i] + dx * t - x, p[i + 1] + dy * t - y) < 3) return true; } return false; };
 
 export class Builder {
   readonly c: Canvas; readonly structures: Structure[] = []; readonly navaids: Navaid[] = []; readonly hazards: Hazard[] = []; readonly spans: Span[] = []; readonly drawbridges: Drawbridge[] = []; readonly bridges: Bridge[] = []; readonly roads: Road[] = []; readonly sights: Sight[] = []; readonly buildings: Building[] = [];
@@ -110,30 +114,70 @@ export class Builder {
   }
 
   // ---- roads and bridges ----
+  /** Height of the finished ground between cells, in metres, on flat land too. Below the water it is negative. */
+  lie(x: number, y: number) { const c = this.c, z = (this.ground_ ??= c.heights()), u = clamp((x + c.halfX) / CELL - 0.5, 0, c.w - 1.001), v = clamp((c.halfY - y) / CELL - 0.5, 0, c.h - 1.001), a = u | 0, b = v | 0, i = b * c.w + a, U = u - a, V = v - b; return ((z[i] * (1 - U) + z[i + 1] * U) * (1 - V) + (z[i + c.w] * (1 - U) + z[i + c.w + 1] * U) * V) / 10; }
   /** A main road. Cars drive on it, and buildings keep off it. */
   road(n: string, p: Pt[], half = 10, lanes = [2.6, 6, -2.6, -6]) { this.mark(p, half + 3); this.pic.line(p, half, [112, 111, 110]); this.roads.push({ n, half, lanes, p: p.flat().map(r1) }); }
-  /** A road over water: a deck on columns, climbing to `high` metres at its middle part, broken by a drawbridge where one is given. `p` runs from shore to shore. */
-  causeway(n: string, p: Pt[], o: { w?: number; low?: number; /** Where it climbs: metres along, and the height of the deck there. */ humps?: { s: number; h: number; flat: number; slope?: number; /** Metres between the columns either side of the top, for boats to pass. */ gap?: number }[]; draws?: { s: number; gap: number; h: number; k?: Drawbridge['k']; n?: string; every?: number; phase?: number }[]; every?: number } = {}) {
-    const w = o.w ?? 18, low = o.low ?? 5, L = lengthOf(p), P = along(p, 8, false, 0), draws = (o.draws ?? []).slice().sort((a, b) => a.s - b.s), THICK = 1.6;
-    const deck = (s: number) => { let h = low; for (const q of o.humps ?? []) h = Math.max(h, q.h - Math.max(0, Math.abs(s - q.s) - q.flat) * (q.slope ?? 0.05)); for (const q of draws) h = Math.max(h, q.h + THICK - Math.max(0, Math.abs(s - q.s) - q.gap / 2 - 12) * 0.045); return Math.max(Math.min(h, 2 + Math.min(s, L - s) * 0.055), 2); };
-    const point = (s: number) => { let i = 0; while (i < P.length - 2 && P[i + 1].s < s) i++; const q = P[i], d = s - q.s; return { x: q.x + q.tx * d, y: q.y + q.ty * d, tx: q.tx, ty: q.ty }; }, block = (s: number, across: number, hw: number, hl: number, k: Structure['k'] = 'pylon') => { const q = point(s), X = q.x - q.ty * across, Y = q.y + q.tx * across, c: Pt[] = ([[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]] as Pt[]).map(([u, v]) => [X + q.tx * u - q.ty * v, Y + q.ty * u + q.tx * v]); this.structures.push({ k, r: 0.8, h: Math.max(1.6, deck(s) - THICK), c: 1, p: c.flat().map(r1) }); };
-    let from = 0; const stretch = (a: number, b: number) => {
-      if (b - a < 12) return; const m = Math.max(2, Math.ceil((b - a) / 16)), q = Array.from({ length: m + 1 }, (_, i) => { const s = a + ((b - a) * i) / m, t = point(s); return [r1(t.x), r1(t.y), r1(deck(s))]; }); this.spans.push({ n, w, p: q.flat() }); this.roads.push({ n, half: w / 2 - 1, lanes: w > 15 ? [2.6, 6, -2.6, -6] : [2.4, -2.4], p: q.flatMap((v) => [v[0], v[1]]), h: q.map((v) => v[2]) });
-      const every = o.every ?? 32; for (let s = a + every * 0.6; s < b - 8; s += every) { const t = point(s); if ((o.humps ?? []).some((q) => q.gap && Math.abs(s - q.s) < q.gap / 2)) continue; if (this.c.shoreDist(t.x, t.y) < 2) for (const e of [-0.3, 0.3]) block(s, e * w, 0.9, 0.9); }
+  /** Where a bridge comes down. Walks from `from` metres along a line towards an end, at `dir`, while the deck comes down no steeper than a car park ramp, to where it meets dry ground. With `set` it has to keep to the heights given. */
+  private landing(at: (s: number) => { x: number; y: number }, deck: (s: number) => number, from: number, dir: 1 | -1, far: number, set = false): { s: number; h: number } | null {
+    let y = deck(from), dry = 0; for (let s = from; Math.abs(s - from) <= far; s += 4 * dir) {
+      const q = at(s), g = this.lie(q.x, q.y), sd = this.c.shoreDist(q.x, q.y); if (Math.abs(q.x) > this.c.halfX - 20 || Math.abs(q.y) > this.c.halfY - 20) return null;
+      if (set) y = Math.max(deck(s), 2); else if (sd > 4) y -= 4 * RAMP; dry = sd > 12 ? dry + 4 : 0; if (dry && y <= g + 0.4) return { s, h: Math.max(1.6, Math.min(y, g + 0.3)) };
+    } return null;
+  }
+  /** The line of a bridge with room to run on past both ends: straight ahead at first, then round towards the middle of the land. */
+  private runOn(p: readonly Pt[], more: number): { p: Pt[]; before: number } {
+    const on = (a: Pt, b: Pt): Pt[] => { let [x, y] = b, tx = b[0] - a[0], ty = b[1] - a[1]; const l = Math.hypot(tx, ty) || 1, out: Pt[] = []; tx /= l; ty /= l; for (let s = 0; s < more; s += 10) { const sd = this.c.shoreDist(x, y); if (s >= 40 && sd < 60) { const [sx, sy] = this.c.seaward(x, y, 30), k = sd < 12 ? 0.22 : 0.05; tx -= sx * k; ty -= sy * k; const m = Math.hypot(tx, ty) || 1; tx /= m; ty /= m; } x += tx * 10; y += ty * 10; out.push([x, y]); } return out; };
+    const a = on(p[1], p[0]).reverse(), z = on(p[p.length - 2], p[p.length - 1]); return { p: [...a, ...p, ...z], before: lengthOf([...a, p[0]]) };
+  }
+  /** Lines and heights of the bridges so far, for one that branches off another. */
+  private readonly decks: { P: ReturnType<typeof along>; h: (s: number) => number; w: number; n: string }[] = []; /** Where one bridge forks off another. */ readonly forks: Pt[] = [];
+  private branch(x: number, y: number) { let m = 30, f: { x: number; y: number; h: number; w: number; n: string } | null = null; for (const d of this.decks) for (const q of d.P) { const l = Math.hypot(q.x - x, q.y - y); if (l < m) { m = l; f = { x: r1(q.x), y: r1(q.y), h: d.h(q.s), w: d.w, n: d.n }; } } return f; }
+  /** A road over water: a deck on columns, climbing to `high` metres at its middle part, broken by a drawbridge where one is given. `p` runs from shore to shore. Each end is carried on, or cut short, to where it meets the ground. */
+  causeway(n: string, p: Pt[], o: { w?: number; low?: number; /** Where it climbs: metres along, and the height of the deck there. */ humps?: { s: number; h: number; flat: number; slope?: number; /** Metres between the columns either side of the top, for boats to pass. */ gap?: number }[]; draws?: { s: number; gap: number; h: number; k?: Drawbridge['k']; n?: string; every?: number; phase?: number }[]; every?: number; half?: number; lanes?: number[] } = {}) {
+    const w = o.w ?? 18, low = o.low ?? 5, THICK = 1.6, ends = [p[0], p[p.length - 1]].map(([x, y]) => this.branch(x, y)); p = p.map((q, i): Pt => { const f = i ? (i === p.length - 1 ? ends[1] : null) : ends[0]; return f ? [f.x, f.y] : q; }); const L0 = lengthOf(p), ext = this.runOn(p, 420), off = ext.before, P = along(ext.p, 8, false, 0), humps = (o.humps ?? []).map((q) => ({ ...q, s: q.s + off })), draws = (o.draws ?? []).map((q) => ({ ...q, s: q.s + off })).sort((a, b) => a.s - b.s);
+    const point = (s: number) => { let i = clamp(Math.floor(s / 8) - 1, 0, P.length - 2); while (i > 0 && P[i].s > s) i--; while (i < P.length - 2 && P[i + 1].s < s) i++; const q = P[i], d = s - q.s; return { x: q.x + q.tx * d, y: q.y + q.ty * d, tx: q.tx, ty: q.ty }; };
+    const nominal = (s: number) => { let h = low; for (const q of humps) h = Math.max(h, q.h - Math.max(0, Math.abs(s - q.s) - q.flat) * (q.slope ?? 0.05)); for (const q of draws) h = Math.max(h, q.h + THICK - Math.max(0, Math.abs(s - q.s) - q.gap / 2 - 12) * 0.045); return h; };
+    // The parts that have to be there: over water, and round every opening span.
+    let s0 = off + L0 / 2, s1 = s0; for (let s = off; s <= off + L0; s += 4) { const q = point(s); if (this.c.shoreDist(q.x, q.y) < 6 || draws.some((d) => Math.abs(d.s - s) < d.gap / 2 + 16)) { s0 = Math.min(s0, s); s1 = Math.max(s1, s); } }
+    const end = (from: number, dir: 1 | -1, i: 0 | 1) => { if (ends[i]) return { s: i ? off + L0 : off, h: ends[i]!.h }; const far = i ? P[P.length - 1].s - from : from, q = this.landing(point, nominal, from, dir, far); if (!q) throw new Error(`${n}: the bridge finds no ground at ${Math.round(point(from).x)}, ${Math.round(point(from).y)}`); return q; };
+    const A = end(s0, -1, 0), Z = end(s1, 1, 1), up = [0, 1].map((i) => Math.max(RAMP, ...draws.map((d) => (d.h + THICK - (i ? Z.h : A.h)) / Math.max(20, (i ? Z.s - d.s : d.s - A.s) - d.gap / 2)))) /* steep enough to reach an opening span close to the shore */, deck = (s: number) => Math.min(Math.max(nominal(s), 2), A.h + Math.max(0, s - A.s) * up[0], Z.h + Math.max(0, Z.s - s) * up[1], ...draws.map((d) => d.h + THICK + Math.max(0, Math.abs(s - d.s) - d.gap / 2) * RAMP));
+    const block = (s: number, across: number, hw: number, hl: number, k: Structure['k'] = 'pylon') => { const q = point(s), X = q.x - q.ty * across, Y = q.y + q.tx * across, c: Pt[] = ([[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]] as Pt[]).map(([u, v]) => [X + q.tx * u - q.ty * v, Y + q.ty * u + q.tx * v]); this.structures.push({ k, r: 0.8, h: Math.max(1.6, deck(s) - THICK), c: 1, p: c.flat().map(r1) }); };
+    const line = P.filter((q) => q.s > A.s && q.s < Z.s).map((q): Pt => [q.x, q.y]), lanes = o.lanes ?? (w > 15 ? [2.6, 6, -2.6, -6] : [2.4, -2.4]), half = o.half ?? w / 2 - 1;
+    let from = A.s; const stretch = (a: number, b: number) => {
+      if (b - a < 4) return; const m = Math.max(2, Math.ceil((b - a) / 16)), q = Array.from({ length: m + 1 }, (_, i) => { const s = a + ((b - a) * i) / m, t = point(s); return [r1(t.x), r1(t.y), r1(deck(s))]; }); { const u = a === A.s && ends[0] ? ends[0].w / 2 : 0, v = b === Z.s && ends[1] ? ends[1].w / 2 : 0, e = Array.from({ length: m + 1 }, (_, i) => { const s = a + u + ((b - a - u - v) * i) / m, t = point(s); return [r1(t.x), r1(t.y), r1(deck(s))]; }); this.spans.push({ n, w, p: e.flat() }); } this.roads.push({ n, half, lanes, p: q.flatMap((v) => [v[0], v[1]]), h: q.map((v) => v[2]) });
+      const every = o.every ?? 32; for (let s = a + every * 0.6; s < b - 8; s += every) { const t = point(s); if (humps.some((q) => q.gap && Math.abs(s - q.s) < q.gap / 2)) continue; if (this.c.shoreDist(t.x, t.y) < 2 || deck(s) - THICK > this.lie(t.x, t.y) + 0.8) for (const e of [-0.3, 0.3]) block(s, e * w, 0.9, 0.9); }
     };
     for (const d of draws) {
-      const a = d.s - d.gap / 2, b = d.s + d.gap / 2, A = point(a), B = point(b); stretch(from, a); from = b; for (const [s, q] of [[a - 5, A], [b + 5, B]] as const) { block(s, 0, w / 2 + 1, 5); void q; }
-      this.drawbridges.push({ n: d.n ?? n, k: d.k ?? 'double', a: [r1(A.x), r1(A.y)], b: [r1(B.x), r1(B.y)], w, clear: d.h, ...(d.every && { every: d.every, phase: d.phase ?? 0 }) });
+      const a = d.s - d.gap / 2, b = d.s + d.gap / 2, S = point(a), T = point(b); stretch(from, a); from = b; for (const s of [a - 5, b + 5]) block(s, 0, w / 2 + 1, 5);
+      const top = r1(d.h + THICK), ab: [Pt, Pt] = [[r1(S.x), r1(S.y)], [r1(T.x), r1(T.y)]]; this.roads.push({ n: d.n ?? n, half, lanes, p: ab.flat(), h: [top, top], gate: this.drawbridges.length });
+      this.drawbridges.push({ n: d.n ?? n, k: d.k ?? 'double', a: ab[0], b: ab[1], w, clear: d.h, ...(d.every && { every: d.every, phase: d.phase ?? 0 }) });
       // Timber fenders lead boats into the gap.
       for (const [s, e] of [[a - 0.5, -1], [b + 0.5, 1]] as const) for (const side of [1, -1]) { const q = point(s), o0 = side * (w / 2 + 2), X = (o2: number, f: number): Pt => [q.x - q.ty * o2 + q.tx * f * e, q.y + q.tx * o2 + q.ty * f * e]; this.structures.push({ k: 'wall', r: 0.7, h: 2.2, c: 0, p: [...X(o0, 0), ...X(o0 + side * 26, 7)].map(r1) }); }
     }
-    stretch(from, L); this.mark(p, w / 2 + 3); this.pic.line(p, w / 2, [150, 148, 144]);
+    stretch(from, Z.s); this.decks.push({ P: P.filter((q) => q.s >= A.s && q.s <= Z.s), h: deck, w, n });
+    // Where it forks off another, that one's railing has to open.
+    ends.forEach((f, i) => { if (!f) return; const q = point(i ? Z.s : A.s), k = i ? -1 : 1; this.forks.push([f.x, f.y]); for (const s of this.spans) if (s.n === f.n && onLine(s.p, f.x, f.y)) (s.cut ??= []).push(f.x, f.y, r1(q.tx * k * 100) / 100, r1(q.ty * k * 100) / 100, w / 2 + 1.5); }); this.mark(line, w / 2 + 3); this.pic.line(line, w / 2, [150, 148, 144]);
   }
 
-  /** A great bridge: a deck through points with heights, hung from towers. Piers hold up the parts away from the towers, `every` metres. */
+  /** A great bridge: a deck through points with heights, hung from towers. Piers hold up the parts away from the towers, `every` metres. Where an end is still in the air, a viaduct carries the road down to the ground. */
   grand(n: string, p: [number, number, number][], towers: [number, number, number][], o: { w?: number; every?: number; k?: Bridge['k']; tint?: number; /** Metres either side of a tower with no piers. */ hang?: number } = {}) {
-    const w = o.w ?? 24, line = p.map(([x, y]): Pt => [x, y]), h = (x: number, y: number) => { let b = 0, m = 1e9; for (let i = 1; i < p.length; i++) for (let k = 0; k <= 20; k++) { const u = k / 20, X = p[i - 1][0] + (p[i][0] - p[i - 1][0]) * u, Y = p[i - 1][1] + (p[i][1] - p[i - 1][1]) * u, D = Math.hypot(X - x, Y - y); if (D < m) { m = D; b = p[i - 1][2] + (p[i][2] - p[i - 1][2]) * u; } } return b; };
-    this.bridges.push({ n, w, deck: p, towers, k: o.k ?? 'cable', ...(o.tint !== undefined && { tint: o.tint }) }); const box = (x: number, y: number, tx: number, ty: number, hl: number, hw: number, top: number) => this.structures.push({ k: 'pylon', r: 0.8, h: r1(top), c: 1, p: ([[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]] as Pt[]).flatMap(([u, v]) => [r1(x + tx * u - ty * v), r1(y + ty * u + tx * v)]) });
+    const w = o.w ?? 24, box = (x: number, y: number, tx: number, ty: number, hl: number, hw: number, top: number) => this.structures.push({ k: 'pylon', r: 0.8, h: r1(top), c: 1, p: ([[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]] as Pt[]).flatMap(([u, v]) => [r1(x + tx * u - ty * v), r1(y + ty * u + tx * v)]) }), lanes = [3.2, 6.8, -3.2, -6.8], half = Math.min(w / 2 - 1.5, 10);
+    p = p.map((q): [number, number, number] => [...q]); const ways: Pt[] = [];
+    for (const i of [1, 0] as const) { // the far end first, so that cutting the near one short moves nothing
+      const flat = p.map(([x, y]): Pt => [x, y]), L = lengthOf(flat), ext = this.runOn(flat, 1700), P = along(ext.p, 8, false, 0), off = ext.before, point = (s: number) => { let k = clamp(Math.floor(s / 8) - 1, 0, P.length - 2); while (k > 0 && P[k].s > s) k--; while (k < P.length - 2 && P[k + 1].s < s) k++; const q = P[k], d = s - q.s; return { x: q.x + q.tx * d, y: q.y + q.ty * d, tx: q.tx, ty: q.ty }; };
+      const S: number[] = [0]; for (let k = 1; k < p.length; k++) S.push(S[k - 1] + Math.hypot(p[k][0] - p[k - 1][0], p[k][1] - p[k - 1][1])); const deck = (s: number) => { const u = clamp(s - off, 0, L), k = Math.min(p.length - 2, Math.max(0, S.findIndex((v) => v > u) - 1)), t = (u - S[k]) / (S[k + 1] - S[k]); return (u >= L ? p[p.length - 1][2] : p[k][2] + (p[k + 1][2] - p[k][2]) * t) - Math.max(0, off - s, s - off - L) * RAMP; };
+      let from = off + (i ? 0 : L); for (let s = off; s <= off + L; s += 4) { const q = point(s); if (this.c.shoreDist(q.x, q.y) < 6 || towers.some(([x, y]) => Math.hypot(x - q.x, y - q.y) < 20)) from = i ? s : Math.min(from, s); }
+      const q = this.landing(point, deck, from, i ? 1 : -1, i ? P[P.length - 1].s - from : from, true); if (!q) throw new Error(`${n}: the bridge finds no ground`); const u = q.s - off, inside_ = u > 0 && u < L;
+      if (inside_) { const t = point(q.s), z: [number, number, number] = [r1(t.x), r1(t.y), r1(q.h)]; p = i ? [...p.filter((_, k) => S[k] < u - 1), z] : [z, ...p.filter((_, k) => S[k] > u + 1)]; }
+      else if (Math.abs(i ? u - L : u) > 4) {
+        const a = i ? off + L : q.s, b = i ? q.s : off, m = Math.max(2, Math.ceil((b - a) / 20)), v = Array.from({ length: m + 1 }, (_, k) => { const s = a + ((b - a) * k) / m, t = point(s), out = i ? s - a : b - s, long = b - a, h0 = p[i ? p.length - 1 : 0][2] + GRAND; return [r1(t.x), r1(t.y), r1(h0 + (q.h - h0) * (out / long))]; });
+        this.spans.push({ n, w: half * 2 + 2, p: v.flat() }); this.roads.push({ n, half, lanes, p: v.flatMap((e) => [e[0], e[1]]), h: v.map((e) => e[2]) }); const way = v.map((e): Pt => [e[0], e[1]]); ways.push(...way); this.mark(way, half + 4); this.pic.line(way, half + 1, [150, 148, 144]);
+        for (let s = a + 22; s < b - 12; s += 44) { const t = point(s), h0 = p[i ? p.length - 1 : 0][2], top = h0 + (q.h - h0) * ((i ? s - a : b - s) / (b - a)) - 1.6; if (top - Math.max(0, this.lie(t.x, t.y)) > 3) for (const e of [-0.6, 0.6]) box(t.x - t.ty * e * half, t.y + t.tx * e * half, t.tx, t.ty, 1.3, 1.3, top); }
+      }
+    }
+    const line = p.map(([x, y]): Pt => [x, y]), h = (x: number, y: number) => { let b = 0, m = 1e9; for (let i = 1; i < p.length; i++) for (let k = 0; k <= 20; k++) { const u = k / 20, X = p[i - 1][0] + (p[i][0] - p[i - 1][0]) * u, Y = p[i - 1][1] + (p[i][1] - p[i - 1][1]) * u, D = Math.hypot(X - x, Y - y); if (D < m) { m = D; b = p[i - 1][2] + (p[i][2] - p[i - 1][2]) * u; } } return b; };
+    this.bridges.push({ n, w, deck: p, towers, k: o.k ?? 'cable', ...(o.tint !== undefined && { tint: o.tint }) }); this.roads.push({ n, half, lanes, p: p.flatMap(([x, y]) => [x, y]), h: p.map((q) => q[2] + GRAND), own: true });
     const P = along(line, 4, false, 0), near = (x: number, y: number) => P.reduce((m, q) => (Math.hypot(q.x - x, q.y - y) < Math.hypot(m.x - x, m.y - y) ? q : m)); for (const [x, y] of towers) { const q = near(x, y); if (this.c.shoreDist(x, y) < 4) box(x, y, q.tx, q.ty, 13, w / 2 + 12, 7); }
     const every = o.every ?? 96, hang = o.hang ?? 420; for (const q of along(line, every, false, every / 2)) { if (towers.some(([x, y]) => Math.hypot(x - q.x, y - q.y) < hang)) continue; if (o.k !== 'harp' && towers.length > 1 && q.s > near(towers[0][0], towers[0][1]).s && q.s < near(towers.at(-1)![0], towers.at(-1)![1]).s) continue; const top = h(q.x, q.y) - 3.5; if (top - Math.max(0, this.height(q.x, q.y)) < 5) continue; for (const e of [-0.3, 0.3]) box(q.x - q.ty * e * w, q.y + q.tx * e * w, q.tx, q.ty, 2.2, 1.9, top); }
     this.mark(line, w / 2 + 3); this.pic.line(line, w / 2, [150, 148, 144]);
