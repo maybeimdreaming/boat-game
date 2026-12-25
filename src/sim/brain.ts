@@ -2,14 +2,14 @@
 //   judge  scores each candidate trajectory (lower is better)            -> which way to go and how fast
 //   pace   sets how the route is followed: corner speed, braking, look-ahead
 //   dock   sets how the last metres are handled: gains, speeds, when to stop lining up and start sliding in
-// The judge is a linear layer plus a small hidden layer beside it, so it can start as an exact copy of the hand-written
+// The judge is a linear path plus a two-layer residual network, so it can start as an exact copy of the hand-written
 // cost and then drift from it with practice (see practice.ts and tools/train.ts). The other two heads can only move each
 // setting between fixed limits. Nothing here can choose a trajectory that hits something: see Autopilot.think().
 
 /** What the judge sees of one candidate trajectory, rolled 45 s ahead. All are roughly 0..1. */
 export const JUDGE = [
   'slowing', 'side-step', 'change of side-step', 'change of speed', 'tight room', 'near shore', 'closeness', 'crossing ahead of a bow', 'port side of oncoming',
-  'closeness of all vessels', 'closest pass', 'debris', 'ship', 'how soon', 'closing speed', 'overtaking', 'progress lost', 'braking', 'swerve', 'starboard', 'slowing at speed', 'closeness while moving', 'waiting too long',
+  'closeness of all vessels', 'closest pass', 'debris', 'ship', 'how soon', 'closing speed', 'overtaking', 'progress lost', 'braking', 'swerve', 'starboard', 'slowing at speed', 'closeness while moving', 'waiting too long', 'visual stopping risk', 'beam in tight room', 'speed in poor visibility',
 ] as const;
 /** What the pace head sees. */
 export const PACE_IN = ['speed', 'cruise speed', 'current ahead', 'cross current', 'wind ahead', 'cross wind', 'open water', 'bend ahead'] as const;
@@ -30,7 +30,7 @@ export type DockSet = Record<keyof typeof DOCK, number>;
 
 const NJ = JUDGE.length, HJ = 12, NP = PACE_IN.length, HP = 6, ND = DOCK_IN.length, HD = 8;
 const PK = Object.keys(PACE) as (keyof typeof PACE)[], DK = Object.keys(DOCK) as (keyof typeof DOCK)[];
-const J1 = NJ, J2 = J1 + HJ * (NJ + 1), P0 = J2 + HJ, P1 = P0 + HP * (NP + 1), D0 = P1 + PK.length * (HP + 1), D1 = D0 + HD * (ND + 1);
+const J1 = NJ, J2 = J1 + HJ * (NJ + 1), RES = J2 + HJ, P0 = RES + HJ * (HJ + 1), P1 = P0 + HP * (NP + 1), D0 = P1 + PK.length * (HP + 1), D1 = D0 + HD * (ND + 1);
 /** How many weights the whole network has. */
 export const SIZE = D1 + DK.length * (HD + 1);
 /** Hidden units in the judge. */
@@ -42,14 +42,14 @@ const HAND = [9, 2.8, 2, 0.5, 5, 2, 16, 6, 2.5], PATIENCE = 6;
 
 /** A network that drives exactly like the hand-written rules: hidden layers are random but not yet connected to the output. */
 export function newborn(seed = 7): Float32Array {
-  const w = new Float32Array(SIZE); w.set(HAND); w[NJ - 1] = PATIENCE; let a = seed; // the last is new: the hand-written rules could wait for ever
+  const w = new Float32Array(SIZE); w.set(HAND); w[22] = PATIENCE; let a = seed; // the last is new: the hand-written rules could wait for ever
   const R = () => { a = (Math.imul(a, 1103515245) + 12345) & 0x7fffffff; return a / 0x7fffffff - 0.5; };
   for (let i = J1; i < J2; i++) w[i] = R() * 2; for (let i = P0; i < P1; i++) w[i] = R() * 2; for (let i = D0; i < D1; i++) w[i] = R() * 2; return w;
 }
 /** Step size for each weight when practising, so one step matters about as much everywhere. */
 export function stepSizes(): Float32Array {
   const s = new Float32Array(SIZE).fill(0.35);
-  for (let i = 0; i < NJ; i++) s[i] = i < HAND.length ? 0.15 * HAND[i] + 0.3 : 1; for (let i = J2; i < P0; i++) s[i] = 1; return s;
+  for (let i = 0; i < NJ; i++) s[i] = i < HAND.length ? 0.15 * HAND[i] + 0.3 : 1; for (let i = J2; i < RES; i++) s[i] = 1; return s;
 }
 
 const ranges = (t: Record<string, readonly [number, number, number]>, k: string[]) => k.map((n) => { const [lo, mid, hi] = t[n], q = (mid - lo) / (hi - lo); return [lo, hi - lo, Math.log(q / (1 - q))]; });
@@ -64,8 +64,39 @@ export class Brain {
   /** Cost of one candidate whose features start at `f[o]`. */
   score(f: Float32Array, o: number): number {
     const w = this.w; let y = 0; for (let i = 0; i < NJ; i++) y += w[i] * f[o + i];
-    for (let h = 0, k = J1; h < HJ; h++) { let a = 0; for (let i = 0; i < NJ; i++) a += w[k++] * f[o + i]; a += w[k++]; y += w[J2 + h] * Math.tanh(a); }
+    const hid = this.hid;
+    for (let h = 0, k = J1; h < HJ; h++) {
+      let a = 0;
+      for (let i = 0; i < NJ; i++) a += w[k++] * f[o + i];
+      hid[h] = Math.tanh(a + w[k++]);
+    }
+    for (let h = 0, k = RES; h < HJ; h++) {
+      let a = 0;
+      for (let i = 0; i < HJ; i++) a += w[k++] * hid[i];
+      y += w[J2 + h] * (hid[h] + Math.tanh(a + w[k++]));
+    }
     return y;
+  }
+
+  /** Backpropagate through both the direct feature path and residual block. */
+  gradient(f: Float32Array, o: number, dy: number, g: Float64Array) {
+    this.score(f, o);
+    const w = this.w, hid = this.hid, dh = new Float64Array(HJ);
+    for (let i = 0; i < NJ; i++) g[i] += dy * f[o + i];
+    for (let h = 0, k = RES; h < HJ; h++, k += HJ + 1) {
+      let a = w[k + HJ];
+      for (let i = 0; i < HJ; i++) a += w[k + i] * hid[i];
+      const r = Math.tanh(a), delta = dy * w[J2 + h] * (1 - r * r);
+      g[J2 + h] += dy * (hid[h] + r);
+      dh[h] += dy * w[J2 + h];
+      for (let i = 0; i < HJ; i++) { g[k + i] += delta * hid[i]; dh[i] += delta * w[k + i]; }
+      g[k + HJ] += delta;
+    }
+    for (let h = 0, k = J1; h < HJ; h++, k += NJ + 1) {
+      const delta = dh[h] * (1 - hid[h] ** 2);
+      for (let i = 0; i < NJ; i++) g[k + i] += delta * f[o + i];
+      g[k + NJ] += delta;
+    }
   }
   private head(x: ArrayLike<number>, n: number, H: number, at: number, names: string[], R: number[][], out: Record<string, number>) {
     const w = this.w, hid = this.hid; let k = at;

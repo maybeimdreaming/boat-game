@@ -1,8 +1,9 @@
 import { checkpoint } from './rewind.ts';
-// Where the driver practises: short, hard situations set up on the first map in the list, a score for how each went, and the
+// Where the driver practises: short, hard situations set up on the available maps, a score for how each went, and the
 // evolution-strategy step that turns scores into better weights. No DOM: tools/train.ts runs it in Node to make the
 // shipped weights, and practice.worker.ts runs the same code on the player's own machine.
 import { World, clamp, wrap } from './world.ts';
+import { BOATS } from './boats.ts';
 import { Planner } from './planner.ts';
 import { DT, Sim } from './sim.ts';
 import { KN, PROFILES, paceLimit } from './autopilot.ts';
@@ -11,7 +12,7 @@ import { findBerths } from './berths.ts';
 import type { Berth } from './berths.ts';
 import { rng } from './traffic.ts';
 import type { Kind, Vessel } from './traffic.ts';
-import { HEADS, HIDDEN, JUDGE, SIZE, awaken, stepSizes } from './brain.ts';
+import { HEADS, JUDGE, SIZE, awaken, stepSizes } from './brain.ts';
 import type { Brain } from './brain.ts';
 
 /** `sail` is under way among other vessels (trains the judge and pace heads); `berth` is leaving and docking (the dock head). */
@@ -56,7 +57,20 @@ export class Referee {
 
 export class Gym {
   readonly world: World; private planner: Planner; private bank = new Map<number, number[]>(); private berths: { b: Berth; n: string }[] | null = null; private legs = new Map<string, number[] | null>();
+  private rotation: Gym[] = [];
+  private hull = 0;
   constructor(world: World) { this.world = world; this.planner = new Planner(world); }
+
+  /** Rotate maps fastest so a consecutive block covers every hull/map pairing. */
+  static fleet(worlds: World[]) {
+    const root = new Gym(worlds[0]);
+    root.rotation = worlds.map(w => new Gym(w));
+    return root;
+  }
+  scenario(n: number) {
+    const maps = this.rotation.length;
+    return { world: maps ? this.rotation[n % maps].world : this.world, boat: BOATS[maps ? Math.floor(n / maps) % BOATS.length : this.hull].id };
+  }
 
   /** A planned route across the map. Held-out routes are never the same as practice ones. */
   private route(i: number, held: boolean): number[] {
@@ -67,14 +81,20 @@ export class Gym {
     };
     for (;;) { const [a, b] = [end(), end()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (d < 2200 || d > 9000) continue; const p = this.planner.plan(a[0], a[1], b[0], b[1]); if (p) { this.bank.set(key, p); return p; } }
   }
-  private berthList() { return (this.berths ??= this.world.meta.places.filter((p) => p.mode === 'dock').flatMap((p) => findBerths(this.world, p.x, p.y, 450, 7).map((b) => ({ b, n: p.n })))); }
+  private berthList() { return (this.berths ??= this.world.meta.places.filter((p) => p.mode === 'dock').flatMap((p) => findBerths(this.world, p.x, p.y, 450, 7, BOATS[this.hull]).map((b) => ({ b, n: p.n })))); }
 
   /** Sets up run number `n`. The same number always gives the same situation. */
   setup(group: Group, n: number, held = false): { sim: Sim; kind: Kind2; from: number; dist: number; limit: number } {
+    if (this.rotation.length) {
+      const gym = this.rotation[n % this.rotation.length];
+      const hull = Math.floor(n / this.rotation.length) % BOATS.length;
+      if (gym.hull !== hull) { gym.hull = hull; gym.berths = null; }
+      return gym.setup(group, n, held);
+    }
     const w = this.world, R = rng((n * 7919 + (group === 'sail' ? 1 : 2) * 104_729 + (held ? 0x5bd1e995 : 0)) | 0), pickOf = <T>(a: readonly T[]) => a[(R() * a.length) | 0], profile = NAMES[(R() * 4) | 0], cruise = PROFILES[profile].kn * KN;
     const x = R(), kind: Kind2 = group === 'berth' ? (x < 0.8 ? 'dock' : 'undock') : x < 0.25 ? 'crossing' : x < 0.4 ? 'head-on' : x < 0.55 ? 'overtaking' : x < 0.78 ? 'busy' : x < 0.88 ? 'debris' : 'harbour';
     let path: number[] = []; const plan = (sx: number, sy: number, gx: number, gy: number) => (path.length && Math.hypot(sx - path[0], sy - path[1]) < 40 ? path : this.planner.plan(sx, sy, gx, gy));
-    const sim = new Sim(w, { seed: (n % 1e6) + 1, density: 0, tide: R(), wind: 2 + R() * (group === 'berth' ? 11 : 8), plan }); sim.ap.profile = profile;
+    const sim = new Sim(w, { seed: (n % 1e6) + 1, boat: BOATS[this.hull].id, weather: n % 5 !== 0, hazards: n % 3 === 1 ? 0.35 : 0, density: 0, tide: R(), wind: 2 + R() * (group === 'berth' ? 11 : 8), plan }); sim.ap.profile = profile;
     if (group === 'berth') {
       if (R() < 0.4) (sim as unknown as { windDir: number }).windDir = R() * 6.283;
       const all = this.berthList(), pool = all.filter((_, i) => (i % 3 === 0) === held), { b, n: name } = pickOf(pool), sx = b.x + b.ox * b.off, sy = b.y + b.oy * b.off, v = (R() * 4) | 0, key = `${b.x.toFixed(1)},${b.y.toFixed(1)},${v}`;
@@ -169,7 +189,7 @@ export function ponder(gym: Gym, brain: Brain, n: number): { lessons: Lesson[]; 
 }
 /** Fits the judge to lessons: gradient descent on the cost it would expect if it picked by softmax, staying near where it started. */
 export function study(start: Float32Array, lessons: readonly Lesson[], o: { epochs: number; rate: number; keep: number; temp?: number; seed?: number }): Float32Array {
-  const NF = JUDGE.length, w = start.slice(), [a, b] = HEADS.judge, g = new Float64Array(b), m = new Float64Array(b), v = new Float64Array(b), R = rng(o.seed ?? 1), order = lessons.map((_, i) => i), T = o.temp ?? 1.5, B = 64, hid = new Float64Array(HIDDEN); let t = 0;
+  const NF = JUDGE.length, w = start.slice(), [a, b] = HEADS.judge, g = new Float64Array(b), m = new Float64Array(b), v = new Float64Array(b), R = rng(o.seed ?? 1), order = lessons.map((_, i) => i), T = o.temp ?? 1.5, B = 64; let t = 0;
   for (let e = 0; e < o.epochs; e++) {
     for (let i = order.length - 1; i > 0; i--) { const j = (R() * (i + 1)) | 0; [order[i], order[j]] = [order[j], order[i]]; } const lr = o.rate * (1 - e / o.epochs) + o.rate * 0.05;
     for (let s = 0; s < order.length; s += B) {
@@ -178,8 +198,7 @@ export function study(start: Float32Array, lessons: readonly Lesson[], o: { epoc
         const { x, q } = lessons[li], n = q.length, y = Array.from({ length: n }, (_, c) => brain.score(x, c * NF)), lo = Math.min(...y), p = y.map((u) => Math.exp((lo - u) / T)), Z = p.reduce((k, u) => k + u, 0); let mean = 0; for (let c = 0; c < n; c++) mean += (p[c] /= Z) * q[c];
         for (let c = 0; c < n; c++) {
           const dy = (-p[c] * (clamp(q[c] - mean, -10, 10))) / T / batch.length; if (Math.abs(dy) < 1e-7) continue; const f = c * NF; // d(expected cost)/d(score)
-          for (let i = 0; i < NF; i++) g[i] += dy * x[f + i];
-          for (let h = 0, k = NF; h < HIDDEN; h++, k += NF + 1) { let u = w[k + NF]; for (let i = 0; i < NF; i++) u += w[k + i] * x[f + i]; hid[h] = Math.tanh(u); const out = NF + HIDDEN * (NF + 1) + h; g[out] += dy * hid[h]; const back = dy * w[out] * (1 - hid[h] * hid[h]); for (let i = 0; i < NF; i++) g[k + i] += back * x[f + i]; g[k + NF] += back; }
+          brain.gradient(x, f, dy, g);
         }
       }
       t++; for (let i = a; i < b; i++) { const G = g[i] + (o.keep * (w[i] - start[i])) / (SCALE[i] * SCALE[i]); m[i] = 0.9 * m[i] + 0.1 * G; v[i] = 0.999 * v[i] + 0.001 * G * G; w[i] = clamp(w[i] - (lr * SCALE[i] * (m[i] / (1 - 0.9 ** t))) / (Math.sqrt(v[i] / (1 - 0.999 ** t)) + 1e-8), -9000, 9000); }
@@ -198,8 +217,18 @@ export interface CoachNews {
   /** Present only when a new model has just won. */ adopted?: { w: Float32Array; milestone: Milestone }; /** Result of the last comparison: cost change (negative = better) and its 95% margin. */ last?: { change: number; margin: number; adopted: boolean };
 }
 export interface CoachSize { pairs: number; gens: number; check: number }
+type Safety = Pick<Outcome, 'collisions' | 'groundings' | 'takeovers' | 'nearMisses' | 'ok'>;
+/** Every paired scenario must retain its safety record independently. */
+export function safePair(candidate: Safety[], baseline: Safety[]) {
+  return candidate.length === baseline.length && candidate.every((a, i) => {
+    const b = baseline[i];
+    return (a.ok || !b.ok) && a.collisions <= b.collisions && a.groundings <= b.groundings &&
+      a.takeovers <= b.takeovers && a.nearMisses <= b.nearMisses;
+  });
+}
 /** Keeps practising from a starting model and only ever replaces it with one that proves better. Call next() on practise(): each call plays one run (a few tenths of a second). */
 export class Coach {
+  private hard: Record<Group, number[]> = { sail: [], berth: [] };
   private gym: Gym; private champ: Float32Array; private version: number; private trips: number; private score = 0; private next: number; private size: CoachSize;
   constructor(gym: Gym, from: CoachStart, size: CoachSize = { pairs: 10, gens: 6, check: 60 }) { this.gym = gym; this.champ = from.w.slice(); this.version = from.version; this.trips = from.trips; this.size = size; this.next = 100_000_000 + ((from.trips * 7) % 100_000_000); }
 
@@ -213,7 +242,7 @@ export class Coach {
     const hand = { sail: 1, berth: 1 }, known: Record<Group, Outcome[]> = { sail: [], berth: [] }; let k = 0;
     for (const g of G) { hand[g] = mean(yield* this.playAll(null, g, FIXED, 'measuring', k++ / 4, k / 4)); known[g] = yield* this.playAll(this.champ, g, FIXED, 'measuring', k++ / 4, k / 4); }
     const rate = () => 50 * (2 - mean(known.sail) / hand.sail - mean(known.berth) / hand.berth); this.score = rate(); const learners: Record<Group, Learner> = { sail: new Learner(this.champ), berth: new Learner(this.champ) };
-    const bad = (o: Outcome[]) => o.reduce((s, q) => s + q.collisions + q.groundings + q.takeovers + q.nearMisses + (q.ok ? 0 : 1), 0), compare = (a: Outcome[], b: Outcome[]) => { const d = a.map((o, i) => cap(o) - cap(b[i])), m = avg(d); return { change: m, margin: 1.96 * Math.sqrt(avg(d.map((v) => (v - m) ** 2)) / d.length) }; };
+    const compare = (a: Outcome[], b: Outcome[]) => { const d = a.map((o, i) => cap(o) - cap(b[i])), m = avg(d); return { change: m, margin: 1.96 * Math.sqrt(avg(d.map((v) => (v - m) ** 2)) / d.length) }; };
     // Each round works on one part of the driver and is judged on runs that use that part.
     for (let round = 0; ; round++) {
       const { pairs, gens } = this.size, group: Group = round % 3 === 2 ? 'berth' : 'sail', learner = learners[group], total = gens * pairs * 4, sigma = 0.2; let done = 0;
@@ -221,14 +250,17 @@ export class Coach {
         const tries: { seed: number; d: number }[] = [];
         for (let p = 0; p < pairs; p++) {
           const seed = this.next, e = nudge(seed, headsOf(group), sigma), up = awaken(learner.w.map((v, i) => v + e[i])), down = awaken(learner.w.map((v, i) => v - e[i])); let d = 0;
-          for (let r = 0; r < 2; r++) { const n = this.next++, a = this.gym.play(group, n, up).cost; this.trips++; yield this.news('practising', ++done / total); const b = this.gym.play(group, n, down).cost; this.trips++; yield this.news('practising', ++done / total); d += clamp(a - b, -12, 12) / 2; }
+          for (let r = 0; r < 2; r++) { const replay = this.hard[group];
+            const n = r && p % 2 && replay.length ? replay.shift()! : this.next++;
+            const first = this.gym.play(group, n, up), a = first.cost;
+            if ((!first.ok || first.nearMisses || first.collisions || first.groundings) && replay.length < 64) replay.push(n); this.trips++; yield this.news('practising', ++done / total); const b = this.gym.play(group, n, down).cost; this.trips++; yield this.news('practising', ++done / total); d += clamp(a - b, -12, 12) / 2; }
           tries.push({ seed, d });
         }
         learner.step(group, tries, sigma, 0.3);
       }
       // First the fixed runs, then a fresh set nobody has seen, so a lucky fit to the fixed ones is not enough.
-      const mine = yield* this.playAll(learner.w, group, FIXED, 'checking', 0, 0.34), c1 = compare(mine, known[group]); let won = c1.change + c1.margin < 0 && bad(mine) <= bad(known[group]), last = { ...c1, adopted: false };
-      if (won) { const fresh = this.next; this.next += this.size.check; const a = yield* this.playAll(learner.w, group, fresh, 'checking', 0.34, 0.67), b = yield* this.playAll(this.champ, group, fresh, 'checking', 0.67, 1), c2 = compare(a, b); won = c2.change + c2.margin * 0.84 < 0 && bad(a) <= bad(b); last = { ...c2, adopted: won }; }
+      const mine = yield* this.playAll(learner.w, group, FIXED, 'checking', 0, 0.34), c1 = compare(mine, known[group]); let won = c1.change + c1.margin < 0 && safePair(mine, known[group]), last = { ...c1, adopted: false };
+      if (won) { const fresh = this.next; this.next += this.size.check; const a = yield* this.playAll(learner.w, group, fresh, 'checking', 0.34, 0.67), b = yield* this.playAll(this.champ, group, fresh, 'checking', 0.67, 1), c2 = compare(a, b); won = c2.change + c2.margin * 0.84 < 0 && safePair(a, b); last = { ...c2, adopted: won }; }
       if (won) {
         const other = learners[group === 'sail' ? 'berth' : 'sail'];
         for (const h of headsOf(group)) for (let i = HEADS[h][0]; i < HEADS[h][1]; i++) this.champ[i] = other.w[i] = learner.w[i]; // keep both learners aligned with adopted heads

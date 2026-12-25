@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { Brain, DOCK, JUDGE, PACE, SIZE, awaken, newborn, pack, unpackWeights, usable } from '../src/sim/brain.ts';
 import { createLearner } from '../src/sim/learner.ts';
 import type { Store } from '../src/sim/learner.ts';
-import { Coach, Gym, Learner, dice, snapshot } from '../src/sim/practice.ts';
+import { Coach, Gym, Learner, dice, safePair, snapshot } from '../src/sim/practice.ts';
 import type { CoachNews } from '../src/sim/practice.ts';
 import { SHIPPED, SHIPPED_VERSION } from '../src/sim/weights.ts';
 import { Traffic } from '../src/sim/traffic.ts';
@@ -86,4 +86,44 @@ test('picture, weather, bridge and hazard replay can branch repeatedly', () => {
   assert.deepEqual(run(), expected);
   restore();
   assert.deepEqual(run(), expected);
+});
+
+test('shadow scoring never changes control and disengagement captures recent decisions', () => {
+  const { sim } = gym.setup('sail', 12);
+  const restore = snapshot(sim, { a: 0 });
+  const drive = () => {
+    for (let i = 0; i < 450; i++) sim.step();
+    return structuredClone([sim.boat, sim.ap.controls, sim.ap.decision.chosen]);
+  };
+  const baseline = drive();
+  restore();
+  sim.ap.shadow = awaken(newborn());
+  assert.deepEqual(drive(), baseline);
+  sim.ap.disengage();
+  const clip = sim.ap.clips.at(-1)!;
+  assert.ok(clip.length > 0 && clip.length <= 40);
+  assert.ok(clip.some(f => f.shadow !== null));
+});
+
+test('residual and linear judge gradients agree with finite differences', () => {
+  const w = newborn().map((_, i) => Math.cos(i) * 0.12);
+  const b = new Brain(w), x = Float32Array.from(JUDGE, (_, i) => Math.sin(i)), g = new Float64Array(w.length);
+  b.gradient(x, 0, 1, g);
+  for (let i = 0; i < w.length; i++) {
+    const v = w[i];
+    w[i] = v + 0.001;
+    const plus = b.score(x, 0);
+    w[i] = v - 0.001;
+    const minus = b.score(x, 0);
+    w[i] = v;
+    assert.ok(Math.abs((plus - minus) / 0.002 - g[i]) < 0.0001, 'weight ' + i);
+  }
+});
+
+test('practice cannot trade one trip’s safety for another', () => {
+  const clean = { ok: true, groundings: 0, collisions: 0, nearMisses: 0, takeovers: 0 };
+  const close = { ...clean, nearMisses: 1 };
+  assert.ok(safePair([clean, clean], [close, clean]));
+  assert.ok(!safePair([clean, close], [close, clean]));
+  assert.ok(!safePair([{ ...clean, collisions: 1 }], [close]));
 });
