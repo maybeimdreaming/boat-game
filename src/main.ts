@@ -6,6 +6,9 @@ import { StartScreen } from './ui/start.ts';
 import { BOATS, boatById } from './sim/boats.ts';
 import type { BoatId } from './sim/boats.ts';
 import { fitImageSize } from './render/texfit.ts';
+import { below, drawing, needsTest, readSaved, startLevel } from './render/level.ts';
+import type { Choice, Level } from './render/level.ts';
+import { probe } from './render/machine.ts';
 import { filterPlaces, fsdFaults, fsdSlowReason, fsdWheelState, nextRate, weatherSymbol } from './ui/hud.ts';
 import type { PlaceFilter } from './ui/hud.ts';
 import { World, clamp, gunzip, wrap } from './sim/world.ts';
@@ -100,6 +103,9 @@ $('lmsg').textContent = `Loading ${here.name}`; $('lcredit').textContent = `${he
 const titled = q.get('title') !== '0' && !q.has('to') && !isNewGame, wordmark = () => { const wide = innerWidth > innerHeight; knit($<HTMLCanvasElement>('knit'), wide ? [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT ADVENTURE', rows: 10 }] : [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT', rows: 13 }, { text: 'ADVENTURE', rows: 13 }], Math.min(innerWidth - 32, wide ? Math.min(760, innerHeight * 1.05) : 460)); };
 wordmark(); void document.fonts.load("850 40px 'Inter Variable'").then(wordmark); addEventListener('resize', () => { if (!$('load').classList.contains('done')) wordmark(); });
 
+// How much to draw, settled before anything is: a weak machine starts light instead of stuttering first.
+const graphics = readSaved(store.get('graphics')); { const asked = readSaved(JSON.stringify({ choice: q.get('graphics') })).choice; if (asked !== 'auto') graphics.choice = asked; drawing.level = startLevel(graphics, graphics.choice === 'auto' ? probe(needsTest(graphics)) : { gpu: '', touch: false, cores: 0, memory: 0 }); }
+const lower = () => drawing.level !== 'full'; document.documentElement.dataset.gfx = drawing.level;
 // FSD boat showcase & craft selector, showing ONLY owned boats right from first paint.
 const initGarage = new Garage(store.get('garage'));
 const initCheats = new Cheats(store.get('cheats'));
@@ -120,14 +126,14 @@ if (titled) {
 
 const phone = matchMedia('(pointer: coarse)').matches, wantReal = () => (q.get('view') ?? store.get('view') ?? 'real') !== 'simple';
 const simpleCode = () => import('./render/simple.ts').then((m) => m.SimpleView); // each way of drawing loads only when it's wanted
-let drawer: THREE.WebGLRenderer | null = null; const renderer = () => (drawer ??= new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('viz'), antialias: !phone, powerPreference: 'high-performance' }));
+let drawer: THREE.WebGLRenderer | null = null; const renderer = () => (drawer ??= new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('viz'), antialias: phone ? drawing.level === 'light' : !lower() || !wantReal(), powerPreference: 'high-performance' }));
 interface Scenery { city: CityData; photo: THREE.Texture; make: (sim: Sim) => Promise<RealView> }
 let sceneryP: Promise<Scenery> | null = null, mapP: ReturnType<typeof load> | null = null;
 const scenery = () => (sceneryP ??= (async () => {
   const get = async (f: string) => { const r = await fetch(`./data/${f}`); if (!r.ok) throw new Error(`${f} ${r.status}`); return r; };
-  const code = import('./render/real/real.ts'), prep: Promise<Prep> = code.then((m) => new m.Prep(renderer(), startHour(), phone, chosenBoat)); void Promise.all([mapP, prep]).then(([w, p]) => { if (w) p.sea(w.world); }).catch(() => { /* the main load reports it */ }); const [m, p, city, photo] = await Promise.all([code, prep, get(here.city).then((r) => r.arrayBuffer()).then(gunzip).then(async (b) => (await code).unpackCity(b)), get(phone ? here.landSmall : here.land).then((r) => r.blob()).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then(async (i) => { const pr = await prep, maxTex = pr.r.capabilities.maxTextureSize || 4096, fit = fitImageSize(i.width, i.height, phone ? Math.min(4096, maxTex) : maxTex); let img = i; if (fit) { img = await createImageBitmap(i, { resizeWidth: fit[0], resizeHeight: fit[1], resizeQuality: 'high' }); i.close(); } const t = new THREE.Texture(img); pr.photo(t, phone); return t; })]);
+  const code = import('./render/real/real.ts'), prep: Promise<Prep> = code.then((m) => new m.Prep(renderer(), startHour(), lower(), chosenBoat)); void Promise.all([mapP, prep]).then(([w, p]) => { if (w) p.sea(w.world); }).catch(() => { /* the main load reports it */ }); const [m, p, city, photo] = await Promise.all([code, prep, get(here.city).then((r) => r.arrayBuffer()).then(gunzip).then(async (b) => (await code).unpackCity(b)), get(lower() ? here.landSmall : here.land).then((r) => r.blob()).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then(async (i) => { const pr = await prep, maxTex = pr.r.capabilities.maxTextureSize || 4096, fit = fitImageSize(i.width, i.height, lower() ? Math.min(4096, maxTex) : maxTex); let img = i; if (fit) { img = await createImageBitmap(i, { resizeWidth: fit[0], resizeHeight: fit[1], resizeQuality: 'high' }); i.close(); } const t = new THREE.Texture(img); pr.photo(t, lower()); return t; })]);
   const warm = async () => { startScreen?.pause(); try { await p.warm(); } finally { startScreen?.resume(); } };
-  void warm(); return { city, photo, make: async (sim: Sim) => { p.sea(sim.world); await warm(); const v = new m.RealView(renderer(), sim, city, photo, phone, p); v.setBoat(sim.spec.id); const box = $('stage').getBoundingClientRect(); await v.ready(box.width, box.height); return v; } };
+  void warm(); return { city, photo, make: async (sim: Sim) => { p.sea(sim.world); await warm(); const v = new m.RealView(renderer(), sim, city, photo, lower(), p); v.setBoat(sim.spec.id); const box = $('stage').getBoundingClientRect(); await v.ready(box.width, box.height); return v; } };
 })().catch((e) => { sceneryP = null; throw e; }));
 
 const startHour = () => { const raw = q.get('hour') ?? store.get('hour'), n = raw === null ? 18.35 : Number(raw); return clamp(Number.isFinite(n) ? n : 18.35, 0, 24); };
@@ -220,6 +226,21 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     }
     if (k === 'simple' && !simple) { try { Simple ??= await simpleCode(); } catch (e) { console.error(e); alerts.show('Simple view unavailable', 'It didn\u2019t load. Try again later.'); return; } simple = new Simple(renderer(), sim, touch, sim.spec.id); simple.setCosmetics(garage.cosmeticsFor(sim.spec.id)); showFlags(); }
     viz = k === 'real' ? real! : simple!; viz.artifact(hunt.hunt.open, true); store.set('view', k); $('tags').replaceChildren(); tagEl.clear(); viz.setCam(camMode); paint(true); fit(); panel.redraw();
+  };
+  // ---- how much is drawn ----
+  let swapping = false, rest: { n: number; ms: number } | null = null, rested = false, usual = 1 / 60;
+  /** Changes how much is drawn, on the spot: the last picture stays up, with the world held still, while the new view is made. */
+  const setLevel = async (l: Level) => {
+    if (l === drawing.level || swapping || loadingReal || posing) return; const old = real, showing = !!old && viz === old, held = paused; swapping = showing; if (showing) setPause(true);
+    if (old) { real = null; old.dispose(); } drawing.level = root.dataset.gfx = l; land = sceneryP = null; rested = false;
+    if (showing) try { await setView('real'); if (!real) await setView('simple'); } finally { swapping = false; setPause(held); }
+  };
+  const chooseGraphics = (c: Choice) => { graphics.choice = c; delete graphics.found; delete graphics.gpu; store.set('graphics', JSON.stringify(graphics)); return setLevel(c === 'auto' ? startLevel(graphics, probe()) : c); };
+  /** When even the last economies were not enough: draws nothing for a moment to see whether the drawing really is what takes the time (and not a screen or a battery saver that only shows 30 a second), and if so moves down a level for good. True while it looks. */
+  const tooMuch = (dt: number): boolean => {
+    if (!real?.tired || rested || viz !== real || paused || graphics.choice !== 'auto') { rest = null; return false; } const next = below(drawing.level); if (!next) { rested = true; return false; }
+    rest ??= { n: 0, ms: 0 }; if (++rest.n > 2) rest.ms += dt; if (rest.n < 12) return true; const quick = rest.ms / 10 < usual * 0.75; rest = null; rested = true;
+    if (quick) { graphics.found = next; graphics.gpu = probe(false).gpu; store.set('graphics', JSON.stringify(graphics)); void setLevel(next).then(() => alerts.show('Lighter graphics', 'This device was struggling. You can change it back under Display.', 'plain', 7000)); } return quick;
   };
   const showFlags = () => { const f = { labels: flag('labels'), sensing: flag('sensing') }; if (real) real.show = f; if (simple) simple.show = f; };
   const setMode = (m: Mode) => {
@@ -461,10 +482,11 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     el.title = tip;
     el.setAttribute('aria-label', tip || 'Self-Driving status');
   };
-  const practise = () => { if (!flag('learn', !phone) || !flag('brain') || q.get('learn') === '0') learner.stop(); else if (!paused && !document.hidden && !document.body.classList.contains('titled')) { learner.start(); learner.rest(false); } else learner.rest(true); drawWheel(); }; setTimeout(practise, 15_000); document.addEventListener('visibilitychange', practise);
+  /** Whether there is processor time over for extras. */ const spare = () => !phone && drawing.level !== 'light';
+  const practise = () => { if (!flag('learn', spare()) || !flag('brain') || q.get('learn') === '0') learner.stop(); else if (!paused && !document.hidden && !document.body.classList.contains('titled')) { learner.start(); learner.rest(false); } else learner.rest(true); drawWheel(); }; setTimeout(practise, 15_000); document.addEventListener('visibilitychange', practise);
   learner.onUpdate(() => { brain = ap.brain ?? brain; if (!flag('brain')) ap.brain = null; drawWheel(); });
 
-  let reading = flag('reading', !phone); // how she drives on a computer; a phone has less to spend, so there it waits to be asked for
+  let reading = flag('reading', spare()); // how she drives on a computer; a phone or an old machine has less to spend, so there it waits to be asked for
 
   // ---- the state of the boat ----
   const big = boatDiagram(chosenBoat), small = boatDiagram(chosenBoat), ended = boatDiagram(chosenBoat); $('cond').prepend(small.el); $('overb').append(ended.el); $('cond').onclick = () => panel.open('Boat'); $('cash').onclick = () => panel.open('Dock');
@@ -582,7 +604,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       const top = profileTop(ap.profile), set = p.head('Top speed', `${Math.round(ap.cruiseKn)} kn`); p.slider('Top speed in knots', 4, top, 1, Math.round(ap.cruiseKn), (v) => { setCap(v); set(`${v} kn`); });
       if (purse.on && !sub.free) { const say = () => (sub.left > 0 ? (sub.left < 90 ? 'Under 2 min left' : `${mins(sub.left)} left`) : sub.grace ? 'Ends with this trip' : 'Off'), due = p.head('Subscription', say()); live = () => due(say()); p.note(`${usd(DAY_PRICE)} for each game day, which is ${DAY / 60} minutes of play. It only comes out of money you have, never as a debt. Without it you can still steer, tie up, charge and make repairs.`); p.toggle('Renew each day', 'Off lets it run out', () => sub.renew, (v) => { sub.renew = v; store.set('renew', v ? '1' : '0'); p.redraw(); }); }
       p.head('On screen'); p.toggle('Vessel labels', 'Name, distance and speed of boats being tracked', () => flag('labels'), (v) => { setFlag('labels', v); showFlags(); }); p.toggle('Close-range sensing', 'Points on piers and walls when moving slowly', () => flag('sensing'), (v) => { setFlag('sensing', v); showFlags(); }); p.toggle('Show route thinking', 'Highlight candidate routes while self-driving', () => thinking, (v) => { thinking = v; setFlag('mind', v); });
-      p.head('Driver'); p.toggle('Learn in background', 'Practises simulated trips while you have the helm; shows a grey wheel on the HUD when active', () => flag('learn', !phone), (v) => { setFlag('learn', v); practise(); });
+      p.head('Driver'); p.toggle('Learn in background', 'Practises simulated trips while you have the helm; shows a grey wheel on the HUD when active', () => flag('learn', spare()), (v) => { setFlag('learn', v); practise(); });
       const dueUpdate = live;
       const runs = p.head('Practice runs', ''), local = p.head('On this device', '');
       p.note('Runs include short simulations of different choices on the same stretch of water. The driver keeps a change only after it passes two sets of checks.');
@@ -658,6 +680,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     { icon: 'note', name: 'Artifact', draw: (p: Panel) => hunt.log(p) },
     { icon: 'screen', name: 'Display', draw: (p: Panel) => {
       p.head('View'); p.seg([['real', 'Reality'], ['simple', 'Simple']] as const, () => (viz === real ? 'real' : 'simple'), (v) => void setView(v)); p.head('Camera'); p.seg(CAMS, () => camMode, setCam);
+      p.head('Graphics', `${drawing.level[0].toUpperCase()}${drawing.level.slice(1)} now`); p.seg([['auto', 'Automatic'], ['light', 'Light'], ['balanced', 'Balanced'], ['full', 'Full']] as const, () => graphics.choice, (v) => void chooseGraphics(v).then(() => panel.redraw())); p.note('Automatic picks what this device can draw smoothly. Light leaves out reflections and shadows and suits older machines.');
       const wxHead = p.head('Weather', sky.name); p.note('It pushes the boat about, raises the sea, and cuts how far you, the cameras and everyone else can see.');
       p.head('Length of a day'); p.seg(DAYS, () => dayLen, (v) => { dayLen = v; hourT = sim.t; store.set('day', v); });
       p.head('Map'); p.seg([['sat', 'Satellite'], ['chart', 'Chart']] as const, () => (map.sat ? 'sat' : 'chart'), (v) => setSat(v === 'sat'));
@@ -1151,7 +1174,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     hud();
   };
   const frame = (now: number) => {
-    requestAnimationFrame(frame); if (phone) { const stepMs = viz === real && real.pace === 30 ? 1000 / 30 : 1000 / 60; if (now + 2 < due) return; due = Math.max(now, due + stepMs); } meter.tick(now); const began = performance.now(), dt = clamp((now - last) / 1000, 0, 0.1); last = now; pollPads(now, dt);
+    requestAnimationFrame(frame); if ((phone || lower()) && !rest) { const stepMs = viz === real && real.pace === 30 ? 1000 / 30 : 1000 / 60; if (now + 2 < due) return; due = Math.max(now, due + stepMs); } meter.tick(now); const began = performance.now(), dt = clamp((now - last) / 1000, 0, 0.1); last = now; if (!rest) usual += (dt - usual) * 0.05; pollPads(now, dt);
     if (paused) pauseTimers(dt * 1000);
     if (!paused && !asleep) acc += dt * rate; let n = 0; const b = sim.boat;
     while (acc >= DT) { prev.x = b.x; prev.y = b.y; prev.h = b.h; prev.z = b.heave; prev.pitch = b.pitch; prev.roll = b.roll; sim.step(); till(); acc -= DT; if (++n >= 80) { acc = 0; break; } }
@@ -1166,14 +1189,13 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         }
       }
       drawTow();
-      syncVizSize();
-      viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate);
+      if (!swapping && !tooMuch(dt)) { syncVizSize(); viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate); }
       drawTags();
       if (thinking && ap.engaged && ap.phase === 'cruise' && ap.decision.learned) mind.draw(ap.decision, pose, viz.cam, paused ? 0 : dt);
       else mind.clear();
     } if (mode === 'map') map.draw(pose);
     const showMini = !asleep && !posing && !document.body.classList.contains('titled') && mode !== 'calm' && !sim.over && $('now').dataset.page === '0';
-    if (showMini && (mapT += dt) > (phone ? 0.095 : 0.045)) { mapT = 0; mini.draw(pose); }
+    if (showMini && (mapT += dt) > (lower() ? 0.095 : 0.045)) { mapT = 0; mini.draw(pose); }
     placePick();
     if (!paused) { events(); ferry(); } else { ridW = performance.now(); ridT = sim.t; }
     if ((hudT += dt) > 0.09) { hudT = 0; hud(); if (!paused && !asleep && !posing && !document.body.classList.contains('titled')) hunt.tick(); }
@@ -1409,7 +1431,7 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
     b.id = 'bupdate'; b.setAttribute('role', 'status'); const go = document.createElement('button'), no = document.createElement('button'); go.textContent = 'A new version is ready. Update now'; go.onclick = () => { switching = true; location.reload(); }; no.className = 'shut'; no.setAttribute('aria-label', 'Not now'); no.append(icon('close')); no.onclick = () => b.remove(); /* the next visit gets it anyway */ b.append(go, no);
     document.body.append(b);
   });
-  void navigator.serviceWorker.ready.then((r) => r.active?.postMessage({ keep: (wantReal() ? [here.map, here.bin, here.city, phone ? here.landSmall : here.land] : [here.map, here.bin]).map((f) => `data/${f}`) })); // saves this place for sailing with no connection
+  void navigator.serviceWorker.ready.then((r) => r.active?.postMessage({ keep: (wantReal() ? [here.map, here.bin, here.city, lower() ? here.landSmall : here.land] : [here.map, here.bin]).map((f) => `data/${f}`) })); // saves this place for sailing with no connection
   void navigator.serviceWorker.register('./sw.js').then((r) => r.update()).catch(() => { /* offline: the saved copy it is */ });
 }
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e as typeof prompt; });

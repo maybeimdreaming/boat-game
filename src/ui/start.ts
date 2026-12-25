@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { BOATS, boatById } from '../sim/boats.ts';
 import type { BoatId, BoatSpec } from '../sim/boats.ts';
 import { CAMERAS } from '../sim/cameras.ts';
+import { PIXELS, drawing } from '../render/level.ts';
 
 interface Ghost {
   mesh: THREE.Group;
@@ -630,7 +631,7 @@ export class StartScreen {
     const mobile = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ canvas: this.canvas, ...startRendererOptions(mobile) });
+      renderer = new THREE.WebGLRenderer({ canvas: this.canvas, ...startRendererOptions(mobile || drawing.level === 'light') });
     } catch {
       return;
     }
@@ -749,6 +750,7 @@ export class StartScreen {
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
     if (w < 2 || h < 2) return;
+    if (drawing.level === 'light') this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Math.sqrt((PIXELS.light.start * 1e6) / (w * h))));
     const pr = this.renderer.getPixelRatio();
     const W = Math.max(1, Math.floor(w * pr)), H = Math.max(1, Math.floor(h * pr));
     if (this.canvas.width !== W || this.canvas.height !== H) {
@@ -767,6 +769,7 @@ export class StartScreen {
     const tick = (now: number) => {
       if (!this.running || this.paused || this.disposed) return;
       this.raf = requestAnimationFrame(tick);
+      if (drawing.level === 'light' && now - this.lastT < 30) return; // an even 30 a second is plenty here, and leaves time for loading
       const dt = Math.min(0.05, Math.max(0.001, (now - this.lastT) / 1000));
       this.lastT = now;
       this.step(dt);
