@@ -131,6 +131,8 @@ The versioned directory under `.train` contains an atomic `state.json` and an ap
 
 The trainer writes a candidate only after a lower held-out decision cost, a win on fixed runs, and a win on fresh runs whose 95% margin excludes zero. Both comparisons reject any new safety event or failed arrival. The trainer never overwrites the game. Compare a candidate against the current release, run the extended tours and ship only after review.
 
+For an endurance checkpoint, use `node tools/eval.ts --candidate FILE --set 3`. This compares the complete candidate against the shipped driver, including docking, and exits unsuccessfully on a new safety event or a non-improving average. Once validated, `node tools/train.ts --ship --candidate FILE --version 4` preserves all heads and the recorded practice count. Increment the version on subsequent releases.
+
 To compare releases, run the same scenario generator and settings with each driver. Save the baseline with `node tools/eval.ts --arms new --sail 64 --berth 16 --out /tmp/baseline.json`. Rerun with `--against /tmp/baseline.json` in place of `--out`. A new safety event or a mean cost that fails to improve gives a nonzero exit code. Use a fresh `--set` for validation after tuning.
 
 To reuse earlier training examples, add `--replay .train/judge.lessons.json` to a later `--lessons` run. The saved lessons exclude validation cases. The offline tools use every playable map. The background worker loads two maps per session and rotates the pair as practice accumulates.

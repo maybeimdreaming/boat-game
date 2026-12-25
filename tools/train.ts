@@ -7,7 +7,7 @@ import { PLACES } from '../src/places.ts';
 import fs from 'node:fs';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { loadWorld } from '../test/load.ts';
-import { HEADS, SIZE, awaken, newborn, pack } from '../src/sim/brain.ts';
+import { HEADS, SIZE, awaken, newborn, pack, usable } from '../src/sim/brain.ts';
 import { Gym, Learner, headsOf, ponder, regret, study, tryPair } from '../src/sim/practice.ts';
 import type { Group, Lesson } from '../src/sim/practice.ts';
 
@@ -24,6 +24,15 @@ if (!isMainThread) {
 } else if (process.argv.includes('--ship')) {
   const at = process.argv.indexOf('--ship'), w = newborn(); let trips = 0;
   for (let i = at + 1; i < process.argv.length && !process.argv[i].startsWith('--'); i++) { const f = JSON.parse(fs.readFileSync(process.argv[i], 'utf8')) as { group: Group; w: number[]; trips: number }; if (f.w.length !== SIZE) throw new Error('wrong size'); for (const h of headsOf(f.group)) for (let k = HEADS[h][0]; k < HEADS[h][1]; k++) w[k] = f.w[k]; trips += f.trips; }
+  const candidate = arg('candidate', '');
+  if (candidate) {
+    if (trips || !process.argv.includes('--version')) throw Error('Use --ship --candidate FILE --version N');
+    const saved = JSON.parse(fs.readFileSync(candidate, 'utf8'));
+    const full = Float32Array.from(saved.w);
+    if (!usable(full) || !Number.isSafeInteger(saved.trips) || saved.trips < 0) throw Error('Invalid candidate');
+    w.set(full);
+    trips = saved.trips;
+  }
   fs.writeFileSync(new URL('../src/sim/weights.ts', import.meta.url), `// Written by tools/train.ts. Do not edit by hand.\nimport { unpackWeights } from './brain.ts';\nexport const SHIPPED_VERSION = ${arg('version', '1')};\n/** Practice runs behind these weights. */\nexport const SHIPPED_TRIPS = ${trips};\nexport const SHIPPED = unpackWeights('${pack(w)}');\n`);
   console.log(`shipped ${SIZE} weights, ${trips} practice runs`);
 } else {
