@@ -54,6 +54,8 @@ export class ChartMap {
     }
     this.rebuildAt = performance.now() + 180;
   }
+  /** Slides the chart by so many pixels, for a controller. */
+  pan(dx: number, dy: number) { this.follow = false; this.x += dx / this.scale; this.y -= dy / this.scale; this.rebuildAt = performance.now() + 180; }
   zoomBy(f: number) { this.zoomAt(f, this.w / 2, (this.h - this.pad) / 2); }
   private world(px: number, py: number): [number, number] { return [this.x + (px - this.w / 2) / this.scale, this.y - (py - (this.h - this.pad) / 2) / this.scale]; }
   /** Real aerial photography for the land, covering the whole chart. */

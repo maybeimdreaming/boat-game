@@ -74,7 +74,8 @@ import { Alerts } from './ui/alerts.ts';
 import { Chats } from './ui/chats.ts';
 import { Quiet } from './ui/quiet.ts';
 import { Panel, icon } from './ui/controls.ts';
-import { B, LAYOUT, Pads } from './ui/pad.ts';
+import { Pads, arrowTo, pagesOf } from './ui/pad.ts'; import type { Scope } from './ui/pad.ts';
+import { B, brandOf, doing, readPrefs } from './ui/padmap.ts'; import type { Action } from './ui/padmap.ts'; import { Prompts, drawPad, notAsking } from './ui/padhints.ts'; import type { Hint, PadPage } from './ui/padhints.ts';
 import { Swipes } from './ui/swipes.ts';
 import { Mind } from './ui/mind.ts';
 import { Trips } from './ui/trips.ts';
@@ -82,7 +83,7 @@ import { awaken, newborn } from './sim/brain.ts';
 import { createLearner } from './sim/learner.ts';
 import { PLACES, keyFor, placeInfo } from './places.ts';
 import { PLACE, choosePlace } from './ui/places.ts';
-import { ambient, chime, hush, setAmbient, setBoatSound, setSound, setVolume, wake } from './ui/sound.ts';
+import { ambient, chime, hush, onRumble, setAmbient, setBoatSound, setSound, setVolume, wake } from './ui/sound.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const text = (id: string, v: string) => { const e = $(id); if (e && e.textContent !== v) e.textContent = v; };
@@ -716,9 +717,10 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       p.stats([['Odometer', n(trips.odo)], ['Self-driven', `${s.distance > 1 ? Math.floor((s.selfDriven / s.distance) * 100 + 0.01) : 0}%`], ['Current streak', n(sim.streak)], ['Best streak', n(trips.best)], ['Interventions', String(s.interventions)], ['Contacts', String(s.collisions + s.groundings)], ['Trips cut short', String(s.failures)], ['Closest pass', Number.isFinite(s.minSep) ? `${Math.max(0, Math.round(s.minSep))} m` : 'None yet']]);
       if ($('tplace').dataset.many) p.button('Sail somewhere else', () => { panel.close(); keepTrip(); $('tplace').click(); });
     } },
+    { icon: 'pad', name: 'Controller', draw: (p: Panel) => drawPad(p, padPage) },
     { icon: 'info', name: 'About', draw: (p: Panel) => {
       p.head('Sock Boy\u2019s Boat Adventure'); p.note(`A boat that drives itself. You are sailing ${here.name}. This is a game and must not be used for navigation.`); if (prompt) p.button('Install app', () => void install());
-      p.head('Keyboard'); p.stats([['Start self-driving or take over', 'Space'], ['Throttle and rudder', 'W A S D'], ['Side thrusters', 'Q E'], ['Tie up or drop anchor', 'T'], ['Map, Calm Mode', 'M, K'], ['Camera, view', 'C, V'], ['Horn, and ask a drawbridge to open', 'H'], ['Pause, slower, faster', 'P , .']]); p.head('Controller'); p.stats(LAYOUT);
+      p.head('Keyboard'); p.stats([['Start self-driving or take over', 'Space'], ['Throttle and rudder', 'W A S D'], ['Side thrusters', 'Q E'], ['Tie up or drop anchor', 'T'], ['Map, Calm Mode', 'M, K'], ['Camera, view', 'C, V'], ['Horn, and ask a drawbridge to open', 'H'], ['Pause, slower, faster', 'P , .']]);
       p.head('The map'); p.note(here.credit); p.link('Licenses for the code and lettering used here', './licenses.txt');
     } },
     { icon: 'key', name: 'Cheats', hidden: () => !cheats.unlocked, draw: (p: Panel) => drawCheats(p, { cheats, use: useCheats, clock: drawClock, hide: () => { cheats.unlocked = false; useCheats(); panel.open('Self-Driving'); chime.tap(); alerts.show('Back to the normal game', '', 'plain', 3000); }, sky: () => sky.name, cash: (n) => { purse.earn(n); bank(); chime.tap(); alerts.show('Wallet', usd(purse.cash), 'plain', 1600); } }) },
@@ -744,6 +746,11 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   // The word for the hidden page is made of keys that steer. With nobody at the helm, a key that may be part of it only counts once it's held, so typing it leaves her tied up, or driving herself.
   const press = (code: string) => { keys.add(code); readKeys(); }, gate = new Gate(press); let was = { self: false, tied: false, hook: false };
   const typedIt = () => { gate.drop(); keys.clear(); readKeys(); unlock(); if (was.self && !ap.engaged) sim.engage(); else if (was.tied && !sim.moored) sim.tieUp(); else if (was.hook && !sim.anchor) sim.anchorHere(); };
+  // The arrow keys walk through menus that have the whole screen. This is also how a controller that Steam turns into a keyboard gets about.
+  addEventListener('keydown', (e) => {
+    const d = ({ ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' } as Record<string, Dir>)[e.key], at = e.target as HTMLInputElement; if (!d || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || (at.tagName === 'INPUT' && (at.type !== 'range' || d === 'left' || d === 'right'))) return;
+    const s = padScope(); if (s?.whole) { e.preventDefault(); arrowTo(s.root, d); }
+  });
   addEventListener('keydown', (e) => {
     if (!$('debt').hidden || !$('over').hidden || !$('places2').hidden || posing || !!document.getElementById('tablet') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (pauseMenu.isOpen) {
@@ -823,21 +830,43 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   roStage.observe(stage); roMini.observe(miniC.parentElement!); showFlags(); map.setPhoto((land?.photo.image as CanvasImageSource | undefined) ?? null, flag('sat')); $('sat').hidden = !land; $('sat').classList.toggle('on', map.sat); void setView(real ? 'real' : 'simple'); setCam(CAMS.find((c) => c[0] === q.get('cam'))?.[0] ?? 'chase'); if (q.get('mode') === 'map' || q.get('mode') === 'calm') setMode(q.get('mode') as Mode);
 
   // ---- controller ----
-  const DOES = new Map<number, () => void>([[B.a, () => { if (!paused) toggle(); }], [B.b, () => { if (!paused) sim.horn(); }], [B.x, tieUp], [B.y, () => { if (!paused) nextCam(); }], [B.start, () => { if (pauseMenu.isOpen) pauseMenu.close(); else openPauseMenu(); }], [B.back, () => $('bboat').click()], [B.r3, () => $('bmap').click()]]);
-  const pads = new Pads({
-    scope: () => {
+  const pp = readPrefs(store.get('pad')), prompts = new Prompts(document.body); let padId = '', aiming = false, hudRing = false; const padBrand = () => (pp.names === 'auto' ? brandOf(padId) : pp.names);
+  const padPage: PadPage = { prefs: pp, brand: padBrand, name: () => padId.replace(/\s*\((?:standard gamepad)?.*\)\s*$/i, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim(), save: () => { store.set('pad', JSON.stringify(pp)); if (prompts.on) prompts.show(true, padBrand(), pp); }, redraw: () => { redrawTab('Controller'); if (pauseMenu.currentView === 'pad') pauseMenu.draw(); }, catch: (f) => { pads.catch = f; }, test: () => rumble(220) };
+  const rumble = (ms: number) => { if (!pp.rumble || !prompts.on) return; try { for (const g of navigator.getGamepads()) if (g?.id === padId) void g.vibrationActuator?.playEffect?.('dual-rumble', { duration: Math.min(400, ms * 1.5), strongMagnitude: Math.min(1, 0.25 + ms / 300), weakMagnitude: 0.4 })?.catch(() => {}); } catch { /* cannot shake */ } }; onRumble(rumble);
+  const usingPad = (on: boolean) => { if (prompts.on === on) return; prompts.show(on, padBrand(), pp); if (!on) { hudRing = false; aiming = false; pads.drop(); if (pads.catch) { pads.catch = null; notAsking(); padPage.redraw(); } } };
+  addEventListener('pointerdown', () => usingPad(false), true); addEventListener('keydown', () => usingPad(false), true); addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && Math.abs(e.movementX) + Math.abs(e.movementY) > 4) usingPad(false); }, { passive: true });
+  const speedBy = (d: number) => { step(d); alerts.show(`Game speed ${rate}\u00d7`, '', 'plain', 1000); }, capBy = (d: number) => { setCap(capKn() + d); alerts.show(`Top speed ${$('capv').textContent} kn`, '', 'plain', 900); };
+  const DOES: Record<Action, () => void> = { drive: () => { if (!paused) toggle(); }, horn: () => { if (!paused) sim.horn(); }, tie: tieUp, cam: () => { if (!paused) nextCam(); }, map: () => $('bmap').click(), find: openSearch, hud: () => { hudRing = !hudRing; }, slower: () => speedBy(-1), faster: () => speedBy(1), capup: () => capBy(1), capdown: () => capBy(-1), rides: () => $('bsch').click(), controls: () => $('bboat').click(), calm: () => $('bcalm').click(), sky: nextTime, stop: () => setPause(!paused), photo: () => { if (!sim.over) photo.enter(); }, mute: () => $('bvol').click() };
+  const padScope = (): Scope | null => {
       const tablet = document.getElementById('tablet'), open = (id: string) => !$(id).hidden; if (tablet) return { root: tablet, whole: true }; if (open('places2')) return { root: $('places2'), whole: true, back: () => { $('places2').hidden = true; }, scroll: $('places2').querySelector<HTMLElement>('.sheet') ?? $('places2') }; if (open('debt')) return { root: $('debt'), whole: true }; if (posing) return { root: $('me'), whole: true, back: doneMe, scroll: $('mebody') };
       if (pauseMenu.isOpen) return { root: $('pause-menu'), whole: true, back: () => pauseMenu.back(), scroll: pauseMenu.scrollEl };
       if (document.body.classList.contains('titled')) return { root: $(open('story') ? 'story' : 'tbox'), whole: true }; if (open('over')) return { root: $('over'), whole: true };
       if (photo.active) return { root: document.getElementById('photobar') ?? stage, whole: true, back: () => photo.exit() };
       if (marinaModal.isOpen) return { root: $('marina'), whole: true, back: () => marinaModal.close(), scroll: marinaModal.scrollEl };
       if (panel.isOpen) return { root: $('controls'), whole: false, back: () => panel.close(), scroll: $('cbody') }; if (schloop.isOpen) return { root: $('schlooper'), whole: false, back: () => schloop.close(), scroll: $('schlooper').querySelector<HTMLElement>('.sbody')! }; if (open('search')) return { root: $('search'), whole: false, back: closeSearch, scroll: $('places') };
-      if (open('arrive')) return { root: $('arrive'), whole: false, back: () => { $('arrive').hidden = true; } }; return open('ride') && open('rbtn') ? { root: $('rbtn'), whole: false, back: () => {} } : null;
+      if (open('arrive')) return { root: $('arrive'), whole: false, back: () => { $('arrive').hidden = true; } }; if (hudRing) return { root: app, whole: false, back: () => { hudRing = false; } }; return open('ride') && open('rbtn') ? { root: $('rbtn'), whole: false, back: () => {} } : null;
+  };
+  const pads = new Pads({
+    scope: padScope, layout: () => pp.layout, used: (id) => { if (id !== padId) { padId = id; prompts.on = false; padPage.redraw(); } usingPad(true); },
+    idle: () => ap.engaged || !!sim.moored || !!sim.tying || !!sim.anchor, steer: (throttle, rudder, sway) => { Object.assign(lever, { throttle, rudder, sway }); readKeys(); },
+    look: (x, y, dt) => { const k = pp.look * dt; if (mode === 'map') { map.pan(x * 620 * k, y * 620 * k); aiming = true; } else if ((!paused || posing) && mode === 'reality') viz.drag(-x * 460 * k, y * 380 * k * (pp.invert ? -1 : 1)); },
+    button: (b) => {
+      wake(); if (b === B.start) { if (pauseMenu.isOpen) pauseMenu.close(); else openPauseMenu(); return; }
+      if (mode === 'map' && !hudRing) { // on the chart, the middle of the screen is what gets picked
+        if (b === B.up || b === B.down) { map.zoomBy(b === B.up ? 1.6 : 1 / 1.6); return; } if (aiming && b === B.a) { if (pick) $('pick').querySelector('button')!.click(); else offer(map.x, map.y); return; } if (aiming && b === B.b) { if (pick) hidePick(); else { aiming = false; $('recent').click(); } return; }
+      }
+      const a = doing(pp.binds, b); if (a) DOES[a]();
     },
-    idle: () => ap.engaged || !!sim.moored || !!sim.tying || !!sim.anchor, steer: (throttle, rudder, sway) => { Object.assign(lever, { throttle, rudder, sway }); readKeys(); }, look: (x, y, dt) => { if ((!paused || posing) && mode === 'reality') viz.drag(-x * 460 * dt, y * 380 * dt); },
-    button: (b) => { wake(); DOES.get(b)?.(); }, flick: (d) => { oneStep(d); }, hello: () => { wake(); alerts.show('Controller ready', 'What each button does is under About in Controls', 'plain', 4500); },
+    flick: (d) => { oneStep(d); }, hello: (id) => { padId = id; wake(); usingPad(true); if (!document.body.classList.contains('titled')) alerts.show('Controller ready', 'Change what the buttons do in Controls, Controller', 'plain', 4500); },
   });
-  const pollPads = (now: number, dt: number) => { let l: readonly (Gamepad | null)[] = []; try { l = navigator.getGamepads?.() ?? []; } catch { /* not allowed here */ } if (l.some(Boolean) || pads.used) pads.step(l, now, dt, document.hasFocus()); };
+  /** What the buttons do right now, for the line of hints. */
+  const padHints = () => {
+    if (!prompts.on) return; if (map.follow || mode !== 'map') aiming = false; app.classList.toggle('aiming', aiming); if (aiming) { const [x, y] = map.at(map.x, map.y); $('aim').style.translate = `${x}px ${y}px`; document.body.style.setProperty('--aim', `${y + 30}px`); } const s = padScope(), l: Hint[] = [], ride = s?.root === $('rbtn'), ring = s?.root === app;
+    if (mode === 'map' && (!s || ride)) { if (aiming) l.push([[B.a], pick ? 'Go' : 'Pick this spot'], [[B.b], pick ? 'Not here' : 'Back to the boat']); if (!ride) l.push([[B.up, B.down], 'Zoom']); }
+    if (ride && !aiming) l.push([[B.left, B.right], 'Answer'], [[B.a], 'Select']); else if (s && !ride) { l.push([[B.a], 'Select']); if (s.back) l.push([[B.b], 'Back']); if (!ring && pagesOf(s.root).length) l.push([[B.lb, B.rb], 'Pages']); }
+    prompts.hints(l, aiming && (!s || ride) ? 'aim' : !s || ride || ring ? 'top' : !s.whole ? 'bar' : s.root === $('tbox') ? 'title' : 'menu');
+  };
+  const pollPads = (now: number, dt: number) => { let l: readonly (Gamepad | null)[] = []; try { l = navigator.getGamepads?.() ?? []; } catch { /* not allowed here */ } if (l.some(Boolean) || pads.used) pads.step(l, now, dt, document.hasFocus()); padHints(); };
 
   // ---- when a trip is over ----
   // The view stays live in slow cinematic orbit behind the Incident Dossier, firing a red distress flare when stranded.
@@ -1294,6 +1323,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     usd,
     tap: () => chime.tap(),
     resume: () => { if (!pausedBeforeMenu) setPause(false); },
+    drawPad: (p) => drawPad(p, padPage),
     saveToSlot,
     loadSlot,
     deleteSlot: (slot) => {
