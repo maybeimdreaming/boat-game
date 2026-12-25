@@ -60,7 +60,13 @@ export class ChartMap {
   setPhoto(p: CanvasImageSource | null, on: boolean) { this.photo = p; this.sat = on && !!p; this.stale = true; }
   private night = false;
   theme(n: 'day' | 'night') { this.night = n === 'night'; this.pal = PAL[n]; this.stale = true; }
-  resize(w: number, h: number, dpr: number) { if (w < 2 || h < 2) return; this.w = w; this.h = h; this.dpr = dpr; this.c.width = Math.round(w * dpr); this.c.height = Math.round(h * dpr); this.stale = true; if (!this.fitted) { this.fitted = true; this.scale = this.mini ? 0.07 : clamp(Math.max(w, h) / 13000, 0.03, 0.2); } }
+  resize(w: number, h: number, dpr: number) {
+    if (w < 2 || h < 2) return;
+    const W = Math.round(w * dpr), H = Math.round(h * dpr);
+    if (this.fitted && this.c.width === W && this.c.height === H && Math.abs(this.w - w) < 0.5 && Math.abs(this.h - h) < 0.5 && this.dpr === dpr) return;
+    this.w = w; this.h = h; this.dpr = dpr; this.c.width = W; this.c.height = H; this.stale = true;
+    if (!this.fitted) { this.fitted = true; this.scale = this.mini ? 0.07 : clamp(Math.max(w, h) / 13000, 0.03, 0.2); }
+  }
   redraw() { this.stale = true; }
   /** Where a point on the chart falls on screen. */
   at(x: number, y: number): [number, number] { return [(x - this.x) * this.scale + this.w / 2, (this.y - y) * this.scale + (this.h - this.pad) / 2]; }

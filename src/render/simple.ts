@@ -545,7 +545,7 @@ export class SimpleView implements View {
     this.dome = new THREE.Mesh(
       new THREE.SphereGeometry(1, 32, 16),
       new THREE.ShaderMaterial({
-        side: THREE.BackSide, depthWrite: false, depthTest: true, uniforms: this.domeU,
+        side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: this.domeU,
         vertexShader: 'varying vec3 vD; void main() { vD = position; gl_Position = (projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0)).xyww; }',
         fragmentShader: 'uniform vec3 a, b; varying vec3 vD; void main() { float h = max(normalize(vD).y, 0.0), n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453); gl_FragColor = vec4(mix(a, b, 1.0 - exp(-h * 5.5)), 1.0);\n#include <colorspace_fragment>\ngl_FragColor.rgb += (n - 0.5) / 180.0; }',
       }),
@@ -685,9 +685,14 @@ export class SimpleView implements View {
   setCam(m: CamMode) { if (m === this.mode) return; this.mode = m; this.orbit = this.tilt = 0; this.zoom = 1; this.blend = 0; }
 
   resize(w: number, h: number) {
+    if (w < 1 || h < 1) return;
     this.size = [w, h];
-    this.renderer.setPixelRatio(this.pr);
-    this.renderer.setSize(w, h, false);
+    const W = Math.max(1, Math.floor(w * this.pr)), H = Math.max(1, Math.floor(h * this.pr));
+    const el = this.renderer.domElement;
+    if (el.width !== W || el.height !== H || Math.abs(this.renderer.getPixelRatio() - this.pr) > 1e-4) {
+      this.renderer.setPixelRatio(this.pr);
+      this.renderer.setSize(w, h, false);
+    }
     this.cam.aspect = w / h;
     this.cam.fov = w < h ? 58 : 46;
     this.cam.setViewOffset(w, h, 0, Math.min(h * 0.1, 90), w, h); /* keeps the boat clear of the bottom cards */
@@ -1097,7 +1102,10 @@ export class SimpleView implements View {
       L.end();
     }
 
+    this.renderer.shadowMap.enabled = false;
+    this.renderer.setScissorTest(false);
     this.renderer.setRenderTarget(null);
+    this.renderer.setClearColor((this.scene.fog as THREE.Fog).color, 1);
     this.renderer.render(this.scene, this.cam);
   }
 }

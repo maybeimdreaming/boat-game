@@ -145,12 +145,12 @@ function buildSignGeometry(outSign: 1 | -1): THREE.BufferGeometry {
   const gableW = 6.2;
   const gableH = 1.28;
   const aft = new THREE.PlaneGeometry(gableW, gableH);
-  at(aft, xMid, 8.95, SLIP_HALF_L + 0.16, 0, 0);
+  at(aft, xMid, 8.95, SLIP_HALF_L + 0.18, 0, 0);
   f.add(dummy, aft);
 
   // 3. Forward gable sign facing -Z
   const fwd = new THREE.PlaneGeometry(gableW, gableH);
-  at(fwd, xMid, 8.95, -(SLIP_HALF_L + 0.16), 0, Math.PI);
+  at(fwd, xMid, 8.95, -(SLIP_HALF_L + 0.18), 0, Math.PI);
   f.add(dummy, fwd);
 
   return f.geometry();
@@ -164,7 +164,7 @@ function buildSkylightGeometry(outSign: 1 | -1): THREE.BufferGeometry {
   const slopeAng = Math.atan2(rise, halfSpan);
   const skyRun = 1.45; // horizontal width per side of ridge
   const skySlopeW = skyRun / Math.cos(slopeAng);
-  const skyLen = MARINA_CANOPY_LENGTH - 2.2;
+  const skyLen = MARINA_CANOPY_LENGTH - 2.35;
 
   const f = new Fused();
   const dummy: Finish = { c: 0xffffff, r: 0.2 };

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
 import * as THREE from 'three';
 import { pmremPolicy } from '../src/render/real/atmosphere.ts';
 import { Clouds, cloudTilesPerFrame } from '../src/render/real/clouds.ts';
 import { DOCK_CULL_DIST, DockLife } from '../src/render/real/docklife.ts';
+import { Post } from '../src/render/real/post.ts';
 import { DESKTOP_SHARPNESS_FLOOR, MOBILE_SHARPNESS_FLOOR } from '../src/render/real/real.ts';
 import { Terrain, terrainCapacities } from '../src/render/terrain.ts';
 import { Sharpness } from '../src/render/view.ts';
@@ -344,8 +346,59 @@ test('ChartMap throttles full static layer rebuilds during continuous zoom/pan g
     fakeNow += 250;
     map.draw(pose);
     assert.equal(putCalls, 3, 'pan past buffer after gesture ends should rebuild once');
+
+    // No-op resize with unchanged dimensions must not invalidate cache or clear canvas.
+    let widthWrites = 0;
+    let wVal = canvas.width;
+    Object.defineProperty(canvas, 'width', {
+      get: () => wVal,
+      set: (v: number) => { widthWrites++; wVal = v; },
+    });
+    map.resize(400, 600, 2);
+    assert.equal(widthWrites, 0, 'ChartMap.resize must not reassign canvas.width when dimensions are unchanged');
+    map.draw(pose);
+    assert.equal(putCalls, 3, 'no-op ChartMap.resize must not trigger a static rebuild');
   } finally {
     performance.now = origNow;
     (globalThis as unknown as { document: unknown }).document = prevDoc;
   }
+});
+
+test('Anti-flicker: resize guards, pre-render sharpness scaling, and deferred rAF canvas sizing', () => {
+  // 1. Post.resize skips redundant render-target reallocations when pixel dimensions are unchanged.
+  const post = new Post(2, 5, false);
+  let targetResizes = 0;
+  const origSetSize = post.main.setSize.bind(post.main);
+  post.main.setSize = (w: number, h: number, d?: number) => {
+    targetResizes++;
+    return origSetSize(w, h, d);
+  };
+  post.resize(800, 600);
+  assert.equal(targetResizes, 1);
+  post.resize(800, 600);
+  assert.equal(targetResizes, 1, 'Post.resize must be a no-op when dimensions are unchanged');
+  post.resize(801, 600);
+  assert.equal(targetResizes, 2);
+
+  // 2. RealView.render never calls this.resize() after post.finish() (which would clear the drawn frame to black).
+  const realSrc = fs.readFileSync(new URL('../src/render/real/real.ts', import.meta.url), 'utf8');
+  const finishIdx = realSrc.lastIndexOf('this.post.finish(');
+  const tailAfterFinish = realSrc.slice(finishIdx, realSrc.indexOf('private v = new THREE.Vector3()', finishIdx));
+  assert.ok(finishIdx > 0 && tailAfterFinish.length > 20);
+  assert.ok(!tailAfterFinish.includes('this.resize('), 'RealView.render must not call resize() after post.finish()');
+  assert.ok(realSrc.includes('if (this.pendingScale !== null)'), 'RealView.render should apply pending Sharpness scale before drawing');
+  assert.ok(realSrc.includes('el.width !== W || el.height !== H'), 'RealView.resize must guard renderer.setSize against no-op clears');
+
+  // 3. SimpleView guards setSize, uses depthTest: false on its renderOrder=-5 dome, and resets shared renderer state.
+  const simpleSrc = fs.readFileSync(new URL('../src/render/simple.ts', import.meta.url), 'utf8');
+  assert.ok(simpleSrc.includes('el.width !== W || el.height !== H'), 'SimpleView.resize must guard renderer.setSize against no-op clears');
+  assert.ok(simpleSrc.includes('side: THREE.BackSide, depthWrite: false, depthTest: false'), 'SimpleView sky dome must not far-plane clip');
+  assert.ok(simpleSrc.includes('this.renderer.shadowMap.enabled = false'), 'SimpleView.render must reset shadowMap state from RealView');
+
+  // 4. main.ts defers viz.resize into frame() via syncVizSize() and splits mini into its own ResizeObserver.
+  const mainSrc = fs.readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+  assert.ok(mainSrc.includes('const syncVizSize = () =>'), 'main.ts must defer viz.resize into rAF via syncVizSize()');
+  assert.ok(mainSrc.includes('if (mode === \'reality\' && !fsdCovers) { syncVizSize(); viz.render('), 'syncVizSize() must run right before viz.render()');
+  assert.ok(mainSrc.includes('roStage = new ResizeObserver(fit), roMini = new ResizeObserver(fitMini)'), 'mini thumbnail must have its own ResizeObserver');
+  assert.ok(mainSrc.includes('webglcontextlost'), 'main.ts should handle webglcontextlost cleanly');
 });

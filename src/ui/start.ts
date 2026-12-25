@@ -747,10 +747,15 @@ export class StartScreen {
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
     if (w < 2 || h < 2) return;
-    this.renderer.setSize(w, h, false);
+    const pr = this.renderer.getPixelRatio();
+    const W = Math.max(1, Math.floor(w * pr)), H = Math.max(1, Math.floor(h * pr));
+    if (this.canvas.width !== W || this.canvas.height !== H) {
+      this.renderer.setSize(w, h, false);
+    }
     this.camera.aspect = w / h;
     this.camera.fov = w < h ? 52 : 42;
     this.camera.updateProjectionMatrix();
+    if (this.running && !this.paused && this.scene) this.renderer.render(this.scene, this.camera);
   }
 
   start() {

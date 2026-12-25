@@ -162,7 +162,11 @@ export class Ocean {
   setHull(spec: BoatSpec) { this.setHullScale(spec.length, spec.beam, spec.id === 'catamaran'); }
   /** Leaves the shore out of the water, for a machine that can't keep up. */
   still = false; private blank = false; /** Draw the reflection only every so many frames. It is looked up from where it was drawn, so it doesn't slip. */ every = 1; private turn = 0;
-  resize(w: number, h: number) { this.turn = 0; this.refl?.setSize(Math.max(2, Math.round(w)), Math.max(2, Math.round(h))); }
+  resize(w: number, h: number) {
+    const W = Math.max(2, Math.round(w)), H = Math.max(2, Math.round(h));
+    if (!this.refl || (this.refl.width === W && this.refl.height === H)) return;
+    this.turn = 0; this.refl.setSize(W, H);
+  }
   hideInReflection(...o: THREE.Object3D[]) { this.hide.push(...o); }
 
   update(x: number, y: number, h: number, t: number, wk: Wakes, wn: number, accent: THREE.Color, att: [number, number, number], speed: number, rain = 0) {

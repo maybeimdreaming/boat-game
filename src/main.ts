@@ -294,7 +294,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   let lastContactT = -999;
   const photo = new PhotoMode({
     canvas: vizC,
-    renderFrame: () => { if (mode === 'reality' && viz) viz.render({ x: sim.boat.x, y: sim.boat.y, h: sim.boat.h, z: sim.boat.heave, pitch: sim.boat.pitch, roll: sim.boat.roll }, 0, 0, 0); },
+    renderFrame: () => { if (mode === 'reality' && viz) { syncVizSize(); viz.render({ x: sim.boat.x, y: sim.boat.y, h: sim.boat.h, z: sim.boat.heave, pitch: sim.boat.pitch, roll: sim.boat.roll }, 0, 0, 0); } },
     onChange: (on) => { if (on) closeOverlays(); },
   });
   /** By hand: lines ashore if there is a berth beside her, or else the anchor. */
@@ -729,8 +729,30 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   $('me').addEventListener('keydown', (e) => { if (e.key === 'Escape') doneMe(); e.stopPropagation(); });
 
   const lens = new Lens(() => viz, () => stage.getBoundingClientRect());
-  const fit = () => { const r = stage.getBoundingClientRect(), D = Math.min(devicePixelRatio, 2); stageW = r.width; stageH = r.height; if (r.width > 1 && r.height > 1) { viz.resize(r.width, r.height); mind.resize(r.width, r.height, D); } aimMe(); lens.fit(); if (mode === 'map') { const portrait = innerWidth < innerHeight && innerWidth <= 700; map.pad = clamp(r.bottom - (portrait ? $('corner') : $('side')).getBoundingClientRect().top + 8, 0, r.height * 0.6); map.resize(r.width, r.height, D); } const c = miniC.parentElement!.getBoundingClientRect(); mini.resize(c.width, c.height, D); };
-  const ro = new ResizeObserver(fit); ro.observe(stage); ro.observe(miniC.parentElement!); showFlags(); map.setPhoto((land?.photo.image as CanvasImageSource | undefined) ?? null, flag('sat')); $('sat').hidden = !land; $('sat').classList.toggle('on', map.sat); void setView(real ? 'real' : 'simple'); setCam(CAMS.find((c) => c[0] === q.get('cam'))?.[0] ?? 'chase'); if (q.get('mode') === 'map' || q.get('mode') === 'calm') setMode(q.get('mode') as Mode);
+  // Defer WebGL canvas resizing until the top of frame() right before viz.render(), because writing canvas.width
+  // inside ResizeObserver or DOM event handlers clears the drawing buffer to black before the next rAF paint.
+  let vizWantW = 0, vizWantH = 0, vizDirty = false;
+  const syncVizSize = () => {
+    if (!vizDirty || !viz || vizWantW <= 1 || vizWantH <= 1) return;
+    vizDirty = false;
+    viz.resize(vizWantW, vizWantH);
+  };
+  const fitMini = () => {
+    const D = Math.min(devicePixelRatio, 2), c = miniC.parentElement!.getBoundingClientRect();
+    mini.resize(c.width, c.height, D);
+  };
+  const fit = () => {
+    const r = stage.getBoundingClientRect(), D = Math.min(devicePixelRatio, 2);
+    stageW = r.width; stageH = r.height;
+    if (r.width > 1 && r.height > 1) { vizWantW = r.width; vizWantH = r.height; vizDirty = true; mind.resize(r.width, r.height, D); }
+    aimMe(); lens.fit();
+    if (mode === 'map') { const portrait = innerWidth < innerHeight && innerWidth <= 700; map.pad = clamp(r.bottom - (portrait ? $('corner') : $('side')).getBoundingClientRect().top + 8, 0, r.height * 0.6); map.resize(r.width, r.height, D); }
+    fitMini();
+  };
+  vizC.addEventListener('webglcontextlost', (e) => { e.preventDefault(); });
+  vizC.addEventListener('webglcontextrestored', () => { vizDirty = true; });
+  const roStage = new ResizeObserver(fit), roMini = new ResizeObserver(fitMini);
+  roStage.observe(stage); roMini.observe(miniC.parentElement!); showFlags(); map.setPhoto((land?.photo.image as CanvasImageSource | undefined) ?? null, flag('sat')); $('sat').hidden = !land; $('sat').classList.toggle('on', map.sat); void setView(real ? 'real' : 'simple'); setCam(CAMS.find((c) => c[0] === q.get('cam'))?.[0] ?? 'chase'); if (q.get('mode') === 'map' || q.get('mode') === 'calm') setMode(q.get('mode') as Mode);
 
   // ---- controller ----
   const DOES = new Map<number, () => void>([[B.a, () => { if (!paused) toggle(); }], [B.b, () => { if (!paused) sim.horn(); }], [B.x, tieUp], [B.y, () => { if (!paused) nextCam(); }], [B.start, () => { if (pauseMenu.isOpen) pauseMenu.close(); else openPauseMenu(); }], [B.back, () => $('bboat').click()], [B.r3, () => $('bmap').click()]]);
@@ -949,7 +971,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     while (acc >= DT) { prev.x = b.x; prev.y = b.y; prev.h = b.h; prev.z = b.heave; prev.pitch = b.pitch; prev.roll = b.roll; sim.step(); till(); acc -= DT; if (++n >= 80) { acc = 0; break; } }
     const a = acc / DT, pose = { x: prev.x + (b.x - prev.x) * a, y: prev.y + (b.y - prev.y) * a, h: prev.h + wrap(b.h - prev.h) * a, z: prev.z + (b.heave - prev.z) * a, pitch: prev.pitch + (b.pitch - prev.pitch) * a, roll: prev.roll + (b.roll - prev.roll) * a };
     const loadEl = $('load'), fsdCovers = !!startScreen && !loadEl.classList.contains('done') && !loadEl.classList.contains('telling') && !posing;
-    if (mode === 'reality' && !fsdCovers) { viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate); drawTags(); if (thinking && ap.engaged && ap.phase === 'cruise' && ap.decision.learned) mind.draw(ap.decision, pose, viz.cam, paused ? 0 : dt); else mind.clear(); } if (mode === 'map') map.draw(pose);
+    if (mode === 'reality' && !fsdCovers) { syncVizSize(); viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate); drawTags(); if (thinking && ap.engaged && ap.phase === 'cruise' && ap.decision.learned) mind.draw(ap.decision, pose, viz.cam, paused ? 0 : dt); else mind.clear(); } if (mode === 'map') map.draw(pose);
     const showMini = !asleep && !posing && !document.body.classList.contains('titled') && mode !== 'calm' && !sim.over && $('now').dataset.page === '0';
     if (showMini && (mapT += dt) > (phone ? 0.095 : 0.045)) { mapT = 0; mini.draw(pose); }
     placePick();

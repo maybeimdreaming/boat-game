@@ -130,10 +130,10 @@ export class Prep {
 }
 
 export class RealView implements View {
-  readonly cam = new THREE.PerspectiveCamera(48, 1, 0.8, 26_000); readonly scene: THREE.Scene; readonly atmo: Atmosphere; zoom = 1; tags: Tag[] = []; scale: number; spots: View['spots'] = []; pin: View['pin'] = null; show = { labels: true, sensing: true }; turn: { x: number; y: number; h: number; d: number } | null = null;
+  readonly cam = new THREE.PerspectiveCamera(48, 1, 0.8, 30_000); readonly scene: THREE.Scene; readonly atmo: Atmosphere; zoom = 1; tags: Tag[] = []; scale: number; spots: View['spots'] = []; pin: View['pin'] = null; show = { labels: true, sensing: true }; turn: { x: number; y: number; h: number; d: number } | null = null;
   private r: THREE.WebGLRenderer; private sim: Sim; private land: Land; private ocean: Ocean; private wakes: Wakes; private wn: 768 | 384; private post: Post; private yacht: Yacht; private prep: Prep; private splash = new Splash(); private back = new THREE.Vector2(); private near = new Ribbon(190, 4, true); private far = new Ribbon(190, 3, false); private decals = new Decals(320); private spray = new Drops(2400); private lidar = new Dots(1400, true); private beam = beacon(); private sign = turnSign(); private glow = 0; private helmT = 0; private wasSp = 0; moor: Moorings; private dockLife: DockLife; private marinas: MarinaStructures; private bagMat: THREE.MeshStandardMaterial;
   private vessels = new Map<number, THREE.Group>(); private aids: { g: THREE.Group; x: number; y: number; b: boolean; c: number; per: number }[] = []; private flash: Dots; private spans: BridgeModel[] = []; private rain = new Rain(); private shade: Shade; private bolts = 0; private gulls: THREE.InstancedMesh; private drops: number[][] = [];
-  private mode: CamMode = 'chase'; private yaw = 0; private orbit = 2.3; private tilt = 0; private touch = -3.5; /* opens on a sweep round the boat */ private pos = new THREE.Vector3(); private look = new THREE.Vector3(); private first = true; private clock = 0; private size: [number, number] = [1, 1]; private sharp: Sharpness; private seen = 0; private tiny: THREE.Object3D[] = []; private lidarT = 0; private roll = 0; private blend = 1;
+  private mode: CamMode = 'chase'; private yaw = 0; private orbit = 2.3; private tilt = 0; private touch = -3.5; /* opens on a sweep round the boat */ private pos = new THREE.Vector3(); private look = new THREE.Vector3(); private first = true; private clock = 0; private size: [number, number] = [1, 1]; private sharp: Sharpness; private pendingScale: number | null = null; private seen = 0; private tiny: THREE.Object3D[] = []; private lidarT = 0; private roll = 0; private blend = 1;
   private poseOff: [number, number] = [0, 0];
   // Reusable scratch objects to keep render() allocation-free
   private _to = new THREE.Vector3(); private _at = new THREE.Vector3(); private _e = new THREE.Vector3(); private _d = new THREE.Vector3(); private _mv = new THREE.Vector3();
@@ -206,7 +206,7 @@ export class RealView implements View {
   }
   /** Brings the skipper out onto the swim platform for a close look, `x`, `y` being how far off centre to stand as a share of the picture. */
   portrait(on: boolean, x = 0, y = 0) {
-    const s = this.yacht.skipper, w = this.size[0], h = this.size[1]; if (on !== this.posing) { this.posing = on; this.orbit = on ? 0.35 : 0; this.tilt = 0; this.first = true; this.touch = on ? this.clock : this.clock - 9; /* so the slow sweep at a dock starts from where it should, not with a lurch a few seconds later */ } if (!on) { s.seat(...this.yacht.seats[0]); s.mesh.rotation.y = 0; this.resize(w, h); return; }
+    const s = this.yacht.skipper, w = this.size[0], h = this.size[1]; if (on !== this.posing) { this.posing = on; this.orbit = on ? 0.35 : 0; this.tilt = 0; this.first = true; this.touch = on ? this.clock : this.clock - 9; /* so the slow sweep at a dock starts from where it should, not with a lurch a few seconds later */ } if (!on) { s.seat(...this.yacht.seats[0]); s.mesh.rotation.y = 0; this.updateCameraOffset(w, h); return; }
     this.poseOff[0] = x; this.poseOff[1] = y;
     s.mesh.position.set(...this.yacht.platform); this.cam.setViewOffset(w, h, -x * w, -y * h, w, h);
   }
@@ -220,15 +220,25 @@ export class RealView implements View {
   private lean = 0; pace: 60 | 30 = 60;
   private lighten(last: boolean): boolean { if (!this.lean) { this.lean = 1; this.ocean.still = true; this.land.thin(); return true; } if (!last || this.lean > 1 || this.seen < 300) return false; this.lean = 2; this.pace = 30; this.sharp.halve(); return true; }
   private fit(w: number, h: number) { const by = (pixels: number) => Math.min(devicePixelRatio, 2, Math.max(MOBILE_SHARPNESS_FLOOR, Math.sqrt(pixels / (w * h)))); if (!this.seen) this.sharp.bounds(by(0.9e6)); this.sharp.bounds(by(1.6e6)); this.scale = this.sharp.scale; }
-  resize(w: number, h: number) {
-    if (this.low && w > 1 && h > 1 && (w !== this.size[0] || h !== this.size[1])) this.fit(w, h);
-    this.size = [w, h]; this.r.setPixelRatio(this.scale); this.r.setSize(w, h, false);
-    const W = Math.floor(w * this.scale), H = Math.floor(h * this.scale);
-    this.post.resize(W, H);
-    this.ocean.resize(W * (this.wn === 384 ? 0.36 : 0.5), H * (this.wn === 384 ? 0.36 : 0.5));
+  private updateCameraOffset(w: number, h: number) {
+    if (w < 1 || h < 1) return;
     this.cam.aspect = w / h; this.cam.fov = w < h ? 60 : 48;
     if (this.posing) this.cam.setViewOffset(w, h, -this.poseOff[0] * w, -this.poseOff[1] * h, w, h);
     else this.cam.setViewOffset(w, h, 0, w < h ? h * 0.16 : h < 520 ? h * 0.15 : Math.min(h * 0.07, 70), w, h); /* keeps the boat clear of the bottom cards */
+  }
+  resize(w: number, h: number) {
+    if (w < 1 || h < 1) return;
+    if (this.low && (w !== this.size[0] || h !== this.size[1])) this.fit(w, h);
+    this.size = [w, h];
+    const W = Math.max(1, Math.floor(w * this.scale)), H = Math.max(1, Math.floor(h * this.scale));
+    const el = this.r.domElement;
+    if (el.width !== W || el.height !== H || Math.abs(this.r.getPixelRatio() - this.scale) > 1e-4) {
+      this.r.setPixelRatio(this.scale);
+      this.r.setSize(w, h, false);
+    }
+    this.post.resize(W, H);
+    this.ocean.resize(W * (this.wn === 384 ? 0.36 : 0.5), H * (this.wn === 384 ? 0.36 : 0.5));
+    this.updateCameraOffset(w, h);
     this.r.shadowMap.needsUpdate = true;
   }
   drag(dx: number, dy: number) { this.orbit = wrap(this.orbit - dx * 0.005); this.tilt = clamp(this.tilt + dy * 0.004, -0.25, 1.15); this.touch = this.clock; }
@@ -249,6 +259,11 @@ export class RealView implements View {
   }
 
   render(p: Pose, lead: number, dt: number, rate: number) {
+    if (this.pendingScale !== null) {
+      this.scale = this.pendingScale;
+      this.pendingScale = null;
+      this.resize(this.size[0], this.size[1]);
+    }
     const { sim } = this, b = sim.boat, ap = sim.ap, w = sim.world, spec = this.yacht.spec, t = sim.t + lead, env = sim.env(), sea = env.sea, sp = Math.hypot(b.vx, b.vy), H = (x: number, y: number) => waveHeight(x, y, t, sea * w.shelter(x, y)), sh = Math.sin(p.h), ch = Math.cos(p.h);
     const active = rate > 0 || this.posing, wdt = active ? dt : 0;
     this.clock += wdt; setWaves(t, sea);
@@ -349,11 +364,13 @@ export class RealView implements View {
       if (o === this.land.group) { if (this.land.dirty) { o.updateMatrixWorld(); this.land.dirty = false; } }
       else o.updateMatrixWorld();
     }
+    r.shadowMap.enabled = true;
     r.shadowMap.autoUpdate = false;
     const few = this.wn === 384; this.ocean.every = few ? 2 : 1; for (const o of tiny) o.visible = false; this.land.mirror(true, few); this.ocean.reflect(r, this.scene, this.cam); this.land.mirror(false, few); for (const o of tiny) o.visible = true; /* specks in the water's reflection */
     r.shadowMap.needsUpdate = true;
     r.setRenderTarget(this.post.main); r.setClearColor(0, 1); r.clear(); r.render(this.scene, this.cam); this.post.shafts(this.cam, U.uSun.value, this.v3.copy(U.uSunC.value).multiplyScalar(0.065), clamp((at.alt + 3) / 4, 0, 1) * clamp((26 - at.alt) / 16, 0, 1) * (1 - at.murk)); this.post.finish(r, this.cam, at.exposure, 0.055 + night * 0.06, this.clock); this.first = false;
-    if (active && ++this.seen > 0 && document.visibilityState === 'visible' && this.sharp.tick(dt)) { this.scale = this.sharp.scale; this.resize(...this.size); }
+    // Defer resolution change until the start of the next frame so resizing never clears the just-presented frame to black.
+    if (active && ++this.seen > 0 && document.visibilityState === 'visible' && this.sharp.tick(dt)) this.pendingScale = this.sharp.scale;
   }
   private v = new THREE.Vector3(); private v3 = new THREE.Vector3(); private v2 = new THREE.Vector2();
   private tag(id: string, x: number, z: number, y: number, title: string, sub: string, kind: Tag['kind']) { const v = this.v.set(x, z, -y).project(this.cam); if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) return; const X = ((v.x + 1) / 2) * this.size[0], Yp = ((1 - v.y) / 2) * this.size[1]; if ((X < 250 && Yp < 470) || Yp < 60) return; /* keep clear of the readouts */ this.tags.push({ id, x: X, y: Yp, title, sub, kind }); }

@@ -6,7 +6,7 @@ import { screenAt } from '../render/view.ts';
 export class Mind {
   private c: HTMLCanvasElement; private g: CanvasRenderingContext2D; private shine: Float32Array | null = null; private blank = true; private w = 0; private h = 0; private dpr = 1;
   constructor(c: HTMLCanvasElement) {
-    this.c = c; this.g = c.getContext('2d')!;
+    this.c = c; this.g = c.getContext('2d')!; this.c.hidden = true;
     if (typeof ResizeObserver !== 'undefined') new ResizeObserver((entries) => { const r = entries[0]?.contentRect; if (r && r.width > 0 && r.height > 0) this.resize(r.width, r.height); }).observe(c);
   }
   resize(w: number, h: number, dpr = Math.min(devicePixelRatio, 2)) {
@@ -14,8 +14,9 @@ export class Mind {
     const W = Math.round(w * dpr), H = Math.round(h * dpr);
     if (this.c.width !== W || this.c.height !== H) { this.c.width = W; this.c.height = H; this.blank = true; }
   }
-  clear() { if (this.blank) return; this.g.setTransform(1, 0, 0, 1, 0, 0); this.g.clearRect(0, 0, this.c.width, this.c.height); this.blank = true; this.shine = null; }
+  clear() { if (this.blank) return; this.g.setTransform(1, 0, 0, 1, 0, 0); this.g.clearRect(0, 0, this.c.width, this.c.height); this.c.hidden = true; this.blank = true; this.shine = null; }
   draw(d: Decision, boat: { x: number; y: number; h: number }, cam: PerspectiveCamera, dt: number) {
+    if (this.c.hidden) this.c.hidden = false;
     if (this.w === 0) this.resize(this.c.clientWidth, this.c.clientHeight);
     const { g, w, h, dpr: D } = this; if (w < 1 || h < 1) return;
     const stride = (d.xy.length / d.len.length) | 0;

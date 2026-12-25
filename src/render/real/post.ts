@@ -42,7 +42,11 @@ export class Post {
         o = smoothstep(0.05, 0.75, o / 20.0); gl_FragColor = vec4(o * exp(-r * r * 2.6) * s.w, 0.0, 0.0, 1.0); }`); }
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.out); this.quad.frustumCulled = false; this.scene.add(this.quad);
   }
-  resize(w: number, h: number) { this.main.setSize(w, h); this.rays?.setSize(Math.max(2, w >> 2), Math.max(2, h >> 2)); for (const t of [this.ao, this.aoB]) t?.setSize(Math.max(2, w >> 1), Math.max(2, h >> 1)); this.mips.forEach((m, i) => m.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1)))); this.ups.forEach((m, i) => m.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1)))); }
+  resize(w: number, h: number) {
+    const W = Math.max(2, Math.round(w)), H = Math.max(2, Math.round(h));
+    if (this.main.width === W && this.main.height === H) return;
+    this.main.setSize(W, H); this.rays?.setSize(Math.max(2, W >> 2), Math.max(2, H >> 2)); for (const t of [this.ao, this.aoB]) t?.setSize(Math.max(2, W >> 1), Math.max(2, H >> 1)); this.mips.forEach((m, i) => m.setSize(Math.max(2, W >> (i + 1)), Math.max(2, H >> (i + 1)))); this.ups.forEach((m, i) => m.setSize(Math.max(2, W >> (i + 1)), Math.max(2, H >> (i + 1))));
+  }
   /** Starts compiling every step ahead of the first frame. */
   warm(r: THREE.WebGLRenderer) { for (const m of [this.beam, this.occ, this.soft, this.down, this.up, this.out]) if (m) { this.quad.material = m; r.setRenderTarget(m === this.out ? null : this.main); r.compile(this.scene, this.cam); } r.setRenderTarget(null); }
   private pass(r: THREE.WebGLRenderer, m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) { this.quad.material = m; r.setRenderTarget(to); r.render(this.scene, this.cam); }
