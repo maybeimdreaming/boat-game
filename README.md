@@ -2,8 +2,6 @@
 
 Start in Foghorn Bay or choose Flamingo Coast, The Great Leaks or Empire Harbor from Places. Pick a destination and the boat casts off, plans a route, avoids traffic, and docks or anchors on its own. Take the helm whenever you like.
 
-**Not for navigation.** This is a game.
-
 Contributors can find current tasks, decisions and handoffs on the [shared team board](AGENTS.md).
 
 ## Run it

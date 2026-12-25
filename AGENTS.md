@@ -18,6 +18,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 
 | ID | Pri | Status | Owner | Scope | Done when |
 | --- | --- | --- | --- | --- | --- |
+| UI-COPY | P2 | In progress | Codex | Remove the repeated fictional-place and navigation disclaimer in index.html, main.ts, style.css and README. | Map and loading screens are clear and About describes the selected map. |
 | MAP-01 | — | Done | Codex | The Great Leaks, map selector, chart and artifact hunt | All five lakes connect, destinations resolve and the tested trips finish safely. See handoff below. |
 | CREW-01 | — | Done | Codex | `feat/first-playable` character models and rider placement | Check every hull at capacity, including boarding and seated poses. See handoff below. |
 | SIM-01 | P0 | Done | Gemini (`feat/first-playable`) | Make `Sim.chargeFor`, `Autopilot`, `Contact`, `Berths`, `Bridges` fully `BoatSpec`-aware (fixes `launch` >2× range bug, `catamaran` half-beam/berth/headroom, `runabout` bridge waits); fix `save.ts` (`fouled`, `boat`, seat guard) & `stations.ts` (`!st` free charge). | All 4 boats pass full `runLeg`, docking, low-bridge, shallow-water & battery tests in `test/boats.test.ts`; `test/save.test.ts` & `test/economy.test.ts` cover fixes; `npm test` green. See handoff below. |
@@ -114,9 +115,9 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 
 ### GFX-04 recovery and Great Leaks checks · Codex · 2026-12-25
 
-- **Branch** — `feat/first-playable`, backed up on `feat/recover-gfx-04` at `188ea2f`.
+- **Branch** — `feat/first-playable`, backed up on `feat/recover-gfx-04` at `06b9fc8`.
 - **Changes** — Restored Gemini’s castaway, towline, parcels, gold finish, passenger timing allowances and cruise tip adjustment. Added a Beacon Quay boarding regression and updated README and ROADMAP.
-- **Checks** — Typecheck, production build and all nine rider cases passed. Eight Twinfin riders reached their seats at the real Beacon Quay berth by departure. The Great Leaks navigation suite covers Whistle Bowl.
+- **Checks** — Typecheck, production build and `SOAK=4 npm test` passed (59/59 test files, including 43 self-driving tours). All nine rider cases passed separately. Eight Twinfin riders reached their seats at the real Beacon Quay berth by departure. The Great Leaks navigation suite covers Whistle Bowl.
 - **Remaining** — Browser startup blocked here. Reviewed the intro and skip paths in source only. Keep MAP-02 and QA-01 open for live desktop and phone checks, including the first two minutes of a fresh career.
 
 
