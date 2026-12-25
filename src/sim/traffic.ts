@@ -379,8 +379,12 @@ export class Traffic {
       for (let s = 20; s <= d; s += 20) if (this.w.clearance(v.x + Math.sin(a) * s, v.y + Math.cos(a) * s) < lo) { ok = false; break; }
       if (ok) return [gx, gy];
     }
-    // Boxed in, as among the docks: make for the most open water in plain sight, and look again from there.
-    let best: [number, number] = [v.x, v.y], room = this.w.clearance(v.x, v.y) + 1; for (let k = 0; k < 32; k++) { const a = (k * Math.PI) / 16; for (let s = 10; s <= 320; s += 10) { const x = v.x + Math.sin(a) * s, y = v.y + Math.cos(a) * s, c = this.w.clearance(x, y); if (c < (s < 30 ? 4 : 9)) break; if (s >= 30 && c - s * 0.04 > room) { room = c - s * 0.04; best = [x, y]; } } }
-    return best[0] !== v.x || best[1] !== v.y ? best : [v.x - Math.sin(v.h) * 40, v.y - Math.cos(v.h) * 40];
+    // Close in, by a pier say: head for the most open water that can be reached without crossing anything shallow.
+    let best = -1, to: [number, number] = [v.x - Math.sin(v.h) * 40, v.y - Math.cos(v.h) * 40];
+    for (let i = 0; i < 24; i++) for (let s = 10, a = v.h + (i * Math.PI) / 12, x = v.x, y = v.y; s <= 240; s += 10) {
+      x = v.x + Math.sin(a) * s; y = v.y + Math.cos(a) * s; const c = this.w.clearance(x, y); if (c < 6 || this.w.depth(x, y) < 1) break;
+      if (s >= 40 && c - s * 0.05 > best) { best = c - s * 0.05; to = [x, y]; }
+    }
+    return to;
   }
 }
