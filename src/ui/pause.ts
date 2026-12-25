@@ -430,7 +430,7 @@ export class PauseMenu {
         actions.append(startBtn);
       }
 
-      if (data) {
+      if (data && (this.host.isTitle() || id !== this.host.activeSlot())) { // the one being played can only go from the title screen
         const delArmed = this.confirmDel === id;
         const delBtn = el('button', delArmed ? 'sbtn danger' : 'sbtn ghost', delArmed ? 'Confirm Delete' : 'Delete');
         delBtn.type = 'button';

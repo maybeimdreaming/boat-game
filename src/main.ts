@@ -35,7 +35,7 @@ import { buildIncidentDossier } from './sim/incidents.ts';
 import type { IncidentDossier } from './sim/incidents.ts';
 import { MarinaModal } from './ui/marina.ts';
 import type { MarinaTab } from './ui/marina.ts';
-import { drawCharacter, fresh } from './ui/character.ts';
+import { drawCharacter, fresh, zoomOf } from './ui/character.ts';
 import { OFFER, Rides, heads, listed, partyName, waiting, worth } from './sim/rides.ts';
 import { Deckster } from './sim/deckster.ts';
 import { LocationEggs, hornReply } from './sim/eggs.ts';
@@ -45,6 +45,7 @@ import {
   ACTIVE_SLOT_KEY,
   activeSlot,
   clearCareerLive,
+  deleteFromTitle,
   deleteSlot,
   firstEmptySlot,
   hasLegacyCareer,
@@ -56,7 +57,7 @@ import {
 import type { SlotId, SlotStorage } from './sim/slots.ts';
 import { PauseMenu } from './ui/pause.ts';
 import { PhotoMode, drawLogbook } from './ui/logbook.ts';
-import { readLook } from './sim/look.ts';
+import { player } from './sim/look.ts';
 import { Lens, tellStory } from './ui/story.ts';
 import { CAMERAS } from './sim/cameras.ts';
 import { TALL, WIDE } from './sim/picture.ts';
@@ -181,7 +182,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const sky = sim.weather!, link = WISHES.find((w) => w === q.get('weather')) ?? 'changing'; let bolts = sky.flashes; if (link !== 'changing') sky.ask(link, sim.boat.x, sim.boat.y, true);
   const touch = phone, vizC = $<HTMLCanvasElement>('viz'), mapC = $<HTMLCanvasElement>('map'), stage = $('stage'), map = new ChartMap(mapC, sim), miniC = $<HTMLCanvasElement>('mini'), mini = new ChartMap(miniC, sim, true);
   let real: RealView | null = null, simple: SimpleView | null = null, Simple: Awaited<ReturnType<typeof simpleCode>> | null = null, viz!: View, camMode: CamMode = 'chase', loadingReal: Promise<void> | null = null;
-  if (land) try { real = await land.make(sim); real.dress(readLook(store.get('me'))); real.setCosmetics(garage.cosmeticsFor(sim.spec.id)); real.tune(tuning); } catch (e) { console.error(e); } if (!real) Simple = await simpleCode();
+  if (land) try { real = await land.make(sim); real.dress(player(store.get('me'))); real.setCosmetics(garage.cosmeticsFor(sim.spec.id)); real.tune(tuning); } catch (e) { console.error(e); } if (!real) Simple = await simpleCode();
   const alerts = new Alerts($('alert'), $('glow')), lockdown = new Lockdown($('alert')), trips = new Trips(sim, store.get, store.set);
   type Mode = 'reality' | 'map' | 'calm'; let mode: Mode = 'reality', back: Mode = 'reality';
   let paused = false, rate = clamp(Number(q.get('rate')) || 1, 1, 20), hour = startHour(), dark = false, evN = 0, arrivedAt: { name: string; t: number } | null = null, legLen = 1;
@@ -207,7 +208,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
           try {
             land = await scenery();
             real = await land.make(sim); real.tune(tuning);
-            real.dress(readLook(store.get('me')));
+            real.dress(player(store.get('me')));
             real.setBoat(sim.spec.id);
             real.setCosmetics(garage.cosmeticsFor(sim.spec.id));
             setSat(flag('sat'));
@@ -441,7 +442,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   };
   map.waiting = mini.waiting = () => rides.pins;
   /** Shows the line and the flare for a boat being fetched. When a trip is over the flare is her own. */
-  let towShown = false; const drawTow = () => { const t = sim.astern; if (sim.over) { towShown = false; return; } if (t) { viz.setTowTarget?.({ x: t.v.x, y: t.v.y, hooked: t.hooked, flare: !t.hooked }); towShown = true; } else if (towShown) { viz.setTowTarget?.(null); towShown = false; } };
+  let towShown = false; const drawTow = () => { const t = sim.astern; if (sim.over) { towShown = false; return; } if (t) { viz.setTowTarget?.({ x: t.v.x, y: t.v.y, hooked: t.hooked, flare: !t.hooked, heading: t.v.h, length: t.v.len }); towShown = true; } else if (towShown) { viz.setTowTarget?.(null); towShown = false; } };
   const drawRide = () => {
     const r = rides.ride, p = (thanksAt > performance.now() && r?.leg !== 'ride') || (r?.leg === 'leave' && !r.void) ? rides.last : null, box = $('ride'), side = $('side'), show = !sim.over && (!!p || !!r); if (box.hidden === show) { box.hidden = !show; ridH = -1; if (mode === 'map') fit(); } if (!show) side.classList.remove('ask'); if (touch) { tripH = $('trip').offsetHeight || tripH; const up = Math.max(0, side.offsetHeight - tripH); if (up !== ridH) { ridH = up; root.style.setProperty('--ride', `${up}px`); } } if (!show) return; const call = rides.call, offer = r?.leg === 'offer' || !!call, lost = p || call ? null : rides.astray(sim); $('rbtn').hidden = !offer && !lost; { const ask = offer || !!lost; box.classList.toggle('ask', ask); side.classList.toggle('ask', ask); } $('rline').hidden = !offer; text('ryes', lost ? `Go to ${lost.n}` : 'Accept'); text('rno', lost ? 'Cancel ride' : 'Decline');
     if (p && !offer) { text('rtitle', purse.on ? `${p.name} paid you` : `Thanks from ${p.name}`); text('rfare', purse.on ? usd(p.fare + p.tip) : ''); text('rway', `${stars(p.stars)}${!purse.on ? '' : p.tip ? `   ${usd(p.tip)} tip${p.fast ? `, ${usd(p.fast)} for speed` : ''}` : '   No tip'}`); text('rsub', ''); return; } if (!r) return; const off = (q: Place) => { const m = far(q.x, q.y); return m < 560 ? `Waiting here at ${q.n}` : `Waiting at ${q.n}, ${near(m)} away`; };
@@ -798,10 +799,11 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   vizC.addEventListener('wheel', (e) => { e.preventDefault(); if (paused && !posing) return; if (mode === 'reality') viz.zoom = clamp(viz.zoom * Math.exp(e.deltaY * 0.001), 0.5, 5); }, { passive: false });
 
   // ---- the character editor: the skipper steps out onto the swim platform to be looked at ----
-  const me = readLook(store.get('me')); let posing = false, simpleBefore = false, wasPaused = false, modeBefore: Mode = 'reality'; const aimMe = () => { if (!posing || !real) return; const s = stage.getBoundingClientRect(), m = $('me').getBoundingClientRect(), tall = m.width > s.width * 0.8; real.portrait(true, tall ? 0 : -(s.right - m.left) / 2 / s.width, tall ? -(s.bottom - m.top) / 2 / s.height : 0.01); };
-  const editMe = async () => { if (posing) return; closeOverlays(); startScreen?.stop(); simpleBefore = viz !== real; modeBefore = mode; if (simpleBefore) await setView('real'); if (!real) { if (document.body.classList.contains('titled')) startScreen?.start(); return; } if (mode !== 'reality') setMode('reality'); wasPaused = paused; if (!sim.moored) setPause(true); posing = true; document.body.classList.add('posing'); $('me').hidden = false; viz.zoom = 1; if (sunAt(hour)[1] < 0.25) viz.setHour(16, true); aimMe(); drawCharacter($('mebody'), me, (l) => { chime.tap(); real!.dress(l); store.set('me', JSON.stringify(l)); }, hunt.hunt.open); $('medone').focus({ preventScroll: true }); };
+  const me = player(store.get('me')); let posing = false, simpleBefore = false, wasPaused = false, modeBefore: Mode = 'reality'; const aimMe = () => { if (!posing || !real) return; const s = stage.getBoundingClientRect(), m = $('me').getBoundingClientRect(), tall = m.width > s.width * 0.8; real.portrait(true, tall ? 0 : -(s.right - m.left) / 2 / s.width, tall ? -(s.bottom - m.top) / 2 / s.height : 0.01); };
+  const drawMe = () => drawCharacter($('mebody'), me, (l) => { chime.tap(); real!.dress(l); store.set('me', JSON.stringify(l)); }, hunt.hunt.open, (z) => { viz.zoom = z; });
+  const editMe = async () => { if (posing) return; closeOverlays(); startScreen?.stop(); simpleBefore = viz !== real; modeBefore = mode; if (simpleBefore) await setView('real'); if (!real) { if (document.body.classList.contains('titled')) startScreen?.start(); return; } if (mode !== 'reality') setMode('reality'); wasPaused = paused; if (!sim.moored) setPause(true); posing = true; document.body.classList.add('posing'); $('me').hidden = false; viz.zoom = zoomOf(); if (sunAt(hour)[1] < 0.25) viz.setHour(16, true); aimMe(); drawMe(); $('medone').focus({ preventScroll: true }); };
   const doneMe = () => { if (!posing) return; posing = false; $('me').hidden = true; document.body.classList.remove('posing'); real!.portrait(false); viz.zoom = 1; viz.setHour(hour, true); viz.setCam(document.body.classList.contains('titled') ? 'orbit' : camMode); if (!wasPaused) setPause(false); if (simpleBefore) void setView('simple'); if (modeBefore !== mode) setMode(modeBefore); if (document.body.classList.contains('titled')) startScreen?.start(); fit(); };
-  $('medone').onclick = doneMe; $('mereset').onclick = () => { Object.assign(me, fresh()); real?.dress(me); store.set('me', JSON.stringify(me)); chime.tap(); drawCharacter($('mebody'), me, (l) => { chime.tap(); real!.dress(l); store.set('me', JSON.stringify(l)); }, hunt.hunt.open); };
+  $('medone').onclick = doneMe; $('mereset').onclick = () => { Object.assign(me, fresh()); real?.dress(me); store.set('me', JSON.stringify(me)); chime.tap(); drawMe(); };
   $('me').addEventListener('keydown', (e) => { if (e.key === 'Escape') doneMe(); e.stopPropagation(); });
 
   const lens = new Lens(() => viz, () => stage.getBoundingClientRect());
@@ -1330,7 +1332,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     saveToSlot,
     loadSlot,
     deleteSlot: (slot) => {
-      deleteSlot(rawStorage, slot);
+      if (!document.body.classList.contains('titled')) deleteSlot(rawStorage, slot);
+      else if (deleteFromTitle(rawStorage, slot, PLACES)) { importingCareer = true; /* leaving must not write the old career back */ navigatePlace(mostRecentSlot(rawStorage)?.meta.placeId ?? here.id, {}); return; }
       refreshTitleMenu();
     },
     startNewGame,

@@ -37,3 +37,25 @@ test('a good name brings requests sooner, and more on each trip', () => {
 test('the page can count stars, keep a limit and give advice', () => {
   const v = (stars: number, text: string): Review => ({ name: 'Ada', from: 'A', to: 'B', stars, tip: 0, fast: 0, text: 'x', why: [{ text, good: false }] }), l = [v(5, 'x'), v(4.5, 'Arrived 4 min late'), v(3, 'Arrived 9 min late'), v(1, 'Picked up 3 min late')]; assert.deepEqual(spread(l), [2, 0, 1, 0, 1]); assert.match(advice(l), /late/); assert.equal(advice(l.slice(0, 2)), ''); assert.equal(readReviews(Array.from({ length: 50 }, () => l[0])).length, KEPT);
 });
+test('unavoidable bridge holds and bad-weather slowdowns extend passenger estimates fairly on Standard', () => {
+  const x = ride(); assert.ok(x.go('aboard', 60));
+  x.sim.castOff(); x.sim.ap.engaged = true; x.sim.ap.status = 'Waiting for Lift Bridge';
+  const before = x.p.due;
+  for (let i = 0; i < 60; i++) x.rides.step(x.sim, 1);
+  assert.ok(x.p.due >= before + 59, `bridge hold extends due (${before} -> ${x.p.due})`);
+  assert.equal(x.p.lost.late ?? 0, 0, 'no late penalty while held by a drawbridge');
+
+  // Poor weather slowdown extends due proportionally when skyKn caps speed below Standard.
+  const wxSim = makeSim(world, { density: 0, seed: 3, weather: true });
+  wxSim.startAtBerth(stations(world).find((s) => s.name === 'Argyle Pier')!.berths[0]);
+  const wxRides = new Rides(seeded(3)); wxRides.on = true;
+  while (!wxRides.ride) { wxSim.step(); wxRides.step(wxSim, 1 / 30); }
+  const wr = wxRides.ride as Ride; wr.parties.length = 1; wr.from = wr.parties[0].from = at('Argyle Pier'); wr.to = wr.parties[0].to = at('Foghorn Rock'); wr.way = [wr.to]; wr.joins = 9;
+  wxRides.accept(wxSim);
+  for (let i = 0; i < 60 * 30 && wr.leg !== 'ride'; i++) { wxSim.step(); wxRides.step(wxSim, 1 / 30); }
+  wxSim.castOff(); wxSim.ap.engaged = true; wxSim.ap.status = 'Cruising';
+  wxSim.weather!.here.sight = 260; wxSim.weather!.here.fog = 0.85; wxSim.weather!.here.squall = 0.5;
+  const due0 = wr.parties[0].due;
+  for (let i = 0; i < 60; i++) wxRides.step(wxSim, 1);
+  assert.ok(wr.parties[0].due > due0 + 15, `severe weather extends due (${due0} -> ${wr.parties[0].due})`);
+});

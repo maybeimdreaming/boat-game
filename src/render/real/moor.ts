@@ -12,6 +12,7 @@ import { stationAt, stations } from '../../sim/stations.ts';
 import { RopeSim } from '../../sim/rope.ts';
 import type { RopeStepEnv } from '../../sim/rope.ts';
 import { RopeWorldCollider } from '../../sim/rope-collide.ts';
+import { STERN_TOW, towBowPoint } from '../view.ts';
 import type { Pose, TowTarget } from '../view.ts';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -767,16 +768,19 @@ export class Moorings {
     if (tow) {
       const targetWaveY = waveAt ? waveAt(tow.x, tow.y) : 0;
       if (tow.hooked) {
-        const sternZ = sim.spec.length * 0.46;
-        P0.set(0, 1.15, sternZ).applyMatrix4(boat.matrixWorld);
-        P1.set(tow.x, targetWaveY + 0.95, -tow.y);
+        const [sx, sy, sz] = STERN_TOW[sim.spec.id];
+        const [bx, by] = towBowPoint(tow);
+        const bowWaveY = waveAt ? waveAt(bx, by) : targetWaveY;
+        const bridleH = tow.heading != null && tow.length != null ? 1.34 : 0.95;
+        P0.set(sx, sy, sz).applyMatrix4(boat.matrixWorld);
+        P1.set(bx, bowWaveY + bridleH, -by);
         const span = P0.distanceTo(P1);
-        const restLen = Math.max(span * 1.06, span + 1.2);
+        const restLen = Math.max(span * 1.05, span + 1.0);
         this.collider.sync(p.x, p.y, p.h, p.z, sim.spec, null, true);
         env.floorY = undefined;
         env.collide = this.collider.resolve;
         if (!this.towWasOn) {
-          this.towSim.reset(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, Math.min(2.2, span * 0.08), undefined, this.collider.resolve);
+          this.towSim.reset(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, Math.min(2.0, span * 0.07), undefined, this.collider.resolve);
           this.towWasOn = true;
         } else {
           this.towSim.setEndpoints(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, true, undefined, this.collider.resolve);

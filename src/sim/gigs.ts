@@ -171,7 +171,7 @@ export class Gigs {
   step(sim: Sim, r: Ride, rides: Rides, dt: number): 'said' | 'paid' | null {
     const g = r.gig!, p = r.parties[0], b = sim.boat, m = sim.moored, sp = Math.hypot(b.vx, b.vy); g.t += dt; rides.judge(sim, r, dt);
     if (g.kind === 'parcel') {
-      if (m && gap(m, g.home) < 560) return this.finish(r, rides, r.clock <= p.due ? 0.4 : r.clock <= p.due + 150 ? 0.1 : 0, r.clock <= p.due + 150 ? THANKS.parcel : THANKS.parcelLate, r.clock <= p.due ? 'Delivered on time' : 'Delivered late');
+      if (m && gap(m, g.home) < 560) return this.finish(sim, r, rides, r.clock <= p.due ? 0.4 : r.clock <= p.due + 150 ? 0.1 : 0, r.clock <= p.due + 150 ? THANKS.parcel : THANKS.parcelLate, r.clock <= p.due ? 'Delivered on time' : 'Delivered late');
       if (!g.said && !m && gap(b, g.home) < gap(p.from, g.home) * 0.5) { g.said = 1; return this.say(rides, r, SAYS.parcelMid); } rides.carryOn(sim, r, g.home); return null;
     }
     if (g.kind === 'cruise') {
@@ -179,17 +179,18 @@ export class Gigs {
       const down = gap(b, spot) < 950 && (!!sim.anchor || (sim.ap.engaged && sim.ap.phase === 'hold'));
       if (g.stage === 'anchor') { if (sim.ap.engaged) g.auto = true; else if (!sim.anchor) g.auto = false; r.say = !g.auto && gap(b, spot) < 950 ? 'Drop the anchor here' : undefined; if (down && !(sim.anchor && sim.ap.engaged)) { this.turn(g, 'wait'); return this.say(rides, r, g.sunset ? SAYS.dropGold : SAYS.drop); } rides.carryOn(sim, r, spot); return null; }
       if (g.stage === 'wait') { r.say = down ? 'Enjoying the quiet' : 'Drop the anchor again'; if (!down) { g.t -= dt; g.auto = false; return null; } if (g.t < SWING) return null; r.drive = !!g.auto && sim.selfDriving; this.next(sim, r, rides, 'back', g.home); return this.say(rides, r, SAYS.up); }
-      if (m && gap(m, g.home) < 560) return this.finish(r, rides, g.sunset ? 0.45 : 0.25, p.stars >= 4 ? THANKS.cruise : THANKS.rough, g.sunset ? 'A sunset at anchor' : 'Time at anchor'); rides.carryOn(sim, r, g.home); return null;
+      if (m && gap(m, g.home) < 560) return this.finish(sim, r, rides, g.sunset ? 0.45 : 0.25, p.stars >= 4 ? THANKS.cruise : THANKS.rough, g.sunset ? 'A sunset at anchor' : 'Time at anchor'); rides.carryOn(sim, r, g.home); return null;
     }
     const near = gap(b, g.hull!) < HOOK_NEAR;
     if (g.stage === 'seek') { r.say = near && sp >= HOOK_SLOW ? 'Slow down to pass a line' : undefined; if (near && sp < HOOK_SLOW && !m) { this.turn(g, 'hook'); return this.say(rides, r, SAYS.hook); } if (!g.said && g.t > 4) { g.said = 1; return this.say(rides, r, SAYS.mayday, `${g.what}, ${nmi(gap(b, g.hull!)).toFixed(1)} nmi off`); } rides.carryOn(sim, r, g.spot!); return null; }
     if (g.stage === 'hook') { r.say = 'Hold still, making the line fast'; if (!near || sp > HOOK_SLOW * 1.6) { this.turn(g, 'seek'); g.said = 1; return null; } if (g.t < HOOKING) return null; this.next(sim, r, rides, 'tow', g.home); this.sync(sim, r); return this.say(rides, r, SAYS.tow); }
-    if (m && gap(m, g.home) < 560) { const res = this.finish(r, rides, r.clock <= p.due ? 0.3 : 0.12, p.stars >= 4 ? THANKS.salvage : THANKS.rough, 'Towed in safely'); this.sync(sim, r); return res; }
+    if (m && gap(m, g.home) < 560) { const res = this.finish(sim, r, rides, r.clock <= p.due ? 0.3 : 0.12, p.stars >= 4 ? THANKS.salvage : THANKS.rough, 'Towed in safely'); this.sync(sim, r); return res; }
     if (!g.said && g.t > 60) { g.said = 1; return this.say(rides, r, SAYS.towMid); } rides.carryOn(sim, r, g.home); return null;
   }
-  /** `share` of the fare goes on top, if they liked it. Knocks and a wild ride come off the stars, and off that. */
-  private finish(r: Ride, rides: Rides, share: number, l: readonly string[], why: string): 'paid' {
-    const p = r.parties[0], s = Math.round(p.stars * 2) / 2; this.done[r.gig!.kind]++; return rides.tipped(r, p, s >= 3 ? Math.round(p.fare * share * (s >= 4.5 ? 1 : 0.5)) : 0, this.pick(l), why, s);
+  /** `share` of the fare goes on top, if they liked it. Knocks and a wild ride come off the stars, and off that. Cabin Lounge boosts Scenic/Sunset Cruise tips. */
+  private finish(sim: Sim, r: Ride, rides: Rides, share: number, l: readonly string[], why: string): 'paid' {
+    const p = r.parties[0], s = Math.round(p.stars * 2) / 2, tipMult = r.gig!.kind === 'cruise' ? (sim.garage?.tipMult() ?? 1) : 1;
+    this.done[r.gig!.kind]++; return rides.tipped(r, p, s >= 3 ? Math.round(p.fare * share * (s >= 4.5 ? 1 : 0.5) * tipMult) : 0, this.pick(l), why, s);
   }
 
   // ---- for the screen ----

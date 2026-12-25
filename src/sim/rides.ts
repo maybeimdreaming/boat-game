@@ -5,6 +5,7 @@ import type { Place, World } from './world.ts';
 import { stations } from './stations.ts';
 import { readLook, stranger, type Look } from './look.ts';
 import { KN, PROFILES, paceLimit, type ProfileName } from './autopilot.ts';
+import { skyKn } from './weather.ts';
 import { crippled } from './damage.ts';
 import type { Deckster, Errand } from './deckster.ts';
 import type { EggRun, LocationEggs } from './eggs.ts';
@@ -296,7 +297,7 @@ export function plan(start: Spot, l: readonly Party[]): { m: number; way: Place[
   go(start, l.map((p) => ({ p, on: p.on || gap(p.from, start) < 600 })), 0, [], []); return best;
 }
 /** Seconds the app says it will take to cover so many metres and tie up at so many stops, at the pace the player has set. Never quicker than Standard, so anybody in a hurry gets there early. */
-export const est = (sim: Sim, m: number, stops: number) => (m * 1.12) / (Math.min(PROFILES.Standard.kn, Math.max(9, sim.ap.cruiseKn)) * PACE) + STOP * stops, PACE = 0.45, STOP = 110;
+export const est = (sim: Sim, m: number, stops: number) => (m * 1.12) / (Math.min(PROFILES.Standard.kn, Math.max(9, sim.ap.cruiseKn)) * PACE) + STOP * stops, PACE = 0.43, STOP = 120;
 type Pace = { as: ProfileName; kn: number };
 /** Somebody who has only just asked. */
 const TUGGED = ['Is the boat pulling our boat also a taxi?', 'I have never been towed on water before. One star for the tow, five for the view.', 'Do we tip the tug or do you?', 'So this is the scenic route.'];
@@ -361,7 +362,7 @@ export class Rides {
     if (!r) { if (!this.on) return null; this.rest -= wall; if (this.rest > 0 || (sim.ap.engaged && sim.ap.phase !== 'cruise') || sim.pulledOver || sim.tying || crippled(sim.body)) return null; this.ride = this.guest?.find(sim, this) ?? this.eggs?.find(sim, this) ?? this.gigs?.find(sim, this) ?? this.find(sim); this.rest = this.ride ? (12 + this.R() * 14) * (1 + (5 - this.rating) * 0.3) : 6; return this.ride ? 'offer' : null; }
     if (r.leg === 'offer') { r.t += wall; if (r.t > OFFER || !this.on) { this.snub(); return 'gone'; } return null; }
     if (!sim.moored && (r.leg === 'board' || r.leg === 'leave') && waiting(r).some((p) => p.on)) { this.shut(r, r.from); this.to(r, 'ride'); return 'next'; } // cast off early, with some of them still aboard
-    r.t += dt; if (waiting(r).some((p) => p.on)) r.clock += dt; if (!r.void) for (const p of waiting(r)) if (!p.on) p.wait += dt; this.chart(sim, r); const m = sim.moored; if (!m) r.drive = sim.ap.engaged; // whoever brings her in decides who takes her out again
+    r.t += dt; if (waiting(r).some((p) => p.on)) r.clock += dt; if (!r.void) for (const p of waiting(r)) if (!p.on) p.wait += dt; this.chart(sim, r); this.allow(sim, r, dt); const m = sim.moored; if (!m) r.drive = sim.ap.engaged; // whoever brings her in decides who takes her out again
     const at = (p: Place) => !!m && Math.hypot(m.x - p.x, m.y - p.y) < 560;
     if (r.leg === 'pickup') { if (at(r.from)) { this.to(r, 'board'); this.greet(r, sim); return 'boarding'; } this.carryOn(sim, r, r.from); return null; }
     if (r.leg === 'board') {
@@ -490,9 +491,24 @@ export class Rides {
     for (const p of l) { const a = was.off.get(p)!, b = now.off.get(p)!; if (b - a > Math.max(1800, a * 0.35)) return null; } one.due = est(sim, now.off.get(one)!, now.way.indexOf(one.to) + 1); return now.m - was.m;
   }
   /** The pace the estimates go by: the player's own, but never quicker than Standard, so that Hurry gets there early. */
-  private pace(sim: Sim) { const as = sim.ap.profile === 'Hurry' ? 'Standard' as const : sim.ap.profile; return { as, kn: Math.min(sim.ap.maxKn ?? 99, PROFILES[as].kn) }; }
+  private pace(sim: Sim) { const as = sim.ap.profile === 'Hurry' ? 'Standard' as const : sim.ap.profile; return { as, kn: Math.min(sim.ap.maxKn ?? 99, PROFILES[as].kn, sim.spec.topKn) }; }
   /** Seconds to the end of her course at that pace, slow zones and all. */
-  private span(sim: Sim, { as, kn }: Pace) { const path = sim.ap.path!; let t = 0; for (let s = sim.ap.s; s < path.length; s += 40) { const [x, y] = path.at(s); t += 40 / (Math.max(1.6, Math.min(kn, paceLimit(as, sim.world.clearance(x, y)))) * KN); } return t * 1.05 + 90; }
+  private span(sim: Sim, { as, kn }: Pace) { const path = sim.ap.path!; let t = 0; for (let s = sim.ap.s; s < path.length; s += 40) { const [x, y] = path.at(s); t += 40 / (Math.max(1.6, Math.min(kn, paceLimit(as, sim.world.clearance(x, y)))) * KN); } return t * 1.12 + 105; }
+  /** Extends estimates fairly for unavoidable holds outside the skipper's control: closed drawbridges, occupied berths, poor weather slowdowns, and patrol-radar limit matching. */
+  private allow(sim: Sim, r: Ride, dt: number) {
+    if (r.void || sim.moored || (r.leg !== 'pickup' && r.leg !== 'ride')) return;
+    let defer = 0;
+    const held = sim.ap.engaged
+      ? sim.ap.status.startsWith('Waiting for ')
+      : sim.speedKn < 2.5 && sim.bridges.list.some((b) => b.state !== 'open' && Math.hypot(b.x - sim.boat.x, b.y - sim.boat.y) < 160);
+    if (held) defer = dt;
+    else {
+      const base = this.pace(sim).kn, sky = sim.weather ? skyKn(sim.weather.here) : 99;
+      if (sky < base) defer = dt * (1 - sky / Math.max(1, base));
+      else if (sim.patrolDuck) defer = dt * 0.45;
+    }
+    if (defer > 0) for (const p of waiting(r)) { if (p.on) p.due += defer; else p.eta += defer; }
+  }
   /** Once there is a course to the next stop, allows for whatever a straight line doesn't show, so nobody blames the skipper for the shape of the coast or a slow harbor.
    *  Asking for a quicker pace after that brings the estimates forward: only going faster than Standard counts as early. */
   private chart(sim: Sim, r: Ride) {

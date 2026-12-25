@@ -80,7 +80,11 @@ export function allCareerKeys(places: readonly PlaceInfo[] = PLACES): string[] {
   return out;
 }
 
-/** Reads and validates a single save slot, returning null if empty or corrupt. */
+const some = (v: string | null | undefined) => v !== undefined && v !== null && v !== '' && v !== '0';
+/** Whether anybody has played this save. An old fault filled a slot before the first game, and New Game fills one before the story is over. */
+const played = (m: Partial<SaveSlotMeta>, keys: Record<string, string>) => Number(m.odoNm) > 0 || Number(m.harbors) > 0 || Number(m.ownedBoats) > 1 || PLAYED_KEYS.some((k) => some(keys[k])) || Object.keys(keys).some((k) => PLAYED_PLACE_KEYS.some((p) => k === p || k.startsWith(`${p}.`)) && some(keys[k]));
+
+/** Reads and validates a single save slot, returning null if empty, corrupt or never played. */
 export function readSlot(storage: SlotStorage, slot: SlotId): SaveSlotData | null {
   let raw: string | null = null;
   try {
@@ -103,6 +107,7 @@ export function readSlot(storage: SlotStorage, slot: SlotId): SaveSlotData | nul
       if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
       if (typeof v === 'string') keys[k] = v;
     }
+    if (!played(m, keys)) return null;
     return {
       v: 1,
       meta: {
@@ -284,12 +289,18 @@ export function deleteSlot(storage: SlotStorage, slot: SlotId): boolean {
   return had;
 }
 
+/** Deletes a slot from the title screen. If it was the career in use, that goes too, and the next save takes its place, so that nothing is left to come back or to be saved over another slot. True if the game has to start again. */
+export function deleteFromTitle(storage: SlotStorage, slot: SlotId, places: readonly PlaceInfo[] = PLACES): boolean {
+  const inUse = (activeSlot(storage) ?? slot) === slot; deleteSlot(storage, slot); if (!inUse) return false;
+  const next = mostRecentSlot(storage); if (next) loadSlotToLive(storage, next.meta.slot, places); else clearCareerLive(storage, places, null); return true;
+}
+
 /** True if legacy (pre-slot) career progress exists while all 3 save slots are still empty. */
 export function hasLegacyCareer(storage: SlotStorage, places: readonly PlaceInfo[] = PLACES): boolean {
   if (listSlots(storage).some(Boolean)) return false;
   const keys = [...PLAYED_KEYS, ...places.flatMap((p) => PLAYED_PLACE_KEYS.map((k) => keyFor(p, k)))];
   try {
-    return keys.some((k) => !['', '0', null].includes(storage.getItem(k)));
+    return keys.some((k) => some(storage.getItem(k)));
   } catch {
     return false;
   }
