@@ -119,6 +119,10 @@ Some rules are fixed and never learned: slow for the posted limit, stop for anyt
     node tools/train.ts --ship .train/judge.best.json .train/berth.best.json --version 3
     nice node tools/eval.ts --trips 120 --split                             # old against new on runs never used in practice
 
+### Covered marina checks
+
+Run `node tools/eval.ts --harbors --soak 4` for 40 round trips. Each hull leaves Battery Slip in Empire Harbor and Pepperwood in Foghorn Bay, reaches a holding point 220 metres out, then docks again. The Hurry profile has the Mk II patrol radar installed. Each run checks that the patrol speed cap engages and releases, the hull clears both posts in each direction, the boat returns to its berth below one knot, and no contact or grounding occurs. The same checks run in `SOAK=4 npm test`.
+
 ### Longer training runs
 
 From the project root, run one trainer at a time.

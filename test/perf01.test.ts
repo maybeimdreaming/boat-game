@@ -398,7 +398,9 @@ test('Anti-flicker: resize guards, pre-render sharpness scaling, and deferred rA
   // 4. main.ts defers viz.resize into frame() via syncVizSize() and splits mini into its own ResizeObserver.
   const mainSrc = fs.readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
   assert.ok(mainSrc.includes('const syncVizSize = () =>'), 'main.ts must defer viz.resize into rAF via syncVizSize()');
-  assert.ok(mainSrc.includes('if (mode === \'reality\' && !fsdCovers) { syncVizSize(); viz.render('), 'syncVizSize() must run right before viz.render()');
+  const frame = mainSrc.split("if (mode === 'reality' && !fsdCovers) {")[1]?.split('drawTags();')[0];
+  assert.ok(frame, 'Missing the guarded reality frame');
+  assert.match(frame, /syncVizSize\(\);\s*viz\.render\(pose,/, 'syncVizSize() must run right before the live frame render');
   assert.ok(mainSrc.includes('roStage = new ResizeObserver(fit), roMini = new ResizeObserver(fitMini)'), 'mini thumbnail must have its own ResizeObserver');
   assert.ok(mainSrc.includes('webglcontextlost'), 'main.ts should handle webglcontextlost cleanly');
 });
