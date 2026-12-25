@@ -7,14 +7,14 @@ import { newBoat, stepBoat } from '../src/sim/physics.ts';
 import type { Env } from '../src/sim/physics.ts';
 import { Purse, nearestMarina, stations } from '../src/sim/stations.ts';
 import { Subscription } from '../src/sim/subscription.ts';
-import { BOAT_PRICES, Garage, UPGRADES, tunedSpec } from '../src/sim/upgrades.ts';
+import { BOAT_PRICES, Garage, STARTER_BOAT, UPGRADES, tunedSpec } from '../src/sim/upgrades.ts';
 import { loadWorld, makeSim } from './load.ts';
 
 const world = loadWorld();
 const CALM: Env = { cx: 0, cy: 0, wx: 0, wy: 0, t: 0, sea: 0 };
 
 test('every map designates 2-3 well-spaced full-service marinas including the starting harbor', () => {
-  for (const id of ['foghorn', 'flamingo', 'great-leaks']) {
+  for (const id of ['foghorn', 'flamingo', 'great-leaks', 'empire-harbor']) {
     const w = loadWorld(id);
     const list = stations(w);
     const marinas = list.filter((s) => s.marina);
@@ -26,9 +26,10 @@ test('every map designates 2-3 well-spaced full-service marinas including the st
 
 test('Garage persistence round-trips upgrades, owned fleet, and boatyard cosmetics', () => {
   const g = new Garage();
-  assert.equal(g.canUseBoat('yacht'), true);
-  assert.equal(g.canUseBoat('runabout'), false);
-  assert.equal(g.canUseBoat('runabout', true), true); // free-play / money-off mode
+  assert.equal(STARTER_BOAT, 'runabout');
+  assert.equal(g.canUseBoat('runabout'), true);
+  assert.equal(g.canUseBoat('yacht'), false);
+  assert.equal(g.canUseBoat('yacht', true), true); // free-play / money-off mode
 
   assert.equal(g.install('battery'), true);
   assert.equal(g.install('battery'), true);
@@ -52,8 +53,8 @@ test('Garage persistence round-trips upgrades, owned fleet, and boatyard cosmeti
   const fresh = new Garage();
   assert.strictEqual(tunedSpec(boatById('yacht'), fresh.levels), boatById('yacht'));
   assert.ok(UPGRADES.length === 9);
-  assert.equal(BOAT_PRICES.yacht, 0);
-  assert.ok(BOAT_PRICES.runabout > 0 && BOAT_PRICES.launch > BOAT_PRICES.runabout && BOAT_PRICES.catamaran > BOAT_PRICES.launch);
+  assert.equal(BOAT_PRICES.runabout, 0);
+  assert.ok(BOAT_PRICES.yacht > 0 && BOAT_PRICES.launch > BOAT_PRICES.yacht && BOAT_PRICES.catamaran > BOAT_PRICES.launch);
 });
 
 test('Battery, Motors, Hull/Bilge, Gyro, Solar, Prop Guard, and FSD Lifetime upgrades materially affect simulation', () => {

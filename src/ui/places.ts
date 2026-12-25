@@ -10,7 +10,7 @@ export const PLACE: string = (() => { let v = asked; try { v ??= localStorage.ge
 /** The button on the title screen, and the list it opens. The button stays hidden while there is only one place to go. */
 export function choosePlace(open: HTMLElement, box: HTMLElement, here: PlaceInfo, tap: () => void) {
   const list = PLACES.filter((p) => p.ready || p === here); if (list.length < 2) return; open.hidden = false; open.dataset.many = '1'; open.textContent = 'Places';
-  const close = () => { if (box.hidden) return; box.hidden = true; open.focus({ preventScroll: true }); };
+  const close = () => { if (box.hidden) return; box.hidden = true; if (open.offsetParent !== null) open.focus({ preventScroll: true }); };
   const sheet = document.createElement('div'); sheet.className = 'sheet';
   const h = document.createElement('h2'); h.textContent = 'Where to sail'; box.tabIndex = -1; sheet.append(h);
   for (const p of list) {

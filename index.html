@@ -39,6 +39,14 @@
     <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="4.5"/><path d="M11.3 12.2L20 3.5M16 7.5l3 3"/></symbol>
     <symbol id="i-schloop" viewBox="0 0 24 24"><path d="M2.5 11.5h19c-.5 4.3-2.9 7.3-6.6 7.3H8.2c-3.3 0-5.2-3-5.7-7.3zM13.1 14.3a1.7 1.7 0 1 0 0 .1zM18.2 13.9a1.4 1.4 0 1 0 0 .1z" fill="currentColor" fill-rule="evenodd" stroke="none"/><path d="M6.5 11.5V3.2h6.3c1.7 0 2.4 1 2.4 2.2v1.4c0 1.3-2.2 1.3-2.2 0V5.7H6.5"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></symbol>
+    <symbol id="i-marina" viewBox="0 0 24 24"><path d="M2.5 10.5L12 4l9.5 6.5M4.5 9.5v9.5M19.5 9.5v9.5M8.5 18.5h7M9.5 15.5l2.5-2.5 2.5 2.5M2.5 19h19"/></symbol>
+    <symbol id="i-wx-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.3"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+    <symbol id="i-wx-moon" viewBox="0 0 24 24"><path d="M19.5 14.2A7.8 7.8 0 0 1 9.8 4.5a7.8 7.8 0 1 0 9.7 9.7z"/></symbol>
+    <symbol id="i-wx-cloud" viewBox="0 0 24 24"><path d="M7 18h10.5a4 4 0 0 0 .7-7.9A5.5 5.5 0 0 0 7.6 8.4 4.2 4.2 0 0 0 7 18z"/></symbol>
+    <symbol id="i-wx-wind" viewBox="0 0 24 24"><path d="M3 8.5h11a2.5 2.5 0 1 0-2.4-3M3 13h15a2.5 2.5 0 1 1-2.4 3M3 17.5h8.5a2 2 0 1 1-1.9 2.5"/></symbol>
+    <symbol id="i-wx-rain" viewBox="0 0 24 24"><path d="M6.8 14.5h10.5a3.7 3.7 0 0 0 .6-7.3 5.2 5.2 0 0 0-10-1.5 3.9 3.9 0 0 0-1.1 8.8zM8.5 17.5l-1.2 3M13 17.5l-1.2 3M17.5 17.5l-1.2 3"/></symbol>
+    <symbol id="i-wx-fog" viewBox="0 0 24 24"><path d="M4 8.5h16M3 12.5h18M5 16.5h14M7.5 20h9"/></symbol>
+    <symbol id="i-wx-squall" viewBox="0 0 24 24"><path d="M6.5 14h10.8a3.6 3.6 0 0 0 .5-7.1 5 5 0 0 0-9.6-1.4A3.8 3.8 0 0 0 6.5 14zM13 13.5l-2.5 4.2h3.2L11.5 22"/></symbol>
   </defs></svg>
   <main id="app" data-mode="reality">
     <div id="stage">
@@ -55,18 +63,18 @@
         <div id="left">
           <div id="row"><div id="gear" aria-label="Gear"><b data-g="P">P</b><b data-g="R">R</b><b data-g="N">N</b><b data-g="D">D</b></div><div id="batt"><i><b id="bfill"></b></i><span id="bpct">100%</span></div><button id="cash" aria-label="Money, charging and repairs"></button><button id="cond" hidden aria-label="Boat condition"><b id="condv"></b></button></div>
           <div id="hero"><div><div id="speed">0</div><div id="unit">KN</div></div><div id="next" hidden><svg id="nexti" viewBox="0 0 24 24"><path id="nextp" d="" /></svg><div><b id="nextd"></b><span id="nextn"></span></div></div></div>
-          <button id="start">Start Self-Driving</button><button id="tie" hidden></button>
+          <button id="start">Start Self-Driving</button><button id="tie" hidden></button><button id="marina-btn" hidden><svg aria-hidden="true"><use href="#i-marina"/></svg><span><b>Marina &amp; Boatyard</b><small id="marina-sub"></small></span></button>
           <button id="mode"><b id="sd">Self-Driving</b><span><u id="prof">Standard</u><svg><use href="#i-down"/></svg></span></button>
           <em id="zone">Harbor</em>
           <div id="streak"><b id="stv">0.0 nmi</b><span>Streak</span></div>
           <div id="limit" hidden><small>SPEED<br>LIMIT</small><b id="limitv">8</b></div>
           <div id="lamps"><svg id="lnav" viewBox="0 0 24 24" aria-label="Navigation lights on"><path d="M13 6a6 6 0 0 1 0 12zM2 8h7M2 12h7M2 16h7"/></svg><svg id="lanc" aria-label="Anchor down"><use href="#i-anchor"/></svg></div>
         </div>
-        <div id="right"><span id="clock"></span><span><small>Depth</small> <b id="depth">0 m</b></span><span><small>Wind</small> <svg id="windA" class="sm" viewBox="0 0 16 16"><path d="M8 1l5 13-5-3-5 3z"/></svg><b id="wind">0</b></span><span><small class="cur-l">Current</small><small class="cur-s" aria-hidden="true">Cur</small> <svg id="curA" class="sm" viewBox="0 0 16 16"><path d="M8 1l5 13-5-3-5 3z"/></svg><b id="cur">0</b></span></div>
+        <div id="right"><span id="wx" data-tone="plain" data-icon="sun" title="Clear" aria-label="Weather: Clear"><svg aria-hidden="true"><use id="wxi" href="#i-wx-sun"/></svg><b id="wxl">Clear</b></span><span id="clock"></span><span><small>Depth</small> <b id="depth">0 m</b></span><span><small>Wind</small> <svg id="windA" class="sm" viewBox="0 0 16 16"><path d="M8 1l5 13-5-3-5 3z"/></svg><b id="wind">0</b></span><span><small class="cur-l">Current</small><small class="cur-s" aria-hidden="true">Cur</small> <svg id="curA" class="sm" viewBox="0 0 16 16"><path d="M8 1l5 13-5-3-5 3z"/></svg><b id="cur">0</b></span></div>
         <div id="alert" role="alert"><svg viewBox="0 0 64 48"><circle cx="32" cy="24" r="17"/><circle cx="32" cy="24" r="4"/><path d="M15.5 22H28M36 22h12.5M32 28v13"/><path class="hand" d="M9 16c5-1 10 2 11 8 .6 5-2 9-7 11-4-1-7-5-7-10 0-4 1-7 3-9zM55 16c-5-1-10 2-11 8-.6 5 2 9 7 11 4-1 7-5 7-10 0-4-1-7-3-9z"/></svg><b></b><span></span></div>
         <div id="eta"><b></b><span></span></div>
         <div id="pick" hidden><button><b></b><span></span></button></div>
-        <div id="search" hidden><div id="where"><svg><use href="#i-find"/></svg><input id="findin" type="search" placeholder="Where to?" aria-label="Search destinations" autocomplete="off" spellcheck="false" /><button id="wclose" aria-label="Close search"><svg><use href="#i-close"/></svg></button></div><div id="wfilt" role="group" aria-label="Filter destinations"><button data-f="all" class="on">All</button><button data-f="dock">Docks</button><button data-f="anchor">Anchorages</button></div><ul id="places"></ul></div>
+        <div id="search" hidden><div id="where"><svg><use href="#i-find"/></svg><input id="findin" type="search" placeholder="Where to?" aria-label="Search destinations" autocomplete="off" spellcheck="false" /><button id="wclose" aria-label="Close search"><svg><use href="#i-close"/></svg></button></div><div id="wfilt" role="group" aria-label="Filter destinations"><button data-f="all" class="on">All</button><button data-f="marina">Marinas</button><button data-f="dock">Docks</button><button data-f="anchor">Anchorages</button></div><ul id="places"></ul></div>
         <div id="mapbtn"><button id="recent" aria-label="Center on boat"><svg class="sm" viewBox="0 0 16 16"><path d="M8 1l5 13-5-3-5 3z"/></svg></button><button id="sat" aria-label="Satellite or chart">Sat</button><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">&minus;</button></div>
         <p id="credit">Not a real place. Not for navigation.</p>
         <div id="touch" hidden><div id="stick"><i></i></div><div id="thr"><button data-s="-1" aria-label="Thruster to port"><svg><use href="#i-left"/></svg></button><button data-s="1" aria-label="Thruster to starboard"><svg><use href="#i-right"/></svg></button></div></div>
@@ -94,6 +102,7 @@
       <section id="over" role="alertdialog" aria-labelledby="overt" aria-describedby="overd" hidden><div><div id="overb"></div><div><h2 id="overt"></h2><p id="overd"></p><dl id="overs"></dl></div><footer><button id="otow"></button><button id="onew"></button></footer></div></section>
       <section id="debt" role="alertdialog" aria-labelledby="debtt" aria-describedby="debtd" hidden><div><h2 id="debtt">Go into debt?</h2><p id="debtd"></p><dl id="debts"></dl><footer><button id="dyes" class="main">Go into debt</button><button id="dno">No, give up the boat</button></footer></div></section>
       <section id="controls" aria-label="Controls" hidden><nav id="ctabs"></nav><div id="cbody"></div><button id="cclose" aria-label="Close"><svg><use href="#i-close"/></svg></button></section>
+      <section id="marina" role="dialog" aria-modal="true" aria-label="Marina and Boatyard" hidden></section>
     </div>
     <nav id="bar" aria-label="Boat">
       <button id="bboat" aria-label="Controls"><svg><use href="#i-boat"/></svg></button>

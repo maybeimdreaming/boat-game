@@ -23,6 +23,7 @@ import type { CamMode, Pose, View } from './view.ts';
 import { sunAt } from './view.ts';
 import { clay, navaid, ownBoat, vessel } from './models.ts';
 import { round } from './real/shapes.ts';
+import { MarinaStructures } from './real/marina3d.ts';
 import { BridgeModel } from './drawbridge.ts';
 import { Rain } from './rain.ts';
 import { Bags } from './bags.ts';
@@ -481,6 +482,7 @@ export class SimpleView implements View {
   private spans: BridgeModel[];
   private rain = new Rain(true);
   private bags: Bags;
+  private marinas: MarinaStructures;
   private murk = 0;
   private sight = 14_000;
   private grey = new THREE.Color();
@@ -572,6 +574,8 @@ export class SimpleView implements View {
 
     this.bags = new Bags(this.m.glass, this.own, boatId);
     this.scene.add(this.bags.group);
+    this.marinas = new MarinaStructures(w, boatId, 'simple');
+    this.scene.add(this.marinas.group);
     this.spans = sim.bridges.list.map((b) => new BridgeModel(b, { steel: this.m.bridge, road: this.m.focus, stone: this.m.pier, glass: this.m.glass, stripe: this.m.white }));
     for (const s of this.spans) this.scene.add(s.group);
 
@@ -592,6 +596,7 @@ export class SimpleView implements View {
 
   /** Swaps the player's boat and docking ghost model cleanly while keeping bags and scene state intact. */
   setBoat(id: BoatId) {
+    this.marinas.setActiveBoat(id);
     if (id === this.boatId) return;
     this.boatId = id;
     this.spec = boatById(id);
@@ -918,6 +923,7 @@ export class SimpleView implements View {
       if (s.group.visible) s.update(this.clock);
     }
     this.bags.update(this.rides, t, H);
+    this.marinas.update(t, pose.x, pose.y, sea, night);
 
     // ---- GPU-displaced path ribbons & wake (reusable scratch buffers, seamless near→far join) ----
     const near = this.nearBuf, far = this.farBuf, pts = this.ptsBuf, rb = ap.ribbon;

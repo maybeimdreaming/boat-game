@@ -42,7 +42,7 @@ export class Panel extends Rows {
   }
   get tab() { return this.tabs[this.cur].name; }
   get isOpen() { return !this.root.hidden; }
-  open(name?: string) { this.letGo(); if (name) this.cur = Math.max(0, this.tabs.findIndex((t) => t.name === name)); this.root.hidden = false; this.redraw(); this.onToggle(true); }
+  open(name?: string) { this.letGo(); if (name) { const idx = this.tabs.findIndex((t) => t.name === name); if (idx >= 0 && !this.tabs[idx].hidden?.()) this.cur = idx; } if (this.tabs[this.cur]?.hidden?.()) this.cur = Math.max(0, this.tabs.findIndex((t) => !t.hidden?.())); this.root.hidden = false; this.redraw(); this.onToggle(true); }
   /** A box that must not be drawn again while it's being typed in, if there is one. */
   private get typing() { const a = document.activeElement; return a instanceof HTMLInputElement && a.type !== 'range' && this.body.contains(a) ? a : null; }
   private letGo() { this.typing?.blur(); }

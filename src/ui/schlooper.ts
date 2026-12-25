@@ -48,7 +48,7 @@ export class Schlooper {
     const left = p.due - r.clock; return [`To ${p.to.n}, ${left > 0 ? `${m(left)} to go by the estimate` : left > -60 ? 'due about now' : `${m(-left)} late`}`, left <= -60];
   }
   private status(): string {
-    const { rides, sim, mins } = this.o, r = rides.ride!; if (r.void) return 'Ride cancelled'; if (r.say) return r.say; if (rides.topUp) return `Charging to ${Math.round(rides.topUp * 100)}%, leaving in ${mins(Math.max(30, (rides.topUp - sim.charge) * (sim.shore.fast ? 420 : 1500)))}`;
+    const { rides, sim, mins } = this.o, r = rides.ride!; if (r.void) return 'Ride cancelled'; if (r.say) return r.say; if (rides.topUp) return `Charging to ${Math.round(rides.topUp * 100)}%, leaving in ${mins(Math.max(30, (rides.topUp - sim.charge) * sim.chargeSeconds(sim.shore.fast)))}`;
     return r.leg === 'pickup' ? `On the way to ${r.from.n}` : r.leg === 'board' ? 'Mind the gap, people getting on' : r.leg === 'leave' ? 'People getting off' : `Schlooping to ${r.to.n}`;
   }
   private now(): Node[] {

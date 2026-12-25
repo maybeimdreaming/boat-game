@@ -1,4 +1,5 @@
 // The chart panel: a 2D map drawn from the same elevation grid the boat uses. Drag, pinch, wheel, tap to set a destination.
+import { stations } from '../sim/stations.ts';
 import { isThing } from '../sim/traffic.ts';
 import { clamp } from '../sim/world.ts';
 import type { Sim } from '../sim/sim.ts';
@@ -16,7 +17,7 @@ export class ChartMap {
   waiting: () => readonly { at: { x: number; y: number }; ask: boolean }[] = () => [];
   /** Pixels at the bottom covered by cards; the map centres itself in what is left. */
   pad = 0; private photo: CanvasImageSource | null = null; sat = false;
-  x = 0; y = 0; scale = 0.06; follow = true; private sim: Sim; private c: HTMLCanvasElement; private g: CanvasRenderingContext2D; private w = 1; private h = 1; private dpr = 1; private pal = PAL.day; private base = document.createElement('canvas'); private img: ImageData | null = null; private bx = 0; private by = 0; private bs = 0; private brs = 1; private stale = true; private rebuildAt = 0; private lastRebuild = -1e9; private ptr = new Map<number, [number, number]>(); private moved = 0; private pinch = 0; private fitted = false; private mini: boolean;
+  x = 0; y = 0; scale = 0.06; follow = true; private sim: Sim; private c: HTMLCanvasElement; private g: CanvasRenderingContext2D; private w = 1; private h = 1; private dpr = 1; private pal = PAL.day; private base = document.createElement('canvas'); private img: ImageData | null = null; private bx = 0; private by = 0; private bs = 0; private brs = 1; private stale = true; private rebuildAt = 0; private lastRebuild = -1e9; private ptr = new Map<number, [number, number]>(); private moved = 0; private pinch = 0; private fitted = false; private mini: boolean; private marinaCache: { w: Sim['world']; names: Set<string> } | null = null;
 
   constructor(c: HTMLCanvasElement, sim: Sim, mini = false) {
     this.c = c; this.mini = mini; this.sim = sim; this.g = c.getContext('2d')!; if (mini) return;
@@ -108,6 +109,60 @@ export class ChartMap {
     return (panned || zoomed) && (since >= 220 || dx > limX * 0.6 || dy > limY * 0.6 || zoomed);
   }
 
+  private marinaNames(): Set<string> {
+    const w = this.sim.world;
+    if (!this.marinaCache || this.marinaCache.w !== w) {
+      this.marinaCache = { w, names: new Set(stations(w).filter((s) => s.marina).map((s) => s.name)) };
+    }
+    return this.marinaCache.names;
+  }
+
+  private roundedBox(g: CanvasRenderingContext2D, r: number, cr: number) {
+    g.beginPath();
+    g.moveTo(-r + cr, -r);
+    g.lineTo(r - cr, -r);
+    g.quadraticCurveTo(r, -r, r, -r + cr);
+    g.lineTo(r, r - cr);
+    g.quadraticCurveTo(r, r, r - cr, r);
+    g.lineTo(-r + cr, r);
+    g.quadraticCurveTo(-r, r, -r, r - cr);
+    g.lineTo(-r, -r + cr);
+    g.quadraticCurveTo(-r, -r, -r + cr, -r);
+  }
+
+  /** Distinct electric-blue boathouse badge with gold outer ring and white garage silhouette for Full-Service Marinas. */
+  private drawMarina(g: CanvasRenderingContext2D, x: number, y: number, mini: boolean) {
+    const s = mini ? 0.72 : 1;
+    g.save();
+    g.translate(x, y);
+    g.scale(s, s);
+    this.roundedBox(g, 9.6, 3.8);
+    g.fillStyle = 'rgba(15, 23, 42, 0.36)';
+    g.fill();
+    this.roundedBox(g, 8.2, 3.2);
+    g.fillStyle = '#2563eb';
+    g.fill();
+    g.strokeStyle = '#f5b83d';
+    g.lineWidth = 2.3;
+    g.stroke();
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.moveTo(0, -5.2);
+    g.lineTo(5.2, -0.6);
+    g.lineTo(4.0, -0.6);
+    g.lineTo(4.0, 4.6);
+    g.lineTo(1.8, 4.6);
+    g.lineTo(1.8, 0.8);
+    g.lineTo(-1.8, 0.8);
+    g.lineTo(-1.8, 4.6);
+    g.lineTo(-4.0, 4.6);
+    g.lineTo(-4.0, -0.6);
+    g.lineTo(-5.2, -0.6);
+    g.lineTo(0, -5.2);
+    g.fill();
+    g.restore();
+  }
+
   draw(pose: { x: number; y: number; h: number }) {
     const { g, sim } = this; let pal = this.pal; const now = performance.now(), ap = sim.ap; if (this.follow) { this.x = pose.x; this.y = pose.y; }
     if (this.needsRebuild(now)) this.rebuild(now);
@@ -128,21 +183,41 @@ export class ChartMap {
     for (const b of sim.bridges.list) if (this.scale > 0.05 && vis(b.x, b.y)) { const open = b.state === 'open', L = clamp(b.half * this.scale, 5, 1e4) / this.scale / b.half, at = (k: number): [number, number] => [X(b.x + (b.d.b[0] - b.x) * k * L), Y(b.y + (b.d.b[1] - b.y) * k * L)]; g.strokeStyle = open ? '#1f9a56' : b.state === 'shut' ? '#d33b32' : '#e08a00'; g.lineWidth = clamp(b.d.w * this.scale, 3, 14); g.beginPath(); if (open) { g.moveTo(...at(-1)); g.lineTo(...at(-0.55)); g.moveTo(...at(0.55)); g.lineTo(...at(1)); } else { g.moveTo(...at(-1)); g.lineTo(...at(1)); } g.stroke(); }
     if (this.scale > 0.12) for (const a of sim.world.meta.navaids) if ((a.k === 'red' || a.k === 'green') && vis(a.x, a.y)) { g.fillStyle = a.k === 'red' ? '#d33b32' : '#1f9a56'; g.beginPath(); g.arc(X(a.x), Y(a.y), 2.6, 0, 7); g.fill(); }
     if (ap.path) { const p = ap.path; g.globalAlpha = ap.engaged ? 1 : 0.65; g.beginPath(); g.moveTo(X(pose.x), Y(pose.y)); for (let s = ap.s + 10, st = Math.max(10, 3 / this.scale); s < p.length; s += st) { const [x, y] = p.at(s); g.lineTo(X(x), Y(y)); } const [ex, ey] = p.at(p.length); g.lineTo(X(ex), Y(ey)); if (!this.mini) { g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 8.5; g.stroke(); } g.strokeStyle = pal.path; g.lineWidth = 5.5; g.stroke(); g.globalAlpha = 1; }
-    if (!this.mini) {
-    if (this.sat) pal = { ...pal, text: '#f3f5f7', halo: 'rgba(10,14,18,.75)', ghost: '#e3e8ec' };
-    const used: number[][] = [], put = (t: string, x: number, y: number, col: string) => { const hw = t.length * 3.5 + 6, a = this.scale < 0.025 ? clamp(X(x), hw, this.w - hw) : X(x), b = Y(y); if (used.some((u) => Math.abs(u[0] - a) < u[2] + hw && Math.abs(u[1] - b) < 17)) return; used.push([a, b, hw]); g.strokeText(t, a, b); g.fillStyle = col; g.fillText(t, a, b); };
-    for (const v of sim.traffic.list) { if (isThing(v.kind) || (this.scale < 0.02 && v.len < 20 && !sim.eyes.same(ap.focus, v, sim.boat)) || (v.kind === 'moored' || v.kind === 'swimmer') && this.scale < 0.15 || !vis(v.x, v.y)) continue; const s = v.kind === 'ship' ? 8 : v.kind === 'ferry' ? 6 : 3.6; g.save(); g.translate(X(v.x), Y(v.y)); g.rotate(v.h); g.fillStyle = sim.eyes.same(ap.focus, v, sim.boat) ? pal.path : pal.ghost; g.globalAlpha = 0.85; g.beginPath(); g.moveTo(0, -s); g.lineTo(s * 0.55, s * 0.8); g.lineTo(-s * 0.55, s * 0.8); g.fill(); g.restore(); }
-    if (ap.goal) { const a = X(ap.goal.x), b = Y(ap.goal.y); used.push([a, b - 12, 16]); g.fillStyle = pal.path; g.beginPath(); g.arc(a, b - 17, 9, Math.PI * 0.86, Math.PI * 0.14); g.lineTo(a, b); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(a, b - 17, 3.6, 0, 7); g.fill(); }
-    g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = pal.halo; g.font = '600 12px "Inter Variable", system-ui, sans-serif';
-    if (this.scale < 0.025) {
-      for (const l of sim.world.meta.labels) if (l.k === 'water' && vis(l.x, l.y)) put(l.n, l.x, l.y, this.sat ? pal.text : pal.water);
-    }
-    for (const p of sim.world.meta.places) if (vis(p.x, p.y)) { g.fillStyle = pal.text; g.beginPath(); g.arc(X(p.x), Y(p.y), 3, 0, 7); g.fill(); put(p.n, p.x, p.y - 15 / this.scale, pal.text); }
-    if (this.scale > 0.045) {
-      for (const l of sim.world.meta.labels) if (l.k !== 'water' && vis(l.x, l.y)) put(l.n, l.x, l.y, pal.text);
-      g.font = 'italic 500 12px "Inter Variable", system-ui, sans-serif';
-      for (const l of sim.world.meta.labels) if (l.k === 'water' && vis(l.x, l.y)) put(l.n, l.x, l.y, pal.water);
-    }
+    const marinas = this.marinaNames();
+    if (this.mini) {
+      for (const p of sim.world.meta.places) if (p.mode === 'dock' && marinas.has(p.n) && vis(p.x, p.y, 16)) this.drawMarina(g, X(p.x), Y(p.y), true);
+    } else {
+      if (this.sat) pal = { ...pal, text: '#f3f5f7', halo: 'rgba(10,14,18,.75)', ghost: '#e3e8ec' };
+      const used: number[][] = [], put = (t: string, x: number, y: number, col: string, extraH = 0): [number, number] | null => { const hw = t.length * 3.5 + 6, a = this.scale < 0.025 ? clamp(X(x), hw, this.w - hw) : X(x), b = Y(y); if (used.some((u) => Math.abs(u[0] - a) < u[2] + hw && Math.abs(u[1] - b) < 17 + Math.max(u[3], extraH))) return null; used.push([a, b, hw, extraH]); g.strokeText(t, a, b); g.fillStyle = col; g.fillText(t, a, b); return [a, b]; };
+      for (const v of sim.traffic.list) { if (isThing(v.kind) || (this.scale < 0.02 && v.len < 20 && !sim.eyes.same(ap.focus, v, sim.boat)) || (v.kind === 'moored' || v.kind === 'swimmer') && this.scale < 0.15 || !vis(v.x, v.y)) continue; const s = v.kind === 'ship' ? 8 : v.kind === 'ferry' ? 6 : 3.6; g.save(); g.translate(X(v.x), Y(v.y)); g.rotate(v.h); g.fillStyle = sim.eyes.same(ap.focus, v, sim.boat) ? pal.path : pal.ghost; g.globalAlpha = 0.85; g.beginPath(); g.moveTo(0, -s); g.lineTo(s * 0.55, s * 0.8); g.lineTo(-s * 0.55, s * 0.8); g.fill(); g.restore(); }
+      for (const p of sim.world.meta.places) if (!(p.mode === 'dock' && marinas.has(p.n)) && vis(p.x, p.y)) { g.fillStyle = pal.text; g.beginPath(); g.arc(X(p.x), Y(p.y), p.mode === 'dock' ? 3 : 2.4, 0, 7); g.fill(); }
+      for (const p of sim.world.meta.places) if (p.mode === 'dock' && marinas.has(p.n) && vis(p.x, p.y)) this.drawMarina(g, X(p.x), Y(p.y), false);
+      if (ap.goal) { const a = X(ap.goal.x), b = Y(ap.goal.y); used.push([a, b - 12, 16, 0]); g.fillStyle = pal.path; g.beginPath(); g.arc(a, b - 17, 9, Math.PI * 0.86, Math.PI * 0.14); g.lineTo(a, b); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(a, b - 17, 3.6, 0, 7); g.fill(); }
+      g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = pal.halo;
+      g.font = '700 12.5px "Inter Variable", system-ui, sans-serif';
+      const marinaCol = this.night || this.sat ? '#f8cf6a' : '#1d4ed8';
+      const marinaTagCol = this.night || this.sat ? '#f5b83d' : '#b45309';
+      const showTag = this.scale >= 0.025;
+      for (const p of sim.world.meta.places) if (p.mode === 'dock' && marinas.has(p.n) && vis(p.x, p.y)) {
+        const pos = put(p.n, p.x, p.y - 22 / this.scale, marinaCol, showTag ? 11 : 0);
+        if (pos && showTag) {
+          g.font = '700 9px "Inter Variable", system-ui, sans-serif';
+          g.strokeText('MARINA', pos[0], pos[1] + 11);
+          g.fillStyle = marinaTagCol;
+          g.fillText('MARINA', pos[0], pos[1] + 11);
+          g.font = '700 12.5px "Inter Variable", system-ui, sans-serif';
+        }
+      }
+      g.font = '600 12px "Inter Variable", system-ui, sans-serif';
+      if (this.scale < 0.025) {
+        for (const l of sim.world.meta.labels) if (l.k === 'water' && vis(l.x, l.y)) put(l.n, l.x, l.y, this.sat ? pal.text : pal.water);
+      }
+      for (const p of sim.world.meta.places) if (!(p.mode === 'dock' && marinas.has(p.n)) && vis(p.x, p.y)) put(p.n, p.x, p.y - 15 / this.scale, pal.text);
+      if (this.scale > 0.045) {
+        for (const l of sim.world.meta.labels) if (l.k !== 'water' && vis(l.x, l.y)) put(l.n, l.x, l.y, pal.text);
+        g.font = 'italic 500 12px "Inter Variable", system-ui, sans-serif';
+        for (const l of sim.world.meta.labels) if (l.k === 'water' && vis(l.x, l.y)) put(l.n, l.x, l.y, pal.water);
+      }
     }
     // Off the edge, the marker stays on the rim to show which way they are.
     for (const { at, ask } of this.waiting()) {

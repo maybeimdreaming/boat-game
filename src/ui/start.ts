@@ -514,7 +514,10 @@ export class StartScreen {
       const name = document.createElement('b');
       name.className = 'boat-name';
       name.textContent = spec.name;
-      head.append(dot, name);
+      const status = document.createElement('span');
+      status.className = 'boat-status';
+      status.hidden = true;
+      head.append(dot, name, status);
 
       const tag = document.createElement('span');
       tag.className = 'boat-tag';
@@ -562,6 +565,19 @@ export class StartScreen {
     const animate = spec.id !== this.current;
     this.current = spec.id;
     this.applyBoat(spec.id, animate);
+  }
+
+  /** Shows career ownership / marina brokerage badges on the title screen cards while still allowing 3D preview. */
+  setStatuses(info: (id: BoatId) => { text: string; locked?: boolean } | null) {
+    for (const [bid, btn] of this.cards) {
+      const badge = btn.querySelector<HTMLElement>('.boat-status');
+      const s = info(bid);
+      btn.classList.toggle('locked', !!s?.locked);
+      if (badge) {
+        badge.textContent = s?.text ?? '';
+        badge.hidden = !s?.text;
+      }
+    }
   }
 
   private applyBoat(id: BoatId, animate: boolean) {

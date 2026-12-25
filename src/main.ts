@@ -3,10 +3,10 @@ import './style.css';
 import * as THREE from 'three';
 import { boatDiagram, tier } from './ui/condition.ts';
 import { StartScreen } from './ui/start.ts';
-import { BOATS, boatById } from './sim/boats.ts';
+import { boatById } from './sim/boats.ts';
 import type { BoatId } from './sim/boats.ts';
 import { fitImageSize } from './render/texfit.ts';
-import { filterPlaces, nextRate } from './ui/hud.ts';
+import { filterPlaces, nextRate, weatherSymbol } from './ui/hud.ts';
 import type { PlaceFilter } from './ui/hud.ts';
 import { World, clamp, gunzip, wrap } from './sim/world.ts';
 import type { Meta, Place } from './sim/world.ts';
@@ -24,10 +24,11 @@ import { ChartMap } from './ui/map.ts';
 import { Cheats, Combo, Gate, STEPS } from './sim/cheats.ts';
 import type { Dir } from './sim/cheats.ts';
 import { drawCheats, tapsOpen } from './ui/cheats.ts';
-import { FREE_CHARGE, FREE_MEND, Purse, START_CASH, TOW, chargeCost, repairCost, stationAt, stations } from './sim/stations.ts';
-import { BOAT_PRICES, Garage, PAINT_COST, upgradeById } from './sim/upgrades.ts';
-import type { UpgradeId } from './sim/upgrades.ts';
-import { drawMarina, ownedBoatChoices } from './ui/marina.ts';
+import { FREE_CHARGE, FREE_MEND, Purse, START_CASH, TOW, chargeCost, nearestMarina, repairCost, stationAt, stations } from './sim/stations.ts';
+import { BOAT_PRICES, Garage, PAINT_COST, STARTER_BOAT, upgradeById } from './sim/upgrades.ts';
+import type { EnsignId, UpgradeId } from './sim/upgrades.ts';
+import { MarinaModal } from './ui/marina.ts';
+import type { MarinaTab } from './ui/marina.ts';
 import { drawCharacter, fresh } from './ui/character.ts';
 import { OFFER, Rides, heads, listed, partyName, waiting, worth } from './sim/rides.ts';
 import { Deckster } from './sim/deckster.ts';
@@ -71,12 +72,11 @@ const titled = q.get('title') !== '0' && !q.has('to'), wordmark = () => { const 
 wordmark(); void document.fonts.load("850 40px 'Inter Variable'").then(wordmark); addEventListener('resize', () => { if (!$('load').classList.contains('done')) wordmark(); });
 
 // FSD boat showcase & craft selector, live before the world finishes loading.
-let chosenBoat: BoatId = boatById(q.get('boat') ?? store.get('boat')).id;
+let chosenBoat: BoatId = boatById(q.get('boat') ?? store.get('boat') ?? STARTER_BOAT).id;
 let startScreen: StartScreen | null = null, onBoatPick: ((id: BoatId) => void) | null = null;
 if (titled) {
   startScreen = new StartScreen($<HTMLCanvasElement>('fsd-start'), $('boatpick'), chosenBoat, (id) => {
     chosenBoat = id;
-    store.set('boat', id);
     chime.tap();
     onBoatPick?.(id);
   });
@@ -183,7 +183,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   };
   const showFlags = () => { const f = { labels: flag('labels'), sensing: flag('sensing') }; if (real) real.show = f; if (simple) simple.show = f; };
   const setMode = (m: Mode) => {
-    if (m === 'calm' && mode !== 'calm') back = mode; mode = m; app.dataset.mode = m; $('nav').hidden = m !== 'map'; closeSearch(); hidePick(); const toMap = m === 'reality'; $('bmapi').setAttribute('href', toMap ? '#i-map' : '#i-road'); $('bmap').lastElementChild!.textContent = toMap ? 'Map' : 'Reality'; $('bmap').setAttribute('aria-label', toMap ? 'Map' : 'Reality'); paint(); fit(); if (m === 'map') map.redraw();
+    if (m === 'calm' && mode !== 'calm') back = mode; mode = m; app.dataset.mode = m; $('nav').hidden = m !== 'map'; if (m === 'calm') closeOverlays(); else { closeSearch(); hidePick(); } const toMap = m === 'reality'; $('bmapi').setAttribute('href', toMap ? '#i-map' : '#i-road'); $('bmap').lastElementChild!.textContent = toMap ? 'Map' : 'Reality'; $('bmap').setAttribute('aria-label', toMap ? 'Map' : 'Reality'); paint(); fit(); if (m === 'map') map.redraw();
   };
   // Labels that ride along with tracked vessels and the destination (in both Reality and Simple views).
   const tagEl = new Map<string, HTMLElement>(), drawTags = () => { const tags = viz === real ? real?.tags : viz === simple ? simple?.tags : null; if (!tags) return; const live = new Set<string>(); for (const t of tags) { live.add(t.id); let e = tagEl.get(t.id); if (!e) { e = document.createElement('div'); e.append(document.createElement('b'), document.createElement('span')); $('tags').append(e); tagEl.set(t.id, e); } e.className = t.kind; e.style.transform = `translate(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px) translate(-50%, -100%)`; if (e.firstChild!.textContent !== t.title) e.firstChild!.textContent = t.title; if (e.lastChild!.textContent !== t.sub) e.lastChild!.textContent = t.sub; } for (const [k, e] of tagEl) if (!live.has(k)) { e.remove(); tagEl.delete(k); } };
@@ -212,17 +212,32 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     chime.tap(); arrivedAt = null; sim.setDestination(g); legLen = 0; if (mode === 'map') map.fit([[sim.boat.x, sim.boat.y], [g.x, g.y]]); return true;
   };
   const go = (x: number, y: number, name = '', prefer: 'dock' | 'anchor' | null = null) => setGoal(sim.resolve(x, y, name, prefer));
+  const marinaNames = new Set(stations(world).filter((s) => s.marina).map((s) => s.name));
   let searchKind: PlaceFilter = 'all';
   const drawSearch = () => {
     const ul = $('places'); ul.replaceChildren();
     const all = world.meta.places.map((p) => ({ ...p, d: far(p.x, p.y) })).filter((p) => p.d > 60 || !sim.moored).sort((a, b) => a.d - b.d);
-    const list = filterPlaces(all, $<HTMLInputElement>('findin').value, searchKind);
+    const list = filterPlaces(all, $<HTMLInputElement>('findin').value, searchKind, marinaNames);
     if (!list.length) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = 'No matching destinations'; ul.append(li); return; }
-    for (const p of list) { const li = document.createElement('li'), b = document.createElement('button'), n = document.createElement('b'), s = document.createElement('span'), e = document.createElement('em'); n.textContent = p.n; { const c = purse.on && p.mode === 'dock' ? stations(world).find((v) => v.name === p.n) : null; s.textContent = c ? `${p.sub}, ${usd(purse.price(c))}/kWh` : p.sub; } e.textContent = near(p.d); b.append(icon(p.mode), n, e, s); b.onclick = () => go(p.x, p.y, p.n, p.mode); li.append(b); ul.append(li); }
+    for (const p of list) {
+      const isMarina = p.mode === 'dock' && marinaNames.has(p.n);
+      const li = document.createElement('li'), b = document.createElement('button'), n = document.createElement('b'), s = document.createElement('span'), e = document.createElement('em');
+      if (isMarina) b.className = 'marina-row';
+      n.textContent = p.n;
+      if (isMarina) { const chip = document.createElement('i'); chip.className = 'mchip'; chip.textContent = 'Marina'; n.append(chip); }
+      const c = p.mode === 'dock' ? stations(world).find((v) => v.name === p.n) : null;
+      s.textContent = isMarina
+        ? (purse.on && c ? `Full-Service Marina \u00b7 ${usd(purse.price(c))}/kWh` : 'Full-Service Marina \u00b7 Upgrades & Boats')
+        : (purse.on && c ? `${p.sub}, ${usd(purse.price(c))}/kWh` : p.sub);
+      e.textContent = near(p.d);
+      b.append(icon(isMarina ? 'marina' : p.mode), n, e, s);
+      b.onclick = () => go(p.x, p.y, p.n, p.mode);
+      li.append(b); ul.append(li);
+    }
   };
   const openSearch = () => {
     if (sim.over) return;
-    hidePick(); panel.close(); schloop.close(); if (mode === 'calm') setMode('map');
+    closeOverlays('search'); if (mode === 'calm') setMode('map');
     const inp = $<HTMLInputElement>('findin'); inp.value = ''; searchKind = 'all';
     for (const b of $('wfilt').querySelectorAll<HTMLButtonElement>('button')) b.classList.toggle('on', b.dataset.f === 'all');
     drawSearch(); $('search').hidden = false;
@@ -241,7 +256,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   let lastContactT = -999;
   const photo = new PhotoMode({
     canvas: vizC,
-    onChange: (on) => { if (on) { panel.close(); schloop.close(); closeSearch(); hidePick(); } },
+    renderFrame: () => { if (mode === 'reality' && viz) viz.render({ x: sim.boat.x, y: sim.boat.y, h: sim.boat.h, z: sim.boat.heave, pitch: sim.boat.pitch, roll: sim.boat.roll }, 0, 0, 0); },
+    onChange: (on) => { if (on) closeOverlays(); },
   });
   /** By hand: lines ashore if there is a berth beside her, or else the anchor. */
   const tieUp = () => {
@@ -315,15 +331,34 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const useCheats = (first = false) => {
     const c = cheats.now, soft = !sim.harm || !sim.drain; sim.harm = Number(c.harm); sim.drain = c.endless ? 0 : 1; if (c.endless) sim.charge = 1; else if (soft && sim.harm && !sim.moored) sim.charge = Math.max(sim.charge, 0.3); /* enough to get home, now that it counts again */
     purse.on = !c.noMoney; purse.freePower = c.freePower; purse.freeWork = c.freeRepairs; purse.sync(sim); sub.free = c.freeDriving || garage.hasLifetimeFsd(); garage.allBoats = c.allBoats; if (!c.noPatrol) sim.police = law; else if (sim.police) { law.clear(); sim.police = null; } rides.on = !c.noRides; { const w = c.weather === 'changing' ? link : c.weather; if (sky.wish !== w) sky.ask(w, sim.boat.x, sim.boat.y, first && !saved); } $('bsky').hidden = !cheats.active; store.set('cheats', cheats.save());
+    if (!first) refreshStartStatuses();
   }; useCheats(true);
-  // In Career mode (money on, no URL override), make sure starting craft is an owned boat.
-  if (!q.has('boat') && !garage.canUseBoat(sim.spec.id, !purse.on)) { chosenBoat = 'yacht'; store.set('boat', 'yacht'); sim.setBoat('yacht'); setBoatSound('yacht'); startScreen?.select('yacht'); real?.setBoat('yacht'); }
+  const usd = (v: number) => { const n = Math.abs(v); return `${v < -0.004 ? '\u2212' : ''}$${n < 100 && n % 1 > 0.004 ? n.toFixed(2) : Math.round(n).toLocaleString('en-US')}`; }, dock = () => (sim.moored ? stationAt(world, sim.moored.x, sim.moored.y) : null), bank = (force = false) => { if (force || purse.cash !== cashKept) { cashKept = purse.cash; store.set('cash', cashKept.toFixed(2)); store.set('debts', String(purse.level)); } sim.tough = law.strict = purse.on ? purse.hard : 1; };
+  const refreshStartStatuses = () => {
+    startScreen?.setStatuses((id) => {
+      if (!purse.on || garage.allBoats) return { text: 'Available' };
+      if (id === STARTER_BOAT) return { text: 'Starter' };
+      if (garage.canUseBoat(id)) return { text: 'Owned' };
+      return { text: `Marina \u00b7 ${usd(Math.round(BOAT_PRICES[id] * purse.hard))}`, locked: true };
+    });
+  };
+  // In Career mode (money on, no URL override), make sure starting craft is an owned boat (defaulting to STARTER_BOAT).
+  if (!q.has('boat') && !garage.canUseBoat(sim.spec.id, !purse.on)) { chosenBoat = STARTER_BOAT; store.set('boat', STARTER_BOAT); sim.setBoat(STARTER_BOAT); setBoatSound(STARTER_BOAT); startScreen?.select(STARTER_BOAT); real?.setBoat(STARTER_BOAT); }
+  refreshStartStatuses();
   /** Nobody should have to wonder whether it worked: a fanfare, a wash of light, a buzz where the phone has one, and the page itself. */
-  const unlock = () => { cheats.unlocked = true; useCheats(); schloop.close(); closeSearch(); panel.open('Cheats'); chime.fanfare(); alerts.clear(); alerts.sweep(); alerts.show('Cheats unlocked', '', 'plain', 5000); navigator.vibrate?.([60, 50, 60, 50, 180]); };
+  const unlock = () => { cheats.unlocked = true; useCheats(); closeOverlays('panel'); panel.open('Cheats'); chime.fanfare(); alerts.clear(); alerts.sweep(); alerts.show('Cheats unlocked', '', 'plain', 5000); navigator.vibrate?.([60, 50, 60, 50, 180]); };
   /** One more direction, by swipe or controller. Past half way each right one answers, so whoever knows it can tell they are being heard. */
   const oneStep = (d: Dir | null) => { const n = combo.hit(d, performance.now()); if (n === STEPS) unlock(); else if (n >= STEPS / 2) { chime.step(n - STEPS / 2); alerts.blink(); navigator.vibrate?.(20); } }, combo = new Combo();
-  const usd = (v: number) => { const n = Math.abs(v); return `${v < -0.004 ? '\u2212' : ''}$${n < 100 && n % 1 > 0.004 ? n.toFixed(2) : Math.round(n).toLocaleString('en-US')}`; }, dock = () => (sim.moored ? stationAt(world, sim.moored.x, sim.moored.y) : null), bank = (force = false) => { if (force || purse.cash !== cashKept) { cashKept = purse.cash; store.set('cash', cashKept.toFixed(2)); store.set('debts', String(purse.level)); } sim.tough = law.strict = purse.on ? purse.hard : 1; };
   const redrawTab = (...tabs: string[]) => { if (panel.isOpen && tabs.includes(panel.tab)) panel.redraw(); };
+  type Overlay = 'panel' | 'schloop' | 'marina' | 'search' | 'arrive' | 'pick';
+  const closeOverlays = (keep?: Overlay) => {
+    if (keep !== 'panel' && panel.isOpen) panel.close();
+    if (keep !== 'schloop' && schloop.isOpen) schloop.close();
+    if (keep !== 'marina' && marinaModal.isOpen) marinaModal.close();
+    if (keep !== 'search' && !$('search').hidden) closeSearch();
+    if (keep !== 'arrive') $('arrive').hidden = true;
+    if (keep !== 'pick') hidePick();
+  };
   /** Writes the trip down, with any bill still waiting for an answer. Not before a saved trip has been picked up again, or its route would be lost. */
   let keptT = 0; const keepTrip = () => { store.set('plan', sub.left.toFixed(0)); if (!keep || resume || asleep) return; keptT = performance.now(); store.set('trip', JSON.stringify(save(sim, law))); store.set('ride', rides.save()); store.set('reviews', rides.log()); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('owed', purse.ask && !sim.over ? `${purse.ask.n}|${purse.ask.what}` : ''); };
   const carryOn = () => { asleep = false; if (backOn.length) setTimeout(() => alerts.show('A change to the game', `${backOn.join(', ').replace(/^./, (s) => s.toUpperCase()).replace(/, ([^,]*)$/, ' and $1')} ${backOn.length > 1 ? 'are' : 'is'} back on for everyone`, 'plain', 8000), 2500); if (sim.over) overAt = performance.now() + 900; else if (resume) { resume = false; engage(); } const rawOwed = keep ? store.get('owed') : null; if (rawOwed && !purse.ask) { const [nStr, what] = rawOwed.split('|'), n = Number(nStr); store.set('owed', ''); if (Number.isFinite(n) && what) { if (n > 0) charge(n, what, () => {}); else if (purse.on && purse.cash <= 0) { purse.ask = { n: 0, fee: purse.fee, what, then: () => { purse.lend = true; } }; borrow(); } } } };
@@ -332,11 +367,11 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   // ---- Schlooper, the ride app ----
   if (saved) rides.load(store.get('ride'), sim); { const s = (store.get('ridden') ?? '').split('|').map(Number); if (s.length === 3 && s.every(Number.isFinite)) [rides.count, rides.total, rides.rating] = s; } rides.readLog(store.get('reviews')); let thanksAt = 0, ridH = 0, tripH = 128, ridT = 0, ridW = performance.now(); const stars = (n: number) => `${n.toFixed(1)} \u2605`;
   const keepRides = () => { store.set('ridden', [rides.count, rides.total, rides.rating.toFixed(3)].join('|')); store.set('reviews', rides.log()); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); };
-  const chats = new Chats($('cards').appendChild(document.createElement('div')), { usd: () => (purse.on ? usd : null), open: (review) => { chime.tap(); panel.close(); closeSearch(); schloop.open(review ? 'Reviews' : 'Rides'); }, ping: () => chime.text() }), quiet = new Quiet();
+  const chats = new Chats($('cards').appendChild(document.createElement('div')), { usd: () => (purse.on ? usd : null), open: (review) => { chime.tap(); closeOverlays('schloop'); schloop.open(review ? 'Reviews' : 'Rides'); }, ping: () => chime.text() }), quiet = new Quiet();
   const ferry = () => {
     rides.sock = me.head === 'sock'; if (simple) simple.rides = rides; if (real) real.rides = rides; const now = performance.now(), wall = Math.min(0.5, (now - ridW) / 1000), d = sim.t - ridT; ridW = now; ridT = sim.t; if (paused || asleep || resume || document.body.classList.contains('titled') || d < 0 || d > 60) return; const r = rides.step(sim, d, wall); if (!r) return;
     if (r === 'offer' || r === 'call') { thanksAt = 0; chime.offer(); if (mode === 'map') { const p = rides.pins.find((q) => q.ask)?.at; if (p) map.fit([[sim.boat.x, sim.boat.y], [p.x, p.y], ...(ap.goal ? [[ap.goal.x, ap.goal.y] as [number, number]] : [])]); } } else if (r === 'aboard') legLen = 0;
-    else if (r === 'paid') { const p = rides.last!; purse.earn(p.fare + p.tip); bank(); keepRides(); chime.payout(); thanksAt = now + 11_000; } else if (r === 'joined') thanksAt = 0; else if (r === 'next') { thanksAt = 0; legLen = 0; } else if (r === 'dump') setRate(1); else if (r === 'bag') chime.plop(); else if (r === 'bust' || r === 'taken') { const w = guest.news; if (r === 'bust') { chime.alert(); setRate(1); closeSearch(); hidePick(); } else { chime.notice(); keepRides(); } if (r !== 'bust') alerts.show(w.title, w.sub, w.tone, w.ms); else alerts.clear(); /* the lockdown sign says it */ }
+    else if (r === 'paid') { const p = rides.last!; purse.earn(p.fare + p.tip); bank(); keepRides(); chime.payout(); thanksAt = now + 11_000; } else if (r === 'joined') thanksAt = 0; else if (r === 'next') { thanksAt = 0; legLen = 0; } else if (r === 'dump') setRate(1); else if (r === 'bag') chime.plop(); else if (r === 'bust' || r === 'taken') { const w = guest.news; if (r === 'bust') { chime.alert(); setRate(1); closeOverlays(); } else { chime.notice(); keepRides(); } if (r !== 'bust') alerts.show(w.title, w.sub, w.tone, w.ms); else alerts.clear(); /* the lockdown sign says it */ }
     chats.take(rides.texts); redrawTab('Boat', 'Dock', 'Trips');
   };
   map.waiting = mini.waiting = () => rides.pins;
@@ -349,7 +384,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     text('rsub', offer ? [...on.map((q) => `${q.name}${q.people.length > 1 ? ` + ${q.people.length - 1}` : ''} to ${q.to.n}${purse.on ? `, ${usd(q.fare)}` : ''}`), [r.busy > 1 ? `Busy, ${r.busy.toFixed(1)}\u00d7` : ''].filter(Boolean).join('   ')].filter(Boolean).join('\n') : r.leg === 'pickup' || r.void || !on.length ? '' : `${stars(Math.round(Math.min(...on.map((q) => q.stars)) * 2) / 2)}   ${heads(on.filter((q) => q.on))} aboard`); if (offer) ($('rline').firstElementChild as HTMLElement).style.width = `${(1 - r.t / OFFER) * 100}%`;
   };
   const schloop = new Schlooper($('stage'), { rides, sim, paid: () => purse.on, usd, mins: (s) => mins(s), away: (q) => { const m = far(q.x, q.y); return m < 560 ? `Waiting here at ${q.n}` : `Waiting at ${q.n}, ${near(m)} away`; }, fee: () => (purse.on && !sub.free ? DAY_PRICE : 0), yes: () => $('ryes').click(), no: () => { chime.tap(); rides.decline(); drawRide(); }, cancel: () => { dropRide(); drawRide(); }, opened: () => $('bsch').classList.toggle('on', schloop.isOpen) });
-  const openApp = () => { chime.tap(); panel.close(); closeSearch(); schloop.open(rides.ride || rides.call || !rides.count ? 'Rides' : undefined); }; $('rapp').onclick = openApp; $('bsch').onclick = () => (schloop.isOpen ? schloop.close() : openApp());
+  const openApp = () => { chime.tap(); closeOverlays('schloop'); schloop.open(rides.ride || rides.call || !rides.count ? 'Rides' : undefined); }; $('rapp').onclick = openApp; $('bsch').onclick = () => (schloop.isOpen ? schloop.close() : openApp());
   $('ryes').onclick = () => { chime.tap(); if (rides.astray(sim) && !rides.call) rides.back(sim); else rides.accept(sim); legLen = 0; trips.start(); setPause(false); drawRide(); }; $('rno').onclick = () => { chime.tap(); if (rides.call || rides.ride?.leg === 'offer') rides.decline(); else dropRide(); drawRide(); }; const dropRide = () => { rides.cancel(sim); keepRides(); };
   /** Pays for whatever the dock has just done, and says when a job is finished. */
   const dues = () => { const r = sub.step(sim, purse, DT, rides.busy); if (!r) return; if (r === 'renewed') alerts.show('Self-driving renewed', `${usd(DAY_PRICE)} for another day`, 'plain', 3600); else { chime.notice(); if (r === 'ending') alerts.show('Self-driving is ending', rides.busy ? 'It will finish this ride, then switch off' : 'It will finish this trip, then switch off', 'blue', 6000); else alerts.show('Self-driving is off', `It costs ${usd(DAY_PRICE)} a day. Give rides by hand to earn it`, 'blue', 6000); } redrawTab('Self-Driving', 'Dock'); };
@@ -357,7 +392,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   /** Takes payment, asking first if there isn't enough. */
   const charge = (n: number, what: string, then: (paid: number) => void) => { purse.bill(n, what, then); if (purse.ask) borrow(); };
   const borrow = () => {
-    const a = purse.ask!, row = (k: string, v: string) => { const d = document.createElement('div'), t = document.createElement('dt'), b = document.createElement('dd'); t.textContent = k; b.textContent = v; d.append(t, b); return d; }; chime.alert(); setPause(true); panel.close(); schloop.close(); closeSearch(); alerts.clear();
+    const a = purse.ask!, row = (k: string, v: string) => { const d = document.createElement('div'), t = document.createElement('dt'), b = document.createElement('dd'); t.textContent = k; b.textContent = v; d.append(t, b); return d; }; chime.alert(); setPause(true); closeOverlays(); alerts.clear();
     text('debtd', `You can\u2019t cover the ${a.what}. Borrow, and every bill you can\u2019t pay will carry a fee and make life a little harder. Say no, and the game is over.`); $('debts').replaceChildren(row('You have', usd(purse.cash)), ...(a.n ? [row('The bill', usd(a.n))] : []), row('Overdraft fee', usd(a.fee)), row('Balance after', usd(purse.cash - a.n - a.fee))); $('debt').hidden = false; $('dyes').focus({ preventScroll: true });
   };
   const settle = (yes: boolean) => { if (!purse.ask) return; $('debt').hidden = true; setPause(false); if (purse.answer(yes)) { chime.tap(); alerts.show('You\u2019re in debt', usd(purse.cash), 'blue', 4200); } else { sim.bankrupt(); overAt = performance.now() + 900; $('over').hidden = true; } bank(); }; $('dyes').onclick = () => settle(true); $('dno').onclick = () => settle(false);
@@ -385,21 +420,45 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       return;
     }
     sim.setBoat(next.id);
+    store.set('boat', next.id);
     if (sim.moored) { const b = findBerths(world, sim.boat.x, sim.boat.y, 80, 1, sim.spec)[0]; if (b) sim.startAtBerth(b); }
     setBoatSound(next.id);
     rides.seats = sim.spec.seats; big.setBoat(next.id); small.setBoat(next.id); ended.setBoat(next.id); real?.setBoat(next.id); real?.setCosmetics(garage.cosmetics); simple?.setBoat(next.id); simple?.setCosmetics(garage.cosmetics); setProfile(ap.profile); spotKey = ''; redrawTab('Boat', 'Self-Driving', 'Dock');
   };
   const saveGarage = () => { store.set('garage', garage.save()); };
-  const applyCosmetics = (chargePaint: boolean) => {
-    if (chargePaint && purse.on) {
-      const fee = Math.round(PAINT_COST * purse.hard);
-      if (purse.cash < fee) { alerts.show('Not enough cash', `Boatyard paint & flags cost ${usd(fee)}`, 'blue', 3000); return; }
-      purse.cash -= fee; bank();
-    }
-    saveGarage();
-    real?.setCosmetics(garage.cosmetics);
-    simple?.setCosmetics(garage.cosmetics);
-    if (chargePaint) chime.payout();
+  const syncCosmetics = () => { saveGarage(); real?.setCosmetics(garage.cosmetics); simple?.setCosmetics(garage.cosmetics); };
+  const chargePaint = (): boolean => {
+    if (!purse.on) return true;
+    const fee = Math.round(PAINT_COST * purse.hard);
+    if (purse.cash < fee) { alerts.show('Not enough cash', `Boatyard paint & flags cost ${usd(fee)}`, 'blue', 3000); return false; }
+    purse.cash -= fee; bank();
+    return true;
+  };
+  const setHullColor = (hex: number | null): boolean => {
+    const cur = garage.cosmetics.hullColor ?? sim.spec.hullColor;
+    if (hex === null ? garage.cosmetics.hullColor === null : hex === cur) return false;
+    if (hex !== null && !chargePaint()) return false;
+    garage.cosmetics.hullColor = hex;
+    syncCosmetics();
+    if (hex !== null) chime.payout(); else chime.tap();
+    return true;
+  };
+  const setAccentColor = (hex: number): boolean => {
+    const cur = garage.cosmetics.accentColor ?? sim.spec.accentColor;
+    if (hex === cur) return false;
+    if (!chargePaint()) return false;
+    garage.cosmetics.accentColor = hex;
+    syncCosmetics();
+    chime.payout();
+    return true;
+  };
+  const setEnsign = (id: EnsignId): boolean => {
+    if (garage.cosmetics.ensign === id) return false;
+    if (!chargePaint()) return false;
+    garage.cosmetics.ensign = id;
+    syncCosmetics();
+    chime.payout();
+    return true;
   };
   const buyUpgrade = (id: UpgradeId) => {
     const def = upgradeById(id), next = garage.nextTier(id); if (!next) return;
@@ -411,7 +470,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     setProfile(ap.profile);
     chime.payout();
     alerts.show(`${def.name} ${next.label}`, next.detail, 'plain', 3800);
-    panel.redraw();
+    redrawTab('Boat', 'Dock', 'Self-Driving');
   };
   const buyBoat = (id: BoatId) => {
     const spec = boatById(id), cost = purse.on ? Math.round(BOAT_PRICES[id] * purse.hard) : 0;
@@ -421,7 +480,22 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     chosenBoat = id; store.set('boat', id); onBoatPick?.(id);
     chime.payout();
     alerts.show(`Welcome aboard ${spec.name}`, spec.traits.join(' \u00b7 '), 'plain', 4200);
-    panel.redraw();
+    redrawTab('Boat', 'Dock', 'Trips');
+  };
+  const marinaModal = new MarinaModal($('marina'), {
+    sim, purse, garage, station: dock, busy: () => rides.busy, usd,
+    buyUpgrade, buyBoat,
+    pickBoat: (id) => { chosenBoat = id; onBoatPick?.(id); chime.tap(); alerts.show(`Boarded ${sim.spec.name}`, sim.spec.traits.join(' \u00b7 '), 'plain', 2800); },
+    setName: (v) => { garage.cosmetics.name = v; syncCosmetics(); },
+    setPort: (v) => { garage.cosmetics.port = v; syncCosmetics(); },
+    setHullColor, setAccentColor, setEnsign,
+    onToggle: (o) => { $('marina-btn').classList.toggle('on', o); if (o) closeOverlays('marina'); },
+  });
+  const openMarina = (tab?: MarinaTab) => {
+    if (!sim.moored || !dock()?.marina || sim.over) return;
+    keys.clear(); readKeys();
+    closeOverlays('marina');
+    marinaModal.open(tab);
   };
 
   // ---- the hunt for the artifact ----
@@ -460,22 +534,19 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     } },
     { icon: 'hull', name: 'Boat', draw: (p: Panel) => {
       p.head(sim.spec.name, `${sim.spec.seats} seats \u00b7 ${sim.spec.packKwh} kWh \u00b7 ${sim.spec.topKn} kn`); p.note(sim.spec.tagline);
-      const fleet = ownedBoatChoices(garage, !purse.on);
-      if (sim.moored && !rides.busy && fleet.length > 1) {
-        p.head('Switch boat');
-        p.seg(fleet, () => sim.spec.id, (id) => {
-          chosenBoat = id; store.set('boat', id); onBoatPick?.(id); chime.tap();
-          alerts.show(sim.spec.name, sim.spec.traits.join(' \u00b7 '), 'plain', 2400);
-        });
-      } else if (fleet.length < BOATS.length) {
-        p.note('Visit any full-service Marina (under Dock) to buy upgrades, repaint your boat, or purchase new vessels.');
+      const st = dock();
+      if (sim.moored && st?.marina) {
+        p.note(`Moored at ${st.name}. Open the separate Marina & Boatyard terminal to install upgrades, repaint, or board another boat docked outside.`);
+        p.button(`Open ${st.name} Boatyard`, () => { panel.close(); openMarina('Brokerage'); });
       } else {
-        p.note('Tie up at a dock between rides to switch boats.');
+        const nearM = nearestMarina(world, sim.boat.x, sim.boat.y);
+        p.note(`Navigate to any covered Full-Service Marina (marked with blue & gold boathouse icons on your chart) to buy upgrades, repaint, or switch vessels.`);
+        if (nearM) p.button(`Set course for ${nearM.name}`, () => { panel.close(); if (go(nearM.x, nearM.y, nearM.name, 'dock') && !ap.engaged && sim.selfDriving) engage(); });
       }
       p.head('Schlooper'); p.note('Requests, reviews and what you\u2019ve earned are in the ride app.'); p.button('Open Schlooper', () => openApp());
       p.head('Condition'); const set = p.state(big.el, state()); big.set(sim.body); live = () => { big.set(sim.body); set(state()); };
       p.head('Damage'); p.note(sim.harm === 0 ? 'Nothing breaks and the battery never quite runs out.' : `${sim.harm < 1 ? 'Knocks hurt half as much. ' : ''}Hard hits damage the side they land on, and a side stove in lets water aboard. A trip ends if she sinks, runs out of charge, is stuck hard aground, loses her motors, or hits a person or a whale.`);
-      p.button('Marina, upgrades & charging', () => panel.open('Dock')); p.button('Change your character', () => void editMe()); if (!sim.moored && !sim.over && sim.speedKn < 3) p.button(`Call a tow${purse.on ? `, ${usd(TOW)}` : ''}`, () => { panel.close(); charge(TOW, 'tow', (c) => towIn(c)); });
+      p.button('Shore power & repairs', () => panel.open('Dock')); p.button('Change your character', () => void editMe()); if (!sim.moored && !sim.over && sim.speedKn < 3) p.button(`Call a tow${purse.on ? `, ${usd(TOW)}` : ''}`, () => { panel.close(); charge(TOW, 'tow', (c) => towIn(c)); });
       hunt.compartment(p);
       p.head('Speed limits'); p.note(!sim.police ? 'The harbor patrol has the day off.' : 'If the harbor patrol sees you speeding or driving dangerously, or somebody calls it in, they come for you. You pay the ticket whoever was driving. Run and be caught, and the trip is over.');
     } },
@@ -486,22 +557,29 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       const pct = p.head(st ? `${st.marina ? 'Supercharging' : 'Charging'} at ${st.name}` : 'Battery', pc(sim.charge)), bar = p.bar(sim.charge), left = () => Math.max(0, purse.limit - sim.charge), rows = (): [string, string][] => [['Status', !st ? 'Not plugged in' : sim.charge >= purse.limit - 0.002 ? 'Complete' : sim.shore.fast ? `${st.marina ? 'Supercharging' : 'Charging'}, ${mins(left() * sim.chargeSeconds(true))} left` : sim.charge < sim.shore.charge - 0.002 ? 'Slow free charge' : 'Stopped'], ...(purse.on && st ? [['Price', `${usd(purse.price(st))}/kWh`], ['This stop', usd(purse.power)], [`Rest, to ${lim}%`, usd(chargeCost(sim.charge, purse.limit, purse.price(st), sim.spec.packKwh))]] as [string, string][] : [])], set = p.stats(rows());
       if (purse.on) { const l = p.head('Charge limit', `${lim}%`); p.slider('Charge limit in percent', 40, 100, 5, lim, (v) => { purse.limit = v / 100; store.set('limit', String(purse.limit)); l(`${v}%`); }); p.toggle('Charge on arrival', `Without it you get a slow free charge up to ${Math.round(FREE_CHARGE * 100)}%`, () => purse.auto, (v) => { purse.auto = v; store.set('plug', v ? '1' : '0'); p.redraw(); }); if (st && purse.auto && purse.cash <= 0 && !purse.lend) { p.note('With nothing in hand, the dock gives you its slow free charge.'); p.button(`Fast charge on credit, with a ${usd(purse.fee)} fee`, () => { purse.lend = true; p.redraw(); }); } }
       let hull: (s: string) => void = () => {}; const due = () => repairCost(sim.body) * purse.hard, cost = due(); if (purse.on && !purse.freeWork && (cost > 0 || purse.repairing)) { hull = p.head('Repairs', usd(cost)); p.note(`The dock slowly patches her up to ${Math.round(FREE_MEND * 100)}% for nothing. You pay for the rest as the work is done.${st?.marina ? ' Express 2\u00d7 speed here.' : ''}`); if (st) p.button(purse.repairing ? 'Stop repairs' : `Repair everything, ${usd(cost)}`, () => { purse.repairing = !purse.repairing; p.redraw(); }); }
-      drawMarina(p, {
-        sim, purse, garage, station: st, busy: rides.busy, usd,
-        buyUpgrade, buyBoat, applyCosmetics,
-        pickBoat: (id) => { chosenBoat = id; store.set('boat', id); onBoatPick?.(id); chime.tap(); },
-        sailTo: (m) => { panel.close(); if (go(m.x, m.y, m.name, 'dock') && !ap.engaged && sim.selfDriving) engage(); },
-      });
-      p.head('Harbor prices'); p.stats(stations(world).slice().sort((a, b) => a.price - b.price).map((q) => [`${q.name}${q.marina ? ' \u2605' : ''}`, `${usd(purse.price(q))}/kWh`]));
+      if (sim.moored && st?.marina) {
+        p.head('Marina & Boatyard', '2\u00d7 charge & repair');
+        p.note(`Full-service facilities are available right here at ${st.name}.`);
+        p.button(`Open ${st.name} Boatyard`, () => { panel.close(); openMarina(); });
+      } else {
+        const nearM = nearestMarina(world, sim.boat.x, sim.boat.y);
+        if (nearM) {
+          p.head('Nearest Marina', nearM.name);
+          p.note(`Covered Full-Service Marinas offer 2\u00d7 supercharging, express repairs, upgrades, boatyard paint, and brokerage (${near(far(nearM.x, nearM.y))} away).`);
+          p.button(`Set course for ${nearM.name}`, () => { panel.close(); if (go(nearM.x, nearM.y, nearM.name, 'dock') && !ap.engaged && sim.selfDriving) engage(); });
+        }
+      }
+      p.head('Harbor prices'); p.stats(stations(world).slice().sort((a, b) => a.price - b.price).map((q) => [`${q.name}${q.marina ? ' \u2605 Marina' : ''}`, `${usd(purse.price(q))}/kWh`]));
       live = () => { if (purse.on) money(usd(purse.cash)); pct(pc(sim.charge)); bar(sim.charge); set(rows()); hull(usd(due())); };
     } },
     { icon: 'note', name: 'Artifact', draw: (p: Panel) => hunt.log(p) },
     { icon: 'screen', name: 'Display', draw: (p: Panel) => {
       p.head('View'); p.seg([['real', 'Reality'], ['simple', 'Simple']] as const, () => (viz === real ? 'real' : 'simple'), (v) => void setView(v)); p.head('Camera'); p.seg(CAMS, () => camMode, setCam);
-      p.head('Weather', sky.name); p.note('It pushes the boat about, raises the sea, and cuts how far you, the cameras and everyone else can see.');
+      const wxHead = p.head('Weather', sky.name); p.note('It pushes the boat about, raises the sea, and cuts how far you, the cameras and everyone else can see.');
       p.head('Length of a day'); p.seg(DAYS, () => dayLen, (v) => { dayLen = v; hourT = sim.t; store.set('day', v); });
       p.head('Map'); p.seg([['sat', 'Satellite'], ['chart', 'Chart']] as const, () => (map.sat ? 'sat' : 'chart'), (v) => setSat(v === 'sat'));
       p.head('Performance'); p.toggle('Frame rate', 'How many pictures a second, and how sharp they are drawn', () => flag('fps', false), (v) => { setFlag('fps', v); meter.on(v); });
+      live = () => wxHead(sky.name);
     } },
     { icon: 'vol', name: 'Sound', draw: (p: Panel) => { const set = p.head('Volume', `${Math.round(volume * 100)}%`); p.slider('Volume', 0, 1, 0.1, volume, (v) => { setVol(v); set(`${Math.round(volume * 100)}%`); }); p.toggle('Sound', '', () => sound, setSnd); p.toggle('Water and electric motor', 'A quiet background that follows your speed', () => flag('ambient'), (v) => { setFlag('ambient', v); setAmbient(v); }); } },
     { icon: 'trip', name: 'Trips', draw: (p: Panel) => {
@@ -511,6 +589,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         placeId: world.meta.id,
         placeName: here.name,
         places: world.meta.places,
+        paid: purse.on,
+        marinas: marinaNames,
         stats: { odo: trips.odo, rides: rides.count, harbors: logbook.totalFound(), ownedBoats: garage.owned.size, cleanDocks: logbook.cleanDocks },
         sailTo: (spot) => { panel.close(); if (go(spot.x, spot.y, spot.n, spot.mode) && !ap.engaged && sim.selfDriving) engage(); },
         enterPhotoMode: () => photo.enter(),
@@ -532,19 +612,19 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     { icon: 'key', name: 'Cheats', hidden: () => !cheats.unlocked, draw: (p: Panel) => drawCheats(p, { cheats, use: useCheats, clock: drawClock, hide: () => { cheats.unlocked = false; useCheats(); panel.open('Self-Driving'); chime.tap(); alerts.show('Back to the normal game', '', 'plain', 3000); }, sky: () => sky.name, cash: (n) => { purse.earn(n); bank(); chime.tap(); alerts.show('Wallet', usd(purse.cash), 'plain', 1600); } }) },
   ]).map((t) => ({ ...t, draw: (p: Panel) => { live = null; t.draw(p); } })));
   tapsOpen($('cbody'), () => panel.tab === 'About', unlock);
-  panel.onToggle = (o) => { $('bboat').classList.toggle('on', o); if (o) schloop.close(); else live = null; };
+  panel.onToggle = (o) => { $('bboat').classList.toggle('on', o); if (o) closeOverlays('panel'); else live = null; };
   const setSat = (v: boolean) => { setFlag('sat', v); map.setPhoto((land?.photo.image as CanvasImageSource | undefined) ?? null, v); $('sat').hidden = !land; $('sat').classList.toggle('on', map.sat); paint(); };
 
   // ---- buttons ----
   const nextCam = () => { if (mode !== 'reality') setMode('reality'); const i = CAMS.findIndex((c) => c[0] === camMode), [m, n] = CAMS[(i + 1) % CAMS.length]; setCam(m); alerts.show(n, '', 'plain', 1000); redrawTab('Display'); };
   const nextTime = () => { const i = TIMES.findIndex(([, h]) => h > hour % 24 + 0.2), [n, h] = TIMES[i < 0 ? 0 : i]; setHour(h); alerts.show(n, clockAt(), 'plain', 1100); redrawTab('Display', 'Cheats'); };
   const on = (id: string, f: () => void) => { $(id).onclick = f; };
-  on('start', toggle); on('tie', () => tieUp()); /* a button that has been clicked lets go of the keyboard, or Space would press it again */ addEventListener('click', (e) => { if (e.detail) (e.target as Element).closest<HTMLElement>('button')?.blur(); }); on('go', toggle); on('mode', () => panel.open('Self-Driving')); on('bset', () => panel.open('Self-Driving')); on('bboat', () => (panel.isOpen ? panel.close() : panel.open(hunt.hunt.news ? 'Artifact' : undefined))); on('tend', endTrip); on('tadd', openSearch); on('tnav', openSearch); on('bfind', openSearch); on('wclose', closeSearch);
+  on('start', toggle); on('tie', () => tieUp()); on('marina-btn', () => { chime.tap(); openMarina(); }); /* a button that has been clicked lets go of the keyboard, or Space would press it again */ addEventListener('click', (e) => { if (e.detail) (e.target as Element).closest<HTMLElement>('button')?.blur(); }); on('go', toggle); on('mode', () => panel.open('Self-Driving')); on('bset', () => panel.open('Self-Driving')); on('bboat', () => (panel.isOpen ? panel.close() : panel.open(hunt.hunt.news ? 'Artifact' : undefined))); on('tend', endTrip); on('tadd', openSearch); on('tnav', openSearch); on('bfind', openSearch); on('wclose', closeSearch);
   on('bmap', () => setMode(mode === 'reality' ? 'map' : 'reality')); on('thumb', () => setMode(mode === 'map' ? 'reality' : 'map')); on('bcalm', () => setMode(mode === 'calm' ? back : 'calm')); on('bcam', nextCam); on('bsky', nextTime); on('bhorn', () => sim.horn()); on('bvol', () => { setSnd(!sound); chime.tap(); }); on('volm', () => bumpVol(-0.1)); on('volp', () => bumpVol(0.1)); on('capm', () => setCap(ap.cruiseKn - 1)); on('capp', () => setCap(ap.cruiseKn + 1));
   on('slow', () => step(-1)); on('fast', () => step(1, portraitPhone())); on('pause', () => setPause(!paused)); on('recent', () => { map.follow = true; map.scale = Math.max(map.scale, 0.12); map.zoomBy(1); }); on('zin', () => map.zoomBy(1.6)); on('zout', () => map.zoomBy(1 / 1.6)); on('sat', () => setSat(!map.sat));
   on('pager', () => { const n = (Number($('now').dataset.page) + 1) % 3; $('now').dataset.page = String(n); }); on('tmore', () => { const a = $('arrive'); a.hidden = !a.hidden; });
   for (const b of $('arrive').querySelectorAll<HTMLElement>('button')) b.onclick = () => { const g = ap.goal; if (g) go(g.x, g.y, g.name, b.dataset.a as 'dock' | 'anchor'); };
-  addEventListener('pointerdown', (e) => { wake(); const n = e.target as Element; if (!n.closest('#arrive, #tmore')) $('arrive').hidden = true; if (panel.isOpen && !n.closest('#controls, #bar, #mode, #bset')) panel.close(); if (schloop.isOpen && !n.closest('#schlooper, #bar, #ride')) schloop.close(); if (!$('search').hidden && !n.closest('#search, #tnav, #tadd, #bfind, #start, #viz, #map')) closeSearch(); }, true); addEventListener('keydown', wake);
+  addEventListener('pointerdown', (e) => { wake(); const n = e.target as Element; if (!n.closest('#arrive, #tmore')) $('arrive').hidden = true; if (panel.isOpen && !n.closest('#controls, #bar, #mode, #bset, #cond, #cash')) panel.close(); if (schloop.isOpen && !n.closest('#schlooper, #bar, #ride')) schloop.close(); if (!$('search').hidden && !n.closest('#search, #tnav, #tadd, #bfind, #start, #viz, #map')) closeSearch(); }, true); addEventListener('keydown', wake);
 
   // ---- manual control: keyboard, touch stick, thrusters ----
   const keys = new Set<string>(), stick = { x: 0, y: 0 }, lever = { throttle: 0, rudder: 0, sway: 0 }; let side = 0, stickId = -1;
@@ -552,7 +632,24 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   // The word for the hidden page is made of keys that steer. With nobody at the helm, a key that may be part of it only counts once it's held, so typing it leaves her tied up, or driving herself.
   const press = (code: string) => { keys.add(code); readKeys(); }, gate = new Gate(press); let was = { self: false, tied: false, hook: false };
   const typedIt = () => { gate.drop(); keys.clear(); readKeys(); unlock(); if (was.self && !ap.engaged) sim.engage(); else if (was.tied && !sim.moored) sim.tieUp(); else if (was.hook && !sim.anchor) sim.anchorHere(); };
-  addEventListener('keydown', (e) => { if (!$('debt').hidden || !$('over').hidden || !$('places2').hidden || posing || document.body.classList.contains('titled') || !!document.getElementById('tablet') || e.metaKey || e.ctrlKey || e.altKey) return; const on = (e.target as Element).tagName; if (on === 'INPUT' || (on === 'BUTTON' && (e.code === 'Space' || e.code === 'Enter'))) return; /* the focused control keeps its own keys */ if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); const w = e.repeat || cheats.unlocked ? 'now' : gate.hear(e.key, e.timeStamp, ap.engaged || !!sim.moored || !!sim.tying || !!sim.anchor); if (gate.fresh && w !== 'now') was = { self: ap.engaged, tied: !!sim.moored || !!sim.tying, hook: !!sim.anchor }; if (w === 'done') { typedIt(); return; } if (!e.repeat) { if (e.code === 'KeyF' || e.code === 'Space') toggle(); else if (e.code === 'KeyT') tieUp(); else if (e.code === 'KeyM') $('bmap').click(); else if (e.code === 'KeyK') $('bcalm').click(); else if (e.code === 'KeyH') sim.horn(); else if (e.code === 'KeyP') setPause(!paused); else if (e.code === 'KeyC') nextCam(); else if (e.code === 'KeyV') void setView(viz === real ? 'simple' : 'real'); else if (e.code === 'Period') step(1); else if (e.code === 'Comma') step(-1); else if (e.code === 'Escape') { closeSearch(); hidePick(); panel.close(); schloop.close(); $('arrive').hidden = true; if (mode === 'calm') setMode(back); } } if (w === 'wait') gate.hold(e.code); else press(e.code); });
+  addEventListener('keydown', (e) => {
+    if (!$('debt').hidden || !$('over').hidden || !$('places2').hidden || posing || document.body.classList.contains('titled') || !!document.getElementById('tablet') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.code === 'Escape') {
+      if (photo.active) { photo.exit(); return; }
+      if (marinaModal.isOpen) { marinaModal.close(); return; }
+      if (!$('search').hidden) { closeSearch(); return; }
+      if (!$('arrive').hidden) { $('arrive').hidden = true; return; }
+      if (panel.isOpen) { panel.close(); return; }
+      if (schloop.isOpen) { schloop.close(); return; }
+      if (pick) { hidePick(); return; }
+      if (mode === 'calm') setMode(back);
+      return;
+    }
+    if (marinaModal.isOpen || photo.active) return;
+    const on = (e.target as Element).tagName; if (on === 'INPUT' || (on === 'BUTTON' && (e.code === 'Space' || e.code === 'Enter'))) return; /* the focused control keeps its own keys */
+    if (!$('search').hidden) return;
+    if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); const w = e.repeat || cheats.unlocked ? 'now' : gate.hear(e.key, e.timeStamp, ap.engaged || !!sim.moored || !!sim.tying || !!sim.anchor); if (gate.fresh && w !== 'now') was = { self: ap.engaged, tied: !!sim.moored || !!sim.tying, hook: !!sim.anchor }; if (w === 'done') { typedIt(); return; } if (!e.repeat) { if (e.code === 'KeyF' || e.code === 'Space') toggle(); else if (e.code === 'KeyT') tieUp(); else if (e.code === 'KeyM') $('bmap').click(); else if (e.code === 'KeyK') $('bcalm').click(); else if (e.code === 'KeyH') sim.horn(); else if (e.code === 'KeyP') setPause(!paused); else if (e.code === 'KeyC') nextCam(); else if (e.code === 'KeyV') void setView(viz === real ? 'simple' : 'real'); else if (e.code === 'Period') step(1); else if (e.code === 'Comma') step(-1); } if (w === 'wait') gate.hold(e.code); else press(e.code);
+  });
   addEventListener('keyup', (e) => { gate.drop(e.code); keys.delete(e.code); readKeys(); }); addEventListener('blur', () => { gate.drop(); keys.clear(); stick.x = stick.y = side = 0; stickId = -1; knob.style.transform = ''; vp.clear(); map.clearPointers(); mini.clearPointers(); readKeys(); });
   const st = $('stick'), knob = st.firstElementChild as HTMLElement, mv = (e: PointerEvent) => { const r = st.getBoundingClientRect(), R = r.width / 2; let x = (e.clientX - r.left - R) / R, y = (R - (e.clientY - r.top)) / R; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } stick.x = Math.abs(x) < 0.12 ? 0 : x; stick.y = Math.abs(y) < 0.12 ? 0 : y; knob.style.transform = `translate(${x * R * 0.6}px, ${-y * R * 0.6}px)`; readKeys(); }, end = (e: PointerEvent) => { if (e.pointerId !== stickId) return; stickId = -1; stick.x = stick.y = 0; knob.style.transform = ''; readKeys(); };
   st.onpointerdown = (e) => { if (stickId !== -1) return; stickId = e.pointerId; try { st.setPointerCapture(e.pointerId); } catch { /* synthetic */ } mv(e); }; st.onpointermove = (e) => { if (e.pointerId === stickId) mv(e); }; st.onpointerup = st.onpointercancel = end;
@@ -566,14 +663,14 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   };
   const up = (e: PointerEvent) => { const had = vp.delete(e.pointerId); if (had && e.type === 'pointerup' && fingers === 1 && travel <= 6 && performance.now() - downT < 450) { const r = vizC.getBoundingClientRect(); tap(e.clientX - r.left, e.clientY - r.top); } };
   vizC.onpointerdown = down; vizC.onpointermove = move; vizC.onpointerup = vizC.onpointercancel = up;
-  const swipes = new Swipes(), OWN = '#controls, #schlooper, #search, #stick, #thr, #arrive, #load, #boatpick, #me, #over, #debt, #places2, #tablet, input'; // places where a swipe scrolls, steers or means nothing
+  const swipes = new Swipes(), OWN = '#controls, #marina, #marina-btn, #photobar, #schlooper, #search, #stick, #thr, #arrive, #load, #boatpick, #me, #over, #debt, #places2, #tablet, input'; // places where a swipe scrolls, steers or means nothing
   addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') swipes.start(e.pointerId, e.clientX, e.clientY, performance.now(), mode !== 'calm' && !posing && !document.body.classList.contains('titled') && !(e.target as Element).closest?.(OWN), e.isPrimary); }, true);
   addEventListener('pointermove', (e) => swipes.move(e.pointerId, e.clientX, e.clientY), true); for (const k of ['pointerup', 'pointercancel'] as const) addEventListener(k, (e) => { const d = swipes.end(e.pointerId, performance.now()); if (d) oneStep(d); }, true);
   vizC.addEventListener('wheel', (e) => { e.preventDefault(); if (mode === 'reality') viz.zoom = clamp(viz.zoom * Math.exp(e.deltaY * 0.001), 0.5, 5); }, { passive: false });
 
   // ---- the character editor: the skipper steps out onto the swim platform to be looked at ----
   const me = readLook(store.get('me')); let posing = false, simpleBefore = false, wasPaused = false, modeBefore: Mode = 'reality'; const aimMe = () => { if (!posing || !real) return; const s = stage.getBoundingClientRect(), m = $('me').getBoundingClientRect(), tall = m.width > s.width * 0.8; real.portrait(true, tall ? 0 : -(s.right - m.left) / 2 / s.width, tall ? -(s.bottom - m.top) / 2 / s.height : 0.01); };
-  const editMe = async () => { if (posing) return; panel.close(); schloop.close(); closeSearch(); startScreen?.stop(); simpleBefore = viz !== real; modeBefore = mode; if (simpleBefore) await setView('real'); if (!real) { if (document.body.classList.contains('titled')) startScreen?.start(); return; } if (mode !== 'reality') setMode('reality'); wasPaused = paused; if (!sim.moored) setPause(true); posing = true; document.body.classList.add('posing'); $('me').hidden = false; viz.zoom = 1; if (sunAt(hour)[1] < 0.25) viz.setHour(16, true); aimMe(); drawCharacter($('mebody'), me, (l) => { chime.tap(); real!.dress(l); store.set('me', JSON.stringify(l)); }); $('medone').focus({ preventScroll: true }); };
+  const editMe = async () => { if (posing) return; closeOverlays(); startScreen?.stop(); simpleBefore = viz !== real; modeBefore = mode; if (simpleBefore) await setView('real'); if (!real) { if (document.body.classList.contains('titled')) startScreen?.start(); return; } if (mode !== 'reality') setMode('reality'); wasPaused = paused; if (!sim.moored) setPause(true); posing = true; document.body.classList.add('posing'); $('me').hidden = false; viz.zoom = 1; if (sunAt(hour)[1] < 0.25) viz.setHour(16, true); aimMe(); drawCharacter($('mebody'), me, (l) => { chime.tap(); real!.dress(l); store.set('me', JSON.stringify(l)); }); $('medone').focus({ preventScroll: true }); };
   const doneMe = () => { if (!posing) return; posing = false; $('me').hidden = true; document.body.classList.remove('posing'); real!.portrait(false); viz.zoom = 1; viz.setHour(hour, true); viz.setCam(document.body.classList.contains('titled') ? 'orbit' : camMode); if (!wasPaused) setPause(false); if (simpleBefore) void setView('simple'); if (modeBefore !== mode) setMode(modeBefore); if (document.body.classList.contains('titled')) startScreen?.start(); fit(); };
   $('tme').onclick = () => void editMe(); $('medone').onclick = doneMe; $('mereset').onclick = () => { Object.assign(me, fresh()); real?.dress(me); store.set('me', JSON.stringify(me)); chime.tap(); drawCharacter($('mebody'), me, (l) => { chime.tap(); real!.dress(l); store.set('me', JSON.stringify(l)); }); };
   $('me').addEventListener('keydown', (e) => { if (e.key === 'Escape') doneMe(); e.stopPropagation(); });
@@ -588,6 +685,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     scope: () => {
       const tablet = document.getElementById('tablet'), open = (id: string) => !$(id).hidden; if (tablet) return { root: tablet, whole: true }; if (open('places2')) return { root: $('places2'), whole: true, back: () => { $('places2').hidden = true; }, scroll: $('places2').querySelector<HTMLElement>('.sheet') ?? $('places2') }; if (open('debt')) return { root: $('debt'), whole: true }; if (posing) return { root: $('me'), whole: true, back: doneMe, scroll: $('mebody') };
       if (document.body.classList.contains('titled')) return { root: $(open('story') ? 'story' : 'tbox'), whole: true }; if (open('over')) return { root: $('over'), whole: true };
+      if (photo.active) return { root: document.getElementById('photobar') ?? stage, whole: true, back: () => photo.exit() };
+      if (marinaModal.isOpen) return { root: $('marina'), whole: true, back: () => marinaModal.close(), scroll: marinaModal.scrollEl };
       if (panel.isOpen) return { root: $('controls'), whole: false, back: () => panel.close(), scroll: $('cbody') }; if (schloop.isOpen) return { root: $('schlooper'), whole: false, back: () => schloop.close(), scroll: $('schlooper').querySelector<HTMLElement>('.sbody')! }; if (open('search')) return { root: $('search'), whole: false, back: closeSearch, scroll: $('places') };
       if (open('arrive')) return { root: $('arrive'), whole: false, back: () => { $('arrive').hidden = true; } }; return open('ride') && open('rbtn') ? { root: $('rbtn'), whole: false, back: () => {} } : null;
     },
@@ -602,9 +701,9 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const showOver = () => {
     const o = sim.over!, t = trips.since(trips.trip), dl = $('overs'), tow = o.kind === 'charge' || o.kind === 'aground' || o.kind === 'disabled'; towTo = (tow && sim.nearestDock()?.name) || ''; ended.set(sim.body); text('overt', o.title); text('overd', o.detail);
     dl.replaceChildren(...([['Distance', `${(t.d / 1852).toFixed(1)} nmi`], ['Time', mins(t.t)], ['Self-driven', `${t.d > 1 ? Math.floor((t.self / t.d) * 100 + 0.01) : 0}%`], ['Battery', pc(sim.charge)]] as const).map(([k, v]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; d.append(a, b); return d; }));
-    $('otow').hidden = !towTo; const fee = (n: number) => (purse.on ? `, ${usd(n)}` : ''); $('otow').textContent = `Tow to ${towTo}${fee(TOW)}`; $('onew').textContent = o.kind === 'broke' ? `Start over with ${usd(START_CASH)}` : `${o.kind === 'police' ? 'Pay up and start again' : 'Start again from the last dock'}${fee(o.kind === 'police' ? law.fine * 2 : purse.excess(sim))}`; $('otow').className = 'main'; $('onew').className = towTo ? '' : 'main'; panel.close(); schloop.close(); closeSearch(); hidePick(); $('over').hidden = false; $(towTo ? 'otow' : 'onew').focus({ preventScroll: true });
+    $('otow').hidden = !towTo; const fee = (n: number) => (purse.on ? `, ${usd(n)}` : ''); $('otow').textContent = `Tow to ${towTo}${fee(TOW)}`; $('onew').textContent = o.kind === 'broke' ? `Start over with ${usd(START_CASH)}` : `${o.kind === 'police' ? 'Pay up and start again' : 'Start again from the last dock'}${fee(o.kind === 'police' ? law.fine * 2 : purse.excess(sim))}`; $('otow').className = 'main'; $('onew').className = towTo ? '' : 'main'; closeOverlays(); $('over').hidden = false; $(towTo ? 'otow' : 'onew').focus({ preventScroll: true });
   };
-  const towIn = (c: number) => { const n = sim.tow(); if (n) closeOver(`Towed to ${n}`, c ? `The tow cost ${usd(c)}` : 'Charging is under way'); }; $('otow').onclick = () => { if (sim.over) charge(TOW, 'tow', towIn); }; $('onew').onclick = () => { if (!sim.over) return; if (sim.over.kind === 'broke') { purse.reset(); sub.reset(); rides.reset(); garage.reset(); saveGarage(); chosenBoat = 'yacht'; store.set('boat', 'yacht'); onBoatPick?.('yacht'); sub.free = cheats.now.freeDriving; store.set('ridden', ''); store.set('reviews', ''); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('plan', sub.left.toFixed(0)); bank(true); sim.restart(); closeOver('A fresh start', `${usd(purse.cash)} and a full battery`); return; } const nicked = sim.over.kind === 'police'; charge(nicked ? law.fine * 2 : purse.excess(sim), nicked ? 'fine' : 'insurance excess', (c) => { const n = sim.restart(); closeOver('Ready to go', `Repaired and charged${n ? ` at ${n}` : ''}${c ? `. ${nicked ? 'The fine was' : 'Insurance excess'} ${usd(c)}` : ''}`); }); };
+  const towIn = (c: number) => { const n = sim.tow(); if (n) closeOver(`Towed to ${n}`, c ? `The tow cost ${usd(c)}` : 'Charging is under way'); }; $('otow').onclick = () => { if (sim.over) charge(TOW, 'tow', towIn); }; $('onew').onclick = () => { if (!sim.over) return; if (sim.over.kind === 'broke') { purse.reset(); sub.reset(); rides.reset(); garage.reset(); saveGarage(); chosenBoat = STARTER_BOAT; store.set('boat', STARTER_BOAT); onBoatPick?.(STARTER_BOAT); sub.free = cheats.now.freeDriving; store.set('ridden', ''); store.set('reviews', ''); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('plan', sub.left.toFixed(0)); bank(true); sim.restart(); closeOver('A fresh start', `${usd(purse.cash)} and a full battery`); return; } const nicked = sim.over.kind === 'police'; charge(nicked ? law.fine * 2 : purse.excess(sim), nicked ? 'fine' : 'insurance excess', (c) => { const n = sim.restart(); closeOver('Ready to go', `Repaired and charged${n ? ` at ${n}` : ''}${c ? `. ${nicked ? 'The fine was' : 'Insurance excess'} ${usd(c)}` : ''}`); }); };
 
   // ---- readouts ----
   const text = (id: string, v: string) => { const e = $(id); if (e.textContent !== v) e.textContent = v; }, mins = (s: number) => (s < 90 ? `${Math.max(10, Math.round(s / 10) * 10)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} hr ${Math.round((s % 3600) / 60)} min`);
@@ -629,10 +728,13 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     g.strokeStyle = css.getPropertyValue('--line'); g.lineWidth = D; g.beginPath(); g.moveTo(0, H - D); g.lineTo(W, H - D); g.stroke(); g.setLineDash([5 * D, 5 * D]); g.strokeStyle = css.getPropertyValue('--dim'); g.beginPath(); g.moveTo(0, Y(avg)); g.lineTo(W, Y(avg)); g.stroke(); g.setLineDash([]);
     g.lineWidth = 2.2 * D; g.lineJoin = g.lineCap = 'round'; for (let i = 1; i < s.length; i++) { const x = (k: number) => W - (s.length - 1 - k) * (W / 89); g.strokeStyle = (s[i] + s[i - 1]) / 2 > avg ? '#ff9f2e' : '#2ecc6f'; g.beginPath(); g.moveTo(x(i - 1), Y(s[i - 1])); g.lineTo(x(i), Y(s[i])); g.stroke(); }
   };
-  let lastDockName = '', wasMoored = !!sim.moored, wasAnchored = !!sim.anchor;
+  let lastMoorKey = '', lastWxIcon = '', wasMoored = !!sim.moored, wasAnchored = !!sim.anchor;
   const hud = () => {
-    drawRide(); schloop.draw(); $('bsch').classList.toggle('news', !schloop.isOpen && (rides.ride?.leg === 'offer' || !!rides.call));
+    drawRide(); schloop.draw(); marinaModal.tick(); $('bsch').classList.toggle('news', !schloop.isOpen && (rides.ride?.leg === 'offer' || !!rides.call));
     if (performance.now() - keptT > 3000) keepTrip(); const tie = ap.engaged || sim.speedKn > 2.2 ? '' : sim.tieSpot() ? 'Tie up' : sim.anchorSpot() ? 'Drop anchor' : ''; $('tie').hidden = !tie; if (tie) text('tie', tie);
+    const curDock = dock(), atMarina = !!sim.moored && !!curDock?.marina && !ap.engaged && !sim.over;
+    $('marina-btn').hidden = !atMarina;
+    if (atMarina && curDock) text('marina-sub', `${curDock.name} \u00b7 Upgrades, Paint & Boats`);
     if (!paused && !asleep && !document.hidden && !document.body.classList.contains('titled')) {
       if (wasMoored && !sim.moored) chime.castOff();
       if (wasAnchored && !sim.anchor) chime.anchorWeigh();
@@ -642,10 +744,29 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     body.toggle('engaged', ap.engaged); body.toggle('lost', !!sim.over); body.toggle('follow', map.follow); trips.tick(); alerts.tick(); chats.tick(); lockdown.update(law.holding, law.raid?.phase === 'aboard', law.gap, !body.contains('titled') && !sim.over); if (law.holding && Math.abs(sim.manual.throttle) + Math.abs(sim.manual.rudder) + Math.abs(sim.manual.sway) > 0.3) lockdown.refuse(); findSpots(); { const c = ap.engaged ? ap.controls : sim.manual, dead = sim.charge <= 0 || !!sim.over; ambient({ throttle: dead || sim.moored ? 0 : b.throttle, speed: sim.moored || sim.anchor ? 0 : Math.hypot(b.vx, b.vy), thrust: dead || sim.moored ? 0 : clamp(Math.abs(c.sway) + Math.abs(c.yaw) * 0.5, 0, 1), charging: !!sim.moored && sim.charge < sim.shore.charge - 0.002, boat: sim.spec.id, slam: b.slam, sea: e.sea }, Math.hypot(e.wx, e.wy), paused || document.hidden, sky.here.rain); if (sky.flashes !== bolts) { bolts = sky.flashes; if (!paused && !document.hidden && !body.contains('titled')) chime.thunder(sky.strike); } }
     text('speed', String(Math.round(sim.speedKn))); const m = $('meter').firstElementChild as HTMLElement; m.style.transform = `scaleY(${Math.abs(b.throttle).toFixed(3)})`; m.classList.toggle('rev', b.throttle < 0); const gear = parked ? 'P' : fwd < -0.25 ? 'R' : ap.engaged || b.throttle > 0.03 ? 'D' : 'N'; for (const g of $('gear').children) g.classList.toggle('on', (g as HTMLElement).dataset.g === gear);
     const pct = Math.round(sim.charge * 100); text('bpct', `${pct}%`); $('bfill').style.width = `${pct}%`; $('batt').classList.toggle('low', pct < 20); { const h = sim.body, wet = h.water > 0.02, worst = Math.min(h.hull, h.motors, h.steering, wet ? 1 - h.water * 3 : 1); $('cond').hidden = worst > 0.985; $('cond').className = wet ? 'bad' : tier(worst); if (worst <= 0.985) { small.set(h); text('condv', wet ? `Water ${pc(Math.min(1, h.water))}` : pc(worst)); } }
-    if (panel.isOpen) { if (panel.tab === 'Dock') { const dn = dock()?.name ?? ''; if (dn !== lastDockName) { lastDockName = dn; panel.redraw(); } } if (panel.tab === 'Boat' || panel.tab === 'Dock' || panel.tab === 'Cameras' || panel.tab === 'Self-Driving') live?.(); }
+    if (panel.isOpen) {
+      if (panel.tab === 'Dock' || panel.tab === 'Boat') {
+        const mk = `${curDock?.name ?? ''}|${sim.moored ? 1 : 0}|${rides.busy ? 1 : 0}`;
+        if (mk !== lastMoorKey) { lastMoorKey = mk; panel.redraw(); }
+      }
+      if (panel.tab === 'Boat' || panel.tab === 'Dock' || panel.tab === 'Cameras' || panel.tab === 'Self-Driving' || panel.tab === 'Display') live?.();
+    }
     $('cash').hidden = !purse.on; text('cash', usd(Math.floor(purse.cash))); $('cash').classList.toggle('red', purse.cash < 0); bank(); if (overAt && performance.now() > overAt && $('over').hidden) showOver(); $('start').classList.toggle('ready', !!ap.goal);
     text('zone', lim <= 5 ? 'Harbor' : lim <= 8 ? 'Near shore' : lim <= 14 ? 'Coastal' : 'Open water'); text('stv', `${(sim.streak / 1852).toFixed(1)} nmi`); $('limit').hidden = parked || lim >= 40; text('limitv', String(lim)); $('limit').classList.toggle('over', !ap.engaged && sim.speedKn > lim + 3); if ((law.state === 'chase' || law.raid?.phase === 'closing') && !paused && performance.now() > wail) { wail = performance.now() + 2050; chime.siren(clamp(1 - law.gap / (law.raid ? 900 : 450), 0, 1)); } $('lnav').classList.toggle('on', dark && !parked); $('lanc').classList.toggle('on', !!sim.anchor);
-    passTime(); sim.eyes.pictures = reading && rate <= 2; law.light = sim.eyes.light = clamp((sunAt(hour)[1] + 0.1) / 0.3, 0, 1); text('clock', clockAt()); text('depth', `${Math.max(0, world.depth(b.x, b.y)).toFixed(1)} m`); text('cur', `${(Math.hypot(e.cx, e.cy) / KN).toFixed(1)} kn`); text('wind', `${(Math.hypot(e.wx, e.wy) / KN).toFixed(0)} kn`);
+    passTime(); sim.eyes.pictures = reading && rate <= 2; law.light = sim.eyes.light = clamp((sunAt(hour)[1] + 0.1) / 0.3, 0, 1);
+    {
+      const wx = weatherSymbol(sky.here, dark), wxEl = $('wx');
+      const wxHref = `#i-wx-${wx.icon}`;
+      if ($('wxi').getAttribute('href') !== wxHref) $('wxi').setAttribute('href', wxHref);
+      text('wxl', wx.label);
+      wxEl.dataset.tone = wx.tone;
+      wxEl.dataset.icon = wx.icon;
+      const tip = `${wx.label} \u2014 ${wx.detail}`;
+      if (wxEl.title !== tip) { wxEl.title = tip; wxEl.setAttribute('aria-label', `Weather: ${wx.label}, ${wx.detail}`); }
+      if (lastWxIcon && lastWxIcon !== wx.icon) { wxEl.classList.remove('pulse'); void wxEl.offsetWidth; wxEl.classList.add('pulse'); }
+      lastWxIcon = wx.icon;
+    }
+    text('clock', clockAt()); text('depth', `${Math.max(0, world.depth(b.x, b.y)).toFixed(1)} m`); text('cur', `${(Math.hypot(e.cx, e.cy) / KN).toFixed(1)} kn`); text('wind', `${(Math.hypot(e.wx, e.wy) / KN).toFixed(0)} kn`);
     const rot = (id: string, x: number, y: number) => { ($(id) as unknown as SVGElement).style.transform = `rotate(${wrap(Math.atan2(x, y) - b.h)}rad)`; }; rot('curA', e.cx, e.cy); rot('windA', e.wx, e.wy);
     const place = arrivedAt?.name ?? ''; const filling = sim.charge < sim.shore.charge - 0.002, fixing = sim.moored && !ap.engaged && (filling || purse.repairing) ? [filling ? `Charging, ${pct}%` : '', purse.repairing ? `Repairing, hull ${pc(sim.body.hull)}` : '', purse.on && purse.power + purse.work > 0.005 ? usd(purse.power + purse.work) : ''].filter(Boolean).join('   ') : ''; const stop = law.state === 'chase' || law.state === 'ticket'; text('stat', paused ? 'Paused' : sim.tying ? 'Tying up' : sim.over ? sim.over.title : law.holding ? 'Held by the patrol' : stop ? (law.state === 'ticket' ? 'Getting a ticket' : ap.engaged ? 'Pulling over' : 'Pull over') : ap.engaged ? ap.status : ap.status === 'No safe route' ? ap.status : ap.goal ? 'Ready to go' : sim.moored ? 'Docked' : sim.anchor ? 'At anchor' : 'You have the helm'); text('det', sim.tying ? 'Lines ashore' : law.holding ? 'Stay where you are' : stop && !sim.over ? (law.state === 'ticket' ? 'Stay where you are' : `Harbor patrol, ${near(law.gap)}`) : ap.engaged ? ap.detail || ap.goal?.name || '' : sim.over ? '' : fixing ? fixing : ap.goal ? (ap.goal.mode === 'dock' ? 'Will dock on arrival' : ap.goal.mode === 'anchor' ? 'Will anchor on arrival' : 'Will hold position on arrival') : parked ? place || 'Tap the water or search to set off' : pads.used ? 'Left stick to steer, triggers for power' : touch ? 'Steer with the stick' : 'W A S D to drive, Q E to side-step');
     const run = ap.engaged && ap.path, t = run ? nextTurn() : null, tn = t?.at ? { x: t.at[0], y: t.at[1], h: t.at[2], d: t.d } : null; if (real) real.turn = tn; if (simple) simple.turn = tn;
@@ -671,7 +792,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       else if (type === 'unpaid') { chime.notice(); alerts.show('Self-driving is off', sub.renew ? `It costs ${usd(DAY_PRICE)} a day, and you have ${usd(purse.cash)}` : 'Turn on Renew each day to use it again', 'blue', 5500); if (!sub.renew) panel.open('Self-Driving'); }
       else if (type === 'horn') { chime.horn(); const reply = hornReply(sim); if (reply) { rides.text(reply); chats.take(rides.texts); } if (msg && show) alerts.show(msg.endsWith('timetable') ? msg : `Calling ${msg}`, '', 'plain', 2600); } else if (type === 'bridge') { if (show) { chime.bridgeBell(); alerts.show(msg, '', 'plain', 3200); } }
       else if (type === 'ais') { if (show) { chime.notice(); alerts.show('Patrol AIS', msg, 'blue', 3600); } }
-      else if (type === 'weather') { if (show) { if (/^(Squall|In the)/.test(msg)) chime.notice(); alerts.show(msg, '', 'plain', 4200); } }
+      else if (type === 'weather') { /* surfaced via the FSD-style weather symbol (#wx), never as a navigation alert */ }
       else if (type === 'fouled') { chime.notice(); alerts.show('Low power', msg, 'blue', 5000); }
       else if (type === 'speeding') { chime.notice(); alerts.show('Slow down', msg, 'blue', 4500); }
       else if (type === 'police') { chime.alert(); setRate(1); alerts.show('Harbor patrol', msg, 'red', 6000); }
@@ -720,7 +841,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   $('tgo').onclick = setSail; $('tstory').onclick = story; choosePlace($('tplace'), $('places2'), here, () => chime.tap()); if (titled) openTitle(); else carryOn();
   mini.draw(prev); hud(); requestAnimationFrame(frame);
   if (q.get('to')) { const p = world.meta.places.find((v) => v.n === q.get('to')); if (p) { go(p.x, p.y, p.n, p.mode); if (q.has('go')) engage(); } }
-  Object.assign(window, { game: { sim, map, get view() { return viz; }, setHour, setCam, setView, setMode, setBoat: (id: BoatId) => { chosenBoat = id; store.set('boat', id); startScreen?.select(id); onBoatPick?.(id); }, alerts, panel, trips, learner, rides, schloop, purse, garage, hunt, cheats } }); // handy from the console
+  Object.assign(window, { game: { sim, map, get view() { return viz; }, setHour, setCam, setView, setMode, setBoat: (id: BoatId) => { chosenBoat = id; store.set('boat', id); startScreen?.select(id); onBoatPick?.(id); }, alerts, panel, marinaModal, trips, learner, rides, schloop, purse, garage, hunt, cheats } }); // handy from the console
 }
 
 let startedAt = 0; // when the game began (0: still loading) - see the update check below

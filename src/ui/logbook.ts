@@ -18,6 +18,10 @@ export interface LogbookHost {
   places: readonly Place[];
   /** Lifetime stats used to compute the Captain License rank. */
   stats: RankInput;
+  /** Whether money is enabled (affects first-visit bonus copy). */
+  paid?: boolean;
+  /** Optional set of Full-Service Marina names on the current map. */
+  marinas?: ReadonlySet<string>;
   /** Sets course to a harbor/anchorage clicked in the passport. */
   sailTo(place: Place): void;
   /** Hides the HUD and enters Photo Mode. */
@@ -63,7 +67,9 @@ export function drawLogbook(p: Panel, host: LogbookHost) {
   p.bar(prog.pct);
   p.note(
     prog.found < prog.total
-      ? `Every new dock or anchorage pays a +$${DISCOVERY_BONUS} first-visit bonus. Tap an undiscovered harbor to set course.`
+      ? host.paid === false
+        ? 'Tap an undiscovered harbor or anchorage to set course and log it in your passport.'
+        : `Every new dock or anchorage pays a +$${DISCOVERY_BONUS} first-visit bonus. Tap an undiscovered harbor to set course.`
       : `Every dock and anchorage in ${placeName} has been logged.`,
   );
 
@@ -71,13 +77,14 @@ export function drawLogbook(p: Panel, host: LogbookHost) {
     const grid = el('div', 'lpass');
     for (const spot of places) {
       const seen = logbook.hasVisited(placeId, spot.n);
+      const isMarina = spot.mode === 'dock' && !!host.marinas?.has(spot.n);
       const btn = el('button', seen ? 'lspot done' : 'lspot');
       btn.type = 'button';
       btn.setAttribute('aria-label', seen ? `${spot.n} (discovered) — set course` : `${spot.n} (undiscovered) — set course`);
 
       const mark = el('span', seen ? 'lmark done' : 'lmark', seen ? '\u2713' : '\u25cb');
       const label = el('span', 'lname');
-      label.append(el('b', '', spot.n), el('small', '', spot.mode === 'dock' ? 'Dock' : 'Anchorage'));
+      label.append(el('b', '', spot.n), el('small', '', isMarina ? 'Full-Service Marina' : spot.mode === 'dock' ? 'Dock' : 'Anchorage'));
       btn.append(mark, label);
       btn.onclick = () => host.sailTo(spot);
       grid.append(btn);

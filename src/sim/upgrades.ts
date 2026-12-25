@@ -1,6 +1,6 @@
 // Marinas, tiered boat upgrades, boatyard cosmetics, and career fleet ownership.
 // Pure simulation & persistence layer (no DOM). All upgrade modifiers reduce to exact identity when unequipped.
-import { BOATS, DEFAULT_BOAT, boatById } from './boats.ts';
+import { BOATS, boatById } from './boats.ts';
 import type { BoatId, BoatSpec } from './boats.ts';
 import { clamp } from './world.ts';
 
@@ -117,12 +117,15 @@ export function emptyUpgrades(): UpgradeLevels {
 
 export const upgradeById = (id: UpgradeId): UpgradeDef => UPGRADES.find((u) => u.id === id)!;
 
-/** Brokerage purchase prices for career fleet progression. Solstice 41 is the starter boat. */
+/** Starter craft owned at the beginning of a career (smallest battery & seat count, fragile hull). */
+export const STARTER_BOAT: BoatId = 'runabout';
+
+/** Brokerage purchase prices for career fleet progression. Skipjack 30 is the entry-level starter boat. */
 export const BOAT_PRICES: Record<BoatId, number> = {
-  yacht: 0,
-  runabout: 850,
-  launch: 1450,
-  catamaran: 2200,
+  runabout: 0,
+  yacht: 950,
+  launch: 1550,
+  catamaran: 2400,
 };
 
 export type EnsignId = 'stars' | 'sock' | 'burgee' | 'checker' | 'jolly';
@@ -209,7 +212,7 @@ export function tunedSpec(base: BoatSpec, levels?: Readonly<UpgradeLevels> | nul
 /** Persistent player upgrades, owned fleet, and boatyard cosmetics. */
 export class Garage {
   levels: UpgradeLevels = emptyUpgrades();
-  owned: Set<BoatId> = new Set<BoatId>([DEFAULT_BOAT]);
+  owned: Set<BoatId> = new Set<BoatId>([STARTER_BOAT]);
   cosmetics: BoatCosmetics = defaultCosmetics();
   /** When true (Cheats / free-play), every boat is unlocked for selection. */
   allBoats = false;
@@ -322,7 +325,7 @@ export class Garage {
 
   reset() {
     this.levels = emptyUpgrades();
-    this.owned = new Set<BoatId>([DEFAULT_BOAT]);
+    this.owned = new Set<BoatId>([STARTER_BOAT]);
     this.cosmetics = defaultCosmetics();
   }
 
@@ -350,7 +353,7 @@ export class Garage {
         if (typeof v === 'number' && Number.isFinite(v)) next[def.id] = clamp(Math.floor(v), 0, def.tiers.length);
       }
       this.levels = next;
-      const boats = new Set<BoatId>([DEFAULT_BOAT]);
+      const boats = new Set<BoatId>([STARTER_BOAT]);
       if (Array.isArray(raw.owned)) {
         for (const id of raw.owned) if (typeof id === 'string' && BOATS.some((b) => b.id === id)) boats.add(id as BoatId);
       }
