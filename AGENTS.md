@@ -93,6 +93,12 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 
 ## Handoffs
 
+### UX-02 · Claude · 2026-12-25 · work in progress
+
+- **Branch** — `feat/ux-02` (not merged: the shared branch deploys).
+- **Done** — `src/ui/a11y.ts` (focus kept over redraws, arrow keys in tabs and radio groups), day and night contrast, reduced motion, loading steps with Try again, offline badges (`src/ui/offline.ts`), an update notice that can be dismissed, iOS tags, maskable icon, `test/ux02.test.ts`.
+- **Left** — Finish the browser pass (Try again and Places clickable after a failed load, update notice above the title screen), fix the New Voyage page being cut off at phone width, run the full suite, then merge.
+
 ### HUNT-02 · Claude · 2026-12-25
 
 - **Branch** — `feat/first-playable`, from `feat/hunt-02`.

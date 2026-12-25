@@ -1,4 +1,6 @@
 // Proper Pause Menu, 3-Slot Save/Load/Delete Manager, New Game Region+Slot Picker, and Title Options modal.
+import { holdFocus } from './a11y.ts';
+import { markSaved, type Badge } from './offline.ts';
 import { PLACES } from '../places.ts';
 import type { PlaceInfo } from '../places.ts';
 import { boatById } from '../sim/boats.ts';
@@ -31,6 +33,8 @@ export interface PauseMenuHost {
   isTitle(): boolean;
   /** Current map info. */
   here(): PlaceInfo;
+  /** True for the real view, which needs more files saved than the simple one. */
+  real(): boolean;
   /** Live vessel & voyage summary for the Pause header. */
   summary(): { boat: string; place: string; cash: string; slot: SlotId | null };
   /** All 3 save slots `[slot1, slot2, slot3]`. */
@@ -424,20 +428,25 @@ export class PauseMenu {
     if (mode === 'new') {
       this.body.append(...out);
     } else {
+      holdFocus(this.body);
       this.body.replaceChildren(...out);
     }
   }
 
   private drawNewGame() {
+    holdFocus(this.body);
     this.body.replaceChildren();
     const readyPlaces = PLACES.filter((p) => p.ready || p.id === this.host.here().id);
 
     const h1 = el('h3', 'psec', '1. Choose Starting Waters');
-    const pgrid = el('div', 'pplaces');
+    const pgrid = el('div', 'pplaces'), badges: Badge[] = [];
     for (const p of readyPlaces) {
       const btn = el('button', p.id === this.pickedPlace ? 'pplace on' : 'pplace');
       btn.type = 'button';
-      btn.append(el('b', '', p.name), el('small', '', p.about));
+      const tag = el('em', 'kept');
+      badges.push({ p, b: btn, tag });
+      btn.setAttribute('aria-pressed', String(p.id === this.pickedPlace));
+      btn.append(el('b', '', p.name), el('small', '', p.about), tag);
       btn.onclick = () => {
         this.host.tap();
         this.pickedPlace = p.id;
@@ -445,6 +454,7 @@ export class PauseMenu {
       };
       pgrid.append(btn);
     }
+    void markSaved(badges, this.host.here(), this.host.real());
 
     const h2 = el('h3', 'psec', '2. Choose Save Slot');
     this.body.append(h1, pgrid, h2);
@@ -453,6 +463,7 @@ export class PauseMenu {
 
   private drawOptions() {
     const o = this.host.options;
+    holdFocus(this.body);
     this.body.replaceChildren();
 
     const addSeg = <T extends string>(

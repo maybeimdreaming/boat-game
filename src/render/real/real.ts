@@ -1,4 +1,5 @@
 // The realistic view: brings sky, sea, shore, vessels and the self-driving overlays together and films them.
+import { still } from '../../ui/a11y.ts';
 import { Riders } from './riders.ts';
 import type { Rides } from '../../sim/rides.ts';
 import { Moorings } from './moor.ts';
@@ -206,7 +207,7 @@ export class RealView implements View {
   /** Changes what the skipper looks like. */
   dress(l: Look) { this.yacht.skipper.dress(l); if (!this.posing) this.yacht.skipper.seat(...this.yacht.seats[0]); }
   artifact(found: boolean, now = false) { this.yacht.artifact.set(found, now); }
-  jolt(x: number, y: number, k: number) { this.shake = Math.max(this.shake, k); this.spatter(x, y, k); }
+  jolt(x: number, y: number, k: number) { if (!still()) this.shake = Math.max(this.shake, k); this.spatter(x, y, k); }
   /** Water thrown up at a spot. */
   private spatter(x: number, y: number, k: number) {
     const b = this.sim.boat; for (let n = Math.floor(30 + k * 330); n > 0 && this.drops.length < 2350; n--) { const a = Math.random() * 6.283, v = (0.6 + Math.random() * 3.4) * (0.4 + k), fine = Math.random() < 0.8; this.drops.push([x + Math.cos(a) * 0.5, 0.15, y + Math.sin(a) * 0.5, Math.cos(a) * v + b.vx * 0.5, (1.4 + Math.random() * 5.5) * (0.35 + k * 0.9), Math.sin(a) * v + b.vy * 0.5, 0, 0.6 + Math.random() * 0.9, Math.random(), Math.random(), fine ? 0.05 + Math.random() * 0.1 : 0.4 + Math.random() * 0.9]); }

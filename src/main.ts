@@ -132,15 +132,19 @@ const scenery = () => (sceneryP ??= (async () => {
 
 const startHour = () => { const raw = q.get('hour') ?? store.get('hour'), n = raw === null ? 18.35 : Number(raw); return clamp(Number.isFinite(n) ? n : 18.35, 0, 24); };
 
+/** Moves the loading bar on, never back, and says what is happening. */
+function loaded(pc: number, what = '') { const p = $('lprog'), v = Math.max(Number(p.getAttribute('aria-valuenow')), Math.round(pc)); p.setAttribute('aria-valuenow', String(v)); $('lbar').style.width = `${v}%`; if (what) $('lmsg').textContent = what; }
+
 /** Downloads the map and has a worker unpack it; the same worker then plans routes. */
 async function load(): Promise<{ world: World; plan: PlanFn }> {
   const wk = new Worker(new URL('./planner.worker.ts', import.meta.url), { type: 'module' });
   try {
-    const bar = $('lbar'), [meta, bin] = await Promise.all([fetch(`./data/${here.map}`).then((r) => { if (!r.ok) throw new Error(`map ${r.status}`); return r.json() as Promise<Meta>; }), (async () => {
+    const [meta, bin] = await Promise.all([fetch(`./data/${here.map}`).then((r) => { if (!r.ok) throw new Error(`map ${r.status}`); return r.json() as Promise<Meta>; }), (async () => {
       const r = await fetch(`./data/${here.bin}`); if (!r.ok || !r.body) throw new Error(`map ${r.status}`); const total = Number(r.headers.get('content-length')) || 1_700_000, rd = r.body.getReader(), parts: Uint8Array[] = []; let n = 0;
-      for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; bar.style.width = `${Math.min(92, (n / total) * 92)}%`; }
+      for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; loaded(Math.min(70, (n / total) * 70)); }
       return new Blob(parts as BlobPart[]).arrayBuffer();
     })()]);
+    loaded(74, wantReal() ? 'Loading the scenery' : 'Reading the chart');
     const g = await new Promise<{ z: Int16Array; cur: Int8Array; clear: Uint8Array; reach: Uint8Array; open: Uint8Array }>((ok, no) => { wk.onmessage = (e) => (e.data.error ? no(new Error(e.data.error)) : ok(e.data)); wk.onerror = (e) => no(new Error(e.message || 'worker')); wk.postMessage({ meta, bin }, [bin]); });
     return { world: new World(meta, g.z, g.cur, g, g.open), plan: workerPlanner(wk) };
   } catch (e) {
@@ -1246,6 +1250,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const pauseMenu = new PauseMenu($('pause-menu'), {
     isTitle: () => document.body.classList.contains('titled'),
     here: () => here,
+    real: wantReal,
     summary: () => ({
       boat: garage.nameFor(sim.spec).title,
       place: here.name,
@@ -1373,7 +1378,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   $('tnew').onclick = () => { chime.tap(); pauseMenu.open('new'); };
   $('tload').onclick = () => { chime.tap(); pauseMenu.open('load'); };
   $('topt').onclick = () => { chime.tap(); pauseMenu.open('options'); };
-  choosePlace($('tplace'), $('places2'), here, () => chime.tap());
+  choosePlace($('tplace'), $('places2'), here, () => chime.tap(), wantReal);
   // Also update active slot on full career reset after bankruptcy? Keep slots intact so player can load an earlier save!
   if (titled) openTitle();
   else if (isNewGame && !storyDone) story();
@@ -1384,7 +1389,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
 }
 
 let startedAt = 0; // when the game began (0: still loading) - see the update check below
-Promise.all([(mapP = load()), wantReal() ? scenery().catch((e) => { console.error(e); return null; }) : null]).then(([w, land]) => { $('lbar').style.width = '100%'; $('lmsg').textContent = 'Nearly there'; return new Promise((ok) => setTimeout(ok, 30)).then(() => start(w, land)).then(() => { startedAt = performance.now(); requestAnimationFrame(() => requestAnimationFrame(() => { if (titled) ($('tcont').hidden ? $('tnew') : $('tcont')).focus({ preventScroll: true }); else if (!isNewGame) $('load').classList.add('done'); })); }); }).catch((e) => { console.error(e); $('load').classList.add('err'); $('lmsg').textContent = 'The map didn\u2019t load. Check your connection and reload.'; });
+Promise.all([(mapP = load()), wantReal() ? scenery().catch((e) => { console.error(e); return null; }) : null]).then(([w, land]) => { loaded(92, 'Getting the boat ready'); return new Promise((ok) => setTimeout(ok, 30)).then(() => start(w, land)).then(() => { loaded(100); startedAt = performance.now(); requestAnimationFrame(() => requestAnimationFrame(() => { if (titled) ($('tcont').hidden ? $('tnew') : $('tcont')).focus({ preventScroll: true }); else if (!isNewGame) $('load').classList.add('done'); })); }); }).catch((e) => { console.error(e); $('load').classList.add('err'); $('lmsg').textContent = navigator.onLine ? 'The map didn\u2019t load. Check your connection.' : `You\u2019re offline, and ${here.name} isn\u2019t saved on this device yet.`; const b = $('lretry'); b.hidden = false; b.onclick = () => location.reload(); addEventListener('online', () => location.reload(), { once: true }); if ($('tplace').hidden) choosePlace($('tplace'), $('places2'), here, () => {}, wantReal); b.focus({ preventScroll: true }); });
 
 // ---- installable, offline-capable app, kept up to date ----
 // The service worker serves the saved copy first (that's what makes it work offline), so on every
@@ -1400,9 +1405,8 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
     if (!hadCopy || switching) return;
     if (!startedAt || performance.now() - startedAt < JUST_STARTED_MS) { switching = true; location.reload(); return; }
     if (document.getElementById('bupdate')) return;
-    const b = document.createElement('button');
-    b.id = 'bupdate'; b.textContent = 'A new version is ready — tap to update';
-    b.onclick = () => { switching = true; location.reload(); };
+    const b = document.createElement('div');
+    b.id = 'bupdate'; b.setAttribute('role', 'status'); const go = document.createElement('button'), no = document.createElement('button'); go.textContent = 'A new version is ready. Update now'; go.onclick = () => { switching = true; location.reload(); }; no.className = 'shut'; no.setAttribute('aria-label', 'Not now'); no.append(icon('close')); no.onclick = () => b.remove(); /* the next visit gets it anyway */ b.append(go, no);
     document.body.append(b);
   });
   void navigator.serviceWorker.ready.then((r) => r.active?.postMessage({ keep: (wantReal() ? [here.map, here.bin, here.city, phone ? here.landSmall : here.land] : [here.map, here.bin]).map((f) => `data/${f}`) })); // saves this place for sailing with no connection
