@@ -844,7 +844,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
 
   // ---- when a trip is over ----
   // The view stays live in slow cinematic orbit behind the Incident Dossier, firing a red distress flare when stranded.
-  let overAt = 0, towTo = '', activeDossier: IncidentDossier | null = null;
+  let overAt = 0, towTo = '', activeDossier: IncidentDossier | null = null; const quirksSeen = new Set<string>();
   const closeOver = (say: string, sub: string) => {
     $('over').hidden = true;
     overAt = 0;
@@ -880,8 +880,11 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       baseExcess: purse.excess(sim),
       policeFine: law.fine,
       hard: purse.hard,
+      seen: quirksSeen,
       rollSeed: sim.t + sim.stats.failures * 13.7,
     });
+    if (dossier.quirk) quirksSeen.add(dossier.quirk.id);
+    $('over-radio').hidden = !dossier.radio.length; $('over-radio').replaceChildren(...dossier.radio.map((r) => { const p = document.createElement('p'), b = document.createElement('b'); b.textContent = r.who; p.append(b, ` ${r.text}`); return p; }));
     activeDossier = dossier;
     if (dossier.quirk?.cashDelta && purse.on) {
       purse.earn(dossier.quirk.cashDelta);
