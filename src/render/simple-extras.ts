@@ -13,7 +13,7 @@ import { stationAt } from '../sim/stations.ts';
 import type { World } from '../sim/world.ts';
 import { ACCESS } from './real/riders.ts';
 import { BOAT_SEATS } from './real/yacht.ts';
-import type { Pose } from './view.ts';
+import type { Pose, TowTarget } from './view.ts';
 
 const P0 = new THREE.Vector3();
 const P1 = new THREE.Vector3();
@@ -90,6 +90,12 @@ export class SimpleMoorings {
   private chain: THREE.Line;
   private chainSim: RopeSim;
   private anchorDot: THREE.Mesh;
+  private towLine: THREE.Line;
+  private towSim: RopeSim;
+  private towWasOn = false;
+  private towTarget: TowTarget | null = null;
+  private flareDot: THREE.Mesh;
+  private flareRing: THREE.Mesh;
   private out = 0;
   private hook = { x: 0, y: 0, depth: 5, horiz: 20 };
   private berth: Berth | null = null;
@@ -153,6 +159,45 @@ export class SimpleMoorings {
     );
     this.anchorDot.visible = false;
     this.group.add(this.anchorDot);
+
+    this.towLine = makeDynamicLine(20, 0xff922b, 0.96);
+    this.towSim = new RopeSim({
+      segments: 20,
+      gravity: 9.81,
+      submergedGravity: -1.6,
+      airDrag: 1.8,
+      waterDrag: 8.0,
+      windScale: 0.36,
+      currentScale: 0.65,
+      bendStiffness: 0.05,
+      iterations: 8,
+      radius: 0.036,
+    });
+    this.group.add(this.towLine);
+
+    this.flareDot = new THREE.Mesh(
+      new THREE.SphereGeometry(0.9, 12, 8),
+      new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.92 }),
+    );
+    this.flareDot.visible = false;
+    this.group.add(this.flareDot);
+
+    this.flareRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.4, 2.0, 28).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    this.flareRing.visible = false;
+    this.group.add(this.flareRing);
+  }
+
+  setTowTarget(target: TowTarget | null) {
+    this.towTarget = target;
+    if (!target) {
+      this.towWasOn = false;
+      this.towLine.visible = false;
+      this.flareDot.visible = false;
+      this.flareRing.visible = false;
+    }
   }
 
   setBoat(id: BoatId) {
@@ -324,6 +369,50 @@ export class SimpleMoorings {
       this.chain.visible = false;
       this.anchorDot.visible = false;
     }
+
+    // Live Verlet towline & pulsing red distress flare (VHF Tow & Salvage hook)
+    const tow = this.towTarget;
+    if (tow) {
+      const targetWaveY = waveAt(tow.x, tow.y);
+      if (tow.hooked) {
+        const sternZ = sim.spec.length * 0.46;
+        P0.set(0, 1.15, sternZ).applyMatrix4(own.matrixWorld);
+        P1.set(tow.x, targetWaveY + 0.95, -tow.y);
+        const span = P0.distanceTo(P1);
+        const restLen = Math.max(span * 1.06, span + 1.2);
+        env.floorY = undefined;
+        if (!this.towWasOn) {
+          this.towSim.reset(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, Math.min(2.2, span * 0.08));
+          this.towWasOn = true;
+        } else {
+          this.towSim.setEndpoints(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, true);
+        }
+        this.towSim.step(dt, env);
+        writeRopeToLine(this.towLine, this.towSim, 1);
+      } else {
+        this.towWasOn = false;
+        this.towLine.visible = false;
+      }
+
+      if (tow.flare) {
+        const p = (this.clock * 0.85) % 1;
+        this.flareDot.position.set(tow.x, targetWaveY + 11.5 + Math.sin(this.clock * 1.6) * 0.9, -tow.y);
+        this.flareDot.scale.setScalar(0.85 + 0.25 * Math.sin(this.clock * 9.0));
+        this.flareDot.visible = true;
+        this.flareRing.position.set(tow.x, targetWaveY + 0.35, -tow.y);
+        this.flareRing.scale.setScalar(1 + p * 5.5);
+        (this.flareRing.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.72;
+        this.flareRing.visible = true;
+      } else {
+        this.flareDot.visible = false;
+        this.flareRing.visible = false;
+      }
+    } else {
+      this.towWasOn = false;
+      this.towLine.visible = false;
+      this.flareDot.visible = false;
+      this.flareRing.visible = false;
+    }
   }
 
   dispose() {
@@ -337,6 +426,12 @@ export class SimpleMoorings {
     (this.chain.material as THREE.Material).dispose();
     this.anchorDot.geometry.dispose();
     (this.anchorDot.material as THREE.Material).dispose();
+    this.towLine.geometry.dispose();
+    (this.towLine.material as THREE.Material).dispose();
+    this.flareDot.geometry.dispose();
+    (this.flareDot.material as THREE.Material).dispose();
+    this.flareRing.geometry.dispose();
+    (this.flareRing.material as THREE.Material).dispose();
     this.group.clear();
   }
 }

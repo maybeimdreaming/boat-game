@@ -11,7 +11,7 @@ import type { Berth } from '../../sim/berths.ts';
 import { stationAt, stations } from '../../sim/stations.ts';
 import { RopeSim } from '../../sim/rope.ts';
 import type { RopeStepEnv } from '../../sim/rope.ts';
-import type { Pose } from '../view.ts';
+import type { Pose, TowTarget } from '../view.ts';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const T = new THREE.Vector3();
@@ -173,6 +173,15 @@ export class Moorings {
   private plugCollar: THREE.Mesh;
   private plugMat: THREE.MeshStandardMaterial;
 
+  private towRope: RopeMesh;
+  private towSim: RopeSim;
+  private towMat: THREE.MeshStandardMaterial;
+  private towTex: THREE.CanvasTexture | null;
+  private towWasOn = false;
+  private towTarget: TowTarget | null = null;
+  private flareMesh: THREE.Mesh;
+  private flareMat: THREE.ShaderMaterial;
+
   private chainSim: RopeSim;
   private pads: THREE.InstancedMesh;
   private coils: THREE.InstancedMesh;
@@ -256,6 +265,57 @@ export class Moorings {
     this.plugCollar.frustumCulled = false;
     this.plugCollar.visible = false;
     this.group.add(this.plugCollar);
+
+    // High-visibility marine tow hawser & pulsing red distress flare (for VHF Tow & Salvage gigs).
+    this.towTex = twist('#ff8e24', '#ffd166', 4);
+    this.towMat = new THREE.MeshStandardMaterial({
+      color: this.towTex ? 0xffffff : 0xff8e24,
+      map: this.towTex,
+      roughness: 0.78,
+    });
+    this.towRope = new RopeMesh(0.036, this.towMat, 20);
+    this.towSim = new RopeSim({
+      segments: 20,
+      gravity: 9.81,
+      submergedGravity: -1.6,
+      airDrag: 1.8,
+      waterDrag: 8.0,
+      windScale: 0.36,
+      currentScale: 0.65,
+      bendStiffness: 0.05,
+      iterations: 9,
+      radius: 0.036,
+    });
+    this.group.add(this.towRope.mesh);
+
+    this.flareMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: { uT: { value: 0 } },
+      vertexShader: `varying vec2 vUv; void main() {
+        vUv = uv;
+        vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        mv.xy += position.xy;
+        gl_Position = projectionMatrix * mv;
+      }`,
+      fragmentShader: `uniform float uT; varying vec2 vUv; void main() {
+        vec2 q = vUv * 2.0 - 1.0;
+        float r = length(q);
+        if (r > 1.0) discard;
+        float pulse = 0.78 + 0.22 * sin(uT * 9.5) + 0.10 * sin(uT * 21.0);
+        float core = exp(-r * r * 14.0) * 2.4;
+        float halo = exp(-r * r * 3.2) * 0.95;
+        vec3 col = mix(vec3(1.0, 0.14, 0.08), vec3(1.0, 0.82, 0.55), exp(-r * r * 18.0));
+        gl_FragColor = vec4(col * (core + halo) * pulse, clamp((core + halo) * pulse, 0.0, 1.0));
+      }`,
+    });
+    this.flareMesh = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 5.5), this.flareMat);
+    this.flareMesh.frustumCulled = false;
+    this.flareMesh.renderOrder = 64;
+    this.flareMesh.visible = false;
+    this.group.add(this.flareMesh);
 
     // Heavy galvanized steel anchor chain (sinks to seabed, pushed by current, zero bend stiffness).
     this.chainSim = new RopeSim({
@@ -364,9 +424,23 @@ export class Moorings {
     for (const s of stations(w)) for (const b of s.berths) this.post(w, b);
   }
 
+  setTowTarget(target: TowTarget | null) {
+    this.towTarget = target;
+    if (!target) {
+      this.towWasOn = false;
+      this.towRope.mesh.visible = false;
+      this.flareMesh.visible = false;
+    }
+  }
+
   dispose() {
     for (const l of this.lines) l.rope.mesh.geometry.dispose();
     this.cable.mesh.geometry.dispose();
+    this.towRope.mesh.geometry.dispose();
+    this.towMat.dispose();
+    this.towTex?.dispose();
+    this.flareMesh.geometry.dispose();
+    this.flareMat.dispose();
     this.plugCollar.geometry.dispose();
     this.plugMat.dispose();
     this.woolMat.dispose();
@@ -678,5 +752,43 @@ export class Moorings {
     }
     this.chain.count = n;
     if (n > 0) this.chain.instanceMatrix.needsUpdate = true;
+
+    // ---- Live Verlet tow hawser & red maritime distress flare (VHF Tow & Salvage hook) ----
+    const tow = this.towTarget;
+    if (tow) {
+      const targetWaveY = waveAt ? waveAt(tow.x, tow.y) : 0;
+      if (tow.hooked) {
+        const sternZ = sim.spec.length * 0.46;
+        P0.set(0, 1.15, sternZ).applyMatrix4(boat.matrixWorld);
+        P1.set(tow.x, targetWaveY + 0.95, -tow.y);
+        const span = P0.distanceTo(P1);
+        const restLen = Math.max(span * 1.06, span + 1.2);
+        env.floorY = undefined;
+        if (!this.towWasOn) {
+          this.towSim.reset(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, Math.min(2.2, span * 0.08));
+          this.towWasOn = true;
+        } else {
+          this.towSim.setEndpoints(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, true);
+        }
+        this.towSim.step(dt, env);
+        this.towRope.setFromSim(this.towSim, 1);
+      } else {
+        this.towWasOn = false;
+        this.towRope.mesh.visible = false;
+      }
+
+      if (tow.flare) {
+        const bob = Math.sin(this.clock * 1.4) * 1.1;
+        this.flareMesh.position.set(tow.x, targetWaveY + 14.5 + bob, -tow.y);
+        this.flareMat.uniforms.uT.value = this.clock;
+        this.flareMesh.visible = true;
+      } else {
+        this.flareMesh.visible = false;
+      }
+    } else {
+      this.towWasOn = false;
+      this.towRope.mesh.visible = false;
+      this.flareMesh.visible = false;
+    }
   }
 }

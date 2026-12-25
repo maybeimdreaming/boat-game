@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Berth } from '../sim/berths.ts';
 export interface Pose { x: number; y: number; h: number; /** Height, nose-up and starboard-down angles, smoothed between steps. */ z: number; pitch: number; roll: number }
+export interface TowTarget { x: number; y: number; /** True once the tow hawser is made fast from stern to target. */ hooked: boolean; /** Optional pulsing red maritime distress flare above the stranded craft. */ flare?: boolean }
 export type CamMode = 'chase' | 'helm' | 'orbit' | 'top';
 /** A way of drawing the simulation. Both views share one renderer and canvas. */
 export interface View {
@@ -15,6 +16,8 @@ export interface View {
   artifact(found: boolean, now?: boolean): void;
   /** Brings the skipper out for a close look, in a view that can draw him. `x`, `y`: how far off centre, as a share of the picture. */
   portrait?(on: boolean, x?: number, y?: number): void;
+  /** Optional VHF Tow & Salvage visual hook: live Verlet towline and/or red distress flare at a world spot. */
+  setTowTarget?(target: TowTarget | null): void;
 }
 const ray = new THREE.Raycaster(), p2 = new THREE.Vector2(), p3 = new THREE.Vector3(), sea = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 /** The point on the water under a screen position, or null when that is sky. */

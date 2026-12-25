@@ -72,6 +72,7 @@ interface BuildOut {
   screens: THREE.Group;
   radar: THREE.Mesh;
   wheel: THREE.Mesh;
+  throttles: THREE.Mesh;
   artifact: Artifact;
   plateGeo: THREE.BufferGeometry;
   flagBase: P3;
@@ -110,7 +111,7 @@ export class Yacht {
   readonly helmEye: P3;
   readonly platform: P3;
   readonly group = new THREE.Group(); /** The locked compartment in the port end of the dash. */ readonly artifact: Artifact; /** The player's own character. */ readonly skipper = new Person(SOCK_BOY); readonly accent: THREE.Color; readonly outside = new THREE.Group(); readonly pane: THREE.MeshPhysicalMaterial;
-  private glow = glowSet(); private screen: THREE.MeshBasicMaterial; private radar: THREE.Mesh; private cabin: THREE.PointLight; private wheel: THREE.Mesh; private flag: THREE.Group; private wind = { value: new THREE.Vector2(5, 0) };
+  private glow = glowSet(); private screen: THREE.MeshBasicMaterial; private radar: THREE.Mesh; private cabin: THREE.PointLight; private wheel: THREE.Mesh; private throttles: THREE.Mesh; private flag: THREE.Group; private wind = { value: new THREE.Vector2(5, 0) };
   private fend: { x: number; z: number; s: number; k: number }[] = []; private fendY = 1.55; private fendDrop = 0.93; private fenders: THREE.InstancedMesh; /** Deck cleats on the starboard side, tip of the bow roller, and starboard shore-power inlet. */ readonly cleats: P3[] = []; bow: P3 = [0, 0, 0]; socket: P3 = [1.86, 1.12, 3.0]; private helm = document.createElement('canvas'); private helmTex: THREE.CanvasTexture;
   private teakTex: THREE.CanvasTexture; private nameCanvas = document.createElement('canvas'); private nameTex: THREE.CanvasTexture; private flagCanvas = document.createElement('canvas'); private flagTex: THREE.CanvasTexture; private uber: THREE.MeshPhysicalMaterial; private disposed = false;
   private titleText = ''; private portText = 'PEPPERWOOD'; private ensign: EnsignId = 'stars';
@@ -158,6 +159,7 @@ export class Yacht {
 
     this.radar = out.radar;
     this.wheel = out.wheel;
+    this.throttles = out.throttles;
     this.artifact = out.artifact;
     this.helmEye = out.helmEye;
     this.platform = out.platform;
@@ -174,7 +176,7 @@ export class Yacht {
     ];
     this.skipper.seat(...this.seats[0]);
     this.skipper.stance = 'sit';
-    this.group.add(this.artifact.group, this.skipper.mesh, k.build(uber), out.wind, out.screens, this.radar, this.wheel);
+    this.group.add(this.artifact.group, this.skipper.mesh, k.build(uber), out.wind, out.screens, this.radar, this.wheel, this.throttles);
 
     // Transom name and hailing port, re-painted once Inter Variable finishes loading or cosmetics change.
     const nameCanvas = this.nameCanvas;
@@ -247,6 +249,17 @@ export class Yacht {
     w.position.set(...pos);
     w.rotation.x = -0.5;
     return w;
+  }
+
+  /** Twin binnacle throttle levers pivoted at their base so Helm view shows live ahead/reverse thrust. */
+  private makeThrottles(P: Palette, uber: THREE.Material, pos: P3, height = 0.16): THREE.Mesh {
+    const t = new Fused()
+      .add(P.steel, at(cyl(0.012, 0.012, height, 8), -0.03, height * 0.5, 0), at(cyl(0.012, 0.012, height, 8), 0.03, height * 0.5, 0))
+      .add(P.dark, at(new THREE.SphereGeometry(0.028, 10, 8), -0.03, height, 0), at(new THREE.SphereGeometry(0.028, 10, 8), 0.03, height, 0))
+      .add(P.steel, at(cyl(0.014, 0.014, 0.09, 8), 0, height, 0, 0, 0, Math.PI / 2))
+      .build(uber);
+    t.position.set(...pos);
+    return t;
   }
 
   private makeScreens(xR: number, xL: number, y: number, z: number, tilt = -0.35, w = 0.72, h = 0.4): THREE.Group {
@@ -348,7 +361,8 @@ export class Yacht {
 
     const fl = SOLE + 0.02, dy = D(0.5); k.add(teak, teakUV(surf(4, 6, (u, v) => [(v - 0.5) * 2.6, fl, 1.3 - u * 3.4]))); k.add(shell, surf(2, 1, (a, v) => [(a - 0.5) * 2.6, fl + (D(0.6) - fl) * v, -1.72])); k.add(tan, at(box(2.5, 0.46, 0.72, 0.12), 0, dy - 0.17, -1.12, 0.10)); k.add(dark, at(box(2.5, 0.05, 0.95, 0.02), 0, dy + 0.045, -1.28, 0.05), at(box(1.64, 0.46, 0.05, 0.022), 0.13, dy + 0.268, -0.825, -0.35), at(box(1.72, 0.03, 0.24, 0.014), 0.13, dy + 0.505, -0.86, -0.12)); k.add(led, at(box(2.4, 0.008, 0.008, 0), 0, dy + 0.02, -0.758));
     const screens = this.makeScreens(0.55, -0.28, dy + 0.27, -0.785);
-    k.add(steel, at(cyl(0.012, 0.012, 0.16, 8), 0.93, dy + 0.12, -0.66, -0.2), at(cyl(0.012, 0.012, 0.16, 8), 0.99, dy + 0.12, -0.66, -0.2)); k.add(dark, at(box(0.18, 0.05, 0.22, 0.02), 0.96, dy + 0.04, -0.68), at(new THREE.SphereGeometry(0.028, 10, 8), 0.93, dy + 0.20, -0.676), at(new THREE.SphereGeometry(0.028, 10, 8), 0.99, dy + 0.20, -0.676));
+    k.add(dark, at(box(0.18, 0.05, 0.22, 0.02), 0.96, dy + 0.04, -0.68));
+    const throttles = this.makeThrottles(P, uber, [0.96, dy + 0.05, -0.66], 0.16);
     this.addHelmSeat(k, P, 0.56, fl, 0.15); this.addHelmSeat(k, P, -0.48, fl, 0.15);
     const wheelPos: P3 = [0.56, dy + 0.16, -0.31];
     const wheel = this.makeWheel(P, uber, wheelPos);
@@ -371,7 +385,7 @@ export class Yacht {
     for (const s of [1, -1]) for (const u of [0.16, 0.36, 0.56]) fendPts.push({ x: s * (H.half(u) + 0.17), z: H.z(u), s });
 
     return {
-      wind, screens, radar, wheel, artifact,
+      wind, screens, radar, wheel, throttles, artifact,
       plateGeo: surf(10, 2, (a, v) => tran((a * 2 - 1) * 0.46, 0.40 + v * 0.31, 0.020)),
       flagBase: [1.52, D(0), H.z(0)],
       flagTop: [1.52, D(0) + 0.98, H.z(0) + 0.17],
@@ -469,8 +483,8 @@ export class Yacht {
     k.add(dark, at(box(2.14, 0.045, 0.84, 0.02), 0, dy + 0.04, -0.92, 0.04), at(box(1.36, 0.40, 0.05, 0.02), 0.12, dy + 0.24, -0.52, -0.35));
     k.add(led, at(box(2.04, 0.008, 0.008, 0), 0, dy + 0.02, -0.45));
     const screens = this.makeScreens(0.46, -0.22, dy + 0.24, -0.485, -0.35, 0.58, 0.34);
-    k.add(steel, at(cyl(0.011, 0.011, 0.15, 8), 0.86, dy + 0.11, -0.38, -0.2), at(cyl(0.011, 0.011, 0.15, 8), 0.92, dy + 0.11, -0.38, -0.2));
     k.add(dark, at(box(0.16, 0.045, 0.20, 0.02), 0.89, dy + 0.04, -0.40));
+    const throttles = this.makeThrottles(P, uber, [0.89, dy + 0.05, -0.38], 0.15);
     this.addHelmSeat(k, P, 0.54, fl - 0.14, 0.40); this.addHelmSeat(k, P, -0.54, fl - 0.14, 0.40);
     const wheelPos: P3 = [0.54, dy + 0.14, -0.06];
     const wheel = this.makeWheel(P, uber, wheelPos);
@@ -501,7 +515,7 @@ export class Yacht {
     for (const s of [1, -1]) for (const u of [0.16, 0.42, 0.66]) fendPts.push({ x: s * (H.half(u) + 0.16), z: H.z(u), s });
 
     return {
-      wind, screens, radar, wheel, artifact,
+      wind, screens, radar, wheel, throttles, artifact,
       plateGeo: surf(10, 2, (a, v) => tran((a * 2 - 1) * 0.56, 0.56 + v * 0.24, 0.022)),
       flagBase: [1.14, D(0), H.z(0)],
       flagTop: [1.14, D(0) + 0.98, H.z(0) + 0.17],
@@ -616,8 +630,8 @@ export class Yacht {
     k.add(dark, at(box(3.40, 0.05, 0.96, 0.02), 0, dy + 0.05, -3.00, 0.04), at(box(1.76, 0.46, 0.05, 0.022), 0.18, dy + 0.27, -2.56, -0.35), at(box(1.84, 0.03, 0.24, 0.014), 0.18, dy + 0.50, -2.60, -0.12));
     k.add(led, at(box(3.25, 0.008, 0.008, 0), 0, dy + 0.025, -2.48));
     const screens = this.makeScreens(0.62, -0.24, dy + 0.27, -2.52);
-    k.add(steel, at(cyl(0.012, 0.012, 0.16, 8), 1.04, dy + 0.12, -2.38, -0.2), at(cyl(0.012, 0.012, 0.16, 8), 1.10, dy + 0.12, -2.38, -0.2));
     k.add(dark, at(box(0.18, 0.05, 0.22, 0.02), 1.07, dy + 0.04, -2.40));
+    const throttles = this.makeThrottles(P, uber, [1.07, dy + 0.05, -2.38], 0.16);
     this.addHelmSeat(k, P, 0.65, fl - 0.16, -1.65); this.addHelmSeat(k, P, -0.65, fl - 0.16, -1.65);
     const wheelPos: P3 = [0.65, dy + 0.16, -2.10];
     const wheel = this.makeWheel(P, uber, wheelPos);
@@ -653,7 +667,7 @@ export class Yacht {
     for (const s of [1, -1]) for (const u of [0.16, 0.42, 0.68]) fendPts.push({ x: s * (sep + H.half(u) + 0.16), z: H.z(u), s });
 
     return {
-      wind, screens, radar, wheel, artifact,
+      wind, screens, radar, wheel, throttles, artifact,
       plateGeo: at(new THREE.PlaneGeometry(2.15, 0.48), 0, 1.72, 5.645),
       flagBase: [2.26, 1.98, 5.52],
       flagTop: [2.26, 2.96, 5.69],
@@ -766,8 +780,8 @@ export class Yacht {
     k.add(dark, at(box(2.44, 0.05, 0.92, 0.02), 0, dy + 0.05, -2.62, 0.04), at(box(1.64, 0.46, 0.05, 0.02), 0.12, dy + 0.27, -2.20, -0.32));
     k.add(led, at(box(2.34, 0.008, 0.008, 0), 0, dy + 0.02, -2.14));
     const screens = this.makeScreens(0.54, -0.30, dy + 0.27, -2.16);
-    k.add(steel, at(cyl(0.013, 0.013, 0.17, 8), 0.94, dy + 0.12, -2.04, -0.2), at(cyl(0.013, 0.013, 0.17, 8), 1.00, dy + 0.12, -2.04, -0.2));
     k.add(dark, at(box(0.18, 0.05, 0.22, 0.02), 0.97, dy + 0.04, -2.06));
+    const throttles = this.makeThrottles(P, uber, [0.97, dy + 0.05, -2.04], 0.17);
     this.addHelmSeat(k, P, 0.56, fl - 0.06, -1.25); this.addHelmSeat(k, P, -0.56, fl - 0.06, -1.25);
     const wheelPos: P3 = [0.56, dy + 0.16, -1.72];
     const wheel = this.makeWheel(P, uber, wheelPos);
@@ -789,7 +803,7 @@ export class Yacht {
     for (const s of [1, -1]) for (const u of [0.16, 0.40, 0.64]) fendPts.push({ x: s * (H.half(u) + 0.22), z: H.z(u), s });
 
     return {
-      wind, screens, radar, wheel, artifact,
+      wind, screens, radar, wheel, throttles, artifact,
       plateGeo: surf(10, 2, (a, v) => tran((a * 2 - 1) * 0.48, 0.44 + v * 0.28, 0.022)),
       flagBase: [1.62, D(0), H.z(0)],
       flagTop: [1.62, D(0) + 0.98, H.z(0) + 0.17],
@@ -962,10 +976,10 @@ export class Yacht {
     }
     c.fillStyle = '#ffffff'; font(300, 128); c.fillText(String(Math.round(kn)), 26, 118); font(500, 24); c.fillStyle = '#93a1b3'; c.fillText('knots', 34, 154); c.fillStyle = engaged ? '#2f7bff' : '#2a3446'; c.beginPath(); c.roundRect(30, 184, engaged ? 158 : 104, 40, 20); c.fill(); c.fillStyle = '#ffffff'; font(600, 21); c.fillText(engaged ? 'Self-Driving' : 'Manual', 47, 211); font(500, 23); c.fillStyle = '#d5dbe4'; const w = status.split(' '); let line = '', y = 350; for (const q of w) { if (c.measureText(line + q).width > 220) { c.fillText(line, 32, y); y += 29; line = ''; } line += `${q} `; } c.fillText(line, 32, y); this.helmTex.needsUpdate = true;
   }
-  /** night 0..1, engaged turns the light line blue, helm is the rudder. */
-  update(t: number, dt: number, night: number, accent: THREE.Color, helm: number) {
+  /** night 0..1, engaged turns the light line blue, helm is the rudder, throttle is -0.6..1. */
+  update(t: number, dt: number, night: number, accent: THREE.Color, helm: number, throttle = 0) {
     this.accent.lerp(accent, 1 - Math.exp(-dt * 9)); const br = 0.98 + 0.02 * Math.sin(t * 1.7), n = 0.25 + 0.75 * night, g = this.glow, a = this.accent; g[S.accent].set(a.r, a.g, a.b).multiplyScalar((0.75 + night * 1.9) * br); g[S.warm].set(1, 0.62, 0.30).multiplyScalar(0.25 + night * 2.2); g[S.red].set(1, 0.06, 0.03).multiplyScalar(0.6 + 6 * n); g[S.green].set(0.03, 1, 0.35).multiplyScalar(0.5 + 4 * n); g[S.white].setScalar(0.5 + 5 * night); this.screen.color.setScalar(1.7 - night * 0.7);
-    duskFall(night, t); this.cabin.intensity = night * 7; this.radar.rotation.y -= dt * 2.4; this.wheel.rotation.z += (-helm * 1.6 - this.wheel.rotation.z) * (1 - Math.exp(-dt * 6));
+    duskFall(night, t); this.cabin.intensity = night * 7; this.radar.rotation.y -= dt * 2.4; const smooth = 1 - Math.exp(-dt * 6); this.wheel.rotation.z += (-helm * 1.6 - this.wheel.rotation.z) * smooth; this.throttles.rotation.x += (-THREE.MathUtils.clamp(throttle, -0.6, 1) * 0.65 - this.throttles.rotation.x) * smooth;
     { const a = THREE.MathUtils.clamp(this.wheel.rotation.z, -0.7, 0.7), g = this.skipper.grips!, w = this.wheel.position; for (const i of [0, 1]) { const th = a + (i ? 0.22 : Math.PI - 0.22), x = Math.cos(th) * 0.19, y = Math.sin(th) * 0.19; g[i].set(w.x + x, w.y + y * Math.cos(0.5), w.z - y * Math.sin(0.5) + 0.02); } }
   }
 }

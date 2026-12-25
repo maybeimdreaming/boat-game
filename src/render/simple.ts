@@ -19,7 +19,7 @@ import type { WaveUniforms } from './simple-water.ts';
 import { Terrain, batch, buildBridges, buildStructures } from './terrain.ts';
 import { sights } from './sights.ts';
 import { spanDecks } from './spans.ts';
-import type { CamMode, Pose, View } from './view.ts';
+import type { CamMode, Pose, TowTarget, View } from './view.ts';
 import { sunAt } from './view.ts';
 import { clay, navaid, ownBoat, vessel } from './models.ts';
 import { round } from './real/shapes.ts';
@@ -682,6 +682,7 @@ export class SimpleView implements View {
   }
   jolt(_x: number, _y: number, k: number) { this.shake = Math.max(this.shake, k); }
   artifact() { /* her cabin is solid here, so there is nothing to see */ }
+  setTowTarget(target: TowTarget | null) { this.moorings.setTowTarget(target); }
   setCam(m: CamMode) { if (m === this.mode) return; this.mode = m; this.orbit = this.tilt = 0; this.zoom = 1; this.blend = 0; }
 
   resize(w: number, h: number) {
