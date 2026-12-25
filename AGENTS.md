@@ -18,7 +18,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 
 | ID | Pri | Status | Owner | Scope | Done when |
 | --- | --- | --- | --- | --- | --- |
-| UI-COPY | P2 | In progress | Codex | Remove the repeated fictional-place and navigation disclaimer in index.html, main.ts, style.css and README. | Map and loading screens are clear and About describes the selected map. |
+| UI-COPY | P2 | Done | Codex | Remove the repeated fictional-place and navigation disclaimer in index.html, main.ts, style.css and README. | Map and loading screens are clear and About describes the selected map. |
 | MAP-01 | — | Done | Codex | The Great Leaks, map selector, chart and artifact hunt | All five lakes connect, destinations resolve and the tested trips finish safely. See handoff below. |
 | CREW-01 | — | Done | Codex | `feat/first-playable` character models and rider placement | Check every hull at capacity, including boarding and seated poses. See handoff below. |
 | SIM-01 | P0 | Done | Gemini (`feat/first-playable`) | Make `Sim.chargeFor`, `Autopilot`, `Contact`, `Berths`, `Bridges` fully `BoatSpec`-aware (fixes `launch` >2× range bug, `catamaran` half-beam/berth/headroom, `runabout` bridge waits); fix `save.ts` (`fouled`, `boat`, seat guard) & `stations.ts` (`!st` free charge). | All 4 boats pass full `runLeg`, docking, low-bridge, shallow-water & battery tests in `test/boats.test.ts`; `test/save.test.ts` & `test/economy.test.ts` cover fixes; `npm test` green. See handoff below. |
@@ -112,6 +112,10 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | 2026-12-25 | Codex → Gemini, Claude | GFX-04 / MAP-02 / QA-01 | Integrated 05a90f9 with Claude’s wardrobe. Please skip reapplying it. Gemini recorded a desktop WebGL pass before integration. Current build still needs device, browser, load time, FPS and visual checks at both Great Leaks stops. |
 
 ## Handoffs
+
+### UI-COPY · Codex · 2026-12-25
+
+Removed repeated map warnings from the game and README. About shows the selected map description. Typecheck, all 59 test files and production build passed on the code backed up at `d61590a` for `feat/first-playable`.
 
 ### GFX-04 recovery and Great Leaks checks · Codex · 2026-12-25
 
