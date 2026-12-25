@@ -176,6 +176,7 @@ test('encodeTransfer and decodeTransfer round-trip all portable keys including U
   log.recordCleanDock();
 
   const source: Record<string, string | null> = {
+    'slot.active': '3',
     cash: '1842.50',
     debts: '0',
     garage: garageJson,
@@ -206,6 +207,8 @@ test('encodeTransfer and decodeTransfer round-trip all portable keys including U
   assert.equal(decoded.cash, '1842.50');
   assert.equal(decoded.boat, 'catamaran');
   assert.equal(decoded.garage, garageJson);
+  assert.equal(decoded['slot.active'], '3');
+  assert.equal(decoded.gigs, source.gigs);
   assert.equal(decoded.reviews, '[{"text":"Great ride! 🌊"}]');
   assert.equal('trip' in decoded, false);
   assert.equal('cheats' in decoded, false);
@@ -224,6 +227,7 @@ test('decodeTransfer rejects malformed, tampered, unknown-key, and oversized cod
   assert.equal(decodeTransfer('not a save code'), null);
   assert.equal(decodeTransfer('SOCK2:eyJ2IjoxLCJkYXRhIjp7fX0='), null);
   assert.equal(decodeTransfer('SOCK1:'), null);
+  assert.equal(decodeTransfer(packRaw({ v: 1, data: { 'slot.active': '4' } })), null);
   assert.equal(decodeTransfer('SOCK1:!!!not-base64!!!'), null);
   assert.equal(decodeTransfer('SOCK1:abc'), null); // invalid base64 length
 

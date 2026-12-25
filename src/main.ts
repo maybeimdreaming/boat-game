@@ -41,6 +41,7 @@ import { LocationEggs, hornReply } from './sim/eggs.ts';
 import { Gigs, unmanned } from './sim/gigs.ts';
 import { CLEAN_DOCK_BONUS, Logbook, encodeTransfer, rankFor } from './sim/progress.ts';
 import {
+  ACTIVE_SLOT_KEY,
   activeSlot,
   clearCareerLive,
   deleteSlot,
@@ -426,7 +427,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (keep !== 'pick') hidePick();
   };
   /** Writes the trip down, with any bill still waiting for an answer. Not before a saved trip has been picked up again, or its route would be lost. */
-  let keptT = 0; const keepTrip = () => { store.set('plan', sub.left.toFixed(0)); if (!keep || resume || asleep) return; keptT = performance.now(); store.set('trip', JSON.stringify(save(sim, law))); store.set('ride', rides.save()); store.set('reviews', rides.log()); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('gigs', gigs.save()); store.set('owed', purse.ask && !sim.over ? `${purse.ask.n}|${purse.ask.what}` : ''); };
+  let importingCareer = false;
+  let keptT = 0; const keepTrip = () => { if (importingCareer) return; store.set('plan', sub.left.toFixed(0)); if (!keep || resume || asleep) return; keptT = performance.now(); store.set('trip', JSON.stringify(save(sim, law))); store.set('ride', rides.save()); store.set('reviews', rides.log()); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('gigs', gigs.save()); store.set('owed', purse.ask && !sim.over ? `${purse.ask.n}|${purse.ask.what}` : ''); };
   const carryOn = () => { asleep = false; if (backOn.length) setTimeout(() => alerts.show('A change to the game', `${backOn.join(', ').replace(/^./, (s) => s.toUpperCase()).replace(/, ([^,]*)$/, ' and $1')} ${backOn.length > 1 ? 'are' : 'is'} back on for everyone`, 'plain', 8000), 2500); if (sim.over) overAt = performance.now() + 900; else if (resume) { resume = false; engage(); } const rawOwed = keep ? store.get('owed') : null; if (rawOwed && !purse.ask) { const [nStr, what] = rawOwed.split('|'), n = Number(nStr); store.set('owed', ''); if (Number.isFinite(n) && what) { if (n > 0) charge(n, what, () => {}); else if (purse.on && purse.cash <= 0) { purse.ask = { n: 0, fee: purse.fee, what, then: () => { purse.lend = true; } }; borrow(); } } } };
   /** Everything stops while the page is out of sight, the sound with it. */
   document.addEventListener('visibilitychange', () => { hush(document.hidden); if (document.hidden) keepTrip(); }); addEventListener('pagehide', keepTrip);
@@ -698,7 +700,12 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         enterPhotoMode: () => photo.enter(),
         exportSave: () => encodeTransfer((k) => { try { return localStorage.getItem(k); } catch { return null; } }),
         importSave: (data) => {
-          try { for (const [k, v] of Object.entries(data)) localStorage.setItem(k, v); } catch { /* private mode */ }
+          // A device with existing saves restores into its current career.
+          if (listSlots(rawStorage).some(Boolean)) delete data[ACTIVE_SLOT_KEY];
+          try {
+            for (const [k, v] of Object.entries(data)) localStorage.setItem(k, v);
+          } catch { alerts.show('Restore failed', 'Check available storage', 'blue', 4200); return; }
+          importingCareer = true; // pagehide would write old gigs and reviews during reload.
           location.reload();
         },
       });
@@ -1316,7 +1323,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
 
   // Migrate pre-slot returning players into Slot 1 automatically so Continue works seamlessly.
   if (hasLegacyCareer(rawStorage, PLACES)) {
-    writeSlot(rawStorage, 1, buildSlotMeta(), PLACES);
+    writeSlot(rawStorage, activeSlot(rawStorage) ?? 1, buildSlotMeta(), PLACES);
   }
   // If arriving from New Game, seed the chosen slot right away so it shows up immediately.
   if (isNewGame) {
