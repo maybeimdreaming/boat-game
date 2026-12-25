@@ -179,6 +179,7 @@ export class Traffic {
       const err = wrap(Math.atan2(tx - v.x, ty - v.y) - v.h), bend = Math.abs(err) > 1.57 ? 1 : Math.sin(Math.abs(err)); if (bend > 0.1) want = Math.min(want, Math.max(v.kind === 'ship' ? 2.5 : 1.5, (top * Math.hypot(tx - v.x, ty - v.y)) / (2 * bend)));
       // Nobody drives on into a boat sitting right under the bow.
       if (v.kind !== 'ship' && v.kind !== 'whale' && d < v.len / 2 + 45) { const sh = Math.sin(v.h), ch = Math.cos(v.h), on = dx * sh + dy * ch - v.len / 2; if (on > -6 && on < 12 + (v.spd * v.spd) / 2 && Math.abs(dx * ch - dy * sh) < v.beam / 2 + 9) want = 0; }
+      if ((v.kind === 'powerboat' || v.kind === 'sailboat') && want > 2.5 && this.w.clearance(v.x, v.y) < 60) want = 2.5; // up a canal or off a pier, slow enough to turn round in it
       if (v.halt && v.halt > 0) { v.halt -= dt; want = 0; } if (v.held) want = 0;
       v.spd += clamp(want - v.spd, -acc * dt * 1.6, acc * dt);
       const turn = v.kind === 'ship' ? top : top * clamp(v.spd / 1.5, 0.15, 1); // hardly any steering without way on

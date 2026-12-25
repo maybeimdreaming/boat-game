@@ -101,9 +101,19 @@ Weather changes as you go, or stays as you set it under Display. Wind pushes the
 
 Contact uses the real outline of each hull ([src/sim/contact.ts](src/sim/contact.ts)): a pointed bow, full sides and the swim platform, against piers, walls, rocks, buoys and every other vessel. A hit shares out momentum by weight, so she slides along a wall, knocks a log aside and stops dead against a ship. Touches under 0.6 knots are what fenders are for.
 
-Harder hits cost hull, motors and steering on the side they land ([src/sim/damage.ts](src/sim/damage.ts)). A side that is stove in lets water aboard, and the pumps only keep up with a small hole. A trip ends when she sinks, runs out of charge, sticks hard aground, loses her motors, or hits a person or a whale. Then you can be towed to the nearest harbour or start again from the last dock. Being tied up charges the battery and mends the damage. If she is stuck but the trip is not over, the Boat page can call a tow.
+Harder hits cost hull, motors and steering on the side they land ([src/sim/damage.ts](src/sim/damage.ts)). A side that is stove in lets water aboard, and the pumps only keep up with a small hole. A trip ends when she sinks, runs out of charge, sticks hard aground, loses her motors, or hits a person or a whale. Then you can be towed to the nearest marina, or claim on the insurance and have her rebuilt at one. If she is stuck but the trip is not over, the Boat page can call a tow.
 
-Self-driving will not leave without enough charge. Under way it slows down to save charge or to spare a damaged boat, and turns for the nearest dock if neither will do. The Boat page in Controls shows her condition.
+Self-driving will not leave without enough charge. Under way it slows down to save charge or to spare a damaged boat, and turns for the nearest dock if neither will do, or for a marina if it is damage that stops her. The Boat page in Controls shows her condition.
+
+## Money
+
+Riders and other jobs pay ([src/sim/rides.ts](src/sim/rides.ts), [src/sim/gigs.ts](src/sim/gigs.ts)). Power, repairs, tows, fines, self-driving, upgrades, paint and new boats cost ([src/sim/stations.ts](src/sim/stations.ts), [src/sim/upgrades.ts](src/sim/upgrades.ts)).
+
+- **Any dock** charges her, plugs a hole and pumps her out. It can't repair anything.
+- **Marinas** do the repairs: slowly to 55% for nothing, or all of it for a price. There are three to seven on a map, picked in `pickMarinas` so that no dock is more than about 9 nautical miles from one. A new place gets its own the same way.
+- **A tow** always ends at the nearest marina. It costs $45 plus $14 a nautical mile, quoted before you agree, and it can go on credit, so nobody is ever stranded.
+
+`node tools/balance.ts 4 foghorn careful` plays four hours of rides and prints what came in and what went out. Try `reckless` and `hand` too, and other places.
 
 Ideas for what comes next are in [ROADMAP.md](ROADMAP.md).
 
