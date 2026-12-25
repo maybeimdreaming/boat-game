@@ -1,7 +1,9 @@
 // Standalone Full-Service Marina & Boatyard modal — completely separate from the boat's Controls UI.
+import { holdFocus, mark, rove } from './a11y.ts';
 import { BOATS } from '../sim/boats.ts';
 import type { BoatId } from '../sim/boats.ts';
 import type { Sim } from '../sim/sim.ts';
+import { repairCost } from '../sim/stations.ts';
 import type { Purse, Station } from '../sim/stations.ts';
 import {
   ACCENT_PAINTS,
@@ -92,6 +94,7 @@ export class MarinaModal {
     const nav = el('nav', 'mtabs');
     nav.setAttribute('role', 'tablist');
     nav.setAttribute('aria-label', 'Marina services');
+    rove(nav, 'tab');
     for (const t of TABS) {
       const btn = el('button', '');
       btn.type = 'button';
@@ -178,6 +181,8 @@ export class MarinaModal {
       purse.hard.toFixed(2),
       sim.spec.id,
       this.host.busy() ? 1 : 0,
+      repairCost(sim.body),
+      purse.repairing ? 1 : 0,
       garage.owned.size,
       garage.allBoats ? 1 : 0,
       UPGRADES.map((u) => garage.level(u.id)).join(','),
@@ -210,8 +215,10 @@ export class MarinaModal {
       const on = id === this.tab;
       btn.classList.toggle('on', on);
       btn.setAttribute('aria-selected', String(on));
+      btn.tabIndex = on ? 0 : -1;
     }
 
+    holdFocus(this.body);
     const scroll = this.body.scrollTop;
     this.body.replaceChildren();
     if (this.tab === 'Upgrades') this.drawUpgrades();
@@ -220,12 +227,31 @@ export class MarinaModal {
     this.body.scrollTop = scroll;
   }
 
+  /** The yard's own card, first in the list while there is anything to mend. */
+  private drawRepairs(grid: HTMLElement) {
+    const { sim, purse, usd } = this.host;
+    const cost = Math.round(repairCost(sim.body) * purse.hard);
+    if (!purse.on || purse.freeWork || cost <= 0) return;
+    const card = el('article', 'mcard');
+    const top = el('div', 'mtop');
+    top.append(el('b', '', 'Repairs'), el('span', 'mbadge', purse.repairing ? 'Under way' : 'Damaged'));
+    const btn = el('button', 'btn mbtn buy', purse.repairing ? 'Stop repairs' : `Repair everything, ${usd(cost)}`);
+    btn.type = 'button';
+    btn.onclick = () => {
+      purse.repairing = !purse.repairing;
+      this.redraw(true);
+    };
+    card.append(top, el('small', '', 'Only a marina can mend her. You pay as the work is done.'), btn);
+    grid.append(card);
+  }
+
   private drawUpgrades() {
     const { purse, garage, usd } = this.host;
     this.body.append(
       el('p', 'mintro', 'Shore-side upgrades apply across your entire fleet and carry between every harbor map.'),
     );
     const grid = el('div', 'mgrid');
+    this.drawRepairs(grid);
     for (const def of UPGRADES) {
       const lv = garage.level(def.id);
       const next = garage.nextTier(def.id);
@@ -372,12 +398,13 @@ export class MarinaModal {
       b.type = 'button';
       b.style.setProperty('--c', hexCss(item.hex));
       b.setAttribute('role', 'radio');
-      b.setAttribute('aria-checked', String(on));
       b.setAttribute('aria-label', `${label}: ${item.name}`);
       b.title = item.name;
       b.onclick = () => onPick(item.hex);
       wrap.append(b);
     }
+    mark(wrap, 'radio', (_, i) => list[i].hex === active);
+    rove(wrap, 'radio');
     return wrap;
   }
 

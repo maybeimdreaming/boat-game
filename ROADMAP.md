@@ -64,7 +64,7 @@ At least four big places, each based on a real one but not a copy: far more deta
 
 ## 6. Marinas, Upgrades & Progression (Approved Complete-Game Expansion)
 
-- [x] **Full-service Marinas & Boatyards.** 2–3 covered marinas per map (distinct from local piers and remote anchorages) with 2× supercharging, express full repairs, upgrade shop, boatyard cosmetics, and boat brokerage.
+- [x] **Full-service Marinas & Boatyards.** 3–7 marinas per map (distinct from local piers and remote anchorages) with 2× supercharging, the only repairs on the map, tows that end there for a fee by distance, upgrade shop, boatyard cosmetics, and boat brokerage.
 - [x] **Tiered Boat Upgrades.** Persistent upgrades with real physics and economy effects: Battery Pack Mk I–III, Solar Canopy & Hydro-Regen, Reinforced Hull & Bilge Pumps, Motors & Side Thrusters, Prop Guard / Line Cutter, Active Gyro Stabilizer, Cabin Lounge & Audio, VHF Auto-Horn & Patrol AIS, and an **FSD Lifetime License** buyout.
 - [x] **Boatyard Cosmetics & Career Fleet.** Switch owned hulls while docked between jobs. Custom 3D transom boat name & hailing port, hull gelcoat & accent paint, stern ensign/flag picker, and Career Fleet purchasing (start in Skipjack 30, buy Solstice 41 / Ironclad 38 / Twinfin 44 at covered Full-Service Marinas; free-play mode keeps all boats open).
 - [x] **Four Maritime Gig Types.** Beyond the usual Schlooper lifts (now with VIP charters & harbor surge hotspots): **Harbor Express / Parcel Runs** (fast island deliveries), **Scenic & Sunset Anchoring Cruises** (giving anchorages a real economic role), and **VHF Tow & Salvage Calls** (rough-weather rescues for Ironclad 38).

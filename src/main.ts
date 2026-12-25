@@ -27,7 +27,7 @@ import { ChartMap } from './ui/map.ts';
 import { Cheats, Combo, Gate, STEPS } from './sim/cheats.ts';
 import type { Dir } from './sim/cheats.ts';
 import { drawCheats, tapsOpen } from './ui/cheats.ts';
-import { FREE_CHARGE, FREE_MEND, Purse, START_CASH, TOW, chargeCost, nearestMarina, repairCost, stationAt, stations } from './sim/stations.ts';
+import { FREE_CHARGE, FREE_MEND, Purse, START_CASH, berthAt, chargeCost, nearestMarina, repairCost, stationAt, stations, towTo } from './sim/stations.ts';
 import { BOAT_PRICES, Garage, PAINT_COST, STARTER_BOAT, upgradeById } from './sim/upgrades.ts';
 import type { EnsignId, UpgradeId } from './sim/upgrades.ts';
 import { buildIncidentDossier } from './sim/incidents.ts';
@@ -61,7 +61,7 @@ import { CAMERAS } from './sim/cameras.ts';
 import { TALL, WIDE } from './sim/picture.ts';
 import { Police } from './sim/police.ts';
 import { WISHES, skyKn } from './sim/weather.ts';
-import { safeKn } from './sim/damage.ts';
+import { crippled, safeKn } from './sim/damage.ts';
 import { label } from './sim/traffic.ts';
 import { DAY, DAY_PRICE, FREE_DAYS, Subscription } from './sim/subscription.ts';
 import { carry, read, restore, save } from './sim/save.ts';
@@ -139,15 +139,19 @@ const scenery = () => (sceneryP ??= (async () => {
 
 const startHour = () => { const raw = q.get('hour') ?? store.get('hour'), n = raw === null ? 18.35 : Number(raw); return clamp(Number.isFinite(n) ? n : 18.35, 0, 24); };
 
+/** Moves the loading bar on, never back, and says what is happening. */
+function loaded(pc: number, what = '') { const p = $('lprog'), v = Math.max(Number(p.getAttribute('aria-valuenow')), Math.round(pc)); p.setAttribute('aria-valuenow', String(v)); $('lbar').style.width = `${v}%`; if (what) $('lmsg').textContent = what; }
+
 /** Downloads the map and has a worker unpack it; the same worker then plans routes. */
 async function load(): Promise<{ world: World; plan: PlanFn }> {
   const wk = new Worker(new URL('./planner.worker.ts', import.meta.url), { type: 'module' });
   try {
-    const bar = $('lbar'), [meta, bin] = await Promise.all([fetch(`./data/${here.map}`).then((r) => { if (!r.ok) throw new Error(`map ${r.status}`); return r.json() as Promise<Meta>; }), (async () => {
+    const [meta, bin] = await Promise.all([fetch(`./data/${here.map}`).then((r) => { if (!r.ok) throw new Error(`map ${r.status}`); return r.json() as Promise<Meta>; }), (async () => {
       const r = await fetch(`./data/${here.bin}`); if (!r.ok || !r.body) throw new Error(`map ${r.status}`); const total = Number(r.headers.get('content-length')) || 1_700_000, rd = r.body.getReader(), parts: Uint8Array[] = []; let n = 0;
-      for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; bar.style.width = `${Math.min(92, (n / total) * 92)}%`; }
+      for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; loaded(Math.min(70, (n / total) * 70)); }
       return new Blob(parts as BlobPart[]).arrayBuffer();
     })()]);
+    loaded(74, wantReal() ? 'Loading the scenery' : 'Reading the chart');
     const g = await new Promise<{ z: Int16Array; cur: Int8Array; clear: Uint8Array; reach: Uint8Array; open: Uint8Array }>((ok, no) => { wk.onmessage = (e) => (e.data.error ? no(new Error(e.data.error)) : ok(e.data)); wk.onerror = (e) => no(new Error(e.message || 'worker')); wk.postMessage({ meta, bin }, [bin]); });
     return { world: new World(meta, g.z, g.cur, g, g.open), plan: workerPlanner(wk) };
   } catch (e) {
@@ -171,7 +175,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const garage = new Garage(store.get('garage'));
   const sim = new Sim(world, { seed, weather: true, hazards: 1, boat: chosenBoat, plan }), ap = sim.ap;
   sim.setGarage(garage);
-  const home = world.meta.places.find((p) => p.n === (q.get('from') ?? store.get('last') ?? here.start) && p.mode === 'dock') ?? world.meta.places[0]; sim.startAtBerth(findBerths(world, home.x, home.y, 450, 1, sim.spec)[0] ?? findBerths(world, home.x, home.y, 450, 1)[0]);
+  const home = world.meta.places.find((p) => p.n === (q.get('from') ?? store.get('last') ?? here.start) && p.mode === 'dock') ?? world.meta.places[0]; sim.startAtBerth(berthAt(world, home.x, home.y, 450, sim.berthBlockers(), sim.spec) ?? findBerths(world, home.x, home.y, 450, 1)[0]);
   if (!garage.homePort) { garage.setHomePort(home.n); store.set('garage', garage.save()); }
   // The trip carries on where it was left. A link that sets up a trip of its own neither reads the saved one nor writes over it.
   const law = new Police(), keep = !['from', 'to', 'seed'].some((k) => q.has(k)), saved = keep ? read(store.get('trip'), world) : null; if (keep && !saved) carry(sim, store.get('trip'), PLACES.map((p) => p.name), law); let resume = !!saved && restore(sim, saved, law); if (!q.has('boat') && sim.spec.id !== chosenBoat) { chosenBoat = sim.spec.id; startScreen?.select(chosenBoat); } else if (q.has('boat')) { sim.setBoat(chosenBoat); } if (saved?.boat) { garage.grantBoat(sim.spec.id); store.set('garage', garage.save()); } let asleep = titled && !!saved && !sim.moored && !sim.over; // out on the water, she waits for the title screen
@@ -321,7 +325,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   let favKey = ''; const drawFavs = () => { const l = recent().filter((n) => { const p = world.meta.places.find((v) => v.n === n)!; return !(sim.moored && far(p.x, p.y) < 450); }).slice(0, 2), k = l.join('|'); if (k === favKey) return; favKey = k; $('tfav').replaceChildren(...l.map((n) => { const p = world.meta.places.find((v) => v.n === n)!, b = document.createElement('button'), s = document.createElement('span'); s.textContent = n; b.append(icon(p.mode), s); b.onclick = () => go(p.x, p.y, p.n, p.mode); return b; })); };
   const logbook = new Logbook(store.get('logbook'));
   const saveLogbook = () => store.set('logbook', logbook.save());
-  let lastContactT = -999;
+  let lastContactT = -999, paidDock = '';
   const photo = new PhotoMode({
     canvas: vizC,
     renderFrame: () => { if (mode === 'reality' && viz) { syncVizSize(); viz.render({ x: sim.boat.x, y: sim.boat.y, h: sim.boat.h, z: sim.boat.heave, pitch: sim.boat.pitch, roll: sim.boat.roll }, 0, 0, 0); } },
@@ -335,14 +339,14 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         chime.tieUp();
         const nearest = world.meta.places.find((p) => far(p.x, p.y) < 350);
         const disc = nearest ? logbook.visit(world.meta.id, nearest.n) : null;
-        const clean = sim.t - lastContactT > 30;
-        if (clean) { logbook.recordCleanDock(); if (purse.on) { purse.earn(CLEAN_DOCK_BONUS); bank(); } }
+        const clean = sim.t - lastContactT > 30, bonus = clean && purse.on && !!nearest && nearest.n !== paidDock; // once a dock, not over and over at the same one
+        if (clean) { logbook.recordCleanDock(); if (bonus) { paidDock = nearest!.n; purse.earn(CLEAN_DOCK_BONUS); bank(); } }
         if (disc?.fresh && purse.on) { purse.earn(disc.bonus); bank(); }
         if (clean || disc?.fresh) {
           saveLogbook();
           const parts = [
             disc?.fresh ? `Discovered ${nearest!.n}${purse.on ? ` (+${usd(disc.bonus)})` : ''}` : '',
-            clean ? `Clean manual docking${purse.on ? ` (+${usd(CLEAN_DOCK_BONUS)})` : ''}` : '',
+            clean ? `Clean manual docking${bonus ? ` (+${usd(CLEAN_DOCK_BONUS)})` : ''}` : '',
           ].filter(Boolean);
           alerts.show(parts[0], parts[1] ?? '', 'plain', 4200);
           redrawTab('Trips');
@@ -583,6 +587,15 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     marinaModal.open(tab);
   };
 
+  // ---- tows ----
+  /** What a tow from here costs, and where it ends. */
+  const towQuote = () => towTo(world, sim.boat.x, sim.boat.y, purse.hard);
+  /** A button for one, wherever it makes sense: adrift, or tied up hurt where nobody can mend her. Not with the patrol after her. */
+  const towRow = (p: Panel) => {
+    const t = towQuote(), chased = law.holding || law.state === 'chase' || law.state === 'ticket'; if (!t || sim.over || chased || sim.speedKn >= 3 || (sim.moored && (dock()?.marina || repairCost(sim.body) <= 0))) return;
+    p.button(`Tow to ${t.to.name}, ${t.nmi.toFixed(1)} nmi${purse.on ? `, ${usd(t.fee)}` : ''}`, () => { const now = towQuote(); if (!now || law.holding || sim.speedKn >= 3) return; panel.close(); charge(now.fee, 'tow', (c) => towIn(c)); });
+  };
+
   // ---- the hunt for the artifact ----
   let before = false; const hunt = new HuntPages({ sim, alerts, get: store.get, set: store.set, panel: () => panel,
     show: (x, y, dock) => { setMode('map'); map.fit([[x - 500, y - 500], [x + 500, y + 500]]); const g = dock ? sim.resolve(x, y, dock, 'dock') : null; offer(g?.x ?? x, g?.y ?? y); },
@@ -651,17 +664,17 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       p.head('Schlooper'); p.note('Requests, reviews and what you\u2019ve earned are in the ride app.'); p.button('Open Schlooper', () => openApp());
       p.head('Condition'); const set = p.state(big.el, state()); big.set(sim.body); live = () => { big.set(sim.body); set(state()); };
       p.head('Damage'); p.note(sim.harm === 0 ? 'Nothing breaks and the battery never quite runs out.' : `${sim.harm < 1 ? 'Knocks hurt half as much. ' : ''}Hard hits damage the side they land on, and a side stove in lets water aboard. A trip ends if she sinks, runs out of charge, is stuck hard aground, loses her motors, or hits a person or a whale.`);
-      p.button('Shore power & repairs', () => panel.open('Dock')); p.button('Change your character', () => void editMe()); if (!sim.moored && !sim.over && sim.speedKn < 3) p.button(`Call a tow${purse.on ? `, ${usd(TOW)}` : ''}`, () => { panel.close(); charge(TOW, 'tow', (c) => towIn(c)); });
+      p.button('Shore power & repairs', () => panel.open('Dock')); p.button('Change your character', () => void editMe()); towRow(p);
       hunt.compartment(p);
       p.head('Speed limits'); p.note(!sim.police ? 'The harbor patrol has the day off.' : 'If the harbor patrol sees you speeding or driving dangerously, or somebody calls it in, they come for you. You pay the ticket whoever was driving. Run and be caught, and the trip is over.');
     } },
     { icon: 'bolt', name: 'Dock', draw: (p: Panel) => {
       const st = dock(), lim = Math.round(purse.limit * 100), money = p.head(purse.on ? 'Wallet' : 'Money is off', purse.on ? usd(purse.cash) : undefined);
       if (purse.on && purse.level) p.note(`${purse.cash < 0 ? 'You\u2019re in debt. ' : ''}Bills paid on credit so far: ${purse.level}. Prices, fines and knocks are up ${Math.round((purse.hard - 1) * 100)}%${purse.cash < 0 ? `, and the next bill adds a ${usd(purse.fee)} fee` : ''}.`);
-      if (!st) p.note(sim.moored ? 'There is no charging post at this dock.' : 'Tie up at a harbor to charge and make repairs.');
+      if (!st) p.note(sim.moored ? 'There is no charging post at this dock.' : 'Tie up at any harbor to charge. Repairs are done at marinas.');
       const pct = p.head(st ? `${st.marina ? 'Supercharging' : 'Charging'} at ${st.name}` : 'Battery', pc(sim.charge)), bar = p.bar(sim.charge), left = () => Math.max(0, purse.limit - sim.charge), rows = (): [string, string][] => [['Status', !st ? 'Not plugged in' : sim.charge >= purse.limit - 0.002 ? 'Complete' : sim.shore.fast ? `${st.marina ? 'Supercharging' : 'Charging'}, ${mins(left() * sim.chargeSeconds(true))} left` : sim.charge < sim.shore.charge - 0.002 ? 'Slow free charge' : 'Stopped'], ...(purse.on && st ? [['Price', `${usd(purse.price(st))}/kWh`], ['This stop', usd(purse.power)], [`Rest, to ${lim}%`, usd(chargeCost(sim.charge, purse.limit, purse.price(st), sim.spec.packKwh))]] as [string, string][] : [])], set = p.stats(rows());
       if (purse.on) { const l = p.head('Charge limit', `${lim}%`); p.slider('Charge limit in percent', 40, 100, 5, lim, (v) => { purse.limit = v / 100; store.set('limit', String(purse.limit)); l(`${v}%`); }); p.toggle('Charge on arrival', `Without it you get a slow free charge up to ${Math.round(FREE_CHARGE * 100)}%`, () => purse.auto, (v) => { purse.auto = v; store.set('plug', v ? '1' : '0'); p.redraw(); }); if (st && purse.auto && purse.cash <= 0 && !purse.lend) { p.note('With nothing in hand, the dock gives you its slow free charge.'); p.button(`Fast charge on credit, with a ${usd(purse.fee)} fee`, () => { purse.lend = true; p.redraw(); }); } }
-      let hull: (s: string) => void = () => {}; const due = () => repairCost(sim.body) * purse.hard, cost = due(); if (purse.on && !purse.freeWork && (cost > 0 || purse.repairing)) { hull = p.head('Repairs', usd(cost)); p.note(`The dock slowly patches her up to ${Math.round(FREE_MEND * 100)}% for nothing. You pay for the rest as the work is done.${st?.marina ? ' Express 2\u00d7 speed here.' : ''}`); if (st) p.button(purse.repairing ? 'Stop repairs' : `Repair everything, ${usd(cost)}`, () => { purse.repairing = !purse.repairing; p.redraw(); }); }
+      let hull: (s: string) => void = () => {}; const due = () => repairCost(sim.body) * purse.hard, cost = due(); if (purse.on && !purse.freeWork && (cost > 0 || purse.repairing)) { hull = p.head('Repairs', usd(cost)); if (st?.marina) { p.note(`The yard slowly patches her up to ${Math.round(FREE_MEND * 100)}% for nothing. You pay for the rest as the work is done.`); p.button(purse.repairing ? 'Stop repairs' : `Repair everything, ${usd(cost)}`, () => { purse.repairing = !purse.repairing; p.redraw(); }); } else { const m = nearestMarina(world, sim.boat.x, sim.boat.y); p.note(`Only a marina can mend her${m ? `, and the nearest is ${m.name}, ${near(far(m.x, m.y))} away` : ''}. Any other dock will plug a hole and pump her out for nothing.${crippled(sim.body) ? ' As she is, self-driving will only take her to a marina, slowly.' : ''}`); towRow(p); } }
       if (sim.moored && st?.marina) {
         p.head('Marina & Boatyard', '2\u00d7 charge & repair');
         p.note(`Full-service facilities are available right here at ${st.name}.`);
@@ -840,7 +853,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
 
   // ---- when a trip is over ----
   // The view stays live in slow cinematic orbit behind the Incident Dossier, firing a red distress flare when stranded.
-  let overAt = 0, towTo = '', activeDossier: IncidentDossier | null = null;
+  let overAt = 0, towName = '', activeDossier: IncidentDossier | null = null; const quirksSeen = new Set<string>();
   const closeOver = (say: string, sub: string) => {
     $('over').hidden = true;
     overAt = 0;
@@ -857,10 +870,10 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const showOver = () => {
     const o = sim.over!, t = trips.since(trips.trip), dl = $('overs');
     const tow = o.kind === 'charge' || o.kind === 'aground' || o.kind === 'disabled';
-    const nearGoal = sim.nearestDock();
+    const nearGoal = sim.nearestDock(), hook = towQuote();
     const nearDist = nearGoal ? Math.hypot(nearGoal.x - sim.boat.x, nearGoal.y - sim.boat.y) : Infinity;
     const nearSt = nearGoal ? stationAt(world, nearGoal.x, nearGoal.y) : null;
-    towTo = (tow && nearGoal?.name) || '';
+    towName = (tow && hook?.to.name) || '';
 
     const dossier = buildIncidentDossier({
       failure: o,
@@ -876,8 +889,11 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       baseExcess: purse.excess(sim),
       policeFine: law.fine,
       hard: purse.hard,
+      seen: quirksSeen,
       rollSeed: sim.t + sim.stats.failures * 13.7,
     });
+    if (dossier.quirk) quirksSeen.add(dossier.quirk.id);
+    $('over-radio').hidden = !dossier.radio.length; $('over-radio').replaceChildren(...dossier.radio.map((r) => { const p = document.createElement('p'), b = document.createElement('b'); b.textContent = r.who; p.append(b, ` ${r.text}`); return p; }));
     activeDossier = dossier;
     if (dossier.quirk?.cashDelta && purse.on) {
       purse.earn(dossier.quirk.cashDelta);
@@ -912,13 +928,13 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     text('over-record', recParts.join(' \u00b7 '));
 
     const fee = (n: number) => (purse.on && n > 0 ? `, ${usd(n)}` : '');
-    $('otow').hidden = !towTo;
-    $('otow').textContent = `Sea-Tow to ${towTo}${fee(Math.round(TOW * purse.hard))}`;
+    $('otow').hidden = !towName;
+    $('otow').textContent = `Sea-Tow to ${towName}${hook ? `, ${hook.nmi.toFixed(1)} nmi${fee(hook.fee)}` : ''}`;
     $('onew').textContent = o.kind === 'broke'
       ? `Start fresh with ${usd(START_CASH)}`
       : `${o.kind === 'police' ? 'Pay impound bail' : 'File claim & relaunch'}${fee(dossier.claimFee)}`;
     $('otow').className = 'main';
-    $('onew').className = towTo ? '' : 'main';
+    $('onew').className = towName ? '' : 'main';
 
     const backupBtn = $('obackup');
     backupBtn.hidden = !dossier.backupBoat;
@@ -931,17 +947,18 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
 
     closeOverlays();
     overEl.hidden = false;
-    $(towTo ? 'otow' : 'onew').focus({ preventScroll: true });
+    $(towName ? 'otow' : 'onew').focus({ preventScroll: true });
   };
   const towIn = (c: number) => {
-    const n = sim.tow();
+    const slow = (towQuote()?.nmi ?? 0) * 450, n = sim.tow(); // seconds behind a tug doing eight knots
     if (n) {
+      rides.towed(sim, slow);
       garage.incidents.tows++;
       saveGarage();
       closeOver(`Towed to ${n}`, c ? `Sea-Tow fee ${usd(c)} \u00b7 Charging under way` : 'Charging is under way');
     }
   };
-  $('otow').onclick = () => { if (sim.over) charge(Math.round(TOW * purse.hard), 'tow', towIn); };
+  $('otow').onclick = () => { if (sim.over) charge(towQuote()?.fee ?? 0, 'tow', towIn); };
   $('onew').onclick = () => {
     if (!sim.over) return;
     if (sim.over.kind === 'broke') {
@@ -960,8 +977,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       else garage.incidents.claims++;
       if (kind === 'sunk') garage.incidents.sinks++;
       saveGarage();
-      const n = sim.restart();
-      closeOver('Ready to go', `Repaired and charged${n ? ` at ${n}` : ''}${c ? `. ${nicked ? 'Impound bail' : 'Insurance deductible'}: ${usd(c)}` : ''}`);
+      const n = nicked ? sim.release() : sim.restart(true); // the insurers have her rebuilt at a marina; the patrol hands her back just as she was
+      closeOver('Ready to go', `${nicked ? 'Released' : 'Rebuilt and charged'}${n ? ` at ${n}` : ''}${c ? `. ${nicked ? 'Impound bail' : 'Insurance deductible'}: ${usd(c)}` : ''}`);
     });
   };
   $('obackup').onclick = () => {
@@ -1277,6 +1294,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const pauseMenu = new PauseMenu($('pause-menu'), {
     isTitle: () => document.body.classList.contains('titled'),
     here: () => here,
+    real: wantReal,
     summary: () => ({
       boat: garage.nameFor(sim.spec).title,
       place: here.name,
@@ -1404,7 +1422,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   $('tnew').onclick = () => { chime.tap(); pauseMenu.open('new'); };
   $('tload').onclick = () => { chime.tap(); pauseMenu.open('load'); };
   $('topt').onclick = () => { chime.tap(); pauseMenu.open('options'); };
-  choosePlace($('tplace'), $('places2'), here, () => chime.tap());
+  choosePlace($('tplace'), $('places2'), here, () => chime.tap(), wantReal);
   // Also update active slot on full career reset after bankruptcy? Keep slots intact so player can load an earlier save!
   if (titled) openTitle();
   else if (isNewGame && !storyDone) story();
@@ -1415,7 +1433,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
 }
 
 let startedAt = 0; // when the game began (0: still loading) - see the update check below
-Promise.all([(mapP = load()), wantReal() ? scenery().catch((e) => { console.error(e); return null; }) : null]).then(([w, land]) => { $('lbar').style.width = '100%'; $('lmsg').textContent = 'Nearly there'; return new Promise((ok) => setTimeout(ok, 30)).then(() => start(w, land)).then(() => { startedAt = performance.now(); requestAnimationFrame(() => requestAnimationFrame(() => { if (titled) ($('tcont').hidden ? $('tnew') : $('tcont')).focus({ preventScroll: true }); else if (!isNewGame) $('load').classList.add('done'); })); }); }).catch((e) => { console.error(e); $('load').classList.add('err'); $('lmsg').textContent = 'The map didn\u2019t load. Check your connection and reload.'; });
+Promise.all([(mapP = load()), wantReal() ? scenery().catch((e) => { console.error(e); return null; }) : null]).then(([w, land]) => { loaded(92, 'Getting the boat ready'); return new Promise((ok) => setTimeout(ok, 30)).then(() => start(w, land)).then(() => { loaded(100); startedAt = performance.now(); requestAnimationFrame(() => requestAnimationFrame(() => { if (titled) ($('tcont').hidden ? $('tnew') : $('tcont')).focus({ preventScroll: true }); else if (!isNewGame) $('load').classList.add('done'); })); }); }).catch((e) => { console.error(e); $('load').classList.add('err'); $('lmsg').textContent = navigator.onLine ? 'The map didn\u2019t load. Check your connection.' : `You\u2019re offline, and ${here.name} isn\u2019t saved on this device yet.`; const b = $('lretry'); b.hidden = false; b.onclick = () => location.reload(); addEventListener('online', () => location.reload(), { once: true }); if ($('tplace').hidden) choosePlace($('tplace'), $('places2'), here, () => {}, wantReal); b.focus({ preventScroll: true }); });
 
 // ---- installable, offline-capable app, kept up to date ----
 // The service worker serves the saved copy first (that's what makes it work offline), so on every
@@ -1431,9 +1449,8 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
     if (!hadCopy || switching) return;
     if (!startedAt || performance.now() - startedAt < JUST_STARTED_MS) { switching = true; location.reload(); return; }
     if (document.getElementById('bupdate')) return;
-    const b = document.createElement('button');
-    b.id = 'bupdate'; b.textContent = 'A new version is ready — tap to update';
-    b.onclick = () => { switching = true; location.reload(); };
+    const b = document.createElement('div');
+    b.id = 'bupdate'; b.setAttribute('role', 'status'); const go = document.createElement('button'), no = document.createElement('button'); go.textContent = 'A new version is ready. Update now'; go.onclick = () => { switching = true; location.reload(); }; no.className = 'shut'; no.setAttribute('aria-label', 'Not now'); no.append(icon('close')); no.onclick = () => b.remove(); /* the next visit gets it anyway */ b.append(go, no);
     document.body.append(b);
   });
   void navigator.serviceWorker.ready.then((r) => r.active?.postMessage({ keep: (wantReal() ? [here.map, here.bin, here.city, lower() ? here.landSmall : here.land] : [here.map, here.bin]).map((f) => `data/${f}`) })); // saves this place for sailing with no connection

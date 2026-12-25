@@ -62,7 +62,7 @@ const NMI = 1852, NAMES = (
   'Zaid Zara Zane Zeke Zia Zora Zuri'
 ).split(' ');
 /** Longer trips and bigger parties pay more, and so does a busy spell. Going a long way to fetch them is paid at about what it costs. */
-export const fareFor = (nmi: number, people: number, busy = 1, away = 0) => Math.round((9 + 5 * people + nmi * (6.5 + 2.4 * people)) * busy + away * 4);
+export const fareFor = (nmi: number, people: number, busy = 1, away = 0) => Math.round((12 + 7 * people + nmi * (9 + 3.3 * people)) * busy + away * 5);
 export const partyName = (r: Pick<Party, 'name' | 'people'>) => { const n = r.people.length - 1; return n > 0 ? `${r.name} and ${n} other${n > 1 ? 's' : ''}` : r.name; };
 /** Seconds it takes a party to step on or off. */
 export const stepping = (n: number) => 7 + n * 1.6;
@@ -299,6 +299,7 @@ export function plan(start: Spot, l: readonly Party[]): { m: number; way: Place[
 export const est = (sim: Sim, m: number, stops: number) => (m * 1.12) / (Math.min(PROFILES.Standard.kn, Math.max(9, sim.ap.cruiseKn)) * PACE) + STOP * stops, PACE = 0.45, STOP = 110;
 type Pace = { as: ProfileName; kn: number };
 /** Somebody who has only just asked. */
+const TUGGED = ['Is the boat pulling our boat also a taxi?', 'I have never been towed on water before. One star for the tow, five for the view.', 'Do we tip the tug or do you?', 'So this is the scenic route.'];
 const fresh = (): Trip => ({ eta: STOP, wait: 0, at: 0, due: 0, held: 0, lost: {}, stars: 5 });
 
 export class Rides {
@@ -411,6 +412,14 @@ export class Rides {
     const r = this.ride; if (!r || r.odd?.stage === 'bust') return; this.call = null; this.topUp = 0; if (!waiting(r).some((p) => p.on)) { if (r.leg !== 'leave') this.ride = null; this.rest = 15; return; }
     if (unmanned(r.gig)) { this.score(2); if (sim.ap.goal && !sim.moored && r.way.some((p) => p.n === sim.ap.goal!.name)) { const g = sim.nearestDock(); if (g) sim.setDestination(g); } this.ride = null; this.rest = 15; this.gigs?.sync(sim, null); return; } // nobody aboard to put ashore
     this.pan(r, 'You cancelled the ride', 'We were told \u201cchange of plan\u201d. It was not our plan.'); this.shut(r); r.void = true; if (r.leg !== 'ride') this.to(r, 'ride'); if (sim.ap.goal && !sim.moored && r.way.some((p) => p.n === sim.ap.goal!.name)) { const g = sim.nearestDock(); if (g) sim.setDestination(g); }
+  }
+  /** Towed in with people aboard or waiting. The tug's `slow` seconds count like any others, and whoever was busy out at sea has to go back and start again. */
+  towed(sim: Sim, slow: number) {
+    const r = this.ride; this.call = null; if (!r || r.leg === 'offer') return; if (r.gig?.kind === 'salvage') { this.ride = null; this.rest = 15; this.gigs?.sync(sim, null); return; } // no use to anyone else adrift
+    const on = waiting(r).filter((p) => p.on); r.t = 0; r.say = undefined; if (on.length) r.clock += slow; for (const p of waiting(r)) if (!p.on) p.wait += slow;
+    if (r.odd?.stage === 'dump') Object.assign(r.odd, { stage: 'out', t: 0, said: 2 }); if (r.egg?.stage === 'wait') Object.assign(r.egg, { stage: 'out', t: 0, said: 2 });
+    if (r.gig?.stage === 'wait') Object.assign(r.gig, { stage: 'anchor', t: 0 });
+    if (on.length && !r.void && !r.odd && !unmanned(r.gig)) this.text({ who: partyName(on[0]), text: TUGGED[Math.floor(this.R() * TUGGED.length)] });
   }
   /** Leaves behind anyone who has not got on yet, at one dock or everywhere. */
   private shut(r: Ride, at?: Place) { r.parties = r.parties.filter((p) => p.on || (at && p.from !== at)); this.route(r, r.from); }

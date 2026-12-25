@@ -87,3 +87,8 @@ test('with people aboard she leaves as soon as the battery will get them there, 
   };
   assert.ok(go(500, 1) < 100); go(0, 1); go(500, 0.4); // nothing in hand, or a low charge limit, must not keep them waiting for ever
 });
+test('a tow in the middle of a ride keeps them aboard, costs them the time, and she can carry on from the marina', () => {
+  const x = set(3); until(x, 'offer', 60); only(x.rides.ride!, 'Argyle Pier', 'Foghorn Rock'); x.rides.accept(x.sim); assert.ok(until(x, 'aboard', 60).includes('aboard')); until(x, 'nothing', 60); const r = x.rides.ride!, before = r.clock; x.sim.ap.disengage(); x.rides.step(x.sim, DT); x.sim.body.hull = 0.3;
+  const n = x.sim.tow(); x.rides.towed(x.sim, 500); assert.ok(stations(world).find((s) => s.name === n)!.marina); assert.equal(x.rides.ride, r); assert.ok(r.clock >= before + 500); assert.ok(x.rides.texts.length > 0, 'they have something to say about it');
+  assert.equal(x.rides.astray(x.sim)!.n, 'Foghorn Rock'); x.rides.back(x.sim); assert.ok(until(x, 'paid', 3000).includes('paid'));
+});

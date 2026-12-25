@@ -135,7 +135,7 @@ export class Gigs {
     const { all, near, can } = this.start(sim), b = sim.boat, most = Math.min(9500, reachOf(rides.count) * 1.4); for (const from of near) {
       const to = all.filter((p) => gap(p, from) > 1600 && gap(p, from) < most && can(gap(b, from) + gap(from, p))).sort((p, q) => remoteness(q, all) - remoteness(p, all)).slice(0, 4); if (!to.length) continue;
       const at = this.pick(to), d = gap(from, at);
-      return this.ride(sim, { kind: 'parcel', stage: 'run', t: 0, said: 0, home: at, what: this.pick(CARGO) }, from, at, this.pick(SENDERS), [], (22 + nmi(d) * 17) * this.suited(sim, 'parcel') + nmi(gap(b, from)) * 4, est(sim, d, 1));
+      return this.ride(sim, { kind: 'parcel', stage: 'run', t: 0, said: 0, home: at, what: this.pick(CARGO) }, from, at, this.pick(SENDERS), [], (28 + nmi(d) * 23) * this.suited(sim, 'parcel') + nmi(gap(b, from)) * 4, est(sim, d, 1));
     } return null;
   }
   private cruise(sim: Sim, rides: Rides): Ride | null {
@@ -152,7 +152,7 @@ export class Gigs {
   private salvage(sim: Sim): Ride | null {
     const { all, can } = this.start(sim), b = sim.boat; if (sim.anchor && !sim.selfDriving) return null; const at = casualtySpot(sim, all, this.R, (p, home) => can(gap(b, p) + gap(p, home) * 1.3)); if (!at) return null;
     const { hull, spot } = at, home = nearestDockTo(all, hull), rough = Gigs.rough(sim);
-    const r = this.ride(sim, { kind: 'salvage', stage: 'seek', t: 0, said: 0, home, spot, hull, what: this.pick(TROUBLE) }, spot, spot, this.pick(SKIPPERS), [], (75 + nmi(gap(hull, home)) * 26 + nmi(gap(b, hull)) * 10) * (rough ? 1.3 : 1) * this.suited(sim, 'salvage'), est(sim, gap(b, spot) + gap(hull, home) * 2, 2)); return r;
+    const r = this.ride(sim, { kind: 'salvage', stage: 'seek', t: 0, said: 0, home, spot, hull, what: this.pick(TROUBLE) }, spot, spot, this.pick(SKIPPERS), [], (90 + nmi(gap(hull, home)) * 34 + nmi(gap(b, hull)) * 13) * (rough ? 1.3 : 1) * this.suited(sim, 'salvage'), est(sim, gap(b, spot) + gap(hull, home) * 2, 2)); return r;
   }
 
   // ---- under way ----

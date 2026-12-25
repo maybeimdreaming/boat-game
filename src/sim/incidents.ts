@@ -1,6 +1,6 @@
 // Cinematic Game Over dossiers, career-scaled stakes (vessel value + repeat-claim surcharges),
 // backup-vessel recovery options, and rare scenario-specific funny consequences.
-// Pure module (no DOM). Claude may extend RARE_INCIDENTS in INCIDENTS-02 with more location/scenario gags.
+// Pure module (no DOM).
 import { BOATS, boatById } from './boats.ts';
 import type { BoatId, BoatSpec } from './boats.ts';
 import type { FailKind, Failure } from './damage.ts';
@@ -43,6 +43,8 @@ export interface IncidentContext {
   policeFine: number;
   /** Debt hardship multiplier (Purse.hard). */
   hard: number;
+  /** Rare consequences already shown, so the others get their turn first. */
+  seen?: ReadonlySet<string>;
   /** Deterministic seed (e.g. sim.t) for choosing rare funny consequences reproducibly. */
   rollSeed: number;
 }
@@ -135,10 +137,226 @@ export const RARE_INCIDENTS: readonly RareQuirk[] = [
     id: 'repeat-flyer',
     badge: 'FREQUENT FLYER',
     note: 'Your marine insurer no longer asks for your policy number\u2014they just pick up on the first ring and ask which harbor.',
-    match: (c) => c.record.claims >= 2 && c.failure.kind !== 'broke',
+    match: (c) => c.record.claims >= 2 && c.failure.kind !== 'broke' && c.failure.kind !== 'incident',
     chance: 0.55,
   },
+  {
+    id: 'foghorn-answer',
+    badge: 'CALL AND RESPONSE',
+    note: 'You sounded five blasts for help. The fog horn answered, then a second one, and now it\u2019s a whole conversation and nobody is coming.',
+    match: (c) => c.placeId === 'foghorn' && (c.failure.kind === 'charge' || c.failure.kind === 'disabled' || c.failure.kind === 'aground'),
+    chance: 0.6,
+  },
+  {
+    id: 'foghorn-hidden',
+    badge: 'SEEN BY NOBODY',
+    note: 'The fog rolled in and covered the whole thing. Officially, it didn\u2019t happen. Unofficially, there is an invoice.',
+    match: (c) => c.placeId === 'foghorn' && (c.failure.kind === 'sunk' || c.failure.kind === 'aground'),
+    chance: 0.6,
+  },
+  {
+    id: 'foghorn-lecture',
+    badge: 'COMMUNITY POLICING',
+    note: 'The officer let you off the lecture, then remembered it was a long way back to the pier and gave you all of it.',
+    match: (c) => c.placeId === 'foghorn' && (c.failure.kind === 'police'),
+    chance: 0.55,
+  },
+  {
+    id: 'flamingo-neighbors',
+    badge: 'LOCAL WILDLIFE',
+    note: 'Forty flamingos watched you run onto the sandbar. They have been standing on one leg ever since, and you feel it\u2019s about you.',
+    match: (c) => c.placeId === 'flamingo' && (c.failure.kind === 'aground'),
+    chance: 0.65,
+  },
+  {
+    id: 'flamingo-reef',
+    badge: 'ARTIFICIAL REEF',
+    note: 'A dive shop already lists the wreck as a beginner site. Two stars. \u201cSmelled of sock.\u201d',
+    match: (c) => c.placeId === 'flamingo' && (c.failure.kind === 'sunk'),
+    chance: 0.65,
+  },
+  {
+    id: 'flamingo-bridge',
+    badge: 'BRIDGE IS UP',
+    note: 'The drawbridge opened for you out of pity. You couldn\u2019t move. Eleven cars now know your boat\u2019s name.',
+    match: (c) => c.placeId === 'flamingo' && (c.failure.kind === 'charge' || c.failure.kind === 'disabled'),
+    chance: 0.6,
+  },
+  {
+    id: 'leaks-name',
+    badge: 'IT WAS ON THE SIGN',
+    note: 'The lakes are called the Great Leaks. The insurer has underlined the last word, twice.',
+    match: (c) => c.placeId === 'great-leaks' && (c.failure.kind === 'sunk'),
+    chance: 0.7,
+  },
+  {
+    id: 'leaks-ore',
+    badge: 'RIGHT OF WEIGHT',
+    note: 'An ore boat the length of a street asked you to move. You explained about the battery. It explained about stopping distances.',
+    match: (c) => c.placeId === 'great-leaks' && (c.failure.kind === 'charge' || c.failure.kind === 'disabled'),
+    chance: 0.6,
+  },
+  {
+    id: 'leaks-polite',
+    badge: 'VERY SORRY',
+    note: 'The patrol officer apologized for stopping you. You apologized for speeding. It took forty minutes to find out who was under arrest.',
+    match: (c) => c.placeId === 'great-leaks' && (c.failure.kind === 'police'),
+    chance: 0.6,
+  },
+  {
+    id: 'leaks-rock',
+    badge: 'NEW ISLAND',
+    note: 'You\u2019ve been stuck here so long that somebody rowed over to ask about renting a cabin.',
+    match: (c) => c.placeId === 'great-leaks' && (c.failure.kind === 'aground'),
+    chance: 0.55,
+  },
+  {
+    id: 'empire-parking',
+    badge: 'ALTERNATE SIDE',
+    note: 'You sank in a no-standing zone. The ticket was laminated, so they had clearly planned for this.',
+    match: (c) => c.placeId === 'empire-harbor' && (c.failure.kind === 'sunk' || c.failure.kind === 'aground'),
+    chance: 0.65,
+  },
+  {
+    id: 'empire-tour',
+    badge: 'ON YOUR LEFT',
+    note: 'A sightseeing boat pulled alongside and the guide added you to the script, between the statue and the bridge.',
+    match: (c) => c.placeId === 'empire-harbor' && (c.failure.kind === 'police' || c.failure.kind === 'aground'),
+    chance: 0.5,
+  },
+  {
+    id: 'empire-pizza',
+    badge: '30 MINUTES OR LESS',
+    note: 'The Coast Guard took fifty minutes. The pizza took twenty. Neither would take the boat.',
+    match: (c) => c.placeId === 'empire-harbor' && (c.failure.kind === 'charge' || c.failure.kind === 'disabled' || c.failure.kind === 'sunk') && c.daylight < 0.25,
+    chance: 0.6,
+  },
+  {
+    id: 'catamaran-half',
+    badge: 'TWO HULLS',
+    note: 'The salesman said two hulls meant twice the safety. The adjuster says it means twice the paperwork.',
+    match: (c) => c.spec.id === 'catamaran' && (c.failure.kind === 'sunk' || c.failure.kind === 'aground'),
+    chance: 0.6,
+  },
+  {
+    id: 'launch-irony',
+    badge: 'BUSMAN\u2019S HOLIDAY',
+    note: 'The Ironclad 38 is the boat that people call when this happens. You rang your own number and it was engaged.',
+    match: (c) => c.spec.id === 'launch' && c.failure.kind !== 'police' && c.failure.kind !== 'broke' && c.failure.kind !== 'incident',
+    chance: 0.65,
+  },
+  {
+    id: 'yacht-handsfree',
+    badge: 'HANDS FREE',
+    note: 'The brochure says the Solstice 41 thinks for itself. At the hearing, it blamed you.',
+    match: (c) => c.spec.id === 'yacht' && (c.failure.kind === 'sunk' || c.failure.kind === 'aground' || c.failure.kind === 'police'),
+    chance: 0.45,
+  },
+  {
+    id: 'night-shoal',
+    badge: 'DARK AND STILL',
+    note: 'You found the shoal in the dark, by hand. The chart people have sent a thank-you card and a small bill for the shoal.',
+    match: (c) => c.failure.kind === 'aground' && c.daylight < 0.2,
+    chance: 0.6,
+  },
+  {
+    id: 'far-from-anywhere',
+    badge: 'OPEN WATER',
+    note: 'The nearest dock is so far away that the tow driver asked what time zone you were in.',
+    match: (c) => (c.failure.kind === 'charge' || c.failure.kind === 'disabled') && c.nearestDockDist > 2500,
+    chance: 0.7,
+  },
+  {
+    id: 'rider-meter',
+    badge: 'METER RUNNING',
+    note: 'Your passenger wants to know if being adrift counts as waiting time. Schlooper has ruled that it does, for them.',
+    match: (c) => c.hadPassenger && c.failure.kind === 'charge',
+    chance: 0.65,
+  },
+  {
+    id: 'rider-witness',
+    badge: 'HELPFUL WITNESS',
+    note: 'Asked how fast you were going, your passenger said \u201cwheee\u201d. It has been entered into evidence.',
+    match: (c) => c.hadPassenger && c.failure.kind === 'police',
+    chance: 0.7,
+  },
+  {
+    id: 'patrol-regular',
+    badge: 'THE USUAL',
+    note: 'They have your mugshot on file, so this time they just asked if anything had changed. You showed them the new stripe.',
+    match: (c) => c.failure.kind === 'police' && c.record.impounds >= 2,
+    chance: 0.7,
+  },
+  {
+    id: 'tow-loyalty',
+    badge: 'LOYALTY CARD',
+    note: 'Sea-Tow stamped your card. One more and the tenth is still full price, but they wave.',
+    match: (c) => (c.failure.kind === 'charge' || c.failure.kind === 'aground' || c.failure.kind === 'disabled') && c.record.tows >= 2,
+    chance: 0.6,
+  },
+  {
+    id: 'salesman-testdrive',
+    badge: 'PRE-LOVED',
+    note: 'The salesman is already showing somebody round your boat. \u201cOne careful owner,\u201d he says, and then he sees you, and says \u201cone owner.\u201d',
+    match: (c) => c.failure.kind === 'broke',
+    chance: 0.6,
+  },
+  {
+    id: 'salesman-tears',
+    badge: 'STANDARD PROCEDURE',
+    note: 'The salesman shed a single tear. It was itemized.',
+    match: (c) => c.failure.kind === 'broke',
+    chance: 0.6,
+  },
+  {
+    id: 'salesman-cupholder',
+    badge: 'FINAL OFFER',
+    note: 'The salesman took the boat, the keys and the cup holders, then offered you very good terms on a cup.',
+    match: (c) => c.failure.kind === 'broke',
+    chance: 0.6,
+  },
+  {
+    id: 'salesman-local',
+    badge: 'REGIONAL MANAGER',
+    note: 'The salesman drove all the way out to the Great Leaks to repossess it himself. He got seasick on the pier and you held his clipboard.',
+    match: (c) => c.placeId === 'great-leaks' && (c.failure.kind === 'broke'),
+    chance: 0.75,
+  },
 ];
+
+/** One line on the radio: who is speaking, and what they say. */
+export interface RadioLine { who: string; text: string }
+const COAST: Record<string, string> = { foghorn: 'Coast Guard Foghorn', flamingo: 'Coast Guard Flamingo', 'great-leaks': 'Coast Guard Leaks', 'empire-harbor': 'Coast Guard Empire' };
+type Call = (c: IncidentContext, near: string) => readonly (readonly ['guard' | 'you', string])[];
+/** What was said on channel 16. Hitting somebody is no joke, so that call is a plain one. */
+const CALLS: Record<Exclude<FailKind, 'broke'>, readonly Call[]> = {
+  sunk: [
+    (c, near) => [['you', `Mayday. ${c.spec.name}, ${near}, and also under it.`], ['guard', 'Copy. Is everyone out of the water?'], ['you', 'Everyone except the boat.']],
+    () => [['guard', 'Vessel in distress, how much water have you taken on?'], ['you', 'All of it.'], ['guard', 'Copy all of it. Help is on the way.']],
+  ],
+  charge: [
+    (_, near) => [['you', `I\u2019m out of battery ${near}.`], ['guard', 'Have you tried turning it off and on again?'], ['you', 'I\u2019ve done the first part.']],
+    () => [['guard', 'What\u2019s your heading, skipper?'], ['you', 'Whatever the current likes.'], ['guard', 'Copy. Tell it hello.']],
+  ],
+  aground: [
+    (_, near) => [['guard', `Station has you ${near}. Your speed reads zero.`], ['you', 'Correct.'], ['guard', 'Your depth also reads zero.'], ['you', 'Those are related.']],
+    () => [['you', 'I think I\u2019ve found land.'], ['guard', 'It\u2019s on the chart, skipper.'], ['you', 'So am I, now.']],
+  ],
+  disabled: [
+    (_, near) => [['you', `No drive, ${near}. She turns the key and nothing.`], ['guard', 'Who does?'], ['you', 'The boat. She\u2019s self-driving.']],
+    () => [['guard', 'Describe the noise it made.'], ['you', 'Expensive.'], ['guard', 'Copy expensive.']],
+  ],
+  incident: [() => [['guard', 'All vessels, hold position. A person has been struck.'], ['you', 'Standing by. Engines off.'], ['guard', 'They\u2019re out of the water and talking. Stay where you are.']]],
+  police: [
+    () => [['guard', 'Vessel at speed, switch to channel 16.'], ['you', 'Is this about the speed?'], ['guard', 'It\u2019s in the name of the call, skipper.']],
+    (c) => [['guard', `${c.spec.name}, heave to.`], ['you', 'She does that by herself.'], ['guard', 'Then have her do it now.']],
+  ],
+};
+/** The radio exchange for this failure. Nobody radios about money, so there is none for going broke. */
+export function radioFor(ctx: IncidentContext): RadioLine[] {
+  if (ctx.failure.kind === 'broke') return []; const l = CALLS[ctx.failure.kind], near = ctx.nearestDockName ? (ctx.nearestDockDist < 600 ? `just off ${ctx.nearestDockName}` : `a long way from ${ctx.nearestDockName}`) : 'somewhere wet';
+  return l[Math.floor(hash01(ctx.rollSeed, 71) * l.length)](ctx, near).map(([who, text]) => ({ who: who === 'you' ? 'You' : ctx.failure.kind === 'police' ? 'Harbor Patrol' : COAST[ctx.placeId] ?? 'Coast Guard', text }));
+}
 
 export interface IncidentDossier {
   /** Dramatic classification stamp (e.g. MAYDAY · VESSEL LOST). */
@@ -156,6 +374,8 @@ export interface IncidentDossier {
   backupBoat: BoatSpec | null;
   /** Optional rare scenario-specific funny consequence. */
   quirk: RareQuirk | null;
+  /** What was said on the radio, if anything. */
+  radio: RadioLine[];
 }
 
 const STAMP: Record<FailKind, { stamp: string; tone: 'red' | 'amber' | 'blue'; flare: boolean }> = {
@@ -214,7 +434,9 @@ export function computeClaimFee(
 
 /** Picks a matching rare funny consequence deterministically for the current failure context, or null. */
 export function pickRareQuirk(ctx: IncidentContext): RareQuirk | null {
-  const hits = RARE_INCIDENTS.filter((q) => q.match(ctx));
+  // Ones not seen yet go first, and it starts somewhere different each time, or the first few in the list would hide the rest.
+  const all = RARE_INCIDENTS.filter((q) => q.match(ctx)), fresh = all.filter((q) => !ctx.seen?.has(q.id)), pool = fresh.length ? fresh : all, from = Math.floor(hash01(ctx.rollSeed, 53) * pool.length);
+  const hits = [...pool.slice(from), ...pool.slice(0, from)];
   for (let i = 0; i < hits.length; i++) {
     if (hash01(ctx.rollSeed, i + hits[i].id.length) < hits[i].chance) return hits[i];
   }
@@ -252,5 +474,6 @@ export function buildIncidentDossier(ctx: IncidentContext): IncidentDossier {
     feeNote,
     backupBoat,
     quirk,
+    radio: radioFor(ctx),
   };
 }

@@ -8,9 +8,9 @@ import type { Garage } from './upgrades.ts';
 import { boatScales, idle, newBoat, stepBoat, surgeDrag } from './physics.ts';
 import type { Boat, Controls, Env, Extra } from './physics.ts';
 import { hullOf, hullToDisc, hullToHull, hullToLine, outline, reachOf, solidsNear } from './contact.ts';
-import { marinaFleetBoats, marinaPilings } from './stations.ts';
+import { berthAt, marinaFleetBoats, marinaPilings, nearestMarina, stationAt, stations } from './stations.ts';
 import type { Shape, Touch } from './contact.ts';
-import { crippled, leak, list, mend, rudderLeft, safeKn, sound, strike, thrustLeft, zoneAt } from './damage.ts';
+import { BREACH, crippled, leak, list, mend, rudderLeft, safeKn, sound, strike, thrustLeft, zoneAt } from './damage.ts';
 import type { Body, FailKind, Failure, Zone } from './damage.ts';
 import { Traffic, label, rng } from './traffic.ts';
 import type { Kind, Vessel } from './traffic.ts';
@@ -150,7 +150,7 @@ export class Sim implements Host {
   resolve(x: number, y: number, name = '', prefer: Place['mode'] | null = null, radius = 450): Goal | null {
     const w = this.world, water = w.depth(x, y) > 1.5;
     if (prefer !== 'anchor') {
-      const b = findOpenBerths(w, x, y, prefer === 'dock' ? radius : water ? 45 : 300, 1, this.berthBlockers(), this.spec)[0];
+      const b = berthAt(w, x, y, prefer === 'dock' ? radius : water ? 45 : 300, this.berthBlockers(), this.spec);
       if (b) return { mode: 'dock', name: name || this.nameNear(b.x, b.y, 'dock'), berth: b, x: b.x, y: b.y };
     }
     const spot = findAnchorSpot(w, this.traffic, x, y, prefer === 'anchor' ? 600 : 90, this.spec);
@@ -170,7 +170,10 @@ export class Sim implements Host {
     if (this.over || this.ap.engaged || !this.ap.goal || this.police?.holding) return false; if (!this.selfDriving) { this.emit('unpaid', 'Self-driving is not paid for'); return false; }
     if (this.moored && this.harm) {
       const g = this.ap.goal, d = this.ap.path ? this.ap.path.length : Math.hypot(g.x - this.boat.x, g.y - this.boat.y) * 1.25; if (this.chargeFor(d, 8) > this.charge - 0.05) { this.emit('wait', `Charge to ${Math.min(100, Math.ceil(this.chargeFor(d, 8) * 100 + 6))}% to reach ${g.name}`); return false; }
-      if (crippled(this.body)) { this.emit('wait', 'Too damaged to leave. Repairs are under way'); return false; }
+      if (crippled(this.body) && this.shore.mend) { this.emit('wait', 'Too damaged to leave. Repairs are under way'); return false; }
+      if (this.body.water > 0.03 || [this.body.bow, this.body.port, this.body.starboard, this.body.stern].some((v) => v > BREACH)) { this.emit('wait', 'Still plugging the hole and pumping her out'); return false; }
+      if (this.body.motors <= 0) { this.emit('wait', 'Motors out. She needs a tow'); return false; }
+      if (crippled(this.body) && !(g.mode === 'dock' && stationAt(this.world, g.x, g.y)?.marina)) { this.emit('wait', `Too damaged for anything but a marina. ${nearestMarina(this.world, this.boat.x, this.boat.y)?.name ?? 'The nearest'} can mend her`); return false; }
     }
     const m = this.moored, a = !!this.anchor; this.manual = idle();
     const ok = this.ap.engage(m, a); if (ok) this.emit('engage', 'Self-driving on'); return ok;
@@ -282,20 +285,27 @@ export class Sim implements Host {
     const spare = this.charge - 0.04, left = ap.remaining, fits = (kn: number) => this.chargeFor(left, kn) <= spare; if (!fits(Math.min(ap.cruiseKn, 99))) this.saveKn = Math.min(this.saveKn, fits(15) ? 15 : 8); this.wasKn = Math.min(hurt, this.saveKn); ap.limpKn = Math.min(this.wasKn, patrolCap);
     if (!this.patrolDuck && ap.limpKn < Math.min(was, ap.maxKn ?? 99, PROFILES[ap.profile].kn) - 0.5) this.emit('slow', ap.limpKn < hurt ? `Down to ${ap.limpKn} kn to save charge` : `Down to ${ap.limpKn} kn ${this.towing && this.towKn <= Math.min(sky, safeKn(this.body)) ? 'with a boat in tow' : sky <= safeKn(this.body) ? (this.weather!.here.sight < 520 ? 'until she can see further' : 'in this sea') : 'because of the damage'}`);
     const flat = !fits(8), bad = crippled(this.body); if (this.diverted || !(flat || bad) || ap.phase !== 'cruise') return;
-    const n = this.nearestDock(); this.diverted = true; if (!n || (ap.goal.mode === 'dock' && Math.hypot(ap.goal.x - n.x, ap.goal.y - n.y) < 500) || left < 900) return;
+    const yard = bad && this.body.water <= 0.12 ? this.nearestYard() : null, n = yard && this.chargeFor(Math.hypot(yard.x - this.boat.x, yard.y - this.boat.y) * 1.35, 8) <= spare ? yard : this.nearestDock(); this.diverted = true; // a marina if she will make it, or else anywhere that floats her
+    if (!n || (ap.goal.mode === 'dock' && Math.hypot(ap.goal.x - n.x, ap.goal.y - n.y) < 500) || left < 900) return;
     ap.setGoal(n); this.emit('divert', `${bad ? 'Damaged' : 'Not enough charge'}. Heading for ${n.name}`);
   }
   /** The closest harbour with an open berth. */
   nearestDock(): (Goal & { mode: 'dock' }) | null {
     const b = this.boat; for (const p of this.world.meta.places.filter((q) => q.mode === 'dock').sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y))) { const g = this.resolve(p.x, p.y, p.n, 'dock'); if (g?.mode === 'dock') return g; } return null;
   }
-  /** Towed to the nearest harbour, patched up enough to sail. The rest of the repairs and the charging happen at the dock. */
+  /** The closest marina with an open berth, where she can be mended. */
+  nearestYard(): (Goal & { mode: 'dock' }) | null {
+    const b = this.boat; for (const s of stations(this.world).filter((q) => q.marina).sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y))) { const g = this.resolve(s.x, s.y, s.name, 'dock'); if (g?.mode === 'dock') return g; } return null;
+  }
+  /** Towed to the nearest marina, patched up enough to sail. The rest of the repairs and the charging happen there. */
   tow(): string {
-    const g = this.nearestDock(); if (!g) return ''; const h = this.body; this.reset(g.berth); this.charge = Math.max(this.charge, 0.3);
+    const g = this.nearestYard() ?? this.nearestDock(); if (!g) return ''; const h = this.body; this.reset(g.berth); this.charge = Math.max(this.charge, 0.3);
     this.body = { ...sound(), hull: Math.max(0.6, h.hull), motors: Math.max(0.6, h.motors), steering: Math.max(0.6, h.steering), bow: Math.min(0.4, h.bow), port: Math.min(0.4, h.port), starboard: Math.min(0.4, h.starboard), stern: Math.min(0.4, h.stern) }; return g.name;
   }
-  /** Back to the last dock with the boat as good as new. */
-  restart(): string { const b = this.home ?? this.nearestDock()!.berth; this.reset(b); this.charge = 1; this.body = sound(); return this.nameNear(b.x, b.y, 'dock'); }
+  /** Back to the last dock with the boat as good as new, or `yard`: to the nearest marina, where the insurers have had her rebuilt. */
+  restart(yard = false): string { const b = (yard ? this.nearestYard()?.berth : null) ?? this.home ?? this.nearestDock()!.berth; this.reset(b); this.charge = 1; this.body = sound(); return this.nameNear(b.x, b.y, 'dock'); }
+  /** Back from the pound at the last dock, just as she was when they took her. */
+  release(): string { const h = { ...this.body }, c = this.charge, b = this.home ?? this.nearestDock()!.berth; this.reset(b); this.charge = c; this.body = h; return this.nameNear(b.x, b.y, 'dock'); }
   private reset(b: Berth) { this.police?.clear(); if (this.ap.engaged) this.ap.disengage(); this.ap.setGoal(null); this.ap.status = 'Ready'; this.ap.limpKn = 99; this.manual = idle(); this.over = null; this.fouled = this.stuckT = this.flatT = this.aground = 0; this.warned = 1; this.wetSaid = 0; this.saveKn = this.wasKn = 99; this.diverted = false; this.cause = ''; this.streak = 0; this.eyes.tracks.clear(); this.eyes.list = []; this.startAtBerth(b); }
 
   // ---- contact ----

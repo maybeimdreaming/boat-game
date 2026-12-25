@@ -1,4 +1,5 @@
 // FSD Start Screen: live Three.js schematic boat showcase & vessel selector shown while loading and on the title screen.
+import { holdFocus, still } from './a11y.ts';
 import * as THREE from 'three';
 import { BOATS, boatById } from '../sim/boats.ts';
 import type { BoatId, BoatSpec } from '../sim/boats.ts';
@@ -505,6 +506,7 @@ export class StartScreen {
   }
 
   private buildPicker() {
+    holdFocus(this.picker);
     this.picker.replaceChildren();
     this.cards.clear();
     const list = BOATS.filter((b) => this.owned.includes(b.id));
@@ -612,6 +614,7 @@ export class StartScreen {
       const on = bid === id;
       btn.classList.toggle('on', on);
       btn.setAttribute('aria-checked', String(on));
+      btn.tabIndex = on ? 0 : -1;
     }
     for (const [bid, model] of this.models) {
       model.visible = bid === id;
@@ -812,7 +815,7 @@ export class StartScreen {
 
     // Gentle automatic turntable orbit when not dragging
     if (!this.dragging) {
-      this.orbitYaw += dt * 0.16;
+      if (!still()) this.orbitYaw += dt * 0.16;
       this.orbitPitch += (0.37 - this.orbitPitch) * Math.min(1, dt * 1.4);
     }
 

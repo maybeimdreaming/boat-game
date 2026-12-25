@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadWorld, makeSim } from './load.ts';
 import { crippled, sound } from '../src/sim/damage.ts';
-import { FREE_CHARGE, FREE_MEND, PACK, Purse, START_CASH, chargeCost, repairCost, stationAt, stations } from '../src/sim/stations.ts';
+import { BOATS } from '../src/sim/boats.ts';
+import { FREE_CHARGE, FREE_MEND, PACK, Purse, START_CASH, TOW_CALL, berthAt, chargeCost, repairCost, stationAt, stations, towTo } from '../src/sim/stations.ts';
 import type { Sim } from '../src/sim/sim.ts';
 
 const world = loadWorld(), docks = world.meta.places.filter((p) => p.mode === 'dock');
@@ -51,4 +52,21 @@ test('moored at a dock with no charging station does not trickle-charge', () => 
   assert.equal(sim.shore.charge, 0);
   run(sim, purse, 30);
   assert.equal(sim.charge, 0.15);
+});
+test('an ordinary dock plugs the hole and pumps her out, but only a marina mends her, and self-driving will take her there', () => {
+  const sim = makeSim(world, { density: 0, seed: 2 }), purse = new Purse(), pier = stations(world).find((s) => !s.marina)!; purse.cash = 5000; sim.startAtBerth(pier.berths[0]);
+  sim.body = { ...sound(), hull: 0.2, motors: 0.25, steering: 0.4, port: 0.9, water: 0.4 }; purse.step(sim); purse.repairing = true; run(sim, purse, 240);
+  assert.deepEqual([sim.body.hull, sim.body.motors, sim.body.steering], [0.2, 0.25, 0.4]); assert.equal(purse.work, 0); assert.ok(sim.body.port <= 0.451 && sim.body.water < 0.01, `${sim.body.port} ${sim.body.water}`); assert.ok(crippled(sim.body));
+  const other = stations(world).find((s) => !s.marina && s !== pier)!, to = (s: { x: number; y: number; name: string }) => { sim.setDestination(sim.resolve(s.x, s.y, s.name, 'dock')); return sim.engage(); };
+  sim.charge = 1; assert.equal(to(other), false); assert.match(sim.events.at(-1)!.msg, /marina/); const yard = towTo(world, sim.boat.x, sim.boat.y)!.to; assert.ok(yard.marina); assert.equal(to(yard), true);
+});
+test('a tow ends at the nearest marina and costs more the farther it is', () => {
+  const list = stations(world), quotes = list.map((s) => towTo(world, s.x, s.y)!).sort((a, b) => a.nmi - b.nmi); assert.equal(quotes[0].fee, TOW_CALL); for (let i = 1; i < quotes.length; i++) assert.ok(quotes[i].fee >= quotes[i - 1].fee); assert.ok(quotes.at(-1)!.fee > TOW_CALL * 2);
+  assert.ok(towTo(world, list[1].x, list[1].y, 1.4)!.fee >= towTo(world, list[1].x, list[1].y)!.fee);
+  for (const s of list.filter((q) => !q.marina).slice(0, 4)) { const sim = makeSim(world, { density: 0, seed: 3 }); sim.startAtBerth(s.berths[0]); sim.body.hull = 0.1; const q = towTo(world, sim.boat.x, sim.boat.y)!; assert.equal(sim.tow(), q.to.name); assert.ok(stationAt(world, sim.boat.x, sim.boat.y)!.marina); assert.ok(!crippled(sim.body)); }
+});
+test('at every marina every hull lies square under the canopy, or well clear of its posts', () => {
+  for (const id of ['foghorn', 'flamingo', 'great-leaks', 'empire-harbor']) { const w = loadWorld(id); for (const s of stations(w)) for (const hull of BOATS) {
+    if (!s.marina) continue; const b = berthAt(w, s.x, s.y, 450, [], hull)!, c = s.berths[0], dx = b.x - c.x, dy = b.y - c.y, along = Math.abs(dx * Math.sin(c.h) + dy * Math.cos(c.h)), out = Math.abs(dx * c.ox + dy * c.oy); assert.ok(along < 3.2 || out > 8 || along > 9.5 + hull.length / 2, `${id} ${s.name} ${hull.id}: ${along.toFixed(1)} along`);
+  } }
 });
