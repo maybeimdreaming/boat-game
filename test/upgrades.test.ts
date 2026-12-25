@@ -57,7 +57,7 @@ test('Garage persistence round-trips upgrades, owned fleet, and boatyard cosmeti
   // Stock yacht returns the exact same reference when no performance upgrades are installed.
   const fresh = new Garage();
   assert.strictEqual(tunedSpec(boatById('yacht'), fresh.levels), boatById('yacht'));
-  assert.ok(UPGRADES.length === 9);
+  assert.ok(UPGRADES.length === 10);
   assert.equal(BOAT_PRICES.runabout, 0);
   assert.ok(BOAT_PRICES.yacht > 0 && BOAT_PRICES.launch > BOAT_PRICES.yacht && BOAT_PRICES.catamaran > BOAT_PRICES.launch);
 });

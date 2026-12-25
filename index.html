@@ -103,7 +103,30 @@
           <div id="arrive" class="pop" hidden><p>Arrival</p><button data-a="dock"><svg><use href="#i-dock"/></svg><span><b>Dock</b><small></small></span></button><button data-a="anchor"><svg><use href="#i-anchor"/></svg><span><b>Anchor nearby</b><small></small></span></button></div>
         </div></div>
       </footer>
-      <section id="over" role="alertdialog" aria-labelledby="overt" aria-describedby="overd" hidden><div><div id="overb"></div><div><h2 id="overt"></h2><p id="overd"></p><dl id="overs"></dl></div><footer><button id="otow"></button><button id="onew"></button></footer></div></section>
+      <section id="over" role="alertdialog" aria-labelledby="overt" aria-describedby="overd" hidden>
+        <div>
+          <div id="overb"></div>
+          <div id="over-info">
+            <span id="over-stamp"></span>
+            <h2 id="overt"></h2>
+            <p id="overd"></p>
+            <div id="over-quirk" hidden><b id="over-qb"></b><span id="over-qt"></span></div>
+            <dl id="overs"></dl>
+            <p id="over-record"></p>
+          </div>
+          <footer>
+            <div class="over-primary">
+              <button id="otow" type="button"></button>
+              <button id="onew" type="button"></button>
+              <button id="obackup" type="button" hidden></button>
+            </div>
+            <div class="over-util">
+              <button id="oload" type="button" hidden>Load Save Slot</button>
+              <button id="otitle" type="button">Return to Title</button>
+            </div>
+          </footer>
+        </div>
+      </section>
       <section id="debt" role="alertdialog" aria-labelledby="debtt" aria-describedby="debtd" hidden><div><h2 id="debtt">Go into debt?</h2><p id="debtd"></p><dl id="debts"></dl><footer><button id="dyes" class="main">Go into debt</button><button id="dno">No, give up the boat</button></footer></div></section>
       <section id="controls" aria-label="Controls" hidden><nav id="ctabs"></nav><div id="cbody"></div><button id="cclose" aria-label="Close"><svg><use href="#i-close"/></svg></button></section>
       <section id="marina" role="dialog" aria-modal="true" aria-label="Marina and Boatyard" hidden></section>

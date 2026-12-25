@@ -19,7 +19,7 @@ import { Bridges } from './bridges.ts';
 import { Weather, gusty, skyKn } from './weather.ts';
 import { Hazards, fouls, person } from './hazards.ts';
 import { Eyes } from './cameras.ts';
-import { Autopilot, KN, PROFILES, hullPoints } from './autopilot.ts';
+import { Autopilot, KN, PROFILES, hullPoints, zoneLimit } from './autopilot.ts';
 import type { Goal, Host, PlanFn } from './autopilot.ts';
 import { HAUL, anchorSpot, haul, tieSpot } from './moor.ts';
 import { findAnchorSpot, findBerths } from './berths.ts';
@@ -48,6 +48,8 @@ export class Sim implements Host {
   tough = 1;
   /** What share of the usual power she uses. */
   drain = 1;
+  /** True when Patrol Radar & Stealth Suite is actively holding FSD to the legal speed limit past nearby patrol boats. */
+  patrolDuck = false;
   /** Off while the self-driving is not paid for. */
   selfDriving = true;
   /** The harbor patrol, when there is one. */
@@ -216,12 +218,26 @@ export class Sim implements Host {
     for (const p of [0.05, 0.1, 0.2]) if (this.charge < p && this.warned >= p) { this.warned = this.charge; this.emit('charge', p === 0.05 ? 'Power is limited. Get to a dock now' : `${Math.round(this.charge * 100)}% left, about ${Math.round(this.charge / this.chargeFor(1852, 21))} nmi`); break; }
     this.mindTheBoat();
   }
-  /** Once a second: hold the self-driving to a speed the boat and battery can take, and head for the nearest dock when neither will do. */
+  /** Once a second: hold the self-driving to a speed the boat and battery can take, auto-duck past patrols with Stealth Radar, and head for the nearest dock when neither will do. */
   private mindTheBoat() {
-    const ap = this.ap, was = ap.limpKn, sky = this.weather ? skyKn(this.weather.here) : 99, hurt = Math.min(safeKn(this.body), sky); if (!ap.engaged || !ap.goal || !ap.path) { ap.limpKn = Math.min(hurt, this.saveKn); return; }
+    const ap = this.ap, was = ap.limpKn, sky = this.weather ? skyKn(this.weather.here) : 99, hurt = Math.min(safeKn(this.body), sky);
+    this.patrolDuck = false;
+    let patrolCap = 99;
+    if (ap.engaged && this.police && this.garage?.hasPatrolRadar()) {
+      const b = this.boat, lim = zoneLimit(this.world.clearance(b.x, b.y));
+      const stealthLv = this.garage.stealthLevel();
+      const patrolNear = this.police.units.some((u) => Math.hypot(u.x - b.x, u.y - b.y) < 1300);
+      const boatNear = stealthLv >= 2 && this.traffic.list.some((v) => v.kind !== 'patrol' && v.kind !== 'whale' && v.kind !== 'log' && v.kind !== 'pot' && v.kind !== 'swimmer' && v.kind !== 'mark' && v.kind !== 'moored' && Math.hypot(v.x - b.x, v.y - b.y) < 550);
+      const normalTop = Math.min(ap.maxKn ?? 99, PROFILES[ap.profile].kn, this.spec.topKn);
+      if ((patrolNear || boatNear) && normalTop > lim + 0.5) {
+        patrolCap = lim;
+        this.patrolDuck = true;
+      }
+    }
+    if (!ap.engaged || !ap.goal || !ap.path) { ap.limpKn = Math.min(hurt, this.saveKn, patrolCap); return; }
     // Once slowed to save charge she stays slowed for the rest of the trip, so the pace does not hunt up and down.
-    const spare = this.charge - 0.04, left = ap.remaining, fits = (kn: number) => this.chargeFor(left, kn) <= spare; if (!fits(Math.min(ap.cruiseKn, 99))) this.saveKn = Math.min(this.saveKn, fits(15) ? 15 : 8); ap.limpKn = Math.min(hurt, this.saveKn);
-    if (ap.limpKn < Math.min(was, ap.maxKn ?? 99, PROFILES[ap.profile].kn) - 0.5) this.emit('slow', ap.limpKn < hurt ? `Down to ${ap.limpKn} kn to save charge` : `Down to ${ap.limpKn} kn ${sky <= safeKn(this.body) ? (this.weather!.here.sight < 520 ? 'until she can see further' : 'in this sea') : 'because of the damage'}`);
+    const spare = this.charge - 0.04, left = ap.remaining, fits = (kn: number) => this.chargeFor(left, kn) <= spare; if (!fits(Math.min(ap.cruiseKn, 99))) this.saveKn = Math.min(this.saveKn, fits(15) ? 15 : 8); ap.limpKn = Math.min(hurt, this.saveKn, patrolCap);
+    if (!this.patrolDuck && ap.limpKn < Math.min(was, ap.maxKn ?? 99, PROFILES[ap.profile].kn) - 0.5) this.emit('slow', ap.limpKn < hurt ? `Down to ${ap.limpKn} kn to save charge` : `Down to ${ap.limpKn} kn ${sky <= safeKn(this.body) ? (this.weather!.here.sight < 520 ? 'until she can see further' : 'in this sea') : 'because of the damage'}`);
     const flat = !fits(8), bad = crippled(this.body); if (this.diverted || !(flat || bad) || ap.phase !== 'cruise') return;
     const n = this.nearestDock(); this.diverted = true; if (!n || (ap.goal.mode === 'dock' && Math.hypot(ap.goal.x - n.x, ap.goal.y - n.y) < 500) || left < 900) return;
     ap.setGoal(n); this.emit('divert', `${bad ? 'Damaged' : 'Not enough charge'}. Heading for ${n.name}`);

@@ -13,6 +13,7 @@ export type UpgradeId =
   | 'gyro'
   | 'lounge'
   | 'vhf'
+  | 'stealth'
   | 'fsd';
 
 export interface UpgradeTier {
@@ -100,6 +101,15 @@ export const UPGRADES: readonly UpgradeDef[] = [
     ],
   },
   {
+    id: 'stealth',
+    name: 'Patrol Radar & Stealth Suite',
+    tagline: 'Charts live patrol sight rings, ducks FSD speed past patrols, and routes wide of police stations.',
+    tiers: [
+      { label: 'Mk I', cost: 420, detail: 'Chart patrol radar rings, FSD auto-duck past patrols, \u221235% detection' },
+      { label: 'Mk II', cost: 880, detail: 'Patrol-avoiding route planner, \u221260% detection, 1.7\u00d7 faster LOS escape' },
+    ],
+  },
+  {
     id: 'fsd',
     name: 'FSD Lifetime License',
     tagline: 'One-time software buyout — permanently waives the daily self-driving subscription.',
@@ -112,7 +122,7 @@ export const UPGRADES: readonly UpgradeDef[] = [
 export type UpgradeLevels = Record<UpgradeId, number>;
 
 export function emptyUpgrades(): UpgradeLevels {
-  return { battery: 0, solar: 0, hull: 0, motors: 0, propguard: 0, gyro: 0, lounge: 0, vhf: 0, fsd: 0 };
+  return { battery: 0, solar: 0, hull: 0, motors: 0, propguard: 0, gyro: 0, lounge: 0, vhf: 0, stealth: 0, fsd: 0 };
 }
 
 export const upgradeById = (id: UpgradeId): UpgradeDef => UPGRADES.find((u) => u.id === id)!;
@@ -220,6 +230,8 @@ export class Garage {
   homePort = '';
   /** Per-boat registered hailing port: starting port for starter boat, or purchase Marina name for bought vessels. */
   boatPorts: Partial<Record<BoatId, string>> = {};
+  /** Career incident ledger (insurance claims, tows, patrol impounds, sinkings). */
+  incidents = { claims: 0, tows: 0, impounds: 0, sinks: 0 };
   /** When true (Cheats / free-play), every boat is unlocked for selection. */
   allBoats = false;
 
@@ -332,6 +344,32 @@ export class Garage {
     return this.levels.vhf > 0;
   }
 
+  /** Patrol Radar & Stealth Suite tier (0 = none, 1 = Radar + FSD auto-duck, 2 = Full stealth + patrol-aware routing). */
+  stealthLevel(): number {
+    return clamp(this.levels.stealth | 0, 0, 2);
+  }
+
+  /** True when Patrol Radar chart overlay and FSD patrol speed-ducking are unlocked (Mk I+). */
+  hasPatrolRadar(): boolean {
+    return this.stealthLevel() >= 1;
+  }
+
+  /** True when FSD route planning actively bends away from known police station patrol zones (Mk II). */
+  patrolRouteAvoid(): boolean {
+    return this.stealthLevel() >= 2;
+  }
+
+  /** Multiplier on harbor patrol / witness detection range & chance (1.0 stock, 0.65 Mk I, 0.40 Mk II). */
+  patrolSightScale(): number {
+    const lv = this.stealthLevel();
+    return lv >= 2 ? 0.40 : lv === 1 ? 0.65 : 1.0;
+  }
+
+  /** Multiplier on how fast harbor patrol loses sight once LOS is broken behind islands/headlands. */
+  escapeSpeedMult(): number {
+    return this.stealthLevel() >= 2 ? 1.7 : this.stealthLevel() === 1 ? 1.25 : 1.0;
+  }
+
   hasLifetimeFsd(): boolean {
     return this.levels.fsd > 0;
   }
@@ -360,6 +398,7 @@ export class Garage {
     this.cosmetics = defaultCosmetics();
     this.homePort = '';
     this.boatPorts = {};
+    this.incidents = { claims: 0, tows: 0, impounds: 0, sinks: 0 };
   }
 
   save(): string {
@@ -370,6 +409,7 @@ export class Garage {
       cosmetics: this.cosmetics,
       homePort: this.homePort,
       boatPorts: this.boatPorts,
+      incidents: this.incidents,
     });
   }
 
@@ -382,6 +422,7 @@ export class Garage {
         cosmetics?: Record<string, unknown>;
         homePort?: unknown;
         boatPorts?: Record<string, unknown>;
+        incidents?: Record<string, unknown>;
       };
       if (!raw || raw.v !== 1) return;
       const next = emptyUpgrades();
@@ -404,6 +445,13 @@ export class Garage {
         }
       }
       this.boatPorts = bp;
+      const inc = raw.incidents;
+      this.incidents = {
+        claims: typeof inc?.claims === 'number' && Number.isFinite(inc.claims) ? Math.max(0, Math.floor(inc.claims)) : 0,
+        tows: typeof inc?.tows === 'number' && Number.isFinite(inc.tows) ? Math.max(0, Math.floor(inc.tows)) : 0,
+        impounds: typeof inc?.impounds === 'number' && Number.isFinite(inc.impounds) ? Math.max(0, Math.floor(inc.impounds)) : 0,
+        sinks: typeof inc?.sinks === 'number' && Number.isFinite(inc.sinks) ? Math.max(0, Math.floor(inc.sinks)) : 0,
+      };
       const c = raw.cosmetics;
       if (c && typeof c === 'object') {
         const ensign = ENSIGNS.some((e) => e.id === c.ensign) ? (c.ensign as EnsignId) : 'stars';

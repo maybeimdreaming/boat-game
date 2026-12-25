@@ -104,6 +104,7 @@ export interface FsdDiagnosticInput {
   moored: boolean;
   charge: number;
   fouled: number;
+  patrolDuck?: boolean;
   sight: number;
   weather: { rain: number; fog: number; sea: number; sight: number; squall: number } | null | undefined;
   body: { hull: number; motors: number; steering: number; bow: number; water: number };
@@ -117,6 +118,9 @@ export function fsdSlowReason(d: FsdDiagnosticInput): FsdReason | null {
   if (!d.engaged) return null;
   if (d.fouled > 0) {
     return { title: 'Propulsion Restricted', detail: 'Clearing fouled propeller', tone: 'amber' };
+  }
+  if (d.patrolDuck) {
+    return { title: 'Patrol Radar Active', detail: `Matching ${d.limpKn} kn limit`, tone: 'blue' };
   }
   const slowed = d.limpKn < d.normalCapKn - 0.5;
   const w = d.weather;

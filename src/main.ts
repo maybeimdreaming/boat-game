@@ -27,6 +27,8 @@ import { drawCheats, tapsOpen } from './ui/cheats.ts';
 import { FREE_CHARGE, FREE_MEND, Purse, START_CASH, TOW, chargeCost, nearestMarina, repairCost, stationAt, stations } from './sim/stations.ts';
 import { BOAT_PRICES, Garage, PAINT_COST, STARTER_BOAT, upgradeById } from './sim/upgrades.ts';
 import type { EnsignId, UpgradeId } from './sim/upgrades.ts';
+import { buildIncidentDossier } from './sim/incidents.ts';
+import type { IncidentDossier } from './sim/incidents.ts';
 import { MarinaModal } from './ui/marina.ts';
 import type { MarinaTab } from './ui/marina.ts';
 import { drawCharacter, fresh } from './ui/character.ts';
@@ -796,14 +798,149 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const pollPads = (now: number, dt: number) => { let l: readonly (Gamepad | null)[] = []; try { l = navigator.getGamepads?.() ?? []; } catch { /* not allowed here */ } if (l.some(Boolean) || pads.used) pads.step(l, now, dt, document.hasFocus()); };
 
   // ---- when a trip is over ----
-  // The view stays live behind the card, so you see what happened before you are asked what next.
-  let overAt = 0, towTo = ''; const closeOver = (say: string, sub: string) => { $('over').hidden = true; overAt = 0; viz.setCam(camMode); arrivedAt = null; legLen = 1; trips.start(); chime.arrive(); alerts.clear(); alerts.show(say, sub, 'plain', 4200); };
-  const showOver = () => {
-    const o = sim.over!, t = trips.since(trips.trip), dl = $('overs'), tow = o.kind === 'charge' || o.kind === 'aground' || o.kind === 'disabled'; towTo = (tow && sim.nearestDock()?.name) || ''; ended.set(sim.body); text('overt', o.title); text('overd', o.detail);
-    dl.replaceChildren(...([['Distance', `${(t.d / 1852).toFixed(1)} nmi`], ['Time', mins(t.t)], ['Self-driven', `${t.d > 1 ? Math.floor((t.self / t.d) * 100 + 0.01) : 0}%`], ['Battery', pc(sim.charge)]] as const).map(([k, v]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; d.append(a, b); return d; }));
-    $('otow').hidden = !towTo; const fee = (n: number) => (purse.on ? `, ${usd(n)}` : ''); $('otow').textContent = `Tow to ${towTo}${fee(TOW)}`; $('onew').textContent = o.kind === 'broke' ? `Start over with ${usd(START_CASH)}` : `${o.kind === 'police' ? 'Pay up and start again' : 'Start again from the last dock'}${fee(o.kind === 'police' ? law.fine * 2 : purse.excess(sim))}`; $('otow').className = 'main'; $('onew').className = towTo ? '' : 'main'; closeOverlays(); $('over').hidden = false; $(towTo ? 'otow' : 'onew').focus({ preventScroll: true });
+  // The view stays live in slow cinematic orbit behind the Incident Dossier, firing a red distress flare when stranded.
+  let overAt = 0, towTo = '', activeDossier: IncidentDossier | null = null;
+  const closeOver = (say: string, sub: string) => {
+    $('over').hidden = true;
+    overAt = 0;
+    activeDossier = null;
+    viz.setTowTarget?.(null);
+    viz.setCam(camMode);
+    arrivedAt = null;
+    legLen = 1;
+    trips.start();
+    chime.arrive();
+    alerts.clear();
+    alerts.show(say, sub, 'plain', 4200);
   };
-  const towIn = (c: number) => { const n = sim.tow(); if (n) closeOver(`Towed to ${n}`, c ? `The tow cost ${usd(c)}` : 'Charging is under way'); }; $('otow').onclick = () => { if (sim.over) charge(TOW, 'tow', towIn); }; $('onew').onclick = () => { if (!sim.over) return; if (sim.over.kind === 'broke') { purse.reset(); sub.reset(); rides.reset(); garage.reset(); saveGarage(); chosenBoat = STARTER_BOAT; store.set('boat', STARTER_BOAT); onBoatPick?.(STARTER_BOAT); sub.free = cheats.now.freeDriving; store.set('ridden', ''); store.set('reviews', ''); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('plan', sub.left.toFixed(0)); bank(true); sim.restart(); closeOver('A fresh start', `${usd(purse.cash)} and a full battery`); return; } const nicked = sim.over.kind === 'police'; charge(nicked ? law.fine * 2 : purse.excess(sim), nicked ? 'fine' : 'insurance excess', (c) => { const n = sim.restart(); closeOver('Ready to go', `Repaired and charged${n ? ` at ${n}` : ''}${c ? `. ${nicked ? 'The fine was' : 'Insurance excess'} ${usd(c)}` : ''}`); }); };
+  const showOver = () => {
+    const o = sim.over!, t = trips.since(trips.trip), dl = $('overs');
+    const tow = o.kind === 'charge' || o.kind === 'aground' || o.kind === 'disabled';
+    const nearGoal = sim.nearestDock();
+    const nearDist = nearGoal ? Math.hypot(nearGoal.x - sim.boat.x, nearGoal.y - sim.boat.y) : Infinity;
+    const nearSt = nearGoal ? stationAt(world, nearGoal.x, nearGoal.y) : null;
+    towTo = (tow && nearGoal?.name) || '';
+
+    const dossier = buildIncidentDossier({
+      failure: o,
+      spec: sim.spec,
+      nearestDockDist: nearDist,
+      nearestDockName: nearGoal?.name ?? '',
+      nearestIsMarina: !!nearSt?.marina,
+      hadPassenger: rides.aboard,
+      daylight: clamp((sunAt(hour)[1] + 0.1) * 1.5, 0, 1),
+      placeId: here.id,
+      record: garage.incidents,
+      ownedBoats: [...garage.owned],
+      baseExcess: purse.excess(sim),
+      policeFine: law.fine,
+      hard: purse.hard,
+      rollSeed: sim.t + sim.stats.failures * 13.7,
+    });
+    activeDossier = dossier;
+    if (dossier.quirk?.cashDelta && purse.on) {
+      purse.earn(dossier.quirk.cashDelta);
+      bank();
+    }
+    if (dossier.fireFlare) {
+      viz.setTowTarget?.({ x: sim.boat.x, y: sim.boat.y, hooked: false, flare: true });
+    }
+
+    const overEl = $('over');
+    overEl.dataset.tone = dossier.tone;
+    text('over-stamp', dossier.stamp);
+    ended.set(sim.body);
+    text('overt', o.title);
+    text('overd', o.detail);
+
+    const quirkBox = $('over-quirk');
+    quirkBox.hidden = !dossier.quirk;
+    if (dossier.quirk) {
+      text('over-qb', dossier.quirk.badge);
+      text('over-qt', dossier.quirk.note);
+    }
+
+    dl.replaceChildren(...([['Distance', `${(t.d / 1852).toFixed(1)} nmi`], ['Time', mins(t.t)], ['Self-driven', `${t.d > 1 ? Math.floor((t.self / t.d) * 100 + 0.01) : 0}%`], ['Battery', pc(sim.charge)]] as const).map(([k, v]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; d.append(a, b); return d; }));
+
+    const rec = garage.incidents;
+    const recParts: string[] = [];
+    if (o.kind !== 'broke') recParts.push(dossier.feeNote);
+    if (rec.claims > 0) recParts.push(`${rec.claims} prior claim${rec.claims === 1 ? '' : 's'}`);
+    if (rec.impounds > 0) recParts.push(`${rec.impounds} impound${rec.impounds === 1 ? '' : 's'}`);
+    if (rec.tows > 0) recParts.push(`${rec.tows} tow${rec.tows === 1 ? '' : 's'}`);
+    text('over-record', recParts.join(' \u00b7 '));
+
+    const fee = (n: number) => (purse.on && n > 0 ? `, ${usd(n)}` : '');
+    $('otow').hidden = !towTo;
+    $('otow').textContent = `Sea-Tow to ${towTo}${fee(Math.round(TOW * purse.hard))}`;
+    $('onew').textContent = o.kind === 'broke'
+      ? `Start fresh with ${usd(START_CASH)}`
+      : `${o.kind === 'police' ? 'Pay impound bail' : 'File claim & relaunch'}${fee(dossier.claimFee)}`;
+    $('otow').className = 'main';
+    $('onew').className = towTo ? '' : 'main';
+
+    const backupBtn = $('obackup');
+    backupBtn.hidden = !dossier.backupBoat;
+    if (dossier.backupBoat) {
+      backupBtn.textContent = `Switch to ${dossier.backupBoat.name} (Free)`;
+    }
+
+    const hasAnySave = listSlots(rawStorage).some((s) => s !== null);
+    $('oload').hidden = !hasAnySave;
+
+    closeOverlays();
+    overEl.hidden = false;
+    $(towTo ? 'otow' : 'onew').focus({ preventScroll: true });
+  };
+  const towIn = (c: number) => {
+    const n = sim.tow();
+    if (n) {
+      garage.incidents.tows++;
+      saveGarage();
+      closeOver(`Towed to ${n}`, c ? `Sea-Tow fee ${usd(c)} \u00b7 Charging under way` : 'Charging is under way');
+    }
+  };
+  $('otow').onclick = () => { if (sim.over) charge(Math.round(TOW * purse.hard), 'tow', towIn); };
+  $('onew').onclick = () => {
+    if (!sim.over) return;
+    if (sim.over.kind === 'broke') {
+      purse.reset(); sub.reset(); rides.reset(); garage.reset(); garage.setHomePort(home.n, true); saveGarage();
+      chosenBoat = STARTER_BOAT; store.set('boat', STARTER_BOAT); onBoatPick?.(STARTER_BOAT);
+      sub.free = cheats.now.freeDriving; store.set('ridden', ''); store.set('reviews', ''); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('plan', sub.left.toFixed(0));
+      bank(true); sim.restart();
+      closeOver('A fresh start', `${usd(purse.cash)} and a full battery at ${home.n}`);
+      return;
+    }
+    const kind = sim.over.kind;
+    const nicked = kind === 'police';
+    const amount = activeDossier?.claimFee ?? (nicked ? law.fine * 2 : purse.excess(sim));
+    charge(amount, nicked ? 'impound bail' : 'insurance claim', (c) => {
+      if (nicked) garage.incidents.impounds++;
+      else garage.incidents.claims++;
+      if (kind === 'sunk') garage.incidents.sinks++;
+      saveGarage();
+      const n = sim.restart();
+      closeOver('Ready to go', `Repaired and charged${n ? ` at ${n}` : ''}${c ? `. ${nicked ? 'Impound bail' : 'Insurance deductible'}: ${usd(c)}` : ''}`);
+    });
+  };
+  $('obackup').onclick = () => {
+    const bSpec = activeDossier?.backupBoat;
+    if (!sim.over || !bSpec) return;
+    if (sim.over.kind === 'sunk') garage.incidents.sinks++;
+    else if (sim.over.kind === 'police') garage.incidents.impounds++;
+    saveGarage();
+    const n = sim.restart();
+    chosenBoat = bSpec.id; store.set('boat', bSpec.id); startScreen?.select(bSpec.id); onBoatPick?.(bSpec.id);
+    closeOver(`Switched to ${bSpec.name}`, `Launched from ${n || home.n} with no claim fee`);
+  };
+  $('oload').onclick = () => {
+    chime.tap();
+    pauseMenu.open('load');
+  };
+  $('otitle').onclick = () => {
+    chime.tap();
+    navigatePlace(here.id, {});
+  };
 
   // ---- readouts ----
   const mins = (s: number) => (s < 90 ? `${Math.max(10, Math.round(s / 10) * 10)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} hr ${Math.round((s % 3600) / 60)} min`);
@@ -878,6 +1015,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         moored: !!sim.moored,
         charge: sim.charge,
         fouled: sim.fouled,
+        patrolDuck: sim.patrolDuck,
         sight: sim.eyes.sight,
         weather: sky.here,
         body: sim.body,
@@ -930,7 +1068,17 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       if (type === 'engage') { chime.engage(); alerts.clear(); alerts.sweep(); } else if (type === 'disengage') chime.disengage(); /* like v15, taking over just hands you the helm */
       else if (type === 'recommend') { chime.notice(); alerts.show('Take over recommended', msg, 'blue', 6000); }
       else if (type === 'takeover') { chime.alert(); alerts.show('Take over immediately', msg, 'red', 6000); }
-      else if (type === 'over') { chime.alert(); setRate(1); const wait = sim.over?.kind === 'sunk' ? 7500 : 2200; overAt = performance.now() + wait; if (camMode === 'helm' || camMode === 'top') viz.setCam('chase'); }
+      else if (type === 'over') {
+        const kind = sim.over?.kind ?? 'incident';
+        chime.gameOver(kind);
+        setRate(1);
+        const wait = kind === 'sunk' ? 6800 : 2100;
+        overAt = performance.now() + wait;
+        viz.setCam('orbit');
+        if (kind === 'sunk' || kind === 'charge' || kind === 'aground' || kind === 'disabled') {
+          viz.setTowTarget?.({ x: sim.boat.x, y: sim.boat.y, hooked: false, flare: true });
+        }
+      }
       else if (type === 'ground' || type === 'collision') {
         lastContactT = sim.t;
         const k = clamp(((hit?.cost ?? 0) * 2.2 + (hit?.kn ?? 0) / 40), 0.04, 1), hard = (hit?.cost ?? 0) > 0.004; const pan = hit ? clamp(((hit.x - sim.boat.x) * Math.cos(sim.boat.h) - (hit.y - sim.boat.y) * Math.sin(sim.boat.h)) / 10, -1, 1) : 0; chime.crash(k, pan); if (hit) viz.jolt(hit.x, hit.y, k); if (hard) { chime.alert(); setRate(1); }
@@ -995,7 +1143,20 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     while (acc >= DT) { prev.x = b.x; prev.y = b.y; prev.h = b.h; prev.z = b.heave; prev.pitch = b.pitch; prev.roll = b.roll; sim.step(); till(); acc -= DT; if (++n >= 80) { acc = 0; break; } }
     const a = acc / DT, pose = { x: prev.x + (b.x - prev.x) * a, y: prev.y + (b.y - prev.y) * a, h: prev.h + wrap(b.h - prev.h) * a, z: prev.z + (b.heave - prev.z) * a, pitch: prev.pitch + (b.pitch - prev.pitch) * a, roll: prev.roll + (b.roll - prev.roll) * a };
     const loadEl = $('load'), fsdCovers = !!startScreen && !loadEl.classList.contains('done') && !loadEl.classList.contains('telling') && !posing;
-    if (mode === 'reality' && !fsdCovers) { syncVizSize(); viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate); drawTags(); if (thinking && ap.engaged && ap.phase === 'cruise' && ap.decision.learned) mind.draw(ap.decision, pose, viz.cam, paused ? 0 : dt); else mind.clear(); } if (mode === 'map') map.draw(pose);
+    if (mode === 'reality' && !fsdCovers) {
+      if (sim.over && !paused && !asleep) {
+        viz.drag(dt * 26, 0);
+        const k = sim.over.kind;
+        if (k === 'sunk' || k === 'charge' || k === 'aground' || k === 'disabled') {
+          viz.setTowTarget?.({ x: sim.boat.x, y: sim.boat.y, hooked: false, flare: true });
+        }
+      }
+      syncVizSize();
+      viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate);
+      drawTags();
+      if (thinking && ap.engaged && ap.phase === 'cruise' && ap.decision.learned) mind.draw(ap.decision, pose, viz.cam, paused ? 0 : dt);
+      else mind.clear();
+    } if (mode === 'map') map.draw(pose);
     const showMini = !asleep && !posing && !document.body.classList.contains('titled') && mode !== 'calm' && !sim.over && $('now').dataset.page === '0';
     if (showMini && (mapT += dt) > (phone ? 0.095 : 0.045)) { mapT = 0; mini.draw(pose); }
     placePick();

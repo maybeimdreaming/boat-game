@@ -190,6 +190,50 @@ export class ChartMap {
     if (this.scale > 0.12) for (const a of sim.world.meta.navaids) if ((a.k === 'red' || a.k === 'green') && vis(a.x, a.y)) { g.fillStyle = a.k === 'red' ? '#d33b32' : '#1f9a56'; g.beginPath(); g.arc(X(a.x), Y(a.y), 2.6, 0, 7); g.fill(); }
     if (ap.path) { const p = ap.path; g.globalAlpha = ap.engaged ? 1 : 0.65; g.beginPath(); g.moveTo(X(pose.x), Y(pose.y)); for (let s = ap.s + 10, st = Math.max(10, 3 / this.scale); s < p.length; s += st) { const [x, y] = p.at(s); g.lineTo(X(x), Y(y)); } const [ex, ey] = p.at(p.length); g.lineTo(X(ex), Y(ey)); if (!this.mini) { g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 8.5; g.stroke(); } g.strokeStyle = pal.path; g.lineWidth = 5.5; g.stroke(); g.globalAlpha = 1; }
     const marinas = this.marinaNames();
+    const patrolRadar = !!sim.garage?.hasPatrolRadar();
+    if (patrolRadar && sim.police) {
+      const sightScale = sim.garage!.patrolSightScale();
+      const dim = (0.45 + 0.55 * sim.police.light) * sim.police.haze * sightScale;
+      const sightR = 1100 * dim;
+      // Known police station patrol zones (Stealth Mk II tactical rings)
+      if (!this.mini && sim.garage!.patrolRouteAvoid()) {
+        g.save();
+        g.setLineDash([5, 5]);
+        g.strokeStyle = 'rgba(59,130,246,0.42)';
+        g.fillStyle = 'rgba(59,130,246,0.06)';
+        g.lineWidth = 1.4;
+        for (const s of sim.world.meta.sights ?? []) {
+          if (s.k !== 'police') continue;
+          const pr = 560 * this.scale;
+          if (!vis(s.x, s.y, pr + 20)) continue;
+          g.beginPath(); g.arc(X(s.x), Y(s.y), pr, 0, 7); g.fill(); g.stroke();
+        }
+        g.restore();
+      }
+      // Live Harbor Patrol units + scaled detection sight rings
+      for (const u of sim.police.units) {
+        if (u.x > 1e6) continue;
+        const sr = sightR * this.scale;
+        if (!vis(u.x, u.y, Math.max(24, sr))) continue;
+        const lit = sim.police.lit(u);
+        if (sr >= 8) {
+          g.fillStyle = lit ? 'rgba(239,68,68,0.12)' : 'rgba(59,130,246,0.09)';
+          g.strokeStyle = lit ? 'rgba(239,68,68,0.55)' : 'rgba(59,130,246,0.38)';
+          g.lineWidth = 1.2;
+          g.beginPath(); g.arc(X(u.x), Y(u.y), sr, 0, 7); g.fill(); g.stroke();
+        }
+        const sz = this.mini ? 4.2 : 5.4;
+        g.save();
+        g.translate(X(u.x), Y(u.y));
+        g.rotate(u.h);
+        g.fillStyle = lit ? '#ef4444' : '#3b82f6';
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 1.2;
+        g.beginPath(); g.moveTo(0, -sz); g.lineTo(sz * 0.65, sz * 0.85); g.lineTo(-sz * 0.65, sz * 0.85); g.closePath();
+        g.fill(); g.stroke();
+        g.restore();
+      }
+    }
     if (this.mini) {
       for (const p of sim.world.meta.places) if (p.mode === 'dock' && marinas.has(p.n) && vis(p.x, p.y, 16)) this.drawMarina(g, X(p.x), Y(p.y), true);
     } else {

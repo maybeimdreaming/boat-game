@@ -77,17 +77,18 @@ export class Police {
     if (halted && d < 48) { this.state = 'ticket'; this.writing = Math.min(1, this.writing + dt / 5); if (this.writing >= 1) { sim.emit('ticket', String(this.fine)); this.tickets++; this.rest = 600; this.state = 'leave'; this.t = 0; this.heat = this.worst = 0; this.warned = false; this.a = this.wayOut(sim); } return; }
     if (this.state === 'ticket' && !halted) { this.state = 'chase'; this.writing = 0; }
     if (sp > 5.5 * KN && d < 20) { this.grab += dt; if (this.grab > 4) { if (sim.harm) sim.caught(); else { this.worst += 10; sim.emit('ticket', String(this.fine)); this.tickets++; this.rest = 600; this.state = 'leave'; this.t = 0; this.a = this.wayOut(sim); } } } else this.grab = Math.max(0, this.grab - dt);
-    // They give up once you are well off, or out of sight for long enough. Somebody who stopped and waited is not kept there for ever.
-    this.lost = d > 1300 || (d > 260 && !this.sees(sim, v)) ? this.lost + dt : Math.max(0, this.lost - dt); if (this.lost > 16 || this.t > 240 || (halted && this.t > 130)) { this.rest = 60; sim.emit('escaped', halted && d < 700 ? 'The patrol was called away' : 'They lost sight of you'); this.state = 'leave'; this.t = 0; this.a = this.wayOut(sim); this.heat = 0; }
+    // They give up once you are well off, or out of sight for long enough. Stealth suite speeds up breaking lock once LOS is broken.
+    const escMult = sim.garage?.escapeSpeedMult() ?? 1;
+    this.lost = d > 1300 || (d > 260 && !this.sees(sim, v)) ? this.lost + dt * escMult : Math.max(0, this.lost - dt); if (this.lost > 16 || this.t > 240 || (halted && this.t > 130)) { this.rest = 60; sim.emit('escaped', halted && d < 700 ? 'The patrol was called away' : 'They lost sight of you'); this.state = 'leave'; this.t = 0; this.a = this.wayOut(sim); this.heat = 0; }
   }
   private open(sim: Sim, ax: number, ay: number, bx: number, by: number) { const L = Math.hypot(bx - ax, by - ay), n = Math.ceil(L / 12); for (let i = 1; i < n; i++) if (sim.world.clearance(ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n) < 7) return false; return true; }
   private wayOut(sim: Sim) { let best = this.v.h, far = -1; for (let k = 0; k < 16; k++) { const a = (k * Math.PI) / 8; let s = 20; while (s < 700 && sim.world.clearance(this.v.x + Math.sin(a) * s, this.v.y + Math.cos(a) * s) > 14) s += 20; const toMe = Math.cos(a - Math.atan2(sim.boat.x - this.v.x, sim.boat.y - this.v.y)); s *= toMe > 0.5 ? 0.15 : 1; if (s > far) { far = s; best = a; } } return best; }
   private chase(sim: Sim) { this.state = 'chase'; this.t = this.lost = this.grab = this.writing = 0; sim.emit('police', this.offence === 'danger' ? 'Stop the boat. That was dangerous' : 'Stop the boat and wait for them'); }
   /** Whether land stands between a boat and hers. */
   private sees(sim: Sim, o: { x: number; y: number }) { const b = sim.boat, L = Math.hypot(o.x - b.x, o.y - b.y), n = Math.ceil(L / 40); for (let i = 1; i < n; i++) if (sim.world.height(b.x + ((o.x - b.x) * i) / n, b.y + ((o.y - b.y) * i) / n) > 5) return false; return true; }
-  /** Who takes notice this second, if anyone. The nearer they are, the likelier. */
+  /** Who takes notice this second, if anyone. The nearer they are, the likelier. Stealth upgrades shrink effective sight & notice rate. */
   private noticed(sim: Sim, what: Offence): 'patrol' | 'boat' | 'shore' | null {
-    const b = sim.boat, N = NOTICE[what], dim = (0.45 + 0.55 * this.light) * this.haze, k = this.strict ** 1.5, chance = (d: number, far: number, p: number) => (d < far * dim ? p * k * (1 - d / (far * dim)) : 0);
+    const b = sim.boat, N = NOTICE[what], stealth = sim.garage?.patrolSightScale() ?? 1, dim = (0.45 + 0.55 * this.light) * this.haze * stealth, k = (this.strict ** 1.5) * stealth, chance = (d: number, far: number, p: number) => (d < far * dim ? p * k * (1 - d / (far * dim)) : 0);
     for (const u of this.units) { const p = chance(Math.hypot(u.x - b.x, u.y - b.y), SIGHT.patrol, N.patrol); if (p && this.rnd!() < p * 2 && this.sees(sim, u)) return 'patrol'; }
     for (const o of sim.traffic.list) { if (o.kind === 'patrol' || isThing(o.kind) || o.kind === 'whale') continue; const p = chance(Math.hypot(o.x - b.x, o.y - b.y), SIGHT.boat, N.boat); if (p && this.rnd!() < p && this.sees(sim, o)) return 'boat'; }
     for (const q of sim.world.meta.places) { if (q.mode !== 'dock') continue; const p = chance(Math.max(0, Math.hypot(q.x - b.x, q.y - b.y) - 200), SIGHT.shore, N.shore); if (p && this.rnd!() < p) return 'shore'; } return null;

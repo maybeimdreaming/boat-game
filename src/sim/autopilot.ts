@@ -32,8 +32,9 @@ export const PROFILES: Record<ProfileName, { kn: number; gap: number; brake: num
 };
 export type PlanFn = (sx: number, sy: number, gx: number, gy: number) => number[] | null | Promise<number[] | null>;
 import type { BoatSpec } from './boats.ts';
+import type { Garage } from './upgrades.ts';
 export interface Host {
-  world: World; boat: Boat; spec?: BoatSpec; /** What the cameras make out. The driver has no other way to know who is about. */ eyes: Eyes; bridges: Bridges; horn(): boolean; env(): Env; plan: PlanFn;
+  world: World; boat: Boat; spec?: BoatSpec; garage?: Garage | null; /** What the cameras make out. The driver has no other way to know who is about. */ eyes: Eyes; bridges: Bridges; horn(): boolean; env(): Env; plan: PlanFn;
   secureLines(b: Berth): void; dropAnchor(depth: number, horiz: number): void; weighAnchor(): void; castOff(): void;
   emit(type: string, msg: string): void;
 }
@@ -143,7 +144,8 @@ export class Autopilot {
     const r = this.host.plan(x, y, gx, gy); if (r instanceof Promise) r.then(done); else done(r);
   }
 
-  /** The planner works on a 10 m grid, so near walls and piers ease the route out to where the real geometry leaves room. */
+  /** The planner works on a 10 m grid, so near walls and piers ease the route out to where the real geometry leaves room.
+   *  When Stealth Suite Mk II is installed, also bends mid-route open-water waypoints wide of known police station patrol zones. */
   private clearOf(p: number[]): number[] {
     const w = this.host.world, rocks = new Set<Solid>(), solid = (x: number, y: number, m: number) => { m = w.structDist(x, y, m); for (const h of rocks) m = Math.min(m, Math.hypot(h.x - x, h.y - y) - h.r); return m; }; for (let i = 0; i < p.length; i += 4) for (const h of solidsNear(w, p[i], p[i + 1], 60)) rocks.add(h);
     const n = p.length / 2, q = p.slice(), WANT = 15, held = (i: number) => Math.min(Math.hypot(p[2 * i] - p[0], p[2 * i + 1] - p[1]), Math.hypot(p[2 * i] - p[2 * n - 2], p[2 * i + 1] - p[2 * n - 1])) < 32;
@@ -152,6 +154,36 @@ export class Autopilot {
       const a = 2 * i, x0 = q[a], y0 = q[a + 1]; let x = x0 * 0.7 + (q[a - 2] + q[a + 2]) * 0.15, y = y0 * 0.7 + (q[a - 1] + q[a + 3]) * 0.15; const d = solid(x, y, 20);
       if (d < WANT) { const gx = solid(x + 1, y, 20) - solid(x - 1, y, 20), gy = solid(x, y + 1, 20) - solid(x, y - 1, 20), L = Math.hypot(gx, gy); if (L > 0.05) { const k = Math.min(1.5, (WANT - d) * 0.5) / L; x += gx * k; y += gy * k; } }
       if (w.depth(x, y) >= Math.min(3, w.depth(x0, y0)) && solid(x, y, 20) >= Math.min(WANT, solid(x0, y0, 20)) - 0.6) { q[a] = x; q[a + 1] = y; }
+    }
+    // Patrol-aware route bending (Stealth Suite Mk II): gently steer open-water mid-route legs wide of police stations.
+    if (this.host.garage?.patrolRouteAvoid()) {
+      const cops = (w.meta.sights ?? []).filter((s) => s.k === 'police');
+      if (cops.length && n > 6) {
+        const AVOID_R = 560;
+        const nearEnd = (x: number, y: number) => Math.min(Math.hypot(x - q[0], y - q[1]), Math.hypot(x - q[2 * n - 2], y - q[2 * n - 1])) < 380;
+        for (let pass = 0; pass < 24; pass++) {
+          for (let i = 2; i < n - 2; i++) {
+            const a = 2 * i, x0 = q[a], y0 = q[a + 1];
+            if (nearEnd(x0, y0)) continue;
+            let px = 0, py = 0;
+            for (const c of cops) {
+              const dx = x0 - c.x, dy = y0 - c.y, d = Math.hypot(dx, dy);
+              if (d > 5 && d < AVOID_R) {
+                const push = Math.min(14, ((AVOID_R - d) / AVOID_R) * 24);
+                px += (dx / d) * push;
+                py += (dy / d) * push;
+              }
+            }
+            if (!px && !py) continue;
+            const nx = (x0 + px) * 0.72 + (q[a - 2] + q[a + 2]) * 0.14;
+            const ny = (y0 + py) * 0.72 + (q[a - 1] + q[a + 3]) * 0.14;
+            if (w.inside(nx, ny) && w.clearance(nx, ny) > 38 && w.depth(nx, ny) >= 3.5 && !this.walled(q[a - 2], q[a - 1], nx, ny) && !this.walled(nx, ny, q[a + 2], q[a + 3])) {
+              q[a] = nx;
+              q[a + 1] = ny;
+            }
+          }
+        }
+      }
     }
     return q;
   }

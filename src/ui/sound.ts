@@ -823,6 +823,92 @@ export const chime = {
     }
     tone(1046.5, 0.20, 0.48, 0.055, 'triangle');
   },
+  /** Dramatic cinematic Game Over sound cues tailored to each maritime failure kind. */
+  gameOver(kind: 'sunk' | 'charge' | 'aground' | 'disabled' | 'incident' | 'police' | 'broke') {
+    const c = on ? audio() : null;
+    if (!c) return;
+    const t = c.currentTime;
+    if (kind === 'sunk') {
+      vibrate([80, 50, 120]);
+      // Deep descending hull groan + low solemn fifth + rising underwater bubble rush
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(118, t);
+      o.frequency.exponentialRampToValueAtTime(42, t + 1.55);
+      const lp = c.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(420, t);
+      lp.frequency.exponentialRampToValueAtTime(120, t + 1.55);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.14, t + 0.14);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.65);
+      o.connect(lp).connect(g).connect(out!);
+      o.start(t);
+      o.stop(t + 1.7);
+      tone(196, 0.12, 1.35, 0.08, 'triangle');
+      tone(130.8, 0.28, 1.45, 0.09, 'sine');
+      const bank = getNoiseBank(c);
+      const n = c.createBufferSource(), f = c.createBiquadFilter(), ng = c.createGain();
+      n.buffer = bank.brown;
+      f.type = 'bandpass';
+      f.frequency.setValueAtTime(340, t + 0.25);
+      f.frequency.exponentialRampToValueAtTime(920, t + 1.45);
+      f.Q.value = 2.6;
+      ng.gain.setValueAtTime(0.0001, t + 0.2);
+      ng.gain.linearRampToValueAtTime(0.11, t + 0.55);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
+      n.connect(f).connect(ng).connect(out!);
+      n.start(t + 0.2);
+      n.stop(t + 1.65);
+    } else if (kind === 'police') {
+      vibrate([45, 35, 45, 35, 70]);
+      // Crisp marine patrol two-tone siren chirp
+      for (const off of [0, 0.34, 0.68]) {
+        const o = c.createOscillator(), g = c.createGain();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(660, t + off);
+        o.frequency.linearRampToValueAtTime(940, t + off + 0.15);
+        o.frequency.linearRampToValueAtTime(660, t + off + 0.30);
+        g.gain.setValueAtTime(0.0001, t + off);
+        g.gain.linearRampToValueAtTime(0.10, t + off + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + off + 0.32);
+        o.connect(g).connect(out!);
+        o.start(t + off);
+        o.stop(t + off + 0.34);
+      }
+    } else if (kind === 'charge' || kind === 'disabled') {
+      vibrate([40, 40, 60]);
+      // Descending electric drive power-down whine + soft distress tone
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(520, t);
+      o.frequency.exponentialRampToValueAtTime(115, t + 0.95);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.11, t + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.0);
+      o.connect(g).connect(out!);
+      o.start(t);
+      o.stop(t + 1.05);
+      tone(329.6, 0.25, 0.45, 0.06, 'triangle');
+      tone(246.9, 0.58, 0.72, 0.075, 'triangle');
+    } else if (kind === 'broke') {
+      vibrate([50, 50, 90]);
+      // Dry descending brass repo sting (G3 -> F#3 -> F3 -> E3)
+      const notes: readonly [number, number, number][] = [
+        [196.0, 0, 0.26],
+        [185.0, 0.24, 0.26],
+        [174.6, 0.48, 0.26],
+        [164.8, 0.72, 0.85],
+      ];
+      for (const [f, at, len] of notes) tone(f, at, len, 0.095, 'triangle');
+    } else {
+      vibrate([55, 45, 85]);
+      // Solemn nautical klaxon + low minor chord (aground / incident)
+      tone(220, 0, 0.42, 0.10, 'triangle');
+      tone(164.8, 0.22, 0.78, 0.09, 'triangle');
+      tone(130.8, 0.28, 0.88, 0.085, 'sine');
+    }
+  },
 };
 
 /** Browsers only allow sound after a tap or key press, so this is called from one. */
