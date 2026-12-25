@@ -196,4 +196,11 @@ test('standalone Marina UI, FSD weather symbols, and UI logic invariants hold', 
   assert.ok(main.includes('new MarinaModal('), 'main.ts must wire standalone MarinaModal');
   assert.ok(!main.includes('drawMarina('), 'Controls Dock tab must not embed drawMarina');
   assert.ok(main.includes('renderFrame:'), 'PhotoMode must pass renderFrame to avoid blank WebGL PNG captures');
+
+  // Reworked Title Screen (Continue, New Game, Load Game, Options) + Pause Menu + 3-slot saves.
+  for (const id of ['tcont', 'tnew', 'tload', 'topt', 'bmenu', 'pause-menu']) {
+    assert.ok(html.includes(`id="${id}"`), `missing #${id} in index.html`);
+  }
+  assert.ok(main.includes('new PauseMenu('), 'main.ts must wire PauseMenu');
+  assert.ok(main.includes('setOwnedBoats('), 'main.ts must restrict StartScreen showcase to owned boats');
 });

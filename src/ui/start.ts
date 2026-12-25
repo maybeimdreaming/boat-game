@@ -429,6 +429,10 @@ export class StartScreen {
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
   private boatPivot: THREE.Group | null = null;
+  private hullMats = new Map<BoatId, THREE.MeshStandardMaterial>();
+  private accentMats = new Map<BoatId, THREE.MeshStandardMaterial>();
+  private owned: BoatId[];
+  private customName = '';
   private models = new Map<BoatId, THREE.Group>();
   private ribbonU: { uTime: { value: number }; uAccent: { value: THREE.Color } } | null = null;
   private gridU: { uTime: { value: number } } | null = null;
@@ -461,11 +465,15 @@ export class StartScreen {
     picker: HTMLElement,
     initial: BoatId,
     onChange: (id: BoatId) => void,
+    ownedIds?: readonly BoatId[],
   ) {
     this.canvas = canvas;
     this.picker = picker;
     this.onChange = onChange;
     this.current = boatById(initial).id;
+    const validOwned = (ownedIds ?? [this.current]).map((id) => boatById(id).id);
+    this.owned = validOwned.length ? [...new Set(validOwned)] : [this.current];
+    if (!this.owned.includes(this.current)) this.current = this.owned[0];
 
     this.onPtrDown = (e) => {
       if (this.dragging) return;
@@ -498,13 +506,16 @@ export class StartScreen {
   private buildPicker() {
     this.picker.replaceChildren();
     this.cards.clear();
-    for (const spec of BOATS) {
+    const list = BOATS.filter((b) => this.owned.includes(b.id));
+    this.picker.dataset.count = String(list.length);
+    for (const spec of list) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'boat-card';
       btn.setAttribute('role', 'radio');
       btn.dataset.boat = spec.id;
-      btn.style.setProperty('--accent', hexCss(spec.accentColor));
+      const accentHex = this.accentMats.get(spec.id)?.color.getHex() ?? spec.accentColor;
+      btn.style.setProperty('--accent', hexCss(accentHex));
 
       const head = document.createElement('span');
       head.className = 'boat-head';
@@ -513,15 +524,15 @@ export class StartScreen {
       dot.setAttribute('aria-hidden', 'true');
       const name = document.createElement('b');
       name.className = 'boat-name';
-      name.textContent = spec.name;
+      name.textContent = spec.id === this.current && this.customName ? this.customName : spec.name;
       const status = document.createElement('span');
       status.className = 'boat-status';
-      status.hidden = true;
+      status.textContent = list.length === 1 ? 'Your Vessel' : spec.id === this.current ? 'Active' : 'Owned';
       head.append(dot, name, status);
 
       const tag = document.createElement('span');
       tag.className = 'boat-tag';
-      tag.textContent = spec.tagline;
+      tag.textContent = spec.id === this.current && this.customName ? `${spec.name} \u00b7 ${spec.tagline}` : spec.tagline;
 
       const traits = document.createElement('span');
       traits.className = 'boat-traits';
@@ -534,15 +545,16 @@ export class StartScreen {
       btn.append(head, tag, traits);
       btn.onclick = () => this.pick(spec.id);
       btn.onkeydown = (e) => {
-        const idx = BOATS.findIndex((b) => b.id === spec.id);
+        if (list.length <= 1) return;
+        const idx = list.findIndex((b) => b.id === spec.id);
         if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
           e.preventDefault();
-          const next = BOATS[(idx + 1) % BOATS.length].id;
+          const next = list[(idx + 1) % list.length].id;
           this.pick(next);
           this.cards.get(next)?.focus({ preventScroll: true });
         } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
           e.preventDefault();
-          const prev = BOATS[(idx - 1 + BOATS.length) % BOATS.length].id;
+          const prev = list[(idx - 1 + list.length) % list.length].id;
           this.pick(prev);
           this.cards.get(prev)?.focus({ preventScroll: true });
         }
@@ -551,10 +563,11 @@ export class StartScreen {
       this.picker.append(btn);
       this.cards.set(spec.id, btn);
     }
-    this.picker.hidden = false;
+    this.picker.hidden = list.length === 0;
   }
 
   private pick(id: BoatId) {
+    if (!this.owned.includes(id)) return;
     const changed = id !== this.current;
     this.select(id);
     if (changed) this.onChange(this.current);
@@ -562,22 +575,34 @@ export class StartScreen {
 
   select(id: BoatId) {
     const spec = boatById(id);
+    if (!this.owned.includes(spec.id)) this.owned.push(spec.id);
     const animate = spec.id !== this.current;
     this.current = spec.id;
+    this.buildPicker();
     this.applyBoat(spec.id, animate);
   }
 
-  /** Shows career ownership / marina brokerage badges on the title screen cards while still allowing 3D preview. */
-  setStatuses(info: (id: BoatId) => { text: string; locked?: boolean } | null) {
-    for (const [bid, btn] of this.cards) {
-      const badge = btn.querySelector<HTMLElement>('.boat-status');
-      const s = info(bid);
-      btn.classList.toggle('locked', !!s?.locked);
-      if (badge) {
-        badge.textContent = s?.text ?? '';
-        badge.hidden = !s?.text;
+  /** Updates the Title Screen showcase to display ONLY the player's owned boats and live Boatyard cosmetics. */
+  setOwnedBoats(
+    ids: readonly BoatId[],
+    cosmetics?: { hullColor?: number | null; accentColor?: number | null; name?: string } | null,
+  ) {
+    const clean = [...new Set(ids.map((id) => boatById(id).id))];
+    this.owned = clean.length ? clean : [this.current];
+    if (!this.owned.includes(this.current)) this.current = this.owned[0];
+    this.customName = cosmetics?.name?.trim() ?? '';
+    for (const spec of BOATS) {
+      const hm = this.hullMats.get(spec.id);
+      if (hm) hm.color.setHex(cosmetics?.hullColor ?? spec.hullColor);
+      const am = this.accentMats.get(spec.id);
+      if (am) {
+        const ac = cosmetics?.accentColor ?? spec.accentColor;
+        am.color.setHex(ac);
+        am.emissive.setHex(ac);
       }
     }
+    this.buildPicker();
+    this.applyBoat(this.current, false);
   }
 
   private applyBoat(id: BoatId, animate: boolean) {
@@ -594,7 +619,7 @@ export class StartScreen {
       this.contactShadow.scale.set(spec.beam * 0.85, spec.length * 0.65, 1);
     }
     if (this.ribbonU) {
-      this.ribbonU.uAccent.value.set(spec.accentColor);
+      this.ribbonU.uAccent.value.set(this.accentMats.get(spec.id)?.color.getHex() ?? spec.accentColor);
     }
     if (animate) this.swapAnim = 0;
   }
@@ -632,13 +657,15 @@ export class StartScreen {
     );
     scene.add(dome);
 
-    // Three-point studio lighting
-    const hemi = new THREE.HemisphereLight(0xdceaff, 0x152238, 1.45);
-    const key = new THREE.DirectionalLight(0xffffff, 1.85);
+    // Three-point studio lighting + warm golden-hour rim for extra sizzle
+    const hemi = new THREE.HemisphereLight(0xdceaff, 0x152238, 1.5);
+    const key = new THREE.DirectionalLight(0xfff8ee, 1.9);
     key.position.set(16, 28, 18);
-    const rim = new THREE.DirectionalLight(0x3d8bff, 0.95);
+    const rim = new THREE.DirectionalLight(0x3d8bff, 1.15);
     rim.position.set(-20, 14, -22);
-    scene.add(hemi, key, rim);
+    const warmRim = new THREE.DirectionalLight(0xffb44c, 0.7);
+    warmRim.position.set(22, 8, -16);
+    scene.add(hemi, key, rim, warmRim);
 
     // Animated water grid
     const grid = buildWaterGrid();
@@ -694,6 +721,12 @@ export class StartScreen {
     for (const spec of BOATS) {
       const m = buildBoatModel(spec);
       m.visible = false;
+      m.traverse((o) => {
+        const mat = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        if (!mat || !mat.color) return;
+        if (!this.hullMats.has(spec.id) && mat.color.getHex() === spec.hullColor) this.hullMats.set(spec.id, mat);
+        if (!this.accentMats.has(spec.id) && mat.emissive && mat.color.getHex() === spec.accentColor) this.accentMats.set(spec.id, mat);
+      });
       this.models.set(spec.id, m);
       pivot.add(m);
     }
