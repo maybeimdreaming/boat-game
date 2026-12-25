@@ -8,14 +8,14 @@ import { zoneLimit } from '../src/sim/autopilot.ts';
 
 // A real departure and return, including both crossings of the canopy mouth.
 // Keep traffic apart from the radar fixture so contact failures are reproducible.
-export function* harborMatrix(repeats = 0) {
-  for (const [id, name] of [['empire-harbor', 'Battery Slip'], ['foghorn', 'Pepperwood']] as const) {
+export function* harborMatrix(repeats = 0, routes: readonly (readonly [string, string])[] = [['empire-harbor', 'Battery Slip'], ['foghorn', 'Pepperwood']], fleet = BOATS) {
+  for (const [id, name] of routes) {
     const world = loadWorld(id);
     const station = stations(world).find(s => s.name === name && s.marina)!;
     const piles = marinaPilings(world).filter(p => p.station === name);
     if (piles.length !== 2) throw Error('Missing canopy at ' + name);
     const center = station.berths[0];
-    for (let i = 0; i <= repeats; i++) for (const boat of BOATS) {
+    for (let i = 0; i <= repeats; i++) for (const boat of fleet) {
       const seed = 421 + i * 17;
       const sim = makeSim(world, { boat: boat.id, density: 0, seed, wind: 3 + i * 1.5 }, name);
       const berth = sim.moored!;
