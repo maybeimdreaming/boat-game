@@ -1,6 +1,6 @@
 # boat-game
 
-Start in Foghorn Bay or choose Flamingo Coast or The Great Leaks from Places. Pick a destination and the boat casts off, plans a route, avoids traffic, and docks or anchors on its own. Take the helm whenever you like.
+Start in Foghorn Bay or choose Flamingo Coast, The Great Leaks or Empire Harbor from Places. Pick a destination and the boat casts off, plans a route, avoids traffic, and docks or anchors on its own. Take the helm whenever you like.
 
 **Not for navigation.** This is a game.
 
@@ -35,6 +35,14 @@ Tap the water, in the view or on the map, to send the boat there. Near a harbour
 The boat button on the bottom bar opens Controls: speed profile, top speed, learning, view, camera, length of the day, sound, trips and shortcuts. The clock runs with the game, so the light changes as you travel. Tap the dots on the left-hand card for trip and energy figures.
 
 Handy when testing: `?seed=3&from=Pepperwood&to=Argyle%20Pier&go&view=real&hour=18.4&cam=chase`
+
+## Your fleet and saves
+
+Pause to save or load one of three careers. Continue resumes the active career. The Captain’s Log can export a `SOCK1:` code for another device. It carries portable career data, including boat registrations, upgrades, incidents and gigs. A fresh device uses the original slot number. A device with existing saves keeps its current slot. Export each career separately.
+
+At a full-service marina you can charge, repair and visit the boatyard. Switch owned boats while docked between rides. The posts supporting the canopy are solid. Allow room for the swim platform as you slide between them. The pilot centers the entire hull in the opening before easing back to the tie-up point.
+
+Watch the throttle levers move at the helm, look for dolphins and follow the lighthouse beams after dark. Mooring lines use Verlet integration to sag, catch on pilings and retract at cast-off. A towline connects the boats during a recovery.
 
 ## How it works
 
@@ -100,6 +108,8 @@ There is something hidden aboard. The Artifact page keeps the notes you find, an
 
 ## Speed limits and the patrol
 
+Patrol Radar Mk I reduces detection range and helps you lose pursuit after breaking line of sight. With self-driving engaged, a nearby patrol can bring Hurry down to the local limit. Mk II also responds to nearby traffic and steers open stretches of a route away from patrol stations when there is room.
+
 The limit is set by how close the shore is. By hand you can go as fast as you like, and each self-driving profile has its own idea of it ([paceLimit](src/sim/autopilot.ts)): Sloth and Chill keep to it, Standard goes a touch over, and Hurry goes as fast as still lets her stop before whatever is nearest.
 
 Twelve or more patrol boats go about their rounds ([src/sim/police.ts](src/sim/police.ts)), more in a bigger place, one at each police station and the rest with a harbor to mind, where the limits are low. Nothing happens unless somebody notices: a patrol, another boat, or people near a harbour, each only so far off, less in the dark, and not through a hill. A little over the limit is mostly let go, a lot over is not, and near misses and knocks are what people report. Someone who is not a patrol calls it in, and the nearest patrol heads for where you were, which may be too late. You pay the ticket whoever was driving, and nobody bothers you again for ten minutes after one. Once you have stopped, or the boat is stopping for them, they stop chasing and simply hurry over. In Hurry, expect to meet them on about one trip in three near busy harbors; the other modes are rarely troubled.
@@ -112,9 +122,11 @@ Any place can have all three. Its map file may list `drawbridges`, a `climate`, 
 
 A drawbridge that is down is as solid as a pier. Sound the horn (H) within about 650 m and it opens, unless it keeps a timetable. It never comes down on anyone. The self-driving calls ahead, waits short of it and goes through, and its route goes round if that is not much further.
 
-Weather changes as you go, or stays as you set it under Display. Wind pushes the hull, the sea builds and settles over a minute or two, and rain, fog and darkness cut what people, patrols and the cameras can see. The self-driving slows down when it cannot see far or the sea is rough. A crab pot fouls the propeller for 25 seconds. Hitting a swimmer or a jet skier ends the trip.
+Weather changes as you go. Wind pushes the hull, the sea builds and settles over a minute or two, and rain, fog and darkness cut what people, patrols and the cameras can see. The self-driving slows down when it cannot see far or the sea is rough. A crab pot fouls the propeller for 25 seconds. Hitting a swimmer or a jet skier ends the trip.
 
 ## Damage, and how a trip can end
+
+When a trip ends in disaster, the camera circles the boat. Some failures trigger a distress flare. The recovery screen offers a backup boat, a saved game or a return to the title. Deductibles vary by boat and repeated claims cost more.
 
 Contact uses the real outline of each hull ([src/sim/contact.ts](src/sim/contact.ts)): a pointed bow, full sides and the swim platform, against piers, walls, rocks, buoys and every other vessel. A hit shares out momentum by weight, so she slides along a wall, knocks a log aside and stops dead against a ship. Touches under 0.6 knots are what fenders are for.
 
@@ -164,6 +176,8 @@ For debugging, inspect `window.game.sim.ap.clips` after taking the helm during l
 
 ## Places
 
+**Empire Harbor** opens at Battery Slip. Choose it in Places or use `?place=empire-harbor`. Follow the rivers around the skyline and watch for bridge clearance on the approach to North Cut Marina.
+
 **The Great Leaks** opens at Beacon Quay on Lantern Lake. Pick it under **Places** or add `?place=great-leaks` to the URL. For a short first trip, take the ferry route across to Wick Island. For a longer run, head north through Bell Strait to Lake Verdigris and look for a passage into Split Island.
 
 The five connected lakes cover a map 51.2 km wide and 49.92 km tall. Head west under Needle Strait Bridge to Lake Pippin, northeast through Glass Passage to the rocky islands of Looking Glass Lake, or south down Ratchet River to the shallows of Lake Whistle. Check the remaining range before a long crossing. All 31 harbors offer charging.
@@ -184,4 +198,4 @@ A place can set its look (`bay` has dry golden hills, `tropic` has pale sand, cl
 
 The first place in `src/places.json` is the one a new game starts in. A trip saved in a place that is no longer listed starts again at the first dock there, with its money, charge and tickets kept.
 
-The game uses fictional geography for all three places, including the shores, depths, hills, streets, buildings, names, tides and weather. The game holds no charts, aerial photos, elevation or building data from anywhere.
+The game uses fictional geography for all four places, including the shores, depths, hills, streets, buildings, names, tides and weather. The game holds no charts, aerial photos, elevation or building data from anywhere.

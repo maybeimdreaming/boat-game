@@ -12,7 +12,8 @@ export class Subscription {
   step(sim: Sim, purse: Purse, dt: number, busy = false): 'renewed' | 'ending' | 'ended' | null {
     if (!purse.on || this.free) { sim.selfDriving = true; this.grace = this.told = false; return null; }
     if (this.left > 0) this.left = Math.max(0, this.left - dt); if (this.left > 0) { sim.selfDriving = true; this.grace = this.told = false; return null; }
-    if (this.renew && !purse.ask && !sim.over && purse.cash >= DAY_PRICE) { purse.cash -= DAY_PRICE; this.left = DAY; sim.selfDriving = true; this.grace = this.told = false; return 'renewed'; }
+    if (sim.over) return null; // nothing to pay for until she sails again
+    if (this.renew && !purse.ask && purse.cash >= DAY_PRICE) { purse.cash -= DAY_PRICE; this.left = DAY; sim.selfDriving = true; this.grace = this.told = false; return 'renewed'; }
     if (sim.ap.engaged || (busy && (sim.selfDriving || this.grace))) { if (this.grace) return null; this.grace = true; return 'ending'; } // nobody is put off half way across, and a ride that has been taken on is finished
     this.grace = false; sim.selfDriving = false; if (this.told) return null; this.told = true; return 'ended';
   }

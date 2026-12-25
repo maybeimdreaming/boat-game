@@ -309,6 +309,7 @@ export class RealView implements View {
     this.camera(p, wdt); if (sky) this.rain.update(rate > 0 ? dt * Math.min(rate, 2) : 0, this.cam.position, sky.rain, env.wx, env.wy, 0.5 + 0.35 * (1 - night), at.exposure); const px = this.size[1] * this.scale / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); this.land.update(this.pos.x, -this.pos.z, this.first ? 5000 : this.low ? 1 : 4, px, p.x, p.y); for (const d of [this.spray, this.lidar, this.flash]) d.px.value = px;
 
     // ---- other vessels ----
+    for (const g of this.vessels.values()) g.visible = false; // whoever has gone ashore for the night is no longer in the list
     const hulls: Hull[] = [{ x: p.x, y: p.y, h: p.h, len: spec.length, beam: spec.beam * 0.96, spd: sp, id: 0, slam: b.slam }], dc = this.decals, tiny = this.tiny; tiny.length = 0; dc.begin(); this.tags = []; const near: [number, Vessel, number, number][] = [];
     let built = 0; for (const v of sim.traffic.list) {
       const x = v.x + v.vx * lead, y = v.y + v.vy * lead, d = Math.hypot(x - p.x, y - p.y), range = REACH[v.kind] ?? (v.kind === 'ship' ? 11_000 : v.kind === 'ferry' ? 6000 : v.kind === 'log' ? 500 : v.kind === 'kayak' ? 900 : 3200); let g = this.vessels.get(v.id); if (d > range) { if (g) g.visible = false; continue; } if (!g) { if (d > 700 && built++) continue; /* one a frame, so none of them causes a hitch */ g = realVessel(v.kind, v.len, v.beam, v.id); this.vessels.set(v.id, g); this.scene.add(g); }

@@ -12,7 +12,7 @@ function offline(): Plugin {
       const pub = fs.readdirSync('public', { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => `${f.parentPath}/${f.name}`.replace(/\\/g, '/').replace(/^public\//, ''));
       const data = pub.filter((f) => f.startsWith('data/')), sum = (d: string | Uint8Array) => createHash('sha256').update(d).digest('hex').slice(0, 12), D = Object.fromEntries(data.map((f) => [f, sum(fs.readFileSync(`public/${f}`))]));
       const files = ['./', ...Object.keys(bundle).filter((f) => f !== 'index.html'), ...pub.filter((f) => !D[f])], h = createHash('sha256');
-      for (const f of Object.values(bundle)) h.update(f.type === 'chunk' ? f.code : f.source); for (const f of pub) h.update(D[f] ?? fs.readFileSync(`public/${f}`));
+      for (const f of Object.values(bundle)) h.update(f.type === 'chunk' ? f.code : f.source); h.update(fs.readFileSync('index.html')); /* not in the bundle yet at this point */ for (const f of pub) h.update(D[f] ?? fs.readFileSync(`public/${f}`));
       const v = `boat-${h.digest('hex').slice(0, 12)}`;
       this.emitFile({ type: 'asset', fileName: 'sw.js', source: `const V=${JSON.stringify(v)},F=${JSON.stringify(files)},D=${JSON.stringify(D)},P='places',inflight=new Map();
 const name=u=>{const s=new URL(registration.scope).pathname,p=new URL(u).pathname;return p.startsWith(s)?p.slice(s.length):''},tag=f=>new URL(f+'?v='+D[f],registration.scope).href;

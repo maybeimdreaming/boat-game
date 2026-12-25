@@ -47,6 +47,8 @@ export const BOAT = { length: 12.5, beam: 4, draft: 1.1, airDraft: 5 } as const;
 /** Water shallower than this is treated as blocked by the route planner. */
 export const SAFE_DEPTH = BOAT.draft + 0.8;
 export const MAX_CLEAR = 250;
+/** Height a boat needs under a road to go beneath it, and how thick the road is. */
+const UNDER = BOAT.airDraft + 0.5, DECK = 1.6;
 export const CUR_SCALE = 40; // int8 units per m/s
 
 export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -92,8 +94,21 @@ export class World {
     for (const d of meta.drawbridges ?? []) this.gates.push({ d, shut: true, g: { ax: d.a[0], ay: d.a[1], bx: d.b[0], by: d.b[1], r: d.w / 2, s: { k: 'lowbridge', r: d.w / 2, h: d.clear + 1.2, c: 0, p: [...d.a, ...d.b] } } });
     // The pier at each end of the span, standing just clear of the opening.
     for (const { d } of this.gates) { const L = Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]) || 1, tx = (d.b[0] - d.a[0]) / L, ty = (d.b[1] - d.a[1]) / L, w = d.w / 2; for (const [[x, y], k] of [[d.a, -1], [d.b, 1]] as const) { const cx = x + tx * k * 2.4, cy = y + ty * k * 2.4, p = [cx + ty * w, cy - tx * w, cx - ty * w, cy + tx * w]; this.addSeg({ ax: p[0], ay: p[1], bx: p[2], by: p[3], r: 1.8, s: { k: 'pylon', r: 1.8, h: d.clear, c: 0, p } }); } }
+    this.lowDecks();
     this.clear = done?.clear ?? this.buildClearance();
     this.reach = done?.reach ?? this.buildReach();
+  }
+
+  /** A fixed road too low to pass under is as solid as a wall, all the way along to where it climbs high enough or meets an opening span. */
+  private lowDecks() {
+    for (const { p, w } of this.meta.spans ?? []) {
+      const r = w / 2; for (let i = 0; i + 5 < p.length; i += 3) {
+        const low = Math.min(p[i + 2], p[i + 5]) - DECK; if (low >= UNDER) continue; let [ax, ay, bx, by] = [p[i], p[i + 1], p[i + 3], p[i + 4]]; const L = Math.hypot(bx - ax, by - ay) || 1, tx = (bx - ax) / L, ty = (by - ay) / L;
+        // Its rounded end would reach into the gap where a drawbridge opens, so it stops short there. The pier covers the rest.
+        const open = (x: number, y: number) => this.gates.some(({ d }) => Math.hypot(d.a[0] - x, d.a[1] - y) < 2 || Math.hypot(d.b[0] - x, d.b[1] - y) < 2), back = Math.min(r, L); if (open(ax, ay)) { ax += tx * back; ay += ty * back; } if (open(bx, by)) { bx -= tx * back; by -= ty * back; }
+        this.addSeg({ ax, ay, bx, by, r, s: { k: 'lowbridge', r, h: low, c: 0, p: [ax, ay, bx, by] } });
+      }
+    }
   }
 
   private addSeg(g: Seg) {

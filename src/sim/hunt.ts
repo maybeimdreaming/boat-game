@@ -14,7 +14,7 @@ export const SALESMAN = 'The salesman', MILESTONES: readonly Milestone[] = [
 ];
 export type HuntEvent = { type: 'note'; clue: PlaceClue; lead: Lead } | { type: 'rattle' } | { type: 'card' };
 const PART = 3, DOCK = 450, SETTLE = 6, RATTLES = 3, RATTLE_KN = 14, TRIES = 3, WAIT = 20, LATE = 300;
-const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\b(an?|the|its|it is|im|i am)\b/g, '').replace(/\s+/g, '');
+const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\b(an?|the|its|it is|this is|im|i am|youre|you are|my|your)\b/g, '').replace(/\s+/g, '');
 
 export class Hunt {
   readonly clues: readonly PlaceClue[]; open = false; /** Something on the Artifact page is waiting to be read. */ news = false;

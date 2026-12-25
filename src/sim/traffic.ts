@@ -30,6 +30,8 @@ export interface Vessel {
   dockTimer?: number;
   /** Cooldown seconds after leaving a berth before this NPC seeks another dock. */
   dockCool?: number;
+  /** Where it was when it turned in for the berth. The way from there was clear, so it leaves the same way. */
+  from?: [number, number];
 }
 export const rng = (a: number) => {
   const next = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -105,6 +107,7 @@ export class Traffic {
   /** Directs a roaming NPC powerboat/sailboat to approach and dock at `berth` (used by live AI and deterministic tests). */
   assignBerth(v: Vessel, berth: Berth, timeout = 90) {
     v.berth = berth;
+    v.from = [v.x, v.y];
     v.dockPhase = 'approach';
     v.dockTimer = timeout;
     v.goal = undefined;
@@ -162,6 +165,7 @@ export class Traffic {
           v.goal = this.pick(v);
         }
         [tx, ty] = v.goal;
+        if (v.dockCool) { const room = this.w.clearance(v.x, v.y); if (room < 45) want = Math.min(want, 1.6 + room / 14); } // slowly, till she is out of the harbor
       }
       // Give way: if the player is close ahead and closing, ease off and shift to starboard.
       const dx = own.x - v.x, dy = own.y - v.y, d = Math.hypot(dx, dy), brg = Math.abs(wrap(Math.atan2(dx, dy) - v.h));
@@ -200,7 +204,8 @@ export class Traffic {
       v.dockPhase = undefined;
       v.dockTimer = undefined;
       v.dockCool = cool;
-      v.goal = this.pick(v);
+      v.goal = v.from ?? this.pick(v);
+      v.from = undefined;
     };
     const takenByPlayer =
       (playerBerth && Math.hypot(playerBerth.x - b.x, playerBerth.y - b.y) < 12) ||

@@ -88,7 +88,7 @@ export function batch(list: THREE.BufferGeometry[], mat: THREE.Material): THREE.
 }
 
 /** Piers, breakwaters and pylons, extruded from their charted outlines and merged by map cell. */
-export function buildStructures(w: World, mat: THREE.Material, want: (s: Structure) => boolean = () => true): THREE.Group {
+export function buildStructures(w: World, mat: THREE.Material, want: (s: Structure) => boolean = (s) => s.k !== 'lowbridge' /* the road itself is drawn from its span */): THREE.Group {
   const cells = new Map<string, { p: number[]; i: number[] }>(), group = new THREE.Group();
   const cell = (x: number, y: number) => { const k = `${Math.floor(x / 1500)},${Math.floor(y / 1500)}`; let c = cells.get(k); if (!c) cells.set(k, (c = { p: [], i: [] })); return c; };
   const prism = (o: number[][], base: number, top: number) => {

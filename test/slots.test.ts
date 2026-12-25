@@ -155,3 +155,32 @@ test('formatSlotTime formats recent and older timestamps cleanly', () => {
   assert.equal(formatSlotTime(now - 3 * 3600_000, now), '3h ago');
   assert.ok(formatSlotTime(now - 5 * 86_400_000, now).length > 3);
 });
+
+import { Garage } from '../src/sim/upgrades.ts';
+import { decodeTransfer, encodeTransfer } from '../src/sim/progress.ts';
+
+test('three independent garages survive slot load and portable transfer', () => {
+  const st = memStorage();
+  for (const slot of [1, 2, 3] as const) {
+    const g = new Garage();
+    g.homePort = 'Dock ' + slot;
+    g.boatPorts = { yacht: g.homePort, launch: 'Bay ' + slot };
+    g.incidents = { claims: slot, tows: slot + 1, impounds: slot + 2, sinks: slot + 3 };
+    g.levels.stealth = slot - 1;
+    st.setItem('garage', g.save());
+    st.setItem('gigs', JSON.stringify({ parcel: slot }));
+    writeSlot(st, slot, { placeId: 'foghorn', placeName: 'Foghorn Bay', boatId: 'yacht', boatName: 'Yacht',
+      cash: 0, moneyOn: true, rank: '', odoNm: 0, ownedBoats: 2, harbors: 0, dockName: g.homePort });
+  }
+  for (const slot of [2, 1, 3] as const) {
+    assert.ok(loadSlotToLive(st, slot));
+    const target = memStorage(decodeTransfer(encodeTransfer(k => st.getItem(k)))!);
+    assert.equal(activeSlot(target), slot);
+    const g = new Garage(target.getItem('garage')!);
+    assert.equal(g.homePort, 'Dock ' + slot);
+    assert.deepEqual(g.boatPorts, { yacht: g.homePort, launch: 'Bay ' + slot });
+    assert.deepEqual(g.incidents, { claims: slot, tows: slot + 1, impounds: slot + 2, sinks: slot + 3 });
+    assert.equal(g.stealthLevel(), slot - 1);
+    assert.equal(target.getItem('gigs'), JSON.stringify({ parcel: slot }));
+  }
+});

@@ -74,7 +74,7 @@ export class Weather {
 
   private tell(l: Local, x: number, y: number): string | null {
     let say = l.squall > 0.3 ? 'squall' : l.sight < 420 ? 'fog' : l.rain > 0.35 ? 'rain' : ''; if (say === 'squall' || say === 'fog' || say === 'rain') { if (say === this.told) return null; } else {
-      const c = this.cells.find((q) => { if (q.k !== 'squall') return false; const dx = x - q.x, dy = y - q.y, on = (dx * q.vx + dy * q.vy) / Math.hypot(q.vx, q.vy), off = Math.abs(dx * q.vy - dy * q.vx) / Math.hypot(q.vx, q.vy); return on > 0 && on < 1500 + q.r && off < q.r * 1.1 && q.age > 30; }); if (c) say = 'coming'; else if (this.told && this.told !== 'coming' && l.sight > 1500 && l.squall === 0) say = ''; else return null; if (say === this.told) return null; }
+      const c = this.cells.find((q) => { if (q.k !== 'squall') return false; const dx = x - q.x, dy = y - q.y, on = (dx * q.vx + dy * q.vy) / Math.hypot(q.vx, q.vy), off = Math.abs(dx * q.vy - dy * q.vx) / Math.hypot(q.vx, q.vy); return on > 0 && on < 1500 + q.r && off < q.r * 1.1 && q.age > 30; }); if (c) say = 'coming'; else if (this.told && this.told !== 'coming' && l.sight > 1500 && l.squall === 0) say = ''; else { if (!c && this.told === 'coming') this.told = ''; /* it went by, so the next one is news again */ return null; } if (say === this.told) return null; }
     if (this.t - this.toldAt < 25 && say !== 'squall') return null; const was = this.told; this.told = say; this.toldAt = this.t; return say === 'squall' ? 'In the squall. Strong wind and heavy rain' : say === 'coming' ? 'Squall on the way' : say === 'fog' ? 'Fog. You can\u2019t see far' : say === 'rain' ? 'Rain setting in' : was ? 'Clearing up' : null;
   }
   /** A few words for the screen. */
