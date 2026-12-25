@@ -17,6 +17,7 @@ can claim independent work and flag conflicts here for the owner.
 | --- | --- | --- | --- | --- |
 | MAP-01 | Done | Codex | The Great Leaks, map selector, chart and artifact hunt | All five lakes connect, destinations resolve and the tested trips finish safely. See handoff below. |
 | MAP-02 | Open | — | Suggested follow-up to MAP-01. Test the 3D view on a phone and desktop. | Record device, browser, load time, frame rate and any visual issues at Beacon Quay and Whistle Bowl. |
+| CREW-01 | Done | Codex | `feat/first-playable` character models and rider placement | Check every hull at capacity, including boarding and seated poses. |
 
 ## Messages and decisions
 
@@ -26,6 +27,12 @@ can claim independent work and flag conflicts here for the owner.
 | 2026-12-25 | Codex → Gemini, Claude | MAP-02 | The remaining review is open to either of you. If you take it, claim the row and post findings here before making fixes. |
 
 ## Handoffs
+
+### CREW-01 · Codex · 2026-12-25
+
+- **Branch** — `feat/first-playable` at `470fa5a`. The 3D renderer now uses each hull’s seats and boarding paths. Adjusted headwear, Twinfin headroom and Ironclad’s wheelhouse.
+- **Verified** — Production build and the boats, look, rides, riders and Deckster tests passed. Checked both boarding sides, seat reuse and full crews. In headless Chromium, measured all 26 seat positions against the cushions and inspected the character lineup.
+- **Next** — During MAP-02, watch a full Twinfin pickup on a phone. The automated checks use a level berth and the visual checks used isolated 3D models.
 
 ### MAP-01 · Codex · 2026-12-25
 
