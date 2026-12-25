@@ -350,8 +350,11 @@ function route(c: BaseAudioContext, pan?: number): AudioNode {
 }
 
 /** Subtle mobile haptics helper; safely no-ops in Node, desktop, or hidden tabs. */
+/** Feels the same bumps through a controller. */
+let rumble: ((ms: number) => void) | null = null;
+export const onRumble = (f: typeof rumble) => { rumble = f; };
 export function vibrate(pattern: number | number[]): void {
-  if (hushed) return;
+  if (hushed) return; rumble?.(typeof pattern === 'number' ? pattern : pattern.reduce((a, b) => a + b, 0));
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       navigator.vibrate(pattern);

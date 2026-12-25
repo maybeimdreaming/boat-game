@@ -26,7 +26,7 @@ Contributors can find current tasks, decisions and handoffs on the [shared team 
 | V | Switch between the reality and simple views |
 | P, comma, period | Pause, slow time down, speed time up |
 
-A controller works too, in any browser that knows its layout: left stick to steer, triggers for power and reverse, shoulder buttons for the thrusters, A to hand over or take the helm. The About page lists the rest ([src/ui/pad.ts](src/ui/pad.ts)).
+A controller works too: left stick to steer, triggers for power and reverse, shoulder buttons for the thrusters, A to hand over or take the helm, D-pad left and right for game speed. Controls → Controller shows and changes what each button does, offers one-stick and left-handed layouts, and can turn on button hints ([src/ui/padmap.ts](src/ui/padmap.ts), [src/ui/pad.ts](src/ui/pad.ts)). If a Steam controller only moves the mouse pointer, pick a gamepad layout for the desktop in Steam's controller settings. Menus also work with the arrow keys, Enter and Escape.
 
 Drag the view to look around; scroll or pinch to zoom. On a phone, a stick and thruster buttons appear when you have the helm.
 

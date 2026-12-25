@@ -1,5 +1,6 @@
 // Proper Pause Menu, 3-Slot Save/Load/Delete Manager, New Game Region+Slot Picker, and Title Options modal.
 import { holdFocus } from './a11y.ts';
+import { Rows } from './controls.ts';
 import { markSaved, type Badge } from './offline.ts';
 import { PLACES } from '../places.ts';
 import type { PlaceInfo } from '../places.ts';
@@ -8,7 +9,7 @@ import { SLOT_IDS, formatSlotTime } from '../sim/slots.ts';
 import type { SaveSlotData, SlotId } from '../sim/slots.ts';
 import { icon } from './controls.ts';
 
-export type MenuView = 'pause' | 'save' | 'load' | 'new' | 'options';
+export type MenuView = 'pause' | 'save' | 'load' | 'new' | 'options' | 'pad';
 
 export interface PauseOptionsHost {
   getView(): 'real' | 'simple';
@@ -61,6 +62,8 @@ export interface PauseMenuHost {
   returnToTitle(): void;
   /** Options controls used on the Title Screen Options modal. */
   options: PauseOptionsHost;
+  /** The controller page. */
+  drawPad(p: Rows): void;
   onToggle?(open: boolean, view: MenuView): void;
 }
 
@@ -169,6 +172,7 @@ export class PauseMenu {
     this.confirmDel = null;
     this.confirmOver = null;
     this.flashMsg = '';
+    if (this.view === 'pad') { this.go('options'); return; }
     if (this.origin === 'pause' && this.view !== 'pause') {
       this.view = 'pause';
       this.body.scrollTop = 0;
@@ -211,7 +215,7 @@ export class PauseMenu {
   draw() {
     if (this.root.hidden) return;
     const sum = this.host.summary();
-    const showBack = this.origin === 'pause' && this.view !== 'pause';
+    const showBack = this.view === 'pad' || (this.origin === 'pause' && this.view !== 'pause');
     this.backBtn.hidden = !showBack;
     this.shell.dataset.view = this.view;
 
@@ -233,9 +237,13 @@ export class PauseMenu {
       this.headTitle.textContent = 'New Voyage';
       this.headSub.textContent = 'Pick your starting waters and a save slot for a fresh career';
       this.drawNewGame();
+    } else if (this.view === 'pad') {
+      this.headTitle.textContent = 'Controller';
+      this.headSub.textContent = 'Sticks, buttons and vibration';
+      const at = this.body.scrollTop; holdFocus(this.body); this.body.replaceChildren(); this.host.drawPad(new Rows(this.body)); this.body.scrollTop = at;
     } else {
       this.headTitle.textContent = 'Options';
-      this.headSub.textContent = 'Display, audio, skipper look, and story';
+      this.headSub.textContent = 'Display, audio, controller, skipper look, and story';
       this.drawOptions();
     }
   }
@@ -537,8 +545,12 @@ export class PauseMenu {
     addToggle('Sound Effects', 'Horns, chimes, and maritime cues', () => o.getSound(), (v) => o.setSound(v));
     addToggle('Water & Electric Motor', 'Ambient sea wash and electric drive hum', () => o.getAmbient(), (v) => o.setAmbient(v));
 
-    this.body.append(el('h3', 'psec', 'Skipper & Story'));
+    this.body.append(el('h3', 'psec', 'Controller, Skipper & Story'));
     const extras = el('div', 'pextras');
+    const padBtn = el('button', 'sbtn', 'Controller');
+    padBtn.type = 'button';
+    padBtn.onclick = () => this.go('pad');
+    extras.append(padBtn);
     const charBtn = el('button', 'sbtn', 'Customize Character');
     charBtn.type = 'button';
     charBtn.onclick = () => {
