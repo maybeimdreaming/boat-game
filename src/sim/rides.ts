@@ -405,8 +405,8 @@ export class Rides {
   private dock(p: Party, why: Fault, cost: number) { if (cost <= 0) return; p.stars = Math.max(1, p.stars - cost); p.lost[why] = (p.lost[why] ?? 0) + cost; }
   /** Bumps, tickets, a wild ride and being late all cost stars. */
   private judge(sim: Sim, r: Ride, dt: number) {
-    const h = sim.stats.collisions + sim.stats.groundings, d = this.damage(sim), n = sim.police?.tickets ?? 0, roll = Math.abs(sim.boat.roll), on = waiting(r).filter((p) => p.on); let bump = 0; if (h > this.hits) { bump = 0.5 * (h - this.hits) + Math.max(0, d - this.hurt) * 6; this.hits = h; } this.hurt = d;
-    for (const p of on) { this.dock(p, 'bump', bump); if (n > this.tickets) this.dock(p, 'ticket', 1); if (roll > 0.24) this.dock(p, 'rough', (roll - 0.24) * 3.6 * dt); if (r.clock > p.due + grace(p) && (p.lost.late ?? 0) < 2) this.dock(p, 'late', 0.0035 * dt); } if (n > this.tickets) this.tickets = n;
+    const h = sim.stats.collisions + sim.stats.groundings, d = this.damage(sim), n = sim.police?.tickets ?? 0, roll = Math.abs(sim.boat.roll), roughAt = 0.24 + (sim.garage?.comfortBonus() ?? 0), on = waiting(r).filter((p) => p.on); let bump = 0; if (h > this.hits) { bump = 0.5 * (h - this.hits) + Math.max(0, d - this.hurt) * 6; this.hits = h; } this.hurt = d;
+    for (const p of on) { this.dock(p, 'bump', bump); if (n > this.tickets) this.dock(p, 'ticket', 1); if (roll > roughAt) this.dock(p, 'rough', (roll - roughAt) * 3.6 * dt); if (r.clock > p.due + grace(p) && (p.lost.late ?? 0) < 2) this.dock(p, 'late', 0.0035 * dt); } if (n > this.tickets) this.tickets = n;
   }
   /** A review from everybody who has just got off badly, or been left with nothing to say but this. */
   private pan(r: Ride, why: string, text: string) { this.score(1); const p = waiting(r).find((q) => q.on); if (p) this.write({ name: partyName(p), from: p.from.n, to: p.to.n, stars: 1, tip: 0, fast: 0, text, why: [{ text: why, good: false }] }); }
@@ -419,7 +419,8 @@ export class Rides {
   }
   /** Everyone for this dock pays and gets off. The trip is done when the last of them has. */
   private settle(sim: Sim, r: Ride, here: Party[]): 'paid' {
-    let fare = 0, tip = 0, fast = 0, marks = 0; for (const p of here) { const s = Math.round(p.stars * 2) / 2, why = reasons(p, r.clock), f = speedTip(p.fare, s, (r.clock - p.at) / Math.max(1, p.due - p.at)), t = tipFor(p.fare, s, why.filter((w) => w.good).length) + f; p.out = true; this.score(s); marks += s; fare += p.fare; tip += t; fast += f; this.write({ name: partyName(p), from: p.from.n, to: p.to.n, stars: s, tip: t, fast: f, text: this.review(p, r), why }); } this.tips += tip; const [said] = this.reviews.slice(0, here.length).sort((a, b) => a.stars - b.stars);
+    const tipMult = sim.garage?.tipMult() ?? 1;
+    let fare = 0, tip = 0, fast = 0, marks = 0; for (const p of here) { const s = Math.round(p.stars * 2) / 2, why = reasons(p, r.clock), f = speedTip(p.fare, s, (r.clock - p.at) / Math.max(1, p.due - p.at)), baseTip = tipFor(p.fare, s, why.filter((w) => w.good).length) + f, t = Math.round(baseTip * tipMult); p.out = true; this.score(s); marks += s; fare += p.fare; tip += t; fast += f; this.write({ name: partyName(p), from: p.from.n, to: p.to.n, stars: s, tip: t, fast: f, text: this.review(p, r), why }); } this.tips += tip; const [said] = this.reviews.slice(0, here.length).sort((a, b) => a.stars - b.stars);
     const s = marks / here.length; this.off = heads(here); r.from = here[0].to; this.total += fare + tip; if (waiting(r).length) this.hail(sim, r, here[0].to); else this.count++; this.last = { name: listed(here.map((p) => p.name)), to: here[0].to.n, fare, tip, fast, stars: s, said: said.text, why: said.why[0]?.text ?? '' }; for (const v of this.reviews.slice(0, here.length).reverse()) this.text({ who: v.name, text: v.text, stars: v.stars, tip: v.tip, note: v.why[0]?.text }); this.to(r, 'leave'); return 'paid';
   }
 

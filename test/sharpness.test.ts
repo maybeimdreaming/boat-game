@@ -13,3 +13,12 @@ test('extras go before sharpness does', () => { const s = new Sharpness(2, 1.6, 
 test('a phone that can never hold 60 ends up at an even 30, and sharp', () => { const s = new Sharpness(2, 1.6, 1.25); let half = false, lean = false; s.relief = (last) => { if (!lean) return (lean = true); if (!last || half) return false; half = true; s.halve(); return true; }; for (let i = 0; i < 4000; i++) { const cost = 0.008 + 0.008 * s.scale * s.scale; s.tick(half ? Math.max(1 / 30, cost) : cost); } assert.ok(half); assert.ok(s.scale > 1.5, String(s.scale)); });
 test('a phone averaging over 31ms/frame triggers relief and locks to 30 fps instead of raising cap', () => { const s = new Sharpness(2, 1.6, 1.25); let half = false, lean = false; s.relief = (last) => { if (!lean) return (lean = true); if (!last || half) return false; half = true; s.halve(); return true; }; for (let i = 0; i < 2000; i++) s.tick(half ? 1 / 30 : 0.034); assert.ok(half); assert.ok(s.scale >= 1.5, String(s.scale)); });
 test('a phone starting at floor with startup grace still locks to 30 fps', () => { const s = new Sharpness(2, 1.25, 1.25); let half = false, lean = false, seen = 0; s.relief = (last) => { if (!lean) return (lean = true); if (!last || half || seen < 300) return false; half = true; s.halve(); return true; }; for (let i = 0; i < 1500; i++) { seen++; s.tick(half ? 1 / 30 : 0.033); } assert.ok(half); assert.ok(s.scale > 1.25, String(s.scale)); });
+test('with the 0.85 mobile floor, a GPU-bound phone scales down below 1.25 to hold 60 fps', () => {
+  const s = new Sharpness(2, 1.6, 0.85);
+  let lean = false, half = false;
+  s.relief = (last) => { if (!lean) return (lean = true); if (!last || half) return false; half = true; s.halve(); return true; };
+  // Needs scale <= 0.95 to meet 16.7ms frame budget (0.008 + 0.010 * scale^2 <= 0.017)
+  for (let i = 0; i < 2400; i++) s.tick(Math.max(1 / 60, 0.008 + 0.010 * s.scale * s.scale));
+  assert.equal(half, false, 'should keep 60 fps by scaling below 1.25 rather than dropping to 30 fps');
+  assert.ok(s.scale < 1.25 && s.scale >= 0.85, `expected scale in [0.85, 1.25), got ${s.scale}`);
+});

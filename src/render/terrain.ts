@@ -5,6 +5,19 @@ import type { Theme } from './theme.ts';
 
 const T = 64; // cells per tile side
 const LODS = [1, 2, 4, 8], verts = (lod: number) => (T / lod + 1) * (T / lod + 5);
+const MAX_LOD_CAPS = [16, 64, 288, 1280] as const;
+
+/** Pre-sizes per-LOD BatchedMesh slot capacities for the world's land tiles and tile footprint, preventing mid-cruise reallocations and 16->32-bit index buffer promotions on 51 km maps like Great Leaks. */
+export function terrainCapacities(landTiles: number, tileW: number, tileH: number): [number, number, number, number] {
+  const area = Math.max(1, tileW * tileH);
+  const clampCap = (want: number, min: number, max: number) => Math.max(1, Math.min(Math.max(1, landTiles), Math.max(min, Math.min(max, want))));
+  return [
+    clampCap(Math.ceil((Math.PI * 1300 * 1300) / area) + 4, 12, MAX_LOD_CAPS[0]),
+    clampCap(Math.ceil((Math.PI * (2900 * 2900 - 800 * 800)) / area) + 8, 48, MAX_LOD_CAPS[1]),
+    clampCap(Math.ceil((Math.PI * (6800 * 6800 - 2200 * 2200)) / area) + 16, 128, MAX_LOD_CAPS[2]),
+    clampCap(Math.ceil((Math.PI * (16600 * 16600 - 5800 * 5800)) / area) + 32, 128, MAX_LOD_CAPS[3]),
+  ];
+}
 /** Every tile of one level has the same outline, so they share an index list. Skirts hide the cracks between neighbouring levels. */
 const INDEX = LODS.map((lod) => {
   const n = T / lod, m = n + 1, idx: number[] = []; let v = m * m;
@@ -23,9 +36,11 @@ export class Terrain {
 
   constructor(w: World, mat: THREE.Material = new THREE.MeshLambertMaterial({ vertexColors: true })) {
     this.mat = mat; this.tint = mat.vertexColors; this.w = w; this.nx = Math.floor((w.w - 1) / T); this.ny = Math.floor((w.h - 1) / T); this.has = new Uint8Array(this.nx * this.ny);
-    for (let j = 0; j < this.ny; j++) for (let i = 0; i < this.nx; i++) for (let r = 0; r <= T && !this.has[j * this.nx + i]; r++) for (let c = 0; c <= T; c++) if (w.z[(j * T + r) * w.w + i * T + c] > -8) { this.has[j * this.nx + i] = 1; break; }
+    let landTiles = 0;
+    for (let j = 0; j < this.ny; j++) for (let i = 0; i < this.nx; i++) for (let r = 0; r <= T && !this.has[j * this.nx + i]; r++) for (let c = 0; c <= T; c++) if (w.z[(j * T + r) * w.w + i * T + c] > -8) { this.has[j * this.nx + i] = 1; landTiles++; break; }
+    const caps = terrainCapacities(landTiles, T * w.dx, T * w.dy);
     this.levels = LODS.map((lod, l) => {
-      const cap = [12, 48, 128, 128][l], n = verts(lod), g = new THREE.BufferGeometry(), batch = new THREE.BatchedMesh(cap, cap * n, cap * INDEX[l].length, mat); batch.frustumCulled = false; /* each tile is culled by itself */ batch.sortObjects = false; this.group.add(batch);
+      const cap = caps[l], n = verts(lod), g = new THREE.BufferGeometry(), batch = new THREE.BatchedMesh(cap, cap * n, cap * INDEX[l].length, mat); batch.frustumCulled = false; /* each tile is culled by itself */ batch.sortObjects = false; this.group.add(batch);
       for (const k of this.tint ? ['position', 'normal', 'color'] : ['position', 'normal']) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setIndex(INDEX[l]); return { batch, free: [], used: 0, cap, scratch: g };
     });
   }

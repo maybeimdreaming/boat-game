@@ -13,6 +13,7 @@ import { SOCK_BOY } from '../../sim/look.ts';
 import { drawLock } from '../lockmark.ts';
 import { boatById } from '../../sim/boats.ts';
 import type { BoatId, BoatSpec } from '../../sim/boats.ts';
+import type { BoatCosmetics, EnsignId } from '../../sim/upgrades.ts';
 import type { Sim } from '../../sim/sim.ts';
 import type { Pose } from '../view.ts';
 
@@ -104,24 +105,27 @@ function slopedBlock(w: number, h: number, l: number, rake: number, r = 0.12, af
 
 export class Yacht {
   readonly spec: BoatSpec;
+  readonly hullColor: number;
   readonly seats: [number, number, number, number][];
   readonly helmEye: P3;
   readonly platform: P3;
   readonly group = new THREE.Group(); /** The locked compartment in the port end of the dash. */ readonly artifact: Artifact; /** The player's own character. */ readonly skipper = new Person(SOCK_BOY); readonly accent: THREE.Color; readonly outside = new THREE.Group(); readonly pane: THREE.MeshPhysicalMaterial;
   private glow = glowSet(); private screen: THREE.MeshBasicMaterial; private radar: THREE.Mesh; private cabin: THREE.PointLight; private wheel: THREE.Mesh; private flag: THREE.Group; private wind = { value: new THREE.Vector2(5, 0) };
   private fend: { x: number; z: number; s: number; k: number }[] = []; private fendY = 1.55; private fendDrop = 0.93; private fenders: THREE.InstancedMesh; /** Deck cleats on the starboard side, tip of the bow roller, and starboard shore-power inlet. */ readonly cleats: P3[] = []; bow: P3 = [0, 0, 0]; socket: P3 = [1.86, 1.12, 3.0]; private helm = document.createElement('canvas'); private helmTex: THREE.CanvasTexture;
-  private teakTex: THREE.CanvasTexture; private nameTex: THREE.CanvasTexture; private flagTex: THREE.CanvasTexture; private uber: THREE.MeshPhysicalMaterial; private disposed = false;
+  private teakTex: THREE.CanvasTexture; private nameCanvas = document.createElement('canvas'); private nameTex: THREE.CanvasTexture; private flagCanvas = document.createElement('canvas'); private flagTex: THREE.CanvasTexture; private uber: THREE.MeshPhysicalMaterial; private disposed = false;
+  private titleText = ''; private portText = 'PEPPERWOOD'; private ensign: EnsignId = 'stars';
 
-  constructor(boatId: BoatId = 'yacht') {
+  constructor(boatId: BoatId = 'yacht', cosmetics?: BoatCosmetics | null) {
     this.spec = boatById(boatId);
+    this.hullColor = cosmetics?.hullColor ?? this.spec.hullColor;
     this.seats = BOAT_SEATS[this.spec.id];
-    this.accent = new THREE.Color(this.spec.accentColor);
+    this.accent = new THREE.Color(cosmetics?.accentColor ?? this.spec.accentColor);
 
     const teakT = this.teakTex = canvasTex(512, 1024, (c) => { const N = 6, w = 512 / N; for (let i = 0; i < N; i++) { const l = 47 + ((i * 7) % 5) * 1.5, sh = (i * 397) % 1024; c.fillStyle = `hsl(${28 + (i % 3)} 33% ${l}%)`; c.fillRect(i * w, 0, w, 1024); for (let k = 0; k < 90; k++) { c.globalAlpha = 0.05 + ((k * 13) % 10) * 0.010; c.fillStyle = k % 2 ? '#4a2c14' : '#e8c79a'; const y = (k * 173) % 1024, L = 160 + ((k * 91) % 520); c.fillRect(i * w + ((k * 37) % (w | 0)), y, 1 + (k % 2), L); c.fillRect(i * w + ((k * 37) % (w | 0)), y - 1024, 1 + (k % 2), L); } c.globalAlpha = 1; c.fillStyle = '#17120e'; c.fillRect(i * w, 0, 5.5, 1024); c.fillRect(i * w, sh, w, 4); } });
     const uber = this.uber = yachtFinish(this.glow, teakT);
     const k = new Fused();
     const P: Palette = {
-      gel: { c: this.spec.hullColor, r: 0.30, m: 0.55, k: 1, s: S.gel },
+      gel: { c: this.hullColor, r: 0.30, m: 0.55, k: 1, s: S.gel },
       pearl: { c: 0xf3f3f0, r: 0.42, k: 0.8, s: S.gel },
       boot: { c: 0xeceeee, r: 0.3, k: 1 },
       foul: { c: 0x0a0f16, r: 0.6, k: 0.2 },
@@ -172,38 +176,27 @@ export class Yacht {
     this.skipper.stance = 'sit';
     this.group.add(this.artifact.group, this.skipper.mesh, k.build(uber), out.wind, out.screens, this.radar, this.wheel);
 
-    // Transom name and hailing port, re-painted once Inter Variable finishes loading.
-    const title = this.spec.id === 'yacht' ? 'Hands Free' : this.spec.name;
-    const nameCanvas = document.createElement('canvas');
+    // Transom name and hailing port, re-painted once Inter Variable finishes loading or cosmetics change.
+    const nameCanvas = this.nameCanvas;
     nameCanvas.width = 1024;
     nameCanvas.height = 256;
     const nameTex = this.nameTex = new THREE.CanvasTexture(nameCanvas);
     nameTex.colorSpace = THREE.SRGBColorSpace;
     nameTex.wrapS = nameTex.wrapT = THREE.RepeatWrapping;
     nameTex.anisotropy = 8;
-    const paintName = () => {
-      if (this.disposed) return;
-      const c = nameCanvas.getContext('2d')!;
-      c.clearRect(0, 0, 1024, 256);
-      c.fillStyle = '#ffffff';
-      c.textAlign = 'center';
-      c.font = '500 116px "Inter Variable", sans-serif';
-      c.letterSpacing = '6px';
-      c.fillText(title, 512, 134);
-      c.font = '500 40px "Inter Variable", sans-serif';
-      c.letterSpacing = '10px';
-      c.fillStyle = '#b9c1cb';
-      c.fillText('PEPPERWOOD', 512, 206);
-      nameTex.needsUpdate = true;
-    };
-    paintName();
-    document.fonts?.load("500 40px 'Inter Variable'").then(paintName, () => {});
     const plate = new THREE.Mesh(out.plateGeo, new THREE.MeshStandardMaterial({ map: nameTex, transparent: true, roughness: 0.25, metalness: 0.7, depthWrite: false, emissive: 0xffffff, emissiveMap: nameTex, emissiveIntensity: 0.12 }));
     plate.receiveShadow = true;
     this.group.add(plate);
 
     // Ensign on a raked staff, streaming with the wind the boat feels.
-    const flagT = this.flagTex = canvasTex(380, 200, (c) => { for (let i = 0; i < 13; i++) { c.fillStyle = i % 2 ? '#f2f0ec' : '#a81c2c'; c.fillRect(0, (i * 200) / 13, 380, 200 / 13 + 1); } c.fillStyle = '#26315c'; c.fillRect(0, 0, 152, 108); c.fillStyle = '#f2f0ec'; for (let r = 0; r < 9; r++) for (let i = 0; i < (r % 2 ? 5 : 6); i++) { c.beginPath(); c.arc(13 + i * 25 + (r % 2 ? 12.5 : 0), 11 + r * 10.7, 3.4, 0, 7); c.fill(); } });
+    this.flagCanvas.width = 380;
+    this.flagCanvas.height = 200;
+    const flagT = this.flagTex = new THREE.CanvasTexture(this.flagCanvas);
+    flagT.colorSpace = THREE.SRGBColorSpace;
+    flagT.wrapS = flagT.wrapT = THREE.RepeatWrapping;
+    flagT.anisotropy = 8;
+    this.applyCosmetics(cosmetics);
+    document.fonts?.load("500 40px 'Inter Variable'").then(() => this.paintName(), () => {});
     const fm = new THREE.MeshStandardMaterial({ map: flagT, side: THREE.DoubleSide, roughness: 0.85 });
     fm.onBeforeCompile = (q) => { q.uniforms.uT = U.uT; q.uniforms.uWind = this.wind; q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT; uniform vec2 uWind;').replace('#include <beginnormal_vertex>', 'float fu = uv.x, pw = clamp(uWind.x / 9.0, 0.0, 1.0), fr = 4.0 + 7.0 * pw, p1 = fu * 7.0 + uv.y * 0.9 - uT * fr, p2 = fu * 15.0 + uv.y * 2.6 - uT * fr * 1.7, am = fu * (0.05 + 0.06 * pw); vec3 objectNormal = normalize(vec3(-am * 8.0 * cos(p1) - am * 5.0 * cos(p2), 0.0, 1.0));').replace('#include <begin_vertex>', 'vec3 transformed = position; transformed.z += am * (sin(p1) + 0.4 * sin(p2)); transformed.x *= mix(0.34, 1.0 - 0.05 * pw, smoothstep(0.0, 0.45, pw)); transformed.y -= fu * mix(0.42, 0.04, smoothstep(0.0, 0.5, pw)) + fu * fu * 0.05;'); };
     const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.80, 0.43, 22, 6).translate(0.40, 0, 0), fm);
@@ -839,6 +832,92 @@ export class Yacht {
   }
 
   /** Fenders out, following where the boat is in its trip. */
+  /** Repaints transom lettering, stern ensign, and accent glow live without rebuilding hull geometry. */
+  applyCosmetics(cosmetics?: BoatCosmetics | null) {
+    const clean = (s: string, max: number) => s.replace(/[\r\n\t]+/g, ' ').trim().slice(0, max);
+    const stock = this.spec.id === 'yacht' ? 'Hands Free' : this.spec.name;
+    this.titleText = clean(cosmetics?.name ?? '', 18) || stock;
+    this.portText = (clean(cosmetics?.port ?? '', 16) || 'PEPPERWOOD').toUpperCase();
+    this.ensign = cosmetics?.ensign ?? 'stars';
+    if (cosmetics?.accentColor !== undefined) this.accent.setHex(cosmetics.accentColor ?? this.spec.accentColor);
+    this.paintName();
+    this.paintFlag();
+  }
+
+  private paintName() {
+    if (this.disposed) return;
+    const c = this.nameCanvas.getContext('2d');
+    if (!c) return;
+    c.clearRect(0, 0, 1024, 256);
+    c.fillStyle = '#ffffff';
+    c.textAlign = 'center';
+    const size = this.titleText.length > 13 ? 88 : 116;
+    c.font = `500 ${size}px "Inter Variable", sans-serif`;
+    c.letterSpacing = this.titleText.length > 13 ? '3px' : '6px';
+    c.fillText(this.titleText, 512, 134);
+    c.font = '500 40px "Inter Variable", sans-serif';
+    c.letterSpacing = '10px';
+    c.fillStyle = '#b9c1cb';
+    c.fillText(this.portText, 512, 206);
+    this.nameTex.needsUpdate = true;
+  }
+
+  private paintFlag() {
+    if (this.disposed) return;
+    const c = this.flagCanvas.getContext('2d');
+    if (!c) return;
+    const W = 380, H = 200;
+    c.clearRect(0, 0, W, H);
+    if (this.ensign === 'sock') {
+      c.fillStyle = '#1d4ed8'; c.fillRect(0, 0, W, H);
+      c.fillStyle = '#f59e0b'; c.fillRect(0, 0, W, 16); c.fillRect(0, H - 16, W, 16);
+      // Knit sock silhouette in crisp cream with red cuff stripes
+      c.fillStyle = '#f5f2eb';
+      c.beginPath(); c.roundRect(156, 36, 56, 86, 10); c.fill();
+      c.beginPath(); c.ellipse(216, 134, 48, 28, 0.25, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#d93829'; c.fillRect(156, 48, 56, 10); c.fillRect(156, 66, 56, 8);
+    } else if (this.ensign === 'burgee') {
+      c.fillStyle = '#182b4d'; c.fillRect(0, 0, W, H);
+      c.fillStyle = '#c42b33';
+      c.beginPath(); c.moveTo(0, 0); c.lineTo(W, H * 0.5); c.lineTo(0, H); c.closePath(); c.fill();
+      c.strokeStyle = '#f2f0ec'; c.lineWidth = 10;
+      c.beginPath(); c.moveTo(0, 6); c.lineTo(W - 8, H * 0.5); c.lineTo(0, H - 6); c.stroke();
+      // Compass star
+      c.fillStyle = '#f2f0ec';
+      c.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4, r = i % 2 ? 14 : 34;
+        const x = 110 + Math.cos(a) * r, y = H * 0.5 + Math.sin(a) * r;
+        if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+      }
+      c.closePath(); c.fill();
+    } else if (this.ensign === 'checker') {
+      const cols = 8, rows = 4, cw = W / cols, ch = H / rows;
+      for (let r = 0; r < rows; r++) {
+        for (let k = 0; k < cols; k++) {
+          c.fillStyle = (r + k) % 2 ? '#f2f0ec' : '#16243a';
+          c.fillRect(k * cw, r * ch, cw + 1, ch + 1);
+        }
+      }
+      c.strokeStyle = '#f59e0b'; c.lineWidth = 10; c.strokeRect(5, 5, W - 10, H - 10);
+    } else if (this.ensign === 'jolly') {
+      c.fillStyle = '#15181e'; c.fillRect(0, 0, W, H);
+      c.strokeStyle = '#eceef2'; c.lineWidth = 12; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(125, 148); c.lineTo(255, 62); c.moveTo(125, 62); c.lineTo(255, 148); c.stroke();
+      c.fillStyle = '#f2f4f7';
+      c.beginPath(); c.arc(190, 90, 34, 0, Math.PI * 2); c.fill();
+      c.fillRect(172, 114, 36, 22);
+      c.fillStyle = '#15181e';
+      c.beginPath(); c.arc(178, 88, 7, 0, Math.PI * 2); c.arc(202, 88, 7, 0, Math.PI * 2); c.fill();
+    } else {
+      for (let i = 0; i < 13; i++) { c.fillStyle = i % 2 ? '#f2f0ec' : '#a81c2c'; c.fillRect(0, (i * H) / 13, W, H / 13 + 1); }
+      c.fillStyle = '#26315c'; c.fillRect(0, 0, 152, 108);
+      c.fillStyle = '#f2f0ec';
+      for (let r = 0; r < 9; r++) for (let i = 0; i < (r % 2 ? 5 : 6); i++) { c.beginPath(); c.arc(13 + i * 25 + (r % 2 ? 12.5 : 0), 11 + r * 10.7, 3.4, 0, 7); c.fill(); }
+    }
+    this.flagTex.needsUpdate = true;
+  }
+
   dress(sim: Sim, p: Pose, dt: number) {
     const g = sim.ap.goal, b = sim.moored ?? (g?.mode === 'dock' && (sim.ap.phase === 'align' || sim.ap.phase === 'dock') ? g.berth : null), side = b ? (-b.ox * Math.cos(p.h) + b.oy * Math.sin(p.h) > 0 ? 1 : -1) : 0;
     let out = false; this.fend.forEach((f, i) => { f.k += ((side === f.s ? 1 : 0) - f.k) * (1 - Math.exp(-dt * 1.8)); const on = f.k > 0.03; out ||= on; this.fenders.setMatrixAt(i, FM.makeRotationZ(-f.s * 0.35 * (1 - f.k)).scale(FS.setScalar(on ? 1 : 0)).setPosition(f.x, this.fendY - this.fendDrop * f.k, f.z)); }); this.fenders.visible = out; this.fenders.instanceMatrix.needsUpdate = true;

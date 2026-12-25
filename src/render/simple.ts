@@ -8,6 +8,7 @@ import { KN } from '../sim/autopilot.ts';
 import { CAMERAS } from '../sim/cameras.ts';
 import { boatById } from '../sim/boats.ts';
 import type { BoatId, BoatSpec } from '../sim/boats.ts';
+import type { BoatCosmetics } from '../sim/upgrades.ts';
 import { isSmall, isThing, label } from '../sim/traffic.ts';
 import type { Vessel } from '../sim/traffic.ts';
 import { DAY, themeAt } from './theme.ts';
@@ -446,6 +447,7 @@ export class SimpleView implements View {
   private terrain: Terrain;
   private boatId: BoatId;
   private spec: BoatSpec;
+  private customHull: number | null = null;
   private own = new THREE.Group();
   private ownModel: THREE.Group;
   private ghost: THREE.Group;
@@ -612,9 +614,16 @@ export class SimpleView implements View {
     this.applyBoatTint();
   }
 
-  /** Blends a subtle hull-color accent into Simple View's clay boat body so all four vessels stay visually distinct. */
+  /** Applies boatyard hull paint override in Simple View. */
+  setCosmetics(c?: BoatCosmetics | null) {
+    this.customHull = c?.hullColor ?? null;
+    this.applyBoatTint();
+  }
+
+  /** Blends a hull-color accent into Simple View's clay boat body so all four vessels (and custom paints) stay distinct. */
   private applyBoatTint() {
-    this.m.body.color.set(this.th.own).lerp(this.tmpC.set(this.spec.hullColor), 0.22);
+    const hex = this.customHull ?? this.spec.hullColor;
+    this.m.body.color.set(this.th.own).lerp(this.tmpC.set(hex), this.customHull !== null ? 0.42 : 0.22);
   }
 
   theme(t: Theme) {

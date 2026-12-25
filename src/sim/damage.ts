@@ -26,8 +26,8 @@ export function strike(b: Body, joules: number, zone: Zone, hardness: number, be
   return cost;
 }
 /** Water coming in through open sides, and the pumps throwing it out again while there is power. Per second. */
-export function leak(b: Body, power: boolean): number {
-  let q = 0; for (const z of ['bow', 'port', 'starboard', 'stern'] as const) q += Math.max(0, b[z] - BREACH) * 0.024; if (b.hull <= 0) q += 0.07; return q - (power && b.hull > 0 ? 0.0045 : 0);
+export function leak(b: Body, power: boolean, pumpMult = 1): number {
+  let q = 0; for (const z of ['bow', 'port', 'starboard', 'stern'] as const) q += Math.max(0, b[z] - BREACH) * 0.024; if (b.hull <= 0) q += 0.07; return q - (power && b.hull > 0 ? 0.0045 * pumpMult : 0);
 }
 /** What the damage leaves: the share of thrust and of rudder, and the speed the self-driving will not exceed, in knots. */
 export const thrustLeft = (b: Body) => (b.motors <= 0 ? 0 : 0.25 + 0.75 * b.motors) * (1 - 0.55 * Math.min(1, b.water));

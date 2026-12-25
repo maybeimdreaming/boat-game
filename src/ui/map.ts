@@ -16,17 +16,17 @@ export class ChartMap {
   waiting: () => readonly { at: { x: number; y: number }; ask: boolean }[] = () => [];
   /** Pixels at the bottom covered by cards; the map centres itself in what is left. */
   pad = 0; private photo: CanvasImageSource | null = null; sat = false;
-  x = 0; y = 0; scale = 0.06; follow = true; private sim: Sim; private c: HTMLCanvasElement; private g: CanvasRenderingContext2D; private w = 1; private h = 1; private dpr = 1; private pal = PAL.day; private base = document.createElement('canvas'); private bx = 0; private by = 0; private bs = 0; private stale = true; private rebuildAt = 0; private ptr = new Map<number, [number, number]>(); private moved = 0; private pinch = 0; private fitted = false; private mini: boolean;
+  x = 0; y = 0; scale = 0.06; follow = true; private sim: Sim; private c: HTMLCanvasElement; private g: CanvasRenderingContext2D; private w = 1; private h = 1; private dpr = 1; private pal = PAL.day; private base = document.createElement('canvas'); private img: ImageData | null = null; private bx = 0; private by = 0; private bs = 0; private brs = 1; private stale = true; private rebuildAt = 0; private lastRebuild = -1e9; private ptr = new Map<number, [number, number]>(); private moved = 0; private pinch = 0; private fitted = false; private mini: boolean;
 
   constructor(c: HTMLCanvasElement, sim: Sim, mini = false) {
     this.c = c; this.mini = mini; this.sim = sim; this.g = c.getContext('2d')!; if (mini) return;
     c.addEventListener('pointerdown', (e) => { try { c.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ } this.ptr.set(e.pointerId, [e.offsetX, e.offsetY]); if (this.ptr.size === 1) this.moved = 0; this.pinch = this.pinchInfo()[0]; });
     c.addEventListener('pointermove', (e) => {
       const p = this.ptr.get(e.pointerId); if (!p) return; const dx = e.offsetX - p[0], dy = e.offsetY - p[1]; this.moved += Math.hypot(dx, dy); this.ptr.set(e.pointerId, [e.offsetX, e.offsetY]);
-      if (this.moved > 6) { this.follow = false; this.x -= dx / this.scale / this.ptr.size; this.y += dy / this.scale / this.ptr.size; }
+      if (this.moved > 6) { this.follow = false; this.x -= dx / this.scale / this.ptr.size; this.y += dy / this.scale / this.ptr.size; this.rebuildAt = performance.now() + 180; }
       if (this.ptr.size === 2) { const [s, mx, my] = this.pinchInfo(); if (this.pinch) { this.follow = false; this.zoomAt(s / this.pinch, mx, my); } this.pinch = s; this.moved = 99; }
     });
-    const up = (e: PointerEvent) => { const had = this.ptr.delete(e.pointerId); if (had && e.type === 'pointerup' && this.moved <= 6 && !this.ptr.size) this.onPick(...this.world(e.offsetX, e.offsetY)); this.pinch = 0; };
+    const up = (e: PointerEvent) => { const had = this.ptr.delete(e.pointerId); if (had && e.type === 'pointerup' && this.moved <= 6 && !this.ptr.size) this.onPick(...this.world(e.offsetX, e.offsetY)); if (!this.ptr.size && this.moved > 6) this.rebuildAt = performance.now() + 90; this.pinch = 0; };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
     c.addEventListener('wheel', (e) => { e.preventDefault(); this.zoomAt(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); }, { passive: false });
   }
@@ -51,7 +51,7 @@ export class ChartMap {
     } else if (!this.follow) {
       const [nx, ny] = this.world(px, py); this.x += wx - nx; this.y += wy - ny;
     }
-    this.rebuildAt = performance.now() + 90;
+    this.rebuildAt = performance.now() + 180;
   }
   zoomBy(f: number) { this.zoomAt(f, this.w / 2, (this.h - this.pad) / 2); }
   private world(px: number, py: number): [number, number] { return [this.x + (px - this.w / 2) / this.scale, this.y - (py - (this.h - this.pad) / 2) / this.scale]; }
@@ -66,25 +66,52 @@ export class ChartMap {
   /** Frames a whole trip. */
   fit(pts: [number, number][], pad = 70) { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (const [x, y] of pts) { a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); } this.follow = false; this.x = (a + b) / 2; this.y = (c + d) / 2; this.scale = clamp(Math.min((this.w - pad * 2) / Math.max(200, b - a), Math.max(60, this.h - this.pad - pad * 2) / Math.max(200, d - c)), this.overviewScale(), 1); this.stale = true; }
 
-  private rebuild() {
-    const w = this.sim.world, over = 1.35, W = Math.ceil(this.w * over), H = Math.ceil(this.h * over + this.pad), img = new ImageData(W, H), d = img.data, p = this.pal; this.base.width = W; this.base.height = H; this.bx = this.x; this.by = this.y; this.bs = this.scale; const st = 1 / this.scale, e = Math.max(12, st), sat = this.sat && !!this.photo;
+  private rebuild(now = performance.now()) {
+    const w = this.sim.world, over = 1.45, sat = this.sat && !!this.photo, rs = sat || this.mini ? 1 : 0.5;
+    const W = Math.max(2, Math.ceil(this.w * over * rs)), H = Math.max(2, Math.ceil((this.h * over + this.pad) * rs));
+    if (this.base.width !== W || this.base.height !== H) { this.base.width = W; this.base.height = H; this.img = null; }
+    const q = this.base.getContext('2d')!;
+    const img = (this.img ??= typeof ImageData !== 'undefined' ? new ImageData(W, H) : q.createImageData(W, H)), d = img.data, p = this.pal;
+    this.bx = this.x; this.by = this.y; this.bs = this.scale; this.brs = rs;
+    const st = 1 / (this.scale * rs), e = Math.max(12, st);
     const [l0, l1, l2] = p.low, [h0, h1, h2] = p.high, [f0, f1, f2] = p.flat, [s0, s1, s2] = p.shoal, [d0, d1, d2] = p.deep;
     const dh0 = h0 - l0, dh1 = h1 - l1, dh2 = h2 - l2, dd0 = d0 - s0, dd1 = d1 - s1, dd2 = d2 - s2;
     for (let j = 0, i = 0; j < H; j++) { const y = this.y - (j - H / 2) * st; for (let k = 0; k < W; k++, i += 4) {
-      const x = this.x + (k - W / 2) * st; let r: number, g: number, b: number, m = 1, z = -30; if (w.inside(x, y)) z = w.height(x, y);
+      const x = this.x + (k - W / 2) * st; let z = -30; if (w.inside(x, y)) z = w.height(x, y);
+      if (sat && z > -0.6) { d[i + 3] = 0; continue; }
+      let r: number, g: number, b: number, m = 1;
       if (z > 0) { const t = Math.min(1, z / 120); m = clamp(1 + (w.height(x + e, y - e) - z) / e * -0.32, 0.86, 1.08); r = l0 + dh0 * t; g = l1 + dh1 * t; b = l2 + dh2 * t; }
       else if (z > -1.9) { r = f0; g = f1; b = f2; }
       else { const t = clamp((-z - 1.9) / 14, 0, 1); r = s0 + dd0 * t; g = s1 + dd1 * t; b = s2 + dd2 * t; }
-      d[i] = r * m; d[i + 1] = g * m; d[i + 2] = b * m; d[i + 3] = sat && z > -0.6 ? 0 : 255; } }
-    const q = this.base.getContext('2d')!; q.putImageData(img, 0, 0);
-    if (sat) { q.globalCompositeOperation = 'destination-over'; q.imageSmoothingEnabled = true; q.imageSmoothingQuality = 'high'; if (this.night) q.filter = 'brightness(.5) saturate(.8)'; q.drawImage(this.photo!, W / 2 + (-w.halfX - this.x) * this.scale, H / 2 - (w.halfY - this.y) * this.scale, w.halfX * 2 * this.scale, w.halfY * 2 * this.scale); q.filter = 'none'; q.fillStyle = `rgb(${p.low})`; q.fillRect(0, 0, W, H); q.globalCompositeOperation = 'source-over'; }
-    this.stale = false;
+      d[i] = r * m; d[i + 1] = g * m; d[i + 2] = b * m; d[i + 3] = 255; } }
+    q.putImageData(img, 0, 0);
+    if (sat) { q.globalCompositeOperation = 'destination-over'; q.imageSmoothingEnabled = true; q.imageSmoothingQuality = 'high'; if (this.night) q.filter = 'brightness(.5) saturate(.8)'; q.drawImage(this.photo!, W / 2 + (-w.halfX - this.x) * this.scale * rs, H / 2 - (w.halfY - this.y) * this.scale * rs, w.halfX * 2 * this.scale * rs, w.halfY * 2 * this.scale * rs); q.filter = 'none'; q.fillStyle = `rgb(${p.low})`; q.fillRect(0, 0, W, H); q.globalCompositeOperation = 'source-over'; }
+    this.stale = false; this.lastRebuild = now;
+  }
+
+  private needsRebuild(now: number): boolean {
+    if (this.stale || this.bs <= 0) return true;
+    const baseCssW = this.base.width / this.brs, baseCssH = this.base.height / this.brs;
+    const dx = Math.abs(this.x - this.bx) * this.bs, dy = Math.abs(this.y - this.by) * this.bs;
+    const limX = Math.max(1, baseCssW - this.w), limY = Math.max(1, baseCssH - this.h - this.pad);
+    const active = this.ptr.size > 0 || now < this.rebuildAt;
+    const since = now - this.lastRebuild;
+    if (active) {
+      // Keep drawing scaled/shifted backing canvas smoothly during continuous zoom/pan gestures; only refresh mid-gesture on extreme drift/scale after cooldown.
+      const ratio = this.scale / this.bs;
+      const extremeZoom = ratio > 2.4 || ratio < 1 / 2.4;
+      const extremePan = dx > limX * 0.65 || dy > limY * 0.65;
+      return (extremeZoom || extremePan) && since >= 220;
+    }
+    const panned = dx > limX * 0.47 || dy > limY * 0.47;
+    const zoomed = this.bs !== this.scale && now >= this.rebuildAt;
+    return (panned || zoomed) && (since >= 220 || dx > limX * 0.6 || dy > limY * 0.6 || zoomed);
   }
 
   draw(pose: { x: number; y: number; h: number }) {
     const { g, sim } = this; let pal = this.pal; const now = performance.now(), ap = sim.ap; if (this.follow) { this.x = pose.x; this.y = pose.y; }
-    if (this.stale || Math.abs(this.x - this.bx) * this.bs > (this.base.width - this.w) * 0.47 || Math.abs(this.y - this.by) * this.bs > (this.base.height - this.h - this.pad) * 0.47 || (this.bs !== this.scale && now > this.rebuildAt)) this.rebuild();
-    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.imageSmoothingEnabled = true; const X = (x: number) => (x - this.x) * this.scale + this.w / 2, Y = (y: number) => (this.y - y) * this.scale + (this.h - this.pad) / 2, k = this.scale / this.bs, bw = this.base.width * k, bh = this.base.height * k;
+    if (this.needsRebuild(now)) this.rebuild(now);
+    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.imageSmoothingEnabled = true; const X = (x: number) => (x - this.x) * this.scale + this.w / 2, Y = (y: number) => (this.y - y) * this.scale + (this.h - this.pad) / 2, k = this.scale / (this.bs * this.brs), bw = this.base.width * k, bh = this.base.height * k;
     g.fillStyle = `rgb(${pal.deep})`; g.fillRect(0, 0, this.w, this.h); g.drawImage(this.base, X(this.bx) - bw / 2, Y(this.by) - bh / 2, bw, bh);
     // At regional scale, distinguish the edge of the chart from open water.
     if (!this.mini && this.scale < 0.025) {

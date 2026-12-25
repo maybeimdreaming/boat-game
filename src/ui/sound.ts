@@ -1,93 +1,871 @@
-// Chimes and a quiet bed of wind, water and motor, all synthesised.
-let ctx: AudioContext | null = null, out: GainNode | null = null, vol = 0.7, on = true;
-let bed: { wash: GainNode; washF: BiquadFilterNode; wind: GainNode; rain: GainNode; drive: Drive } | null = null, bedOn = true;
+// Chimes, maritime foley, and a quiet bed of wind, water and per-boat electric drive, all synthesised.
+import type { BoatId } from '../sim/boats.ts';
+
+const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+
+/** Synthesis parameters giving each playable boat a distinct electric drive character. */
+export interface BoatSoundProfile {
+  /** Base motor whine frequency at idle spin (Hz). */
+  baseFreq: number;
+  /** Frequency rise across full spin range (Hz). */
+  freqSpan: number;
+  /** Primary and secondary oscillator waveforms. */
+  whineType: OscillatorType;
+  twinType: OscillatorType;
+  /** Detune of secondary motor oscillator in cents (wider = twin-motor chorus). */
+  twinDetune: number;
+  /** Stereo spread (-spread / +spread) for primary & secondary motors (0..1). */
+  stereoSpread: number;
+  /** Base & load-scaled gain for primary motor voice. */
+  whineBase: number;
+  whineLoad: number;
+  /** Base & load-scaled gain for secondary motor voice. */
+  twinBase: number;
+  twinLoad: number;
+  /** Sub-harmonic pilothouse thrum ratio (e.g. 0.5 = one octave below) & load gain. */
+  subRatio: number;
+  subGain: number;
+  /** Gear mesh harmonic ratio and load gain. */
+  gearRatio: number;
+  gearGain: number;
+  /** Low-speed inverter sing base/span (Hz) and gain. */
+  singBase: number;
+  singSpan: number;
+  singGain: number;
+  /** Propeller wash bandpass base/span (Hz) and gain. */
+  propBase: number;
+  propSpan: number;
+  propGain: number;
+  /** Side thruster base/span frequency (Hz). */
+  sideBase: number;
+  sideSpan: number;
+  /** Motor spool-up/down rate (higher = nimbler response). */
+  spinRate: number;
+  /** Reference top speed in m/s for normalizing spin. */
+  topSpeed: number;
+  /** Warmth lowpass cutoff (Hz) applied to the drive bus. */
+  toneCutoff: number;
+}
+
+export const BOAT_SOUND_PROFILES: Readonly<Record<BoatId, BoatSoundProfile>> = {
+  /** Solstice 41: smooth mid-range electric hum. */
+  yacht: {
+    baseFreq: 190, freqSpan: 610,
+    whineType: 'sine', twinType: 'sine', twinDetune: 9, stereoSpread: 0.14,
+    whineBase: 0.004, whineLoad: 0.018, twinBase: 0.002, twinLoad: 0.010,
+    subRatio: 0.5, subGain: 0.002,
+    gearRatio: 2.98, gearGain: 0.0045,
+    singBase: 1500, singSpan: 900, singGain: 0.0035,
+    propBase: 420, propSpan: 900, propGain: 0.30,
+    sideBase: 260, sideSpan: 90,
+    spinRate: 3.2, topSpeed: 13.5, toneCutoff: 4200,
+  },
+  /** Skipjack 30: sportier, higher-pitched agile motor whine. */
+  runabout: {
+    baseFreq: 295, freqSpan: 890,
+    whineType: 'sine', twinType: 'triangle', twinDetune: 6, stereoSpread: 0.08,
+    whineBase: 0.005, whineLoad: 0.020, twinBase: 0.0025, twinLoad: 0.010,
+    subRatio: 0.5, subGain: 0,
+    gearRatio: 3.45, gearGain: 0.0065,
+    singBase: 2150, singSpan: 1200, singGain: 0.0055,
+    propBase: 580, propSpan: 1200, propGain: 0.26,
+    sideBase: 325, sideSpan: 115,
+    spinRate: 5.0, topSpeed: 16.5, toneCutoff: 5600,
+  },
+  /** Twinfin 44: dual-motor slightly detuned stereo chorus hum. */
+  catamaran: {
+    baseFreq: 165, freqSpan: 515,
+    whineType: 'sine', twinType: 'sine', twinDetune: 22, stereoSpread: 0.58,
+    whineBase: 0.0045, whineLoad: 0.016, twinBase: 0.0045, twinLoad: 0.016,
+    subRatio: 0.5, subGain: 0.005,
+    gearRatio: 2.52, gearGain: 0.004,
+    singBase: 1350, singSpan: 760, singGain: 0.003,
+    propBase: 380, propSpan: 820, propGain: 0.34,
+    sideBase: 230, sideSpan: 80,
+    spinRate: 2.8, topSpeed: 12.0, toneCutoff: 3800,
+  },
+  /** Ironclad 38: deep, heavy-torque low-frequency pilothouse thrum. */
+  launch: {
+    baseFreq: 96, freqSpan: 265,
+    whineType: 'triangle', twinType: 'sine', twinDetune: -12, stereoSpread: 0.05,
+    whineBase: 0.007, whineLoad: 0.022, twinBase: 0.004, twinLoad: 0.014,
+    subRatio: 0.5, subGain: 0.018,
+    gearRatio: 2.0, gearGain: 0.005,
+    singBase: 940, singSpan: 480, singGain: 0.002,
+    propBase: 260, propSpan: 560, propGain: 0.38,
+    sideBase: 185, sideSpan: 65,
+    spinRate: 1.9, topSpeed: 9.8, toneCutoff: 1900,
+  },
+};
+
+interface NoiseBank {
+  white: AudioBuffer;
+  pink: AudioBuffer;
+  brown: AudioBuffer;
+}
+
+const noiseBanks = new WeakMap<BaseAudioContext, NoiseBank>();
+
+function crossfadeLoop(d: Float32Array) {
+  const len = d.length, fade = Math.min(4000, Math.floor(len / 4));
+  for (let i = 0; i < fade; i++) {
+    const k = i / fade;
+    d[len - fade + i] = d[len - fade + i] * (1 - k) + d[i] * k;
+  }
+}
+
+/** Pre-caches shared white, pink, and brown noise buffers once per AudioContext. */
+function getNoiseBank(c: BaseAudioContext): NoiseBank {
+  const cached = noiseBanks.get(c);
+  if (cached) return cached;
+
+  const sr = c.sampleRate || 44100;
+
+  // White noise (2 s): crisp splashes, sprays, crash crunch.
+  const wLen = Math.max(256, Math.floor(sr * 2));
+  const white = c.createBuffer(1, wLen, sr);
+  const wd = white.getChannelData(0);
+  for (let i = 0; i < wLen; i++) wd[i] = Math.random() * 2 - 1;
+  crossfadeLoop(wd);
+
+  // Pink noise (3 s, Kellet filter): hull slap, rain texture, line creak, wave wash.
+  const pLen = Math.max(256, Math.floor(sr * 3));
+  const pink = c.createBuffer(1, pLen, sr);
+  const pd = pink.getChannelData(0);
+  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+  for (let i = 0; i < pLen; i++) {
+    const w = Math.random() * 2 - 1;
+    b0 = 0.99886 * b0 + w * 0.0555179;
+    b1 = 0.99332 * b1 + w * 0.0750759;
+    b2 = 0.96900 * b2 + w * 0.1538520;
+    b3 = 0.86650 * b3 + w * 0.3104856;
+    b4 = 0.55000 * b4 + w * 0.5329522;
+    b5 = -0.7616 * b5 - w * 0.0168980;
+    pd[i] = clamp((b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11, -1, 1);
+    b6 = w * 0.115926;
+  }
+  crossfadeLoop(pd);
+
+  // Brown noise (4 s): ambient bed (wash, wind, rain), prop churn, deep thunder roll.
+  const bLen = Math.max(256, Math.floor(sr * 4));
+  const brown = c.createBuffer(1, bLen, sr);
+  const bd = brown.getChannelData(0);
+  let b = 0;
+  for (let i = 0; i < bLen; i++) {
+    b = b * 0.97 + (Math.random() * 2 - 1) * 0.03;
+    bd[i] = clamp(b * 6, -1, 1);
+  }
+  crossfadeLoop(bd);
+
+  const bank: NoiseBank = { white, pink, brown };
+  noiseBanks.set(c, bank);
+  return bank;
+}
+
+let ctx: AudioContext | null = null, out: GainNode | null = null, limiter: DynamicsCompressorNode | null = null;
+let vol = 0.7, on = true, hushed = false, bedOn = true, activeBoat: BoatId = 'yacht', lastSlam = -Infinity;
+let bed: { wash: GainNode; washF: BiquadFilterNode; wind: GainNode; rain: GainNode; drive: Drive } | null = null;
 
 /** What the electric drive is doing: motor power -1..1, boat speed in m/s, side thrusters 0..1, and whether she is plugged in. */
-export interface DriveState { throttle: number; speed: number; thrust: number; charging: boolean }
-export interface Drive { set(s: DriveState, t: number, on: boolean): void }
-/** An electric drive. No engine note: a clean whine that climbs with the motor, its gear mesh a little above, the inverter
- *  singing faintly under load at low speed, water off the propeller, the buzz of side thrusters, and nothing at all at rest. */
-export function electricDrive(c: BaseAudioContext, to: AudioNode, noise: AudioBuffer): Drive {
-  const voice = (type: OscillatorType, detune = 0) => { const o = c.createOscillator(), g = c.createGain(); o.type = type; o.detune.value = detune; g.gain.value = 0; o.connect(g).connect(to); o.start(); return { o, g }; };
-  const hiss = (freq: number, q: number) => { const n = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); n.buffer = noise; n.loop = true; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; n.connect(f).connect(g).connect(to); n.start(); return { f, g }; };
-  const whine = voice('sine'), twin = voice('sine', 9), gear = voice('triangle'), sing = voice('sine'), side = voice('triangle'), hum = voice('sine'), prop = hiss(700, 0.7), jet = hiss(1500, 1.1); hum.o.frequency.value = 120; let spin = 0, last = -1;
-  return { set({ throttle, speed, thrust, charging }, t, on) {
-    const load = Math.abs(throttle), dt = last < 0 ? 1 : Math.min(1, t - last); last = t; const want = Math.min(1, 0.62 * Math.min(1, speed / 13) + 0.38 * load); spin += (want - spin) * (1 - Math.exp(-dt * 3.2)); // the propeller keeps the motor turning, so it winds down with the boat
-    const k = on ? 1 : 0, f = 190 + 610 * spin, turning = Math.min(1, spin * 9), regen = load < 0.05 ? Math.min(1, speed / 6) * 0.45 : 0, push = Math.max(load, regen), go = (p: AudioParam, v: number, s = 0.12) => p.setTargetAtTime(v, t, s);
-    go(whine.o.frequency, f); go(twin.o.frequency, f); go(gear.o.frequency, f * 2.98); go(sing.o.frequency, 1500 + 900 * spin);
-    go(whine.g.gain, k * turning * (0.004 + 0.018 * push)); go(twin.g.gain, k * turning * (0.002 + 0.010 * push)); go(gear.g.gain, k * turning * 0.0045 * push); go(sing.g.gain, k * 0.0035 * load * Math.max(0, 1 - spin * 1.6));
-    go(prop.f.frequency, 420 + 900 * spin); go(prop.g.gain, k * 0.30 * load * (0.35 + 0.65 * spin)); go(side.o.frequency, 260 + 90 * thrust, 0.08); go(side.g.gain, k * 0.014 * thrust, 0.08); go(jet.g.gain, k * 0.22 * thrust, 0.1); go(hum.g.gain, k * (charging ? 0.012 : 0), 0.5);
-  } };
+export interface DriveState {
+  throttle: number;
+  speed: number;
+  thrust: number;
+  charging: boolean;
+  /** Optional boat profile override (also configurable via setBoatSound). */
+  boat?: BoatId;
+  /** Optional bow wave-slam intensity (0..2, e.g. sim.boat.slam). */
+  slam?: number;
+  /** Optional local sea state (0..2, e.g. sim.env().sea). */
+  sea?: number;
+}
+
+/** Optional extra environmental inputs for ambient(). */
+export interface AmbientOpts {
+  boat?: BoatId;
+  slam?: number;
+  sea?: number;
+}
+
+export interface Drive {
+  set(s: DriveState, t: number, on: boolean): void;
+  setBoat(id: BoatId): void;
+  readonly boat: BoatId;
+}
+
+/** An electric drive with per-boat acoustic synthesis: clean whine, twin-motor chorus, pilothouse sub-thrum,
+ *  gear mesh, low-speed inverter sing, propeller wash, side thrusters, and quiet shore-power hum. */
+export function electricDrive(c: BaseAudioContext, to: AudioNode, noise: AudioBuffer, initialBoat: BoatId = 'yacht'): Drive {
+  const tone = c.createBiquadFilter();
+  tone.type = 'lowpass';
+  tone.Q.value = 0.6;
+  tone.connect(to);
+
+  const makePanner = (pan: number): StereoPannerNode | null => {
+    if (typeof c.createStereoPanner !== 'function') return null;
+    const p = c.createStereoPanner();
+    p.pan.value = pan;
+    p.connect(tone);
+    return p;
+  };
+
+  const voice = (type: OscillatorType, detune = 0, dest: AudioNode = tone) => {
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type;
+    o.detune.value = detune;
+    g.gain.value = 0;
+    o.connect(g).connect(dest);
+    o.start();
+    return { o, g };
+  };
+
+  const hiss = (freq: number, q: number) => {
+    const n = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    n.buffer = noise;
+    n.loop = true;
+    f.type = 'bandpass';
+    f.frequency.value = freq;
+    f.Q.value = q;
+    g.gain.value = 0;
+    n.connect(f).connect(g).connect(to);
+    n.start();
+    return { f, g };
+  };
+
+  let curBoat: BoatId = initialBoat in BOAT_SOUND_PROFILES ? initialBoat : 'yacht';
+  let prof = BOAT_SOUND_PROFILES[curBoat];
+  tone.frequency.value = prof.toneCutoff;
+
+  const panL = makePanner(-prof.stereoSpread);
+  const panR = makePanner(prof.stereoSpread);
+
+  const whine = voice(prof.whineType, 0, panL ?? tone);
+  const twin = voice(prof.twinType, prof.twinDetune, panR ?? tone);
+  const sub = voice('sine', 0, tone);
+  const gear = voice('triangle', 0, tone);
+  const sing = voice('sine', 0, tone);
+  const side = voice('triangle', 0, to);
+  const hum = voice('sine', 0, to);
+  const prop = hiss(700, 0.7);
+  const jet = hiss(1500, 1.1);
+  hum.o.frequency.value = 120;
+
+  let spin = 0, last = -1;
+
+  const applyBoat = (id: BoatId, t?: number) => {
+    const next: BoatId = id in BOAT_SOUND_PROFILES ? id : 'yacht';
+    if (next === curBoat) return;
+    curBoat = next;
+    prof = BOAT_SOUND_PROFILES[next];
+    whine.o.type = prof.whineType;
+    twin.o.type = prof.twinType;
+    if (t !== undefined) {
+      twin.o.detune.setTargetAtTime(prof.twinDetune, t, 0.08);
+      tone.frequency.setTargetAtTime(prof.toneCutoff, t, 0.12);
+      panL?.pan.setTargetAtTime(-prof.stereoSpread, t, 0.1);
+      panR?.pan.setTargetAtTime(prof.stereoSpread, t, 0.1);
+    } else {
+      twin.o.detune.value = prof.twinDetune;
+      tone.frequency.value = prof.toneCutoff;
+      if (panL) panL.pan.value = -prof.stereoSpread;
+      if (panR) panR.pan.value = prof.stereoSpread;
+    }
+  };
+
+  return {
+    get boat() { return curBoat; },
+    setBoat(id: BoatId) { applyBoat(id, c.currentTime); },
+    set({ throttle, speed, thrust, charging, boat }, t, on) {
+      if (boat && boat !== curBoat) applyBoat(boat, t);
+      const p = prof;
+      const load = Math.abs(throttle), dt = last < 0 ? 1 : Math.min(1, Math.max(0, t - last));
+      last = t;
+      const want = Math.min(1, 0.62 * Math.min(1, speed / p.topSpeed) + 0.38 * load);
+      spin += (want - spin) * (1 - Math.exp(-dt * p.spinRate));
+      const k = on ? 1 : 0;
+      const f = p.baseFreq + p.freqSpan * spin;
+      const turning = Math.min(1, spin * 9);
+      const regen = load < 0.05 ? Math.min(1, speed / 6) * 0.45 : 0;
+      const push = Math.max(load, regen);
+      const go = (param: AudioParam, v: number, s = 0.12) => param.setTargetAtTime(v, t, s);
+
+      go(whine.o.frequency, f);
+      go(twin.o.frequency, f);
+      go(sub.o.frequency, Math.max(36, f * p.subRatio));
+      go(gear.o.frequency, f * p.gearRatio);
+      go(sing.o.frequency, p.singBase + p.singSpan * spin);
+      go(tone.frequency, p.toneCutoff, 0.2);
+
+      go(whine.g.gain, k * turning * (p.whineBase + p.whineLoad * push));
+      go(twin.g.gain, k * turning * (p.twinBase + p.twinLoad * push));
+      go(sub.g.gain, k * turning * p.subGain * (0.35 + 0.65 * push));
+      go(gear.g.gain, k * turning * p.gearGain * push);
+      go(sing.g.gain, k * p.singGain * load * Math.max(0, 1 - spin * 1.6));
+
+      go(prop.f.frequency, p.propBase + p.propSpan * spin);
+      go(prop.g.gain, k * p.propGain * load * (0.35 + 0.65 * spin));
+      go(side.o.frequency, p.sideBase + p.sideSpan * thrust, 0.08);
+      go(side.g.gain, k * 0.014 * thrust, 0.08);
+      go(jet.g.gain, k * 0.22 * thrust, 0.1);
+      go(hum.g.gain, k * (charging ? 0.012 : 0), 0.5);
+    },
+  };
 }
 
 function audio(): AudioContext | null {
-  try { ctx ??= new AudioContext(); if (ctx.state === 'suspended') void ctx.resume(); if (!out) { out = ctx.createGain(); out.gain.value = on ? vol : 0; out.connect(ctx.destination); } return ctx; } catch { return null; }
+  try {
+    if (typeof AudioContext === 'undefined') return null;
+    ctx ??= new AudioContext();
+    if (ctx.state === 'suspended' && !hushed) void ctx.resume();
+    if (!out) {
+      out = ctx.createGain();
+      out.gain.value = on ? vol : 0;
+      if (typeof ctx.createDynamicsCompressor === 'function') {
+        limiter = ctx.createDynamicsCompressor();
+        limiter.threshold.value = -6;
+        limiter.knee.value = 6;
+        limiter.ratio.value = 12;
+        limiter.attack.value = 0.003;
+        limiter.release.value = 0.15;
+        out.connect(limiter).connect(ctx.destination);
+      } else {
+        out.connect(ctx.destination);
+      }
+    }
+    return ctx;
+  } catch {
+    return null;
+  }
 }
+
+/** Optional stereo panning destination (-1 port .. +1 starboard), falling back cleanly to master gain. */
+function route(c: BaseAudioContext, pan?: number): AudioNode {
+  if (pan !== undefined && Number.isFinite(pan) && typeof c.createStereoPanner === 'function') {
+    const p = c.createStereoPanner();
+    p.pan.value = clamp(pan, -1, 1);
+    p.connect(out!);
+    return p;
+  }
+  return out!;
+}
+
+/** Subtle mobile haptics helper; safely no-ops in Node, desktop, or hidden tabs. */
+export function vibrate(pattern: number | number[]): void {
+  if (hushed) return;
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(pattern);
+    }
+  } catch { /* unsupported or blocked */ }
+}
+
 const level = () => { if (ctx && out) out.gain.setTargetAtTime(on ? vol : 0, ctx.currentTime, 0.04); };
 export const setSound = (v: boolean) => { on = v; level(); };
-export const setVolume = (v: number) => { vol = v; level(); };
+export const setVolume = (v: number) => { vol = Number.isFinite(v) ? clamp(v, 0, 1) : vol; level(); };
 /** Silence while the page is out of sight. */
-export const hush = (v: boolean) => { if (ctx) void (v ? ctx.suspend() : ctx.resume()).catch(() => { /* the next touch wakes it */ }); };
+export const hush = (v: boolean) => {
+  hushed = v;
+  if (ctx) void (v ? ctx.suspend() : ctx.resume()).catch(() => { /* the next touch wakes it */ });
+};
 export const setAmbient = (v: boolean) => { bedOn = v; };
+/** Selects the active boat's electric drive synthesis profile. */
+export const setBoatSound = (id: BoatId) => {
+  activeBoat = id in BOAT_SOUND_PROFILES ? id : 'yacht';
+  bed?.drive.setBoat(activeBoat);
+};
+export const getBoatSound = (): BoatId => activeBoat;
 
-function tone(freq: number, at: number, len: number, gain = 0.12, type: OscillatorType = 'sine') {
-  const c = on ? audio() : null; if (!c) return; const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + at;
-  o.type = type; o.frequency.value = freq; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + len); o.connect(g).connect(out!); o.start(t); o.stop(t + len + 0.05);
+/** Resets module audio state (primarily for tests or clean teardown). */
+export function resetAudio(): void {
+  try {
+    if (ctx && typeof ctx.close === 'function') void ctx.close();
+  } catch { /* ignore */ }
+  ctx = null;
+  out = null;
+  limiter = null;
+  bed = null;
+  vol = 0.7;
+  on = true;
+  hushed = false;
+  bedOn = true;
+  activeBoat = 'yacht';
+  lastSlam = -Infinity;
 }
+
+function tone(freq: number, at: number, len: number, gain = 0.12, type: OscillatorType = 'sine', dest?: AudioNode) {
+  const c = on ? audio() : null;
+  if (!c) return;
+  const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + at;
+  o.type = type;
+  o.frequency.value = freq;
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(gain, t + 0.015);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  o.connect(g).connect(dest ?? out!);
+  o.start(t);
+  o.stop(t + len + 0.05);
+}
+
 export const chime = {
   engage() { tone(523, 0, 0.25); tone(784, 0.13, 0.5); },
   disengage() { tone(659, 0, 0.22); tone(440, 0.13, 0.5); },
   arrive() { [523, 659, 784].forEach((f, i) => tone(f, i * 0.12, 0.6)); },
   notice() { tone(740, 0, 0.18, 0.1); tone(740, 0.2, 0.3, 0.1); },
-  alert() { for (let i = 0; i < 4; i++) { tone(880, i * 0.26, 0.12, 0.1, 'square'); tone(698, i * 0.26 + 0.13, 0.12, 0.1, 'square'); } },
+  /** Crisp nautical two-tone alert: triangle wave softened through a lowpass filter. */
+  alert() {
+    const c = on ? audio() : null;
+    if (!c) return;
+    const lp = c.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1850;
+    lp.Q.value = 0.85;
+    lp.connect(out!);
+    for (let i = 0; i < 4; i++) {
+      tone(880, i * 0.26, 0.12, 0.11, 'triangle', lp);
+      tone(698, i * 0.26 + 0.13, 0.12, 0.11, 'triangle', lp);
+    }
+  },
   /** A few bars to set off to, plucked. */
-  shanty() { [[392, 0], [523, 0.18], [523, 0.36], [659, 0.54], [587, 0.72], [523, 0.90], [587, 1.08], [784, 1.44]].forEach(([f, t], i) => { tone(f, t, i === 7 ? 1.1 : 0.32, 0.10, 'triangle'); tone(f / 2, t, 0.3, 0.05); }); tone(131, 0, 0.5, 0.09); tone(196, 0.72, 0.5, 0.08); tone(131, 1.44, 1.1, 0.09); },
-  /** One wail of a siren, quieter the further off, `k` 0..1. */
-  siren(k: number) { const c = on ? audio() : null; if (!c) return; const t = c.currentTime, o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900 + 1500 * k; o.type = 'sawtooth'; o.frequency.setValueAtTime(560, t); o.frequency.exponentialRampToValueAtTime(1250, t + 0.75); o.frequency.exponentialRampToValueAtTime(560, t + 1.9); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.012 + 0.05 * k * k, t + 0.12); g.gain.setValueAtTime(0.012 + 0.05 * k * k, t + 1.7); g.gain.linearRampToValueAtTime(0, t + 1.95); o.connect(f).connect(g).connect(out!); o.start(t); o.stop(t + 2); },
+  shanty() {
+    [[392, 0], [523, 0.18], [523, 0.36], [659, 0.54], [587, 0.72], [523, 0.90], [587, 1.08], [784, 1.44]].forEach(([f, t], i) => {
+      tone(f, t, i === 7 ? 1.1 : 0.32, 0.10, 'triangle');
+      tone(f / 2, t, 0.3, 0.05);
+    });
+    tone(131, 0, 0.5, 0.09); tone(196, 0.72, 0.5, 0.08); tone(131, 1.44, 1.1, 0.09);
+  },
+  /** One wail of a siren, quieter the further off, `k` 0..1, optional stereo `pan` -1..1. */
+  siren(k: number, pan?: number) {
+    const c = on ? audio() : null;
+    if (!c) return;
+    const t = c.currentTime, o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 900 + 1500 * k;
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(560, t);
+    o.frequency.exponentialRampToValueAtTime(1250, t + 0.75);
+    o.frequency.exponentialRampToValueAtTime(560, t + 1.9);
+    const peak = 0.012 + 0.05 * k * k;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(peak, t + 0.12);
+    g.gain.setValueAtTime(peak, t + 1.7);
+    g.gain.linearRampToValueAtTime(0, t + 1.95);
+    o.connect(f).connect(g).connect(route(c, pan));
+    o.start(t);
+    o.stop(t + 2);
+  },
   /** The controls going dead under your hands. */
-  lockdown() { [880, 620, 880, 620].forEach((f, i) => tone(f, i * 0.19, 0.17, 0.09, 'triangle')); tone(120, 0.82, 0.12, 0.2, 'square'); tone(74, 0.9, 0.34, 0.24); },
+  lockdown() {
+    [880, 620, 880, 620].forEach((f, i) => tone(f, i * 0.19, 0.17, 0.09, 'triangle'));
+    tone(120, 0.82, 0.12, 0.2, 'square');
+    tone(74, 0.9, 0.34, 0.24);
+  },
   /** Something small and loose, knocking about in a box. */
   rattle() { [0, 0.07, 0.11, 0.24, 0.29, 0.43].forEach((t, i) => tone(i % 2 ? 310 : 235, t, 0.045, 0.09 - i * 0.008, 'square')); },
   /** Something heavy going into the water. */
   plop() { tone(170, 0.62, 0.16, 0.22); tone(88, 0.68, 0.34, 0.2); tone(420, 0.84, 0.07, 0.05); },
   /** A lock letting go. */
   latch() { tone(160, 0, 0.07, 0.16, 'square'); tone(90, 0.09, 0.22, 0.2); },
-  /** Thunder, `k` 0..1 for how near: a crack when it is close, a long roll when it is not, and later the further off it was. */
-  thunder(k: number) {
-    const c = on ? audio() : null; if (!c) return; const t = c.currentTime + (1 - k) * 5, len = 2.6 + (1 - k) * 2, n = Math.floor(c.sampleRate * len), buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0); let b = 0, roll = 1, to = 1;
-    for (let i = 0; i < n; i++) { if (i % 2400 === 0) to = 0.25 + Math.random(); roll += (to - roll) * 0.0004; b = b * 0.985 + (Math.random() * 2 - 1) * 0.12; d[i] = b * roll * Math.min(1, i / (c.sampleRate * (0.02 + (1 - k) * 0.5))) * Math.pow(1 - i / n, 1.6); }
-    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = buf; f.type = 'lowpass'; f.frequency.setValueAtTime(260 + 1500 * k * k, t); f.frequency.exponentialRampToValueAtTime(120, t + len); g.gain.value = 0.22 + 0.7 * k; s.connect(f).connect(g).connect(out!); s.start(t);
+  /** Thunder, `k` 0..1 for how near, using pre-cached brown noise and optional stereo `pan`. */
+  thunder(k: number, pan?: number) {
+    const c = on ? audio() : null;
+    if (!c) return;
+    const bank = getNoiseBank(c);
+    const kk = clamp(k, 0, 1);
+    const t = c.currentTime + (1 - kk) * 5;
+    const len = 2.6 + (1 - kk) * 2;
+    const rise = 0.02 + (1 - kk) * 0.45;
+    const peak = 0.22 + 0.7 * kk;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = bank.brown;
+    s.loop = true;
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(260 + 1500 * kk * kk, t);
+    f.frequency.exponentialRampToValueAtTime(110, t + len);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(peak, t + rise);
+    g.gain.linearRampToValueAtTime(peak * 0.55, t + rise + len * 0.3);
+    g.gain.linearRampToValueAtTime(peak * 0.72, t + rise + len * 0.48);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    s.connect(f).connect(g).connect(route(c, pan));
+    s.start(t, Math.random() * 2.5);
+    s.stop(t + len + 0.1);
   },
   /** Something hidden has been found. */
-  fanfare() { [[523, 0], [659, 0.1], [784, 0.2], [1047, 0.3], [784, 0.46], [1047, 0.58], [1319, 0.72]].forEach(([f, t], i) => { tone(f, t, i === 6 ? 1.3 : 0.24, 0.13, 'triangle'); tone(f / 2, t, i === 6 ? 1.1 : 0.2, 0.07); }); },
+  fanfare() {
+    [[523, 0], [659, 0.1], [784, 0.2], [1047, 0.3], [784, 0.46], [1047, 0.58], [1319, 0.72]].forEach(([f, t], i) => {
+      tone(f, t, i === 6 ? 1.3 : 0.24, 0.13, 'triangle');
+      tone(f / 2, t, i === 6 ? 1.1 : 0.2, 0.07);
+    });
+  },
   /** Another right step, a little higher each time. */
   step(n: number) { tone([523, 587, 659, 784][n] ?? 784, 0, 0.16, 0.09, 'triangle'); },
   /** Somebody has sent a text. */
   text() { tone(988, 0, 0.09, 0.05); tone(1319, 0.08, 0.18, 0.05); },
   tap() { tone(1200, 0, 0.05, 0.04); },
-  /** A blow to the hull: a boom and a crunch, `k` 0..1. */
-  crash(k: number) {
-    const c = on ? audio() : null; if (!c) return; const t = c.currentTime, len = 0.18 + 0.75 * k, n = Math.floor(c.sampleRate * len), buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0); let grit = 1; for (let i = 0; i < n; i++) { if (Math.random() < 0.004) grit = 0.3 + Math.random(); d[i] = (Math.random() * 2 - 1) * grit * Math.pow(1 - i / n, 2.4); }
-    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = buf; f.type = 'lowpass'; f.frequency.setValueAtTime(500 + 2600 * k, t); f.frequency.exponentialRampToValueAtTime(180, t + len); g.gain.value = 0.12 + 0.5 * k; s.connect(f).connect(g).connect(out!); s.start(t);
-    const o = c.createOscillator(), q = c.createGain(); o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(34, t + 0.3); q.gain.setValueAtTime(0.15 + 0.4 * k, t); q.gain.exponentialRampToValueAtTime(0.0001, t + 0.3 + 0.3 * k); o.connect(q).connect(out!); o.start(t); o.stop(t + 0.7);
+  /** A blow to the hull: a boom and a crunch, `k` 0..1, optional stereo `pan` -1..1. */
+  crash(k: number, pan?: number) {
+    const kk = clamp(k, 0, 1);
+    vibrate(kk > 0.45 ? [40, 30, Math.round(60 + 80 * kk)] : Math.round(25 + 45 * kk));
+    const c = on ? audio() : null;
+    if (!c) return;
+    const bank = getNoiseBank(c);
+    const dest = route(c, pan);
+    const t = c.currentTime, len = 0.18 + 0.75 * kk;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = bank.white;
+    s.loop = true;
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(500 + 2600 * kk, t);
+    f.frequency.exponentialRampToValueAtTime(180, t + len);
+    g.gain.setValueAtTime(0.12 + 0.5 * kk, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    s.connect(f).connect(g).connect(dest);
+    s.start(t, Math.random() * 1.2);
+    s.stop(t + len + 0.05);
+
+    const o = c.createOscillator(), q = c.createGain();
+    o.frequency.setValueAtTime(110, t);
+    o.frequency.exponentialRampToValueAtTime(34, t + 0.3);
+    q.gain.setValueAtTime(0.15 + 0.4 * kk, t);
+    q.gain.exponentialRampToValueAtTime(0.0001, t + 0.3 + 0.3 * kk);
+    o.connect(q).connect(dest);
+    o.start(t);
+    o.stop(t + 0.7);
   },
-  horn() {
-    const c = on ? audio() : null; if (!c) return; const t = c.currentTime, g = c.createGain(), f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900; f.Q.value = 1.4; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.32, t + 0.06); g.gain.setValueAtTime(0.32, t + 1.15); g.gain.exponentialRampToValueAtTime(0.0005, t + 1.7); f.connect(g).connect(out!);
-    for (const q of [147, 185, 148.5, 220]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(q * 0.97, t); o.frequency.linearRampToValueAtTime(q, t + 0.12); const k = c.createGain(); k.gain.value = 0.28; o.connect(k).connect(f); o.start(t); o.stop(t + 1.8); }
+  /** Deep marine air horn, optional stereo `pan` -1..1. */
+  horn(pan?: number) {
+    const c = on ? audio() : null;
+    if (!c) return;
+    const t = c.currentTime, g = c.createGain(), f = c.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 900;
+    f.Q.value = 1.4;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.32, t + 0.06);
+    g.gain.setValueAtTime(0.32, t + 1.15);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + 1.7);
+    f.connect(g).connect(route(c, pan));
+    for (const q of [147, 185, 148.5, 220]) {
+      const o = c.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(q * 0.97, t);
+      o.frequency.linearRampToValueAtTime(q, t + 0.12);
+      const k = c.createGain();
+      k.gain.value = 0.28;
+      o.connect(k).connect(f);
+      o.start(t);
+      o.stop(t + 1.8);
+    }
+  },
+  /** Sea-state hull-slap / wave slam thump, `strength` 0..1, optional stereo `pan`. */
+  slam(strength = 0.6, pan?: number) {
+    const c = on ? audio() : null;
+    if (!c) return;
+    const s = clamp(strength, 0.05, 1);
+    const bank = getNoiseBank(c);
+    const dest = route(c, pan);
+    const t = c.currentTime;
+
+    // Hollow hull thump
+    const o = c.createOscillator(), og = c.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(98 + 42 * s, t);
+    o.frequency.exponentialRampToValueAtTime(36, t + 0.16 + 0.1 * s);
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.linearRampToValueAtTime(0.08 + 0.22 * s, t + 0.01);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.18 + 0.14 * s);
+    o.connect(og).connect(dest);
+    o.start(t);
+    o.stop(t + 0.36);
+
+    // Spray & hull slap burst
+    const src = c.createBufferSource(), f = c.createBiquadFilter(), ng = c.createGain();
+    src.buffer = bank.pink;
+    src.loop = true;
+    f.type = 'bandpass';
+    f.frequency.setValueAtTime(480 + 720 * s, t);
+    f.frequency.exponentialRampToValueAtTime(240, t + 0.2 + 0.18 * s);
+    f.Q.value = 0.85;
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.linearRampToValueAtTime(0.07 + 0.22 * s, t + 0.012);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.2 + 0.2 * s);
+    src.connect(f).connect(ng).connect(dest);
+    src.start(t, Math.random() * 2);
+    src.stop(t + 0.45);
+  },
+  /** Anchor chain rattling out through the hawsepipe followed by a heavy water splash. */
+  anchorDrop() {
+    vibrate([15, 25, 15, 25, 45]);
+    const c = on ? audio() : null;
+    if (!c) return;
+    const bank = getNoiseBank(c);
+    const t = c.currentTime;
+
+    // Metallic chain links running out
+    const clanks = [0, 0.055, 0.105, 0.15, 0.195, 0.24, 0.285];
+    const bp = c.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1150;
+    bp.Q.value = 2.2;
+    bp.connect(out!);
+    clanks.forEach((dt, i) => {
+      const f = 820 - i * 38 + (i % 2 ? 165 : -45);
+      tone(f, dt, 0.045, 0.07 - i * 0.004, 'triangle', bp);
+      tone(f * 1.62, dt + 0.005, 0.03, 0.04, 'square', bp);
+    });
+
+    // Heavy plunge + water splash
+    const splashAt = t + 0.30;
+    const o = c.createOscillator(), og = c.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(155, splashAt);
+    o.frequency.exponentialRampToValueAtTime(58, splashAt + 0.24);
+    og.gain.setValueAtTime(0.0001, splashAt);
+    og.gain.linearRampToValueAtTime(0.18, splashAt + 0.015);
+    og.gain.exponentialRampToValueAtTime(0.0001, splashAt + 0.28);
+    o.connect(og).connect(out!);
+    o.start(splashAt);
+    o.stop(splashAt + 0.32);
+
+    const src = c.createBufferSource(), sf = c.createBiquadFilter(), sg = c.createGain();
+    src.buffer = bank.white;
+    src.loop = true;
+    sf.type = 'bandpass';
+    sf.frequency.setValueAtTime(1750, splashAt);
+    sf.frequency.exponentialRampToValueAtTime(380, splashAt + 0.52);
+    sf.Q.value = 0.7;
+    sg.gain.setValueAtTime(0.0001, splashAt);
+    sg.gain.linearRampToValueAtTime(0.22, splashAt + 0.025);
+    sg.gain.exponentialRampToValueAtTime(0.0001, splashAt + 0.56);
+    src.connect(sf).connect(sg).connect(out!);
+    src.start(splashAt, Math.random() * 1.2);
+    src.stop(splashAt + 0.62);
+  },
+  /** Electric windlass hauling the anchor chain back aboard and locking home. */
+  anchorWeigh() {
+    const c = on ? audio() : null;
+    if (!c) return;
+    const bank = getNoiseBank(c);
+    const t = c.currentTime;
+
+    // Electric windlass motor hum
+    const w = c.createOscillator(), wg = c.createGain();
+    w.type = 'triangle';
+    w.frequency.setValueAtTime(148, t);
+    w.frequency.linearRampToValueAtTime(208, t + 0.42);
+    wg.gain.setValueAtTime(0.0001, t);
+    wg.gain.linearRampToValueAtTime(0.045, t + 0.05);
+    wg.gain.setValueAtTime(0.045, t + 0.36);
+    wg.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
+    w.connect(wg).connect(out!);
+    w.start(t);
+    w.stop(t + 0.52);
+
+    // Rhythmic chain-link ratchet clicks rising in pitch
+    const bp = c.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1350;
+    bp.Q.value = 2.4;
+    bp.connect(out!);
+    [0.03, 0.14, 0.25, 0.35].forEach((dt, i) => {
+      tone(640 + i * 75, dt, 0.045, 0.06, 'triangle', bp);
+    });
+
+    // Water breaking off the flukes
+    const src = c.createBufferSource(), sf = c.createBiquadFilter(), sg = c.createGain();
+    src.buffer = bank.pink;
+    src.loop = true;
+    sf.type = 'bandpass';
+    sf.frequency.value = 950;
+    sf.Q.value = 0.9;
+    sg.gain.setValueAtTime(0.0001, t + 0.16);
+    sg.gain.linearRampToValueAtTime(0.09, t + 0.22);
+    sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+    src.connect(sf).connect(sg).connect(out!);
+    src.start(t + 0.16, Math.random() * 2);
+    src.stop(t + 0.46);
+
+    // Anchor seated in bow roller
+    tone(220, 0.43, 0.09, 0.11, 'sine');
+    tone(128, 0.45, 0.14, 0.12, 'triangle');
+  },
+  /** Mooring cleat thump and taut dock-line creak. */
+  tieUp() {
+    vibrate([22, 35, 18]);
+    const c = on ? audio() : null;
+    if (!c) return;
+    const bank = getNoiseBank(c);
+    const t = c.currentTime;
+
+    // Two solid wooden-pier / cleat thumps
+    [0, 0.16].forEach((dt, i) => {
+      const o = c.createOscillator(), og = c.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(i === 0 ? 138 : 118, t + dt);
+      o.frequency.exponentialRampToValueAtTime(54, t + dt + 0.12);
+      og.gain.setValueAtTime(0.0001, t + dt);
+      og.gain.linearRampToValueAtTime(i === 0 ? 0.16 : 0.13, t + dt + 0.008);
+      og.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.15);
+      o.connect(og).connect(out!);
+      o.start(t + dt);
+      o.stop(t + dt + 0.18);
+
+      const src = c.createBufferSource(), f = c.createBiquadFilter(), ng = c.createGain();
+      src.buffer = bank.pink;
+      src.loop = true;
+      f.type = 'bandpass';
+      f.frequency.value = 420;
+      f.Q.value = 1.6;
+      ng.gain.setValueAtTime(0.0001, t + dt);
+      ng.gain.linearRampToValueAtTime(0.11, t + dt + 0.006);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.065);
+      src.connect(f).connect(ng).connect(out!);
+      src.start(t + dt, Math.random() * 2);
+      src.stop(t + dt + 0.09);
+    });
+
+    // Taut line creak settling onto the cleat
+    const cr = c.createOscillator(), cf = c.createBiquadFilter(), cg = c.createGain();
+    cr.type = 'sawtooth';
+    cr.frequency.setValueAtTime(245, t + 0.10);
+    cr.frequency.linearRampToValueAtTime(325, t + 0.28);
+    cr.frequency.linearRampToValueAtTime(280, t + 0.44);
+    cf.type = 'bandpass';
+    cf.frequency.value = 620;
+    cf.Q.value = 4.0;
+    cg.gain.setValueAtTime(0.0001, t + 0.10);
+    cg.gain.linearRampToValueAtTime(0.04, t + 0.22);
+    cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.46);
+    cr.connect(cf).connect(cg).connect(out!);
+    cr.start(t + 0.10);
+    cr.stop(t + 0.50);
+  },
+  /** Mooring lines slipping off the cleat with a light line-whip and splash. */
+  castOff() {
+    const c = on ? audio() : null;
+    if (!c) return;
+    const bank = getNoiseBank(c);
+    const t = c.currentTime;
+
+    // Quick cleat release snap
+    const o = c.createOscillator(), og = c.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(320, t);
+    o.frequency.exponentialRampToValueAtTime(165, t + 0.08);
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.linearRampToValueAtTime(0.10, t + 0.006);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    o.connect(og).connect(out!);
+    o.start(t);
+    o.stop(t + 0.12);
+
+    // Line sliding off the piling
+    const src = c.createBufferSource(), f = c.createBiquadFilter(), ng = c.createGain();
+    src.buffer = bank.pink;
+    src.loop = true;
+    f.type = 'bandpass';
+    f.frequency.setValueAtTime(1150, t + 0.02);
+    f.frequency.exponentialRampToValueAtTime(520, t + 0.18);
+    f.Q.value = 1.2;
+    ng.gain.setValueAtTime(0.0001, t + 0.02);
+    ng.gain.linearRampToValueAtTime(0.09, t + 0.05);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.20);
+    src.connect(f).connect(ng).connect(out!);
+    src.start(t + 0.02, Math.random() * 2);
+    src.stop(t + 0.24);
+
+    // Soft water flick
+    tone(480, 0.13, 0.11, 0.05, 'sine');
+  },
+  /** Classic maritime drawbridge warning bell (three bronze strikes), optional stereo `pan`. */
+  bridgeBell(pan?: number) {
+    const c = on ? audio() : null;
+    if (!c) return;
+    const dest = route(c, pan);
+    const fundamental = 660;
+    const partials: readonly [number, number, number][] = [
+      [1.0, 0.10, 0.52],
+      [2.0, 0.055, 0.34],
+      [2.76, 0.038, 0.24],
+      [4.07, 0.02, 0.14],
+    ];
+    for (const strike of [0, 0.36, 0.72]) {
+      for (const [ratio, gain, len] of partials) {
+        tone(fundamental * ratio, strike, len, gain, 'sine', dest);
+      }
+    }
+  },
+  /** Distinct Schlooper ride offer chime: warm ascending maritime D-major-9 sparkle. */
+  offer() {
+    vibrate([20, 40, 20]);
+    const notes: readonly [number, number, number][] = [
+      [587.33, 0, 0.22],
+      [739.99, 0.075, 0.24],
+      [880.0, 0.15, 0.28],
+      [1174.66, 0.23, 0.48],
+    ];
+    for (const [freq, at, len] of notes) {
+      tone(freq, at, len, 0.095, 'sine');
+      tone(freq * 2, at, len * 0.65, 0.025, 'triangle');
+    }
+  },
+  /** Crisp fare payout / upgrade purchase confirmation chime. */
+  payout() {
+    vibrate([18, 28, 35]);
+    const notes: readonly [number, number, number, number][] = [
+      [1046.5, 0, 0.18, 0.085],
+      [1318.5, 0.065, 0.20, 0.09],
+      [1567.98, 0.13, 0.26, 0.095],
+      [2093.0, 0.20, 0.56, 0.10],
+    ];
+    for (const [freq, at, len, gain] of notes) {
+      tone(freq, at, len, gain, 'sine');
+    }
+    tone(1046.5, 0.20, 0.48, 0.055, 'triangle');
   },
 };
 
 /** Browsers only allow sound after a tap or key press, so this is called from one. */
 export function wake() {
-  const c = audio(); if (!c || bed) return;
-  const len = c.sampleRate * 4, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0); let b = 0; for (let i = 0; i < len; i++) { b = b * 0.97 + (Math.random() * 2 - 1) * 0.03; d[i] = b * 6; } for (let i = 0; i < 4000; i++) { const k = i / 4000; d[len - 4000 + i] = d[len - 4000 + i] * (1 - k) + d[i] * k; }
-  const noise = (type: BiquadFilterType, freq: number, q: number) => { const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = buf; s.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; s.connect(f).connect(g).connect(out!); s.start(0, Math.random() * 3); return { f, g }; };
-  const w = noise('lowpass', 500, 0.4), a = noise('bandpass', 420, 0.8), r = noise('highpass', 2200, 0.2);
-  bed = { wash: w.g, washF: w.f, wind: a.g, rain: r.g, drive: electricDrive(c, out!, buf) };
+  const c = audio();
+  if (!c || bed) return;
+  const bank = getNoiseBank(c);
+  const noise = (type: BiquadFilterType, freq: number, q: number, buf: AudioBuffer) => {
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = buf;
+    s.loop = true;
+    f.type = type;
+    f.frequency.value = freq;
+    f.Q.value = q;
+    g.gain.value = 0;
+    s.connect(f).connect(g).connect(out!);
+    s.start(0, Math.random() * 2.5);
+    return { f, g };
+  };
+  const w = noise('lowpass', 500, 0.4, bank.brown);
+  const a = noise('bandpass', 420, 0.8, bank.brown);
+  const r = noise('highpass', 2200, 0.2, bank.brown);
+  bed = { wash: w.g, washF: w.f, wind: a.g, rain: r.g, drive: electricDrive(c, out!, bank.brown, activeBoat) };
 }
-/** Water, wind (m/s), rain (0..1) and the electric drive. */
-export function ambient(d: DriveState, wind: number, quiet: boolean, rain = 0) {
-  if (!ctx || !bed) return; const t = ctx.currentTime, k = quiet || !bedOn ? 0 : 1, v = Math.min(1, d.speed / 13);
-  bed.wash.gain.setTargetAtTime(k * (0.02 + 0.17 * v), t, 0.35); bed.washF.frequency.setTargetAtTime(320 + 1700 * v, t, 0.4); bed.wind.gain.setTargetAtTime(k * Math.min(0.13, 0.004 * wind + 0.0003 * Math.max(0, wind - 9) ** 2 + 0.02 * v), t, 0.8);
-  bed.rain.gain.setTargetAtTime(k * 0.9 * rain, t, 0.9); bed.drive.set(d, t, !!k);
+
+/** Water, wind (m/s), rain (0..1), sea state, bow slam and per-boat electric drive. */
+export function ambient(d: DriveState, wind: number, quiet: boolean, rain = 0, opts?: AmbientOpts) {
+  const boat = opts?.boat ?? d.boat;
+  if (boat && boat !== activeBoat) setBoatSound(boat);
+  if (!ctx || !bed) return;
+  const t = ctx.currentTime, k = quiet || !bedOn ? 0 : 1, v = Math.min(1, d.speed / 13);
+  const sea = opts?.sea ?? d.sea ?? 0;
+  const seaWash = Math.max(0, sea - 0.35) * 0.035;
+  bed.wash.gain.setTargetAtTime(k * (0.02 + 0.17 * v + seaWash), t, 0.35);
+  bed.washF.frequency.setTargetAtTime(320 + 1700 * v + Math.max(0, sea - 0.35) * 260, t, 0.4);
+  bed.wind.gain.setTargetAtTime(k * Math.min(0.13, 0.004 * wind + 0.0003 * Math.max(0, wind - 9) ** 2 + 0.02 * v), t, 0.8);
+  bed.rain.gain.setTargetAtTime(k * 0.9 * rain, t, 0.9);
+  bed.drive.set(boat ? { ...d, boat } : d, t, !!k);
+
+  const slam = opts?.slam ?? d.slam ?? 0;
+  if (t < lastSlam) lastSlam = -Infinity;
+  if (k && on && slam > 0.35 && t - lastSlam >= 0.55) {
+    lastSlam = t;
+    chime.slam(clamp((slam - 0.2) / 1.4, 0.15, 1));
+  }
 }

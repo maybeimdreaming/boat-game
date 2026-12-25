@@ -46,12 +46,12 @@ export function waveHeight(x: number, y: number, t: number, sea: number): number
 const slew = (v: number, to: number, rate: number) => v + clamp(to - v, -rate, rate);
 
 /** Outside forces, and water aboard: 0 dry, 1 swamped, more once she is going down. `lean` and `dip` say which side and end it lies in. */
-export interface Extra { fx: number; fy: number; n: number; water?: number; lean?: number; dip?: number; /** Depth of the bottom, where a sunken boat comes to rest. */ bed?: number }
+export interface Extra { fx: number; fy: number; n: number; water?: number; lean?: number; dip?: number; /** Depth of the bottom, where a sunken boat comes to rest. */ bed?: number; /** Active gyro stabilizer roll/slam scale (1 = off, 0.55 = stabilized). */ gyro?: number }
 const NO_EXTRA: Readonly<Extra> = Object.freeze({ fx: 0, fy: 0, n: 0 });
 
-/** Per-boat scaling factors relative to the default Solstice 41 yacht. Returns exact legacy constants for yacht. */
+/** Per-boat scaling factors relative to the default Solstice 41 yacht. Returns exact legacy constants for stock yacht. */
 export function boatScales(spec?: BoatSpec) {
-  const custom = !!spec && spec.id !== 'yacht';
+  const custom = !!spec && (spec.id !== 'yacht' || spec.fMax !== F_MAX || spec.swayMax !== SWAY_MAX || spec.yawMax !== YAW_MAX || spec.topKn !== 27 || spec.mass !== MASS || spec.inertia !== INERTIA);
   if (!custom) {
     return {
       mass: MASS, inertia: INERTIA, fMax: F_MAX, swayMax: SWAY_MAX, yawMax: YAW_MAX, rudderK: RUDDER_K,
@@ -126,7 +126,10 @@ function float(b: Boat, e: Env, u: number, dt: number, x0: Extra, spec?: BoatSpe
     b.wet[i] = wet; F += f; P += f * x; R -= f * y;
     const w = 0.5; if (pan[0] > 4) { bow += h * w; twist += h * Math.sign(y); } else if (pan[0] < -4) { st += h * w; twist -= h * Math.sign(y); } if (y > 0) sb += h / 5; else pt += h / 5;
   }
-  R -= mass * G * 0.6 * rollStiff * (b.roll - lean);
+  const gyro = x0.gyro ?? 1;
+  if (gyro < 1) { R *= gyro; slam *= gyro; }
+  R -= (mass * G * 0.6 * rollStiff * (b.roll - lean)) / gyro;
+  if (gyro < 1) R -= b.rollV * ir * (1 - gyro) * 6;
   const water = x0.water ?? 0; if (water > 0) { const W = mass * G * 1.5 * water; F -= W; R += W * 0.42 * (x0.lean ?? 0); P -= W * 1.3 * (x0.dip ?? 0); }
   b.heaveV += (F / mh) * dt; b.pitchV += (P / ip) * dt; b.rollV += (R / ir - b.rollV * 0.5) * dt;
   const deep = Math.max(water > 1 ? -2.5 - (water - 1) * 4 : -2.5, water > 0 ? 0.6 - Math.max(1.2, x0.bed ?? 99) : -99); if (b.heave < deep) b.heaveV = Math.max(0, b.heaveV); b.heave = clamp(b.heave + b.heaveV * dt, deep, 2.5); b.pitch = clamp(b.pitch + b.pitchV * dt, -0.35, 0.35); b.roll = clamp(b.roll + b.rollV * dt, -0.4, 0.4);

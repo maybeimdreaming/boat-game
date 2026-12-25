@@ -4,16 +4,61 @@ import { findBerths } from './berths.ts';
 import type { Body } from './damage.ts';
 import type { Sim } from './sim.ts';
 import type { World } from './world.ts';
+import { placeInfo } from '../places.ts';
 
 export const PACK = 240; // kWh
-export interface Station { name: string; x: number; y: number; /** Dollars per kWh. */ price: number; /** The berths with a charging post, best first. */ berths: Berth[] }
+export interface Station { name: string; x: number; y: number; /** Dollars per kWh. */ price: number; /** Full-service marina: 2× supercharging, express repairs, upgrade shop, boatyard & brokerage. */ marina: boolean; /** The berths with a charging post, best first. */ berths: Berth[] }
 const books = new WeakMap<World, Station[]>();
+
+/** Picks 2–3 well-spaced full-service marinas per map, always favouring the starting harbour and named marinas/wharves. */
+function pickMarinas(w: World, list: Station[]): Set<string> {
+  const picked: Station[] = [], startName = placeInfo(w.meta.id).start;
+  const target = Math.min(list.length, list.length >= 10 ? 3 : 2);
+  const add = (s: Station | undefined) => { if (s && !picked.includes(s)) picked.push(s); };
+  add(list.find((s) => s.name === startName) ?? list[0]);
+  const named = list.filter((s) => !picked.includes(s) && /marina|quay|wharf|yacht|boatyard/i.test(s.name));
+  while (picked.length < target) {
+    const pool = named.some((s) => !picked.includes(s)) ? named.filter((s) => !picked.includes(s)) : list.filter((s) => !picked.includes(s));
+    if (!pool.length) break;
+    // Pick the candidate farthest from already-chosen marinas so coverage spans the whole map.
+    let best = pool[0], bestDist = -1;
+    for (const c of pool) {
+      const d = Math.min(...picked.map((p) => Math.hypot(p.x - c.x, p.y - c.y)));
+      if (d > bestDist) { bestDist = d; best = c; }
+    }
+    add(best);
+  }
+  return new Set(picked.map((s) => s.name));
+}
+
 /** One station per harbour, with a post at each of its best berths. City docks charge more than quiet ones. */
 export function stations(w: World): Station[] {
-  let s = books.get(w); if (!s) books.set(w, (s = w.meta.places.filter((p) => p.mode === 'dock').map((p, i) => ({ name: p.n, x: p.x, y: p.y, price: Math.round((0.38 + (p.dear ? 0.17 : 0) + ((i * 37) % 11) * 0.012) * 100) / 100, berths: findBerths(w, p.x, p.y, 450, 5) })))); return s;
+  let s = books.get(w);
+  if (!s) {
+    s = w.meta.places.filter((p) => p.mode === 'dock').map((p, i) => ({
+      name: p.n, x: p.x, y: p.y,
+      price: Math.round((0.38 + (p.dear ? 0.17 : 0) + ((i * 37) % 11) * 0.012) * 100) / 100,
+      marina: false,
+      berths: findBerths(w, p.x, p.y, 450, 5),
+    }));
+    const full = pickMarinas(w, s);
+    for (const q of s) q.marina = full.has(q.name);
+    books.set(w, s);
+  }
+  return s;
 }
 /** The station whose power reaches a boat tied up here. */
 export const stationAt = (w: World, x: number, y: number): Station | null => stations(w).find((s) => Math.hypot(s.x - x, s.y - y) < 520) ?? null;
+/** Closest full-service marina to `(x, y)`. */
+export const nearestMarina = (w: World, x: number, y: number): Station | null => {
+  let best: Station | null = null, dist = Infinity;
+  for (const s of stations(w)) {
+    if (!s.marina) continue;
+    const d = Math.hypot(s.x - x, s.y - y);
+    if (d < dist) { dist = d; best = s; }
+  }
+  return best;
+};
 
 /** Dollars to put right everything that is wrong with her. */
 export const repairCost = (b: Body) => Math.ceil((1 - b.hull) * 900 + (1 - b.motors) * 600 + (1 - b.steering) * 300);
@@ -56,10 +101,13 @@ export class Purse {
   reset() { this.cash = START_CASH; this.level = 0; this.ask = null; this.queue.length = 0; this.credit = this.repairing = this.lend = false; }
   /** Called after every step of the sim. Returns what has just happened, if it is worth saying. */
   step(sim: Sim): 'charged' | 'repaired' | 'fee' | null {
-    const m = sim.moored, S = sim.shore; if (!this.on) { S.charge = 1; S.fast = true; S.mend = 1; S.quick = true; this.at = m; return null; }
+    const m = sim.moored, S = sim.shore;
+    const st = m ? stationAt(sim.world, m.x, m.y) : null;
+    S.marina = !!st?.marina;
+    if (!this.on) { S.charge = 1; S.fast = true; S.mend = 1; S.quick = true; this.at = m; return null; }
     if (m !== this.at) { this.at = m; this.c = sim.charge; this.r = repairCost(sim.body); this.power = this.work = 0; this.repairing = this.credit = this.lend = false; }
     if (sim.over) { S.fast = S.quick = this.repairing = false; S.charge = S.mend = 0; this.c = sim.charge; this.r = repairCost(sim.body); return null; }
-    if (!m) return null; const st = stationAt(sim.world, m.x, m.y); let said: 'charged' | 'repaired' | 'fee' | null = null;
+    if (!m) return null; let said: 'charged' | 'repaired' | 'fee' | null = null;
     const dc = sim.charge - this.c, cost = repairCost(sim.body), dr = this.r - cost; this.c = sim.charge; this.r = cost;
     const p = S.fast && dc > 0 && st ? dc * sim.spec.packKwh * this.price(st) : 0, q = S.quick && dr > 0 && !this.freeWork ? dr * this.hard : 0;
     if (p + q > 0) {

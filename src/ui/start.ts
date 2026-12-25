@@ -13,6 +13,11 @@ interface Ghost {
 
 const hexCss = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 
+/** Renderer options for StartScreen: disable antialiasing on mobile phones to cut GPU memory/fillrate during title load. */
+export function startRendererOptions(mobile: boolean): { antialias: boolean; alpha: boolean; powerPreference: WebGLPowerPreference } {
+  return { antialias: !mobile, alpha: false, powerPreference: 'high-performance' };
+}
+
 /** Extrudes a symmetric plan-view hull outline (bow toward -Z, stern toward +Z) centered vertically on y=[y0, y0+h]. */
 function hullExtrude(pts: readonly [number, number][], height: number, bevel = 0.14): THREE.BufferGeometry {
   const s = new THREE.Shape();
@@ -434,6 +439,7 @@ export class StartScreen {
 
   private raf = 0;
   private running = false;
+  private paused = false;
   private disposed = false;
   private lastT = 0;
   private elapsed = 0;
@@ -578,14 +584,15 @@ export class StartScreen {
   }
 
   private initScene() {
+    const mobile = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({ canvas: this.canvas, ...startRendererOptions(mobile) });
     } catch {
       return;
     }
     this.renderer = renderer;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2));
     renderer.setClearColor(0x060911, 1);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
@@ -698,11 +705,11 @@ export class StartScreen {
   }
 
   start() {
-    if (this.running || this.disposed || !this.renderer) return;
+    if (this.paused || this.running || this.disposed || !this.renderer) return;
     this.running = true;
     this.lastT = performance.now();
     const tick = (now: number) => {
-      if (!this.running || this.disposed) return;
+      if (!this.running || this.paused || this.disposed) return;
       this.raf = requestAnimationFrame(tick);
       const dt = Math.min(0.05, Math.max(0.001, (now - this.lastT) / 1000));
       this.lastT = now;
@@ -712,11 +719,30 @@ export class StartScreen {
   }
 
   stop() {
+    this.paused = false;
     this.running = false;
     if (this.raf) {
       cancelAnimationFrame(this.raf);
       this.raf = 0;
     }
+  }
+
+  /** Temporarily halts rAF rendering (e.g. while Prep.warm() compiles shaders on the main WebGL context). */
+  pause() {
+    if (this.disposed) return;
+    this.paused = true;
+    this.running = false;
+    if (this.raf) {
+      cancelAnimationFrame(this.raf);
+      this.raf = 0;
+    }
+  }
+
+  /** Resumes rAF rendering after pause() if the start screen is still alive. */
+  resume() {
+    if (!this.paused || this.disposed) return;
+    this.paused = false;
+    this.start();
   }
 
   private step(dt: number) {
@@ -815,6 +841,7 @@ export class StartScreen {
 
     if (this.renderer) {
       this.renderer.dispose();
+      try { this.renderer.forceContextLoss(); } catch { /* context may already be lost */ }
       this.renderer = null;
       this.canvas.width = 0;
       this.canvas.height = 0;
