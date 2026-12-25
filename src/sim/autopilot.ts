@@ -12,9 +12,9 @@ import { HEARD, SHORT, headroom } from './bridges.ts';
 import type { Bridges, Draw } from './bridges.ts';
 import type { Vessel } from './traffic.ts';
 import type { AnchorSpot, Berth } from './berths.ts';
-import { solidsNear } from './contact.ts';
+import { AFT, BOW, solidsNear } from './contact.ts';
 import type { Solid } from './contact.ts';
-import { marinaPilings } from './stations.ts';
+import { marinaPilings, stations } from './stations.ts';
 import { HAND_DOCK, HAND_PACE, JUDGE, awaken } from './brain.ts';
 import type { Brain, Decision, DockSet, Pace } from './brain.ts';
 import { SHIPPED, SHIPPED_VERSION } from './weights.ts';
@@ -105,6 +105,19 @@ export class Autopilot {
   setGoal(g: Goal | null) { this.goal = g; this.path = null; this.ribbon = []; this.replans = 0; if (this.engaged && g) this.start(); else this.preview(); }
   setSpeedCap(kn: number | null) { this.maxKn = kn; }
 
+  // A berth is indexed from the boat origin. The physical stern extends
+  // farther than the bow, and each hull can have a different berth origin.
+  // Center the full outline between the canopy posts during the slide.
+  private canopyShift(b: Berth, heading: number) {
+    for (const station of stations(this.host.world)) {
+      const center = station.berths[0];
+      if (!station.marina || !center || Math.hypot(center.x - b.x, center.y - b.y) > 3) continue;
+      const ahead = (center.x - b.x) * Math.sin(heading) + (center.y - b.y) * Math.cos(heading);
+      return ahead + (AFT - BOW) * this.len / (2 * BOAT.length);
+    }
+    return 0;
+  }
+  private shift = 0;
   private routeEnd(): [number, number] {
     const g = this.goal!; return g.mode === 'dock' ? [g.berth.x + g.berth.ox * g.berth.off, g.berth.y + g.berth.oy * g.berth.off] : [g.x, g.y];
   }
@@ -126,7 +139,9 @@ export class Autopilot {
     const { boat } = this.host; this.stuck = 0; this.ix = this.iy = 0; this.lastD = 0; this.still = null; this.clearS = this.slow = 0;
     if (moored) {
       this.phase = 'undock'; this.status = 'Casting off'; this.detail = 'Clearing the dock'; this.hd = boat.h; this.tPhase = 0;
-      this.ax = moored.x + moored.ox * moored.off; this.ay = moored.y + moored.oy * moored.off; this.slide = 0; this.berth = moored; this.host.castOff();
+      this.shift = this.canopyShift(moored, this.hd);
+      this.ax = moored.x + moored.ox * moored.off + Math.sin(this.hd) * this.shift;
+      this.ay = moored.y + moored.oy * moored.off + Math.cos(this.hd) * this.shift; this.slide = 0; this.berth = moored; this.host.castOff();
       this.request(this.ax, this.ay, null);
     } else if (anchored) {
       this.phase = 'weigh'; this.status = 'Weighing anchor'; this.detail = ''; this.tPhase = 0; this.hd = boat.h; this.ax = boat.x; this.ay = boat.y; this.request(boat.x, boat.y, null);
@@ -247,18 +262,21 @@ export class Autopilot {
         this.pose(this.ax, this.ay, this.hd, 0.5); if (this.tPhase > 7 && this.path) { this.host.weighAnchor(); [this.s, this.offset] = this.path.project(boat.x, boat.y); this.phase = 'cruise'; } break;
       case 'cruise': this.cruise(sp); break;
       case 'align': {
-        const g = this.goal; if (g.mode !== 'dock') break; const [x, y] = this.routeEnd(), d = Math.hypot(x - boat.x, y - boat.y), e = Math.abs(wrap(this.hd - boat.h));
+        const g = this.goal; if (g.mode !== 'dock') break; const [ax, ay] = this.routeEnd(), x = ax + Math.sin(this.hd) * this.shift, y = ay + Math.cos(this.hd) * this.shift, d = Math.hypot(x - boat.x, y - boat.y), e = Math.abs(wrap(this.hd - boat.h));
         this.berth = g.berth; const D = this.feelDock(1, d, 0); this.pose(x, y, this.hd, 1.4, D); this.status = 'Lining up with the berth'; this.detail = `${((e * 180) / Math.PI).toFixed(0)}\u00b0 to turn`;
-        if (d < D.nearBy && e < D.square && sp < D.still) { this.phase = 'dock'; this.slide = g.berth.off; this.ix = this.iy = 0; this.host.emit('info', 'Autodock'); }
+        if (d < D.nearBy && e < D.square && sp < D.still && (!this.shift || (d < 0.6 && e < 0.06 && sp < 0.3))) { this.phase = 'dock'; this.slide = g.berth.off; this.ix = this.iy = 0; this.host.emit('info', 'Autodock'); }
         break;
       }
       case 'dock': {
         const g = this.goal; if (g.mode !== 'dock') break; const b = this.berth = g.berth;
-        const real = (boat.x - b.x) * b.ox + (boat.y - b.y) * b.oy, side = Math.abs((boat.x - b.x) * b.oy - (boat.y - b.y) * b.ox);
+        // Return to the requested tie-up position once the stern clears the posts.
+        const shift = this.shift * clamp(this.slide / 4, 0, 1);
+        const x = b.x + Math.sin(this.hd) * shift, y = b.y + Math.cos(this.hd) * shift;
+        const real = (boat.x - b.x) * b.ox + (boat.y - b.y) * b.oy, side = Math.abs((boat.x - x) * b.oy - (boat.y - y) * b.ox);
         const D = this.feelDock(2, real, side);
         // The set-point slides toward the pier and waits if the hull lags or drifts out of line.
         if (side < 1.4 && Math.abs(real - this.slide) < 2.5) this.slide = Math.max(0, this.slide - (this.slide > D.ease ? D.fast : this.slide > 1.2 ? D.slow : Math.min(D.slow, HAND_DOCK.slow))); // the last metre is never faster than the hand-set touch speed
-        this.pose(b.x + b.ox * this.slide, b.y + b.oy * this.slide, this.hd, 0.9, D); this.status = 'Docking'; this.detail = `${Math.max(0, real).toFixed(1)} m to go`;
+        this.pose(x + b.ox * this.slide, y + b.oy * this.slide, this.hd, 0.9, D); this.status = 'Docking'; this.detail = `${Math.max(0, real).toFixed(1)} m to go`;
         if (this.slide === 0 && Math.hypot(boat.x - b.x, boat.y - b.y) < 0.55 && Math.abs(wrap(this.hd - boat.h)) < 0.06) { this.host.secureLines(b); this.arrive(`Docked at ${g.name}`); }
         break;
       }
@@ -296,7 +314,7 @@ export class Autopilot {
     if (beside && this.tPhase > 4) { this.tPhase = 0; this.request(boat.x, boat.y, null); }
     if (path.length - this.s < this.hand && !beside) {
       this.tPhase = 0; this.ix = this.iy = 0; this.ribbon = []; this.focus = null; const g = this.goal!;
-      if (g.mode === 'dock') { this.hd = Math.abs(wrap(g.berth.h - boat.h)) < Math.PI / 2 ? g.berth.h : wrap(g.berth.h + Math.PI); this.phase = 'align'; }
+      if (g.mode === 'dock') { this.hd = Math.abs(wrap(g.berth.h - boat.h)) < Math.PI / 2 ? g.berth.h : wrap(g.berth.h + Math.PI); this.shift = this.canopyShift(g.berth, this.hd); this.phase = 'align'; }
       else if (g.mode === 'anchor') this.phase = 'anchor-approach'; else { this.phase = 'hold'; this.host.emit('arrived', 'On station, holding position'); }
       return;
     }

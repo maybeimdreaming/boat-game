@@ -18,8 +18,8 @@ const SIDES: Record<Kind, [number, number][]> = {
   swimmer: [[0.6, 1], [1, 0], [0.6, -1]], pot: [[0.5, 1], [1, 0.4], [1, -0.4], [0.5, -1]], mark: [[0.5, 1], [1, 0.4], [1, -0.4], [0.5, -1]], container: [[1, 1], [1, -1]], dredger: [[0.8, 1], [1, 0.9], [1, -1]], tug: [[0.35, 1], [0.8, 0.75], [1, 0.3], [0.95, -0.8], [0.6, -1]], barge: [[0.7, 1], [1, 0.85], [1, -1]], towline: [[1, 1], [1, -1]], jetski: [[0.2, 1], [0.9, 0.2], [0.9, -1]],
 };
 /** The player's boat in metres, from the drawn hull: a fine bow, full sides, and the swim platform behind the stern. */
-export const AFT = 7.2;
-const OWN: [number, number][] = [[0.1, 6.15], [0.85, 5.35], [1.4, 4.3], [1.8, 2.7], [2, 0.4], [1.95, -4], [1.88, -6.2], [1.7, -AFT]];
+export const AFT = 7.2, BOW = 6.15;
+const OWN: [number, number][] = [[0.1, BOW], [0.85, 5.35], [1.4, 4.3], [1.8, 2.7], [2, 0.4], [1.95, -4], [1.88, -6.2], [1.7, -AFT]];
 const mirror = (s: [number, number][]): [number, number][] => [...s, ...[...s].reverse().map(([a, f]): [number, number] => [-a, f])];
 const FULL = Object.fromEntries(Object.entries(SIDES).map(([k, s]) => [k, mirror(s)])) as Record<Kind, [number, number][]>, MINE = mirror(OWN);
 
