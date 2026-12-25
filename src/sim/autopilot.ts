@@ -51,7 +51,17 @@ export function paceLimit(profile: ProfileName, clear: number): number {
   const lim = zoneLimit(clear); if (profile === 'Sloth' || profile === 'Chill') return lim; const over = lim * 1.15; return profile === 'Standard' ? over : Math.min(40, Math.max(over, Math.sqrt(2 * PROFILES.Hurry.brake * Math.max(0, clear - 12)) / KN));
 }
 
+interface DecisionFrame {
+  id: number; x: number; y: number; speed: number; offset: number; factor: number;
+  confidence: number; shadow: number | null; chosen: number; features: Float32Array;
+}
+
 export class Autopilot {
+  /** Optional challenger scores only safe alternatives and never writes controls. */
+  shadow: Brain | null = null;
+  readonly clips: DecisionFrame[][] = [];
+  private recent: DecisionFrame[] = [];
+  get lastFrame() { return this.recent.at(-1); }
   engaged = false; phase: Phase = 'idle'; goal: Goal | null = null; path: Path | null = null;
   profile: ProfileName = 'Standard'; maxKn: number | null = null; // manual cap set from the UI
   status = 'Ready'; detail = ''; focus: Vessel | null = null; target = 0; limitKn = 40;
@@ -101,9 +111,15 @@ export class Autopilot {
 
   engage(moored: Berth | null, anchored: boolean): boolean {
     if (!this.goal) return false;
-    this.engaged = true; this.start(moored, anchored); return true;
+    this.recent = []; this.engaged = true; this.start(moored, anchored); return true;
   }
-  disengage() { this.engaged = false; this.phase = 'idle'; this.status = 'Manual control'; this.detail = ''; this.controls = idle(); this.ribbon = []; this.focus = null; this.seq++; }
+  disengage() {
+    if (this.engaged && this.recent.length) {
+      this.clips.push(this.recent);
+      if (this.clips.length > 8) this.clips.shift();
+      this.recent = [];
+    }
+    this.engaged = false; this.phase = 'idle'; this.status = 'Manual control'; this.detail = ''; this.controls = idle(); this.ribbon = []; this.focus = null; this.seq++; }
 
   private start(moored: Berth | null = null, anchored = false) {
     const { boat } = this.host; this.stuck = 0; this.ix = this.iy = 0; this.lastD = 0; this.still = null; this.clearS = this.slow = 0;
@@ -170,7 +186,7 @@ export class Autopilot {
   private draws: { b: Draw; s: number }[] = []; private blew = 0; /** The bridge she is lying off. */ waiting: Draw | null = null; private lying = false;
   private stopLine(s: number): number {
     const tall = this.headClear;
-    let v = 99; for (const { b, s: at } of this.draws) { const room = at - SHORT - b.d.w / 2 - s; if (room < -SHORT || (b.state === 'open' && b.fits(tall))) continue; v = Math.min(v, room < 1 ? 0 : Math.sqrt(2 * 0.6 * PROFILES[this.profile].brake * HAND_PACE.brake * (room - 1))); } return v;
+    let v = 99; for (const { b, s: at } of this.draws) { const room = at - SHORT - b.d.w / 2 - s; if (room < -SHORT || (b.state === 'open' && b.fits(tall))) continue; v = Math.min(v, room < 1 ? 0 : Math.sqrt(2 * 0.6 * PROFILES[this.profile].brake * Math.min(HAND_PACE.brake, this.pc.brake) * (room - 1))); } return v;
   }
   /** Asks the next bridge to open in good time, and says whether she is stopped for it. */
   private mindBridges(sp: number) {
@@ -265,7 +281,7 @@ export class Autopilot {
     let gx = px + ty * d - boat.x, gy = py - tx * d - boat.y; const L = Math.hypot(gx, gy) || 1; gx /= L; gy /= L;
     let vt = Math.min(this.vmax(this.s + sp * 0.8), this.cruiseKn * KN) * this.factor;
     // The route's speeds are for the route itself. Out on a side-step she may be nearer the shore, so the limit where she is, and where she is about to be, holds too.
-    if (this.brain) { const b = PROFILES[this.profile].brake * HAND_PACE.brake; for (const t of [0, 2, 4, 6]) { const lim = paceLimit(this.profile, world.clearance(boat.x + boat.vx * t, boat.y + boat.vy * t)) * KN; vt = Math.min(vt, Math.sqrt(lim * lim + 2 * b * sp * t)); } } this.target = vt;
+    if (this.brain) { const b = PROFILES[this.profile].brake * Math.min(HAND_PACE.brake, this.pc.brake); for (const t of [0, 2, 4, 6]) { const lim = paceLimit(this.profile, world.clearance(boat.x + boat.vx * t, boat.y + boat.vy * t)) * KN; vt = Math.min(vt, Math.sqrt(lim * lim + 2 * b * sp * t)); } } this.target = vt;
     const wx = gx * vt - e.cx, wy = gy * vt - e.cy, hd = Math.hypot(wx, wy) > 0.3 ? Math.atan2(wx, wy) : boat.h, err = wrap(hd - boat.h);
     if (this.brain) {
       // Waiting is only safe while nothing is bearing down on the spot: if something is, get out of its way.
@@ -409,7 +425,7 @@ export class Autopilot {
         let near = 0, sum = 0, bow = 0, soon = 0, close = 0, over = 0, mov = 0, tight = 0, log = 0, ship = 0;
         for (let i = 0; i < obs.length; i++) {
           const kb = span[2 * i + 1]; if (kb < 0) continue;
-          const v2 = obs[i], kind = v2.kind, H = v2.len / 2, gap = gapOf(kind), reach = reachOf(v2, gap), hard = isSmall(kind) ? 4 : kind === 'swimmer' ? 18 : 11, wide = v2.beam / 2 + ownR;
+          const v2 = obs[i], kind = v2.kind, H = v2.len / 2, gap = gapOf(kind), reach = reachOf(v2, gap), hard = isSmall(kind) ? 4 : kind === 'swimmer' ? 18 : kind === 'whale' ? 20 : kind === 'ship' ? 40 : 11, wide = v2.beam / 2 + ownR;
           let n1 = 0, n1t = 0, least = 1e3;
           for (let k = span[2 * i]; k <= kb; k++) {
             const t = (k + 1) * DT_ROLL, e = (i * N_ROLL + k) * 4, hx = ob[e + 2], hy = ob[e + 3], dx = xy[at + 2 * k] - ob[e], dy = xy[at + 2 * k + 1] - ob[e + 1]; if (dx * dx + dy * dy > reach * reach) continue;
@@ -419,12 +435,17 @@ export class Autopilot {
             // Rules of the road: pass astern of crossing traffic, not across its bow.
             if (v2.spd > 0.8 && ahead > 0 && ahead < H + 40 + v2.spd * 9 && side < v2.beam / 2 + 22) bow = 1;
           }
-          sum += n1; if (n1 > near) { near = n1; soon = 1 - n1t / 45; close = Math.hypot(boat.vx * f - v2.vx, boat.vy * f - v2.vy) / 15; over = v2.vx * boat.vx + v2.vy * boat.vy > 0.7 * v2.spd * sp && v2.spd > 0.8 ? 1 : 0; mov = v2.spd > 0.8 ? 1 : 0; }
+          sum += n1; if (n1 > near) { near = n1; soon = 1 - n1t / 45; const dx = v2.x - boat.x, dy = v2.y - boat.y;
+            close = clamp(((boat.vx * f - v2.vx) * dx + (boat.vy * f - v2.vy) * dy) / Math.max(1, Math.hypot(dx, dy)) / 15, -2, 2); over = v2.vx * boat.vx + v2.vy * boat.vy > 0.7 * v2.spd * sp && v2.spd > 0.8 ? 1 : 0; mov = v2.spd > 0.8 ? 1 : 0; }
           if (isSmall(kind)) log = Math.max(log, 1 - least / 30); else { tight = Math.max(tight, Math.min(1.2, 1 - least / (1.5 * gap))); if (kind === 'ship') ship = Math.max(ship, Math.min(1.2, 1 - least / 110)); }
         }
         F[o] = 1 - f; F[o + 1] = Math.abs(d) / 100; F[o + 2] = Math.abs(d - this.lastD) / 100; F[o + 3] = f !== this.factor ? 1 : 0; F[o + 4] = room / 10; F[o + 5] = shore / 100; F[o + 6] = near; F[o + 7] = bow;
         F[o + 8] = threat && d < -5 && Math.abs(wrap(threat.h - boat.h)) > 2.5 ? 1 : 0; F[o + 9] = Math.min(3, sum); F[o + 10] = tight; F[o + 11] = log; F[o + 12] = ship;
         F[o + 13] = near * soon; F[o + 14] = near * close; F[o + 15] = near * over; F[o + 16] = 1 - gone / far1; F[o + 17] = Math.min(1.5, ask / 8); F[o + 18] = Math.min(3, Math.abs(d - this.offset) / len); F[o + 19] = d / 100; F[o + 20] = ((1 - f) * cruise) / 14; F[o + 21] = near * mov; F[o + 22] = (1 - f) * tired;
+        const stop = (sp * sp) / (2 * P.brake * this.pc.brake) + len;
+        F[o + 23] = f * clamp(1 - eyes.shoreAhead / stop, 0, 1);
+        F[o + 24] = F[o + 4] * halfBeam / 3;
+        F[o + 25] = f * clamp(1 - eyes.sight / 900, 0, 1);
         D.offset[c] = d; D.factor[c] = f; D.len[c] = K; D.blocked[c] = worst > 0 ? 1 : 0; D.score[c] = B.score(F, o) + worst; if (!worst) anyClear = true; c++;
       }
     }
@@ -436,6 +457,18 @@ export class Autopilot {
     this.boxed = !anyClear; if (this.tryOut >= 0 && !D.blocked[this.tryOut]) best = this.tryOut;
     const bd = D.offset[best], bf = PACES[(best / OFFSETS.length) | 0]; let all = 0, same = 0; for (let i = 0; i < c; i++) if (!anyClear || !D.blocked[i]) { const e = Math.exp(bc - cost(i)); all += e; if (D.factor[i] === D.factor[best] && Math.abs(D.offset[i] - bd) <= 15) same += e; }
     D.id++; D.learned = true; D.n = c; D.chosen = best; D.confidence = all > 0 ? same / all : 0;
+    let shadow: number | null = null;
+    if (this.shadow && anyClear) {
+      let low = Infinity;
+      for (let i = 0; i < c; i++) {
+        if (D.blocked[i]) continue;
+        const score = this.shadow.score(F, i * NF) + home * Math.abs(D.offset[i]) / 25;
+        if (score < low) { low = score; shadow = i; }
+      }
+    }
+    this.recent.push({ id: D.id, x: boat.x, y: boat.y, speed: sp, offset: bd, factor: bf,
+      confidence: D.confidence, chosen: best, shadow, features: F.slice(best * NF, (best + 1) * NF) });
+    if (this.recent.length > 40) this.recent.shift();
     this.lastD = bd; this.factor = bf; this.ribbon = [boat.x, boat.y]; this.ribbonSpeed = [sp]; let v = sp, s = this.s;
     for (let k = 0; k < D.len[best]; k++) { const i = (best * N_ROLL + k) * 2, want = Math.min(this.vmax(s), cruise) * bf; v += clamp(want - v, -P.brake * 1.6 * DT_ROLL, 1.2 * DT_ROLL); s += v * DT_ROLL; this.ribbon.push(xy[i], xy[i + 1]); this.ribbonSpeed.push(v); }
     this.tell(threat, bd, bf);

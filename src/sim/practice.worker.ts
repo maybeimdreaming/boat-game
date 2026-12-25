@@ -1,7 +1,7 @@
 // Practises in the background on the player's own machine. Started and stopped by learner.ts, which is what the interface should use.
 import { Coach, Gym } from './practice.ts';
 import type { CoachStart } from './practice.ts';
-import { FIRST } from '../places.ts';
+import { PLACES } from '../places.ts';
 import { gunzip, unpack } from './world.ts';
 import type { Meta } from './world.ts';
 
@@ -12,7 +12,16 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
   try {
     if (!gym) {
       const get = async (f: string) => { const r = await fetch(m.data + f); if (!r.ok) throw new Error(`${f} ${r.status}`); return r; };
-      const [meta, bin] = await Promise.all([get(FIRST.map).then((r) => r.json() as Promise<Meta>), get(FIRST.bin).then((r) => r.arrayBuffer())]); gym = new Gym(unpack(meta, await gunzip(bin)));
+      // Keep at most two maps resident on devices. Rotate the pair as practice progresses.
+      const maps = PLACES.filter(p => p.ready), worlds = [];
+      const start = Math.floor(m.from.trips / 240) % maps.length;
+      for (let i = 0; i < Math.min(2, maps.length); i++) {
+        const place = maps[(start + i) % maps.length];
+        const [meta, bin] = await Promise.all([get(place.map).then(r => r.json() as Promise<Meta>), get(place.bin).then(r => r.arrayBuffer())]);
+        if (me !== running) return;
+        worlds.push(unpack(meta, await gunzip(bin)));
+      }
+      gym = Gym.fleet(worlds);
     }
     const runs = new Coach(gym, m.from).practise(); let told = 0;
     while (me === running) {
