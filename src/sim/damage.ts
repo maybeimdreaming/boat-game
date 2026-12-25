@@ -35,9 +35,11 @@ export const rudderLeft = (b: Body) => (b.steering <= 0 ? 0 : 0.3 + 0.7 * b.stee
 export const safeKn = (b: Body) => (b.water > 0.12 || b.hull < 0.35 || b.motors < 0.3 ? 7 : b.hull < 0.6 || b.motors < 0.6 || b.steering < 0.6 ? 12 : 99);
 /** Bad enough that the sensible thing is the nearest dock. */
 export const crippled = (b: Body) => b.water > 0.12 || b.hull < 0.4 || b.motors < 0.35 || b.steering < 0.3;
-/** Mends her a little while she is tied up, up to `cap`. A full repair takes four minutes. */
+/** How far any dock will plug a hole for nothing: just enough to keep the water out. */
+export const PLUG = 0.45;
+/** Mends her a little while she is tied up, up to `cap`. A full repair takes four minutes. With a cap of 0 nothing is mended, but holes are plugged and she is pumped dry. */
 export function mend(b: Body, dt: number, cap = 1) {
-  const k = dt / 240, up = (v: number) => (v < cap ? Math.min(cap, v + k) : v), left = (1 - cap) * 0.9, down = (v: number) => (v > left ? Math.max(left, v - k * 2) : v); b.hull = up(b.hull); b.motors = up(b.motors); b.steering = up(b.steering); b.bow = down(b.bow); b.port = down(b.port); b.starboard = down(b.starboard); b.stern = down(b.stern); b.water = Math.max(0, b.water - dt / 25);
+  const k = dt / 240, up = (v: number) => (v < cap ? Math.min(cap, v + k) : v), left = Math.min(PLUG, (1 - cap) * 0.9), down = (v: number) => (v > left ? Math.max(left, v - (cap ? k * 2 : dt / 60)) : v); b.hull = up(b.hull); b.motors = up(b.motors); b.steering = up(b.steering); b.bow = down(b.bow); b.port = down(b.port); b.starboard = down(b.starboard); b.stern = down(b.stern); b.water = Math.max(0, b.water - dt / 25);
 }
 /** Which way she leans and trims with water in her, from the sides that let it in: [to starboard, bow down], each -1..1. */
 export const list = (b: Body): [number, number] => { const h = (v: number) => Math.max(0, v - BREACH * 0.8); return [clamp((h(b.starboard) - h(b.port)) * 2, -1, 1), clamp((h(b.bow) - h(b.stern)) * 2, -1, 1)]; };

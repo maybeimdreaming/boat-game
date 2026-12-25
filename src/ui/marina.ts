@@ -2,6 +2,7 @@
 import { BOATS } from '../sim/boats.ts';
 import type { BoatId } from '../sim/boats.ts';
 import type { Sim } from '../sim/sim.ts';
+import { repairCost } from '../sim/stations.ts';
 import type { Purse, Station } from '../sim/stations.ts';
 import {
   ACCENT_PAINTS,
@@ -178,6 +179,8 @@ export class MarinaModal {
       purse.hard.toFixed(2),
       sim.spec.id,
       this.host.busy() ? 1 : 0,
+      repairCost(sim.body),
+      purse.repairing ? 1 : 0,
       garage.owned.size,
       garage.allBoats ? 1 : 0,
       UPGRADES.map((u) => garage.level(u.id)).join(','),
@@ -220,12 +223,31 @@ export class MarinaModal {
     this.body.scrollTop = scroll;
   }
 
+  /** The yard's own card, first in the list while there is anything to mend. */
+  private drawRepairs(grid: HTMLElement) {
+    const { sim, purse, usd } = this.host;
+    const cost = Math.round(repairCost(sim.body) * purse.hard);
+    if (!purse.on || purse.freeWork || cost <= 0) return;
+    const card = el('article', 'mcard');
+    const top = el('div', 'mtop');
+    top.append(el('b', '', 'Repairs'), el('span', 'mbadge', purse.repairing ? 'Under way' : 'Damaged'));
+    const btn = el('button', 'btn mbtn buy', purse.repairing ? 'Stop repairs' : `Repair everything, ${usd(cost)}`);
+    btn.type = 'button';
+    btn.onclick = () => {
+      purse.repairing = !purse.repairing;
+      this.redraw(true);
+    };
+    card.append(top, el('small', '', 'Only a marina can mend her. You pay as the work is done.'), btn);
+    grid.append(card);
+  }
+
   private drawUpgrades() {
     const { purse, garage, usd } = this.host;
     this.body.append(
       el('p', 'mintro', 'Shore-side upgrades apply across your entire fleet and carry between every harbor map.'),
     );
     const grid = el('div', 'mgrid');
+    this.drawRepairs(grid);
     for (const def of UPGRADES) {
       const lv = garage.level(def.id);
       const next = garage.nextTier(def.id);

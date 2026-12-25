@@ -210,7 +210,7 @@ export function fsdFaults(d: FsdDiagnosticInput): FsdFault[] {
         id: 'motor',
         severity: d.body.motors < 0.4 ? 'err' : 'warn',
         title: 'Drive Motor Fault',
-        detail: 'Propulsion reduced \u00b7 Dock for repairs',
+        detail: 'Propulsion reduced \u00b7 Repairs at a marina',
         tab: 'Boat',
       });
     } else {
@@ -218,7 +218,7 @@ export function fsdFaults(d: FsdDiagnosticInput): FsdFault[] {
         id: 'steer',
         severity: d.body.steering < 0.4 ? 'err' : 'warn',
         title: 'Steering Actuator Fault',
-        detail: 'Steering authority reduced \u00b7 Dock for repairs',
+        detail: 'Steering authority reduced \u00b7 Repairs at a marina',
         tab: 'Boat',
       });
     }

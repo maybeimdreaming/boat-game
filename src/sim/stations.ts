@@ -1,8 +1,8 @@
 // Charging stations at the harbours, what they ask for power and repairs, and the skipper's money.
 import type { Berth } from './berths.ts';
-import { findBerths } from './berths.ts';
+import { findBerths, findOpenBerths } from './berths.ts';
 import { BOATS, boatById } from './boats.ts';
-import type { BoatId } from './boats.ts';
+import type { BoatId, BoatSpec } from './boats.ts';
 import type { Body } from './damage.ts';
 import type { Sim } from './sim.ts';
 import type { Vessel } from './traffic.ts';
@@ -13,7 +13,9 @@ export const PACK = 240; // kWh
 export interface Station { name: string; x: number; y: number; /** Dollars per kWh. */ price: number; /** Full-service marina: 2× supercharging, express repairs, upgrade shop, boatyard & brokerage. */ marina: boolean; /** The berths with a charging post, best first. */ berths: Berth[] }
 const books = new WeakMap<World, Station[]>();
 
-/** Picks 2–3 well-spaced full-service marinas per map, always favouring the starting harbour and named marinas/wharves. */
+/** Nobody should be further than this from a yard that can mend her, in metres as the gull flies, and how many marinas a map may have to manage it. */
+const COVER = 11_000, MOST = 7;
+/** Picks 2–3 well-spaced full-service marinas per map, always favouring the starting harbour and named marinas/wharves, and more on a map so big that some dock would be left far from repairs. */
 function pickMarinas(w: World, list: Station[]): Set<string> {
   const picked: Station[] = [], startName = placeInfo(w.meta.id).start;
   const target = Math.min(list.length, list.length >= 10 ? 3 : 2);
@@ -30,6 +32,14 @@ function pickMarinas(w: World, list: Station[]): Set<string> {
       if (d > bestDist) { bestDist = d; best = c; }
     }
     add(best);
+  }
+  // The only places that repair her, so fill in wherever the nearest is a long haul: each time the dock that brings the farthest one closest.
+  const wide = ({ berths: [b] }: Station) => w.clearance(b.x + b.ox * 40, b.y + b.oy * 40) >= 32; // not up a narrow basin, which her parked boats would close off
+  const room = list.filter((s) => s.berths.length >= 3 && wide(s)), lag = (l: Station[]) => { let far = 0, sum = 0; for (const s of list) { const d = Math.min(...l.map((p) => Math.hypot(p.x - s.x, p.y - s.y))); far = Math.max(far, d); sum += d; } return { far, sum }; };
+  while (picked.length < MOST && lag(picked).far > COVER) {
+    let best: Station | undefined, low = Infinity;
+    for (const c of room) { if (picked.includes(c)) continue; const { far, sum } = lag([...picked, c]), v = far + sum / list.length; if (v < low) { low = v; best = c; } }
+    if (!best) break; add(best);
   }
   return new Set(picked.map((s) => s.name));
 }
@@ -62,6 +72,14 @@ export const nearestMarina = (w: World, x: number, y: number): Station | null =>
   }
   return best;
 };
+
+/** Where a hull lies when she comes to `(x, y)`: square under the canopy if that is a marina's own spot and it is free, and never half in front of one, where its posts are in the way. */
+export function berthAt(w: World, x: number, y: number, radius: number, vessels: readonly Vessel[], spec?: BoatSpec): Berth | null {
+  const near = stations(w).filter((s) => s.marina && Math.hypot(s.x - x, s.y - y) < radius + 260), own = near.find((s) => Math.hypot(s.x - x, s.y - y) < 60)?.berths[0];
+  const askew = (b: Berth) => near.some(({ berths: [c] }) => { const dx = b.x - c.x, dy = b.y - c.y, along = Math.abs(dx * Math.sin(c.h) + dy * Math.cos(c.h)); return Math.abs(dx * c.ox + dy * c.oy) < 8 && along > 3.2 && along < 9.5 + (spec?.length ?? 15) / 2; });
+  const under = own && findOpenBerths(w, own.x, own.y, 8, 1, vessels, spec)[0]; if (under && !askew(under)) return under;
+  return findOpenBerths(w, x, y, radius, 5, vessels, spec).find((b) => !askew(b)) ?? null;
+}
 
 /** Solid water-side dolphin piling clusters supporting each Full-Service Marina's covered boathouse canopy. */
 export interface MarinaPiling { x: number; y: number; r: number; what: string; kind: 'buoy'; station: string }
@@ -241,9 +259,15 @@ export function marinaFleetBoats(w: World, activeBoatId: BoatId): readonly Vesse
 /** Dollars to put right everything that is wrong with her. */
 export const repairCost = (b: Body) => Math.ceil((1 - b.hull) * 900 + (1 - b.motors) * 600 + (1 - b.steering) * 300);
 export const chargeCost = (from: number, to: number, price: number, pack = PACK) => Math.max(0, to - from) * pack * price;
-/** What the harbour does for nothing, so nobody is ever stranded: a slow trickle of power and enough repairs to be safe. */
+/** What is done for nothing, so nobody is ever stranded: a slow trickle of power at any harbour, and at a marina enough repairs to be safe. Other docks only plug a hole and pump her out. */
 export const FREE_CHARGE = 0.35, FREE_MEND = 0.55;
-export const TOW = 90, START_CASH = 140; // a first tow never has to be paid for on credit
+export const START_CASH = 140;
+/** A tow always ends at a marina. What it costs to be hooked up, and for each nautical mile to get there. */
+export const TOW_CALL = 45, TOW_MILE = 14;
+/** The nearest marina to a boat lying here, how far it is by water, near enough, in nautical miles, and what the tow costs. */
+export function towTo(w: World, x: number, y: number, hard = 1): { to: Station; nmi: number; fee: number } | null {
+  const to = nearestMarina(w, x, y); if (!to) return null; const nmi = (Math.hypot(to.x - x, to.y - y) * 1.15) / 1852; return { to, nmi, fee: Math.round(((TOW_CALL + TOW_MILE * nmi) * hard) / 5) * 5 };
+}
 
 /** The wallet, and the taps it opens at the dock. Money is counted as the power flows and the work is done, so you can stop at any point.
  *  A bill it can't cover is put to the player: go into debt, or lose the game. In debt every further bill carries a fee and makes life a little harder. */
@@ -295,7 +319,8 @@ export class Purse {
     }
     const sides = Math.max(sim.body.bow, sim.body.port, sim.body.starboard, sim.body.stern);
     if (S.fast && sim.charge >= this.limit - 1e-6 && dc > 0) said = 'charged'; if (this.repairing && cost <= 0 && sides <= 0.001) { this.repairing = false; said = 'repaired'; }
-    const pay = !!st && this.auto && !this.ask && (this.freePower || this.cash > 0 || this.credit || this.lend); S.fast = pay && sim.charge < this.limit; S.charge = st ? (pay ? Math.max(FREE_CHARGE, this.limit) : FREE_CHARGE) : 0; S.quick = (this.repairing || this.freeWork) && !this.ask; S.mend = S.quick ? 1 : FREE_MEND; return said;
+    if (!st?.marina) this.repairing = false; const yard = !!st?.marina || this.freeWork; // only a marina can lift her out and mend her
+    const pay = !!st && this.auto && !this.ask && (this.freePower || this.cash > 0 || this.credit || this.lend); S.fast = pay && sim.charge < this.limit; S.charge = st ? (pay ? Math.max(FREE_CHARGE, this.limit) : FREE_CHARGE) : 0; S.quick = (this.repairing || this.freeWork) && !this.ask; S.mend = S.quick ? 1 : yard ? FREE_MEND : 0; return said;
   }
   earn(n: number) { if (this.on) this.cash += n; }
   /** The excess on the insurance after losing the boat: always less than doing the work yourself, never nothing. */

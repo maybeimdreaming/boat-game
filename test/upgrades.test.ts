@@ -5,7 +5,7 @@ import { BOATS, boatById } from '../src/sim/boats.ts';
 import { leak, sound } from '../src/sim/damage.ts';
 import { newBoat, stepBoat } from '../src/sim/physics.ts';
 import type { Env } from '../src/sim/physics.ts';
-import { Purse, nearestMarina, stations } from '../src/sim/stations.ts';
+import { Purse, nearestMarina, stations, towTo } from '../src/sim/stations.ts';
 import { Subscription } from '../src/sim/subscription.ts';
 import { BOAT_PRICES, Garage, STARTER_BOAT, UPGRADES, tunedSpec } from '../src/sim/upgrades.ts';
 import { loadWorld, makeSim } from './load.ts';
@@ -13,12 +13,13 @@ import { loadWorld, makeSim } from './load.ts';
 const world = loadWorld();
 const CALM: Env = { cx: 0, cy: 0, wx: 0, wy: 0, t: 0, sea: 0 };
 
-test('every map designates 2-3 well-spaced full-service marinas including the starting harbor', () => {
+test('every map has a few marinas, spread so that none of its docks is hopelessly far from one', () => {
   for (const id of ['foghorn', 'flamingo', 'great-leaks', 'empire-harbor']) {
     const w = loadWorld(id);
     const list = stations(w);
     const marinas = list.filter((s) => s.marina);
-    assert.ok(marinas.length >= 2 && marinas.length <= 3, `${id}: expected 2-3 marinas, got ${marinas.length}`);
+    assert.ok(marinas.length >= 2 && marinas.length <= 7 && marinas.length < list.length / 2, `${id}: ${marinas.length} marinas of ${list.length} docks`);
+    for (const s of list) { const t = towTo(w, s.x, s.y)!; assert.ok(t.nmi < 9.6 && t.fee < 200, `${id}: ${s.name} is ${t.nmi.toFixed(1)} nmi, ${t.fee} from ${t.to.name}`); }
     const near = nearestMarina(w, 0, 0);
     assert.ok(near && near.marina, `${id}: nearestMarina returns a full-service marina`);
   }
@@ -132,7 +133,7 @@ test('Battery, Motors, Hull/Bilge, Gyro, Solar, Prop Guard, and FSD Lifetime upg
   assert.equal(up.selfDriving, true);
 });
 
-test('Full-service marinas supercharge and repair at 2x speed compared to local piers', () => {
+test('Full-service marinas supercharge at 2x speed, and only they do repairs', () => {
   const list = stations(world);
   const marina = list.find((s) => s.marina)!;
   const local = list.find((s) => !s.marina)!;
@@ -156,7 +157,9 @@ test('Full-service marinas supercharge and repair at 2x speed compared to local 
   assert.equal(sM.shore.marina, true);
   assert.equal(sL.shore.marina, false);
   assert.ok(sM.charge > sL.charge + 0.06, `marina charge ${sM.charge.toFixed(3)} should outpace local ${sL.charge.toFixed(3)}`);
-  assert.ok(sM.body.hull > sL.body.hull + 0.1, `marina repair ${sM.body.hull.toFixed(3)} should outpace local ${sL.body.hull.toFixed(3)}`);
+  assert.ok(sM.body.hull > 0.6, `the marina mends her, ${sM.body.hull.toFixed(3)}`);
+  assert.equal(sL.body.hull, 0.5, 'a local pier leaves her as she is');
+  assert.equal(pL.repairing, false, 'and takes no money for it');
 
   // Verify every boat in catalog has valid cosmetics colors and names.
   const g = new Garage();
