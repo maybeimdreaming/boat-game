@@ -6,9 +6,10 @@ import { rng } from '../../sim/traffic.ts';
 import { Terrain, batch, buildStructures } from '../terrain.ts';
 import { spanDecks } from '../spans.ts';
 import { U, air } from './atmosphere.ts';
+import { drawing, light } from '../level.ts';
 import { Kit, at, cyl } from './shapes.ts';
 import { facade, houseGeometry } from './facade.ts';
-import { dotTree, farTree, palmTree, species, treeMaterial, warmSpecies } from './trees.ts';
+import { dotTree, farTree, palmTree, plainSpecies, species, treeMaterial, warmSpecies } from './trees.ts';
 import { sights } from '../sights.ts';
 import { wharf } from './landmarks.ts';
 import { streets } from './streets.ts';
@@ -32,7 +33,7 @@ const TREE = [[7, 8, 1.1, 0.24, 0.24, 0.080], [14, 18, 0.95, 0.215, 0.19, 0.092]
 const WARM = [[8, 9, 0.95, 0.225, 0.42, 0.062], [9, 8, 1.35, 0.265, 0.36, 0.062], [5, 5, 1.15, 0.25, 0.38, 0.072], [4, 4, 1.5, 0.28, 0.40, 0.056]];
 interface Cell { x: number; y: number; r: number; inst: THREE.InstancedMesh | null; n: number; extra: { visible: boolean; layers?: THREE.Layers }[]; trees: THREE.InstancedMesh | null; near: THREE.InstancedMesh[]; plant: (() => void) | null; nt: number; pts: THREE.Points | null; /** So far off that a simpler tree will do. */ far?: boolean }
 export class Land {
-  readonly group = new THREE.Group(); dirty = true; private terrain: Terrain; private cells: Cell[] = []; private q: number; private palmy = false; private lamps: THREE.ShaderMaterial; private traffic: THREE.Points; private bridges: THREE.Group; private crown = farTree(); private speck = dotTree(); private solid: THREE.Object3D[] = [];
+  readonly group = new THREE.Group(); dirty = true; private terrain: Terrain; private cells: Cell[] = []; private q: number; private palmy = false; /** How far off buildings and towers are drawn, in metres. */ private homes = 13_000; private towers = 15_000; private lamps: THREE.ShaderMaterial; private traffic: THREE.Points; private bridges: THREE.Group; private crown = light() ? dotTree() : farTree(); private speck = dotTree(); private solid: THREE.Object3D[] = [];
   /** Everything standing on the shore big enough to throw a shadow you would notice. */
   private swapped: Cell[] = []; private small: THREE.Object3D[] = [];
   /** Simplifies the shore while it is drawn in the water: plain trees for detailed ones, and nothing small when `few`. Call again with `on` false afterwards. */
@@ -41,13 +42,13 @@ export class Land {
     else { for (const c of this.swapped) { c.trees!.visible = false; for (const m of c.near) m.visible = true; } for (const m of this.small) m.visible = true; this.swapped.length = this.small.length = 0; for (const c of this.cells) if (c.trees) c.trees.geometry = c.far ? this.speck : this.crown; }
   }
   /** Draws less in the distance from now on. */
-  thin() { this.q = Math.min(this.q, 0.3); }
+  thin() { this.q = Math.min(this.q, light() ? 0.1 : 0.3); }
   casters(): THREE.Object3D[] { const l = [this.terrain.group, ...this.solid]; for (const c of this.cells) { for (const o of [c.inst, c.trees, ...c.near]) if (o) l.push(o); for (const e of c.extra) if (e instanceof THREE.Object3D) l.push(e); } return l.filter((o) => o.visible); }
 
   constructor(w: World, c: CityData, photo: THREE.Texture, low: boolean) {
-    this.q = low ? 0.45 : 1; const warm = (this.palmy = w.meta.look === 'tropic'); uLand.uPhoto.value = photo; uLand.uSize.value.set(w.halfX, w.halfY);
+    this.q = light() ? 0.2 : low ? 0.45 : 1; if (light()) { this.homes = 4600; this.towers = 8000; } const warm = (this.palmy = w.meta.look === 'tropic'); uLand.uPhoto.value = photo; uLand.uSize.value.set(w.halfX, w.halfY);
     const built = builtMap(c); uCover.value = coverTexture(c, built); const ground = groundMaterial(uLand, low);
-    this.terrain = new Terrain(w, ground); for (const o of this.terrain.group.children) o.renderOrder = 20; /* after what stands on it, so ground hidden behind houses costs nothing */ this.group.add(this.terrain.group);
+    this.terrain = new Terrain(w, ground, drawing.level); for (const o of this.terrain.group.children) o.renderOrder = 20; /* after what stands on it, so ground hidden behind houses costs nothing */ this.group.add(this.terrain.group);
 
     // ---- buildings ----
     const nx = Math.ceil((2 * w.halfX) / CELL), key = (x: number, y: number) => Math.floor((y + w.halfY) / CELL) * nx + Math.floor((x + w.halfX) / CELL), map = new Map<number, Cell>(), cell = (k: number) => { let e = map.get(k); if (!e) { e = { x: ((k % nx) + 0.5) * CELL - w.halfX, y: (Math.floor(k / nx) + 0.5) * CELL - w.halfY, r: CELL * 0.72, inst: null, n: 0, extra: [], trees: null, near: [], plant: null, nt: 0, pts: null }; map.set(k, e); this.cells.push(e); } return e; };
@@ -75,7 +76,7 @@ export class Land {
     const polys: THREE.BufferGeometry[] = [], slab = (i: number) => ({ set visible(v: boolean) { all.setVisibleAt(i, v); } }); for (const [k, b] of big) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); g.setAttribute('aB', new THREE.Float32BufferAttribute(b.b, 4)); g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3)); cell(k).extra.push(slab(polys.length)); polys.push(g); } const all = batch(polys, fmat); all.sortObjects = true; all.renderOrder = 1; this.group.add(all); this.solid.push(all);
 
     // ---- trees: where the land-cover map says forest, thinner in parks and streets, scrub on slopes too steep to build on ----
-    const kinds = warm ? warmSpecies(low) : species(low), SIZES = warm ? WARM : TREE, farG = this.crown, nearM = treeMaterial(false, low), farM = treeMaterial(true, low), byCell = new Map<number, number[][]>(), sx = (2 * w.halfX) / c.cw, sy = (2 * w.halfY) / c.ch, dens = low ? 0.35 : 1, col = new THREE.Color();
+    const kinds = light() ? plainSpecies(warm) : warm ? warmSpecies(low) : species(low), SIZES = warm ? WARM : TREE, farG = this.crown, nearM = treeMaterial(false, low), farM = treeMaterial(true, low), byCell = new Map<number, number[][]>(), sx = (2 * w.halfX) / c.cw, sy = (2 * w.halfY) / c.ch, dens = low ? 0.35 : 1, col = new THREE.Color();
     for (let r = 0; r < c.ch; r++) for (let q = 0; q < c.cw; q++) {
       const v = c.cover[r * c.cw + q]; if (v === 0) continue; let want = (v === 2 ? 2.4 : v === 6 ? 1.8 : v === 5 ? 0.5 : v === 3 ? (warm ? 0.7 : 0.22) : v === 1 ? 0.24 : warm ? 0.10 : 0) * dens; if (v === 1 || v === 5) { const zr = clamp(Math.floor(((r + 0.5) * w.h) / c.ch), 1, w.h - 2), zc = clamp(Math.floor(((q + 0.5) * w.w) / c.cw), 1, w.w - 2), i = zr * w.w + zc, dx = w.z[i + 1] - w.z[i - 1], dy = w.z[i + w.w] - w.z[i - w.w]; if (dx * dx + dy * dy > 2700) want = 2.2 * dens; } // steeper than about 0.26
       for (let t = want; t > 0; t--) {
@@ -102,7 +103,7 @@ export class Land {
     const stone = concrete(), deck = batch(spanDecks(w), stone); deck.receiveShadow = true; this.group.add(deck); { const c = buildStructures(w, stone, (s) => s.k === 'pylon'); c.traverse((o) => { o.receiveShadow = true; }); this.group.add(c); } const st = buildStructures(w, pier, (s) => s.k !== 'pylon'); st.traverse((o) => { o.receiveShadow = true; o.castShadow = true; }); this.group.add(st); this.solid.push(st, deck); this.group.add(this.furniture(w, R)); const dl: number[] = []; for (const g of w.segs) if (g.s.k === 'pier') { const L = Math.hypot(g.bx - g.ax, g.by - g.ay); if (L > 16) for (let s = 8; s < L; s += 24) dl.push(g.ax + ((g.bx - g.ax) * s) / L, g.s.h + 3.2, -(g.ay + ((g.by - g.ay) * s) / L)); } this.group.add(this.points(dl, () => R() * 0.93));
 
     this.shoreline(w, trace(w, c, built), R, low);
-    if (w.meta.sights?.length) { const p = (color: number, roughness = 0.6) => air(new THREE.MeshStandardMaterial({ color, roughness }), 'plain'), l = sights(w, { white: p(0xeeeae0), dark: p(0x23282c, 0.4), red: p(0xa8402c), steel: p(0x3f78a8), wood: p(0xb59a72, 0.8), blue: p(0x1d4fa3, 0.45), teal: p(0x58c2b8), pink: p(0xf08a96), yellow: p(0xf6cf5c) }); this.group.add(l.group, this.points(l.lights, () => 0.99)); this.solid.push(l.group); }
+    if (w.meta.sights?.length) { const p = (color: number, roughness = 0.6) => air(new THREE.MeshStandardMaterial({ color, roughness }), 'plain'), l = sights(w, { white: p(0xeeeae0), dark: p(0x23282c, 0.4), red: p(0xa8402c), steel: p(0x3f78a8), wood: p(0xb59a72, 0.8), blue: p(0x1d4fa3, 0.45), teal: p(0x58c2b8), pink: p(0xf08a96), yellow: p(0xf6cf5c) }); this.group.add(l.group, this.points(l.lights, () => 0.99)); this.solid.push(l.group); for (const o of l.group.children) { const m = o as THREE.Mesh; m.matrixAutoUpdate = false; m.geometry.computeBoundingSphere(); this.marks.push(m); } }
     for (const m of wharf(w, R)) this.prop(m, 1500);
     this.bridges = new THREE.Group(); this.group.add(this.bridges); const road: number[] = []; for (const b of w.meta.bridges) this.bridge(b, road, R); const tg2 = new THREE.BufferGeometry(); tg2.setAttribute('position', new THREE.Float32BufferAttribute(road.length ? road.filter((_, i) => i % 8 < 3) : [0, 0, 0], 3)); tg2.setAttribute('aTo', new THREE.Float32BufferAttribute(road.filter((_, i) => i % 8 > 2 && i % 8 < 6), 3)); tg2.setAttribute('aS', new THREE.Float32BufferAttribute(road.filter((_, i) => i % 8 > 5), 2));
     this.traffic = new THREE.Points(tg2, new THREE.ShaderMaterial({ uniforms: { ...U, uPx: this.lamps.uniforms.uPx }, vertexShader: 'uniform float uT, uPx; attribute vec3 aTo; attribute vec2 aS; varying float vC; void main() { vec3 a = mix(position, aTo, fract(aS.x + uT * abs(aS.y))); vec4 p = viewMatrix * vec4(a, 1.0); vC = step(0.0, dot(normalize(aTo - position), cameraPosition - a)); gl_PointSize = clamp(1.6 * uPx / max(-p.z, 1.0), 1.7, 14.0); gl_Position = projectionMatrix * p; }', fragmentShader: 'uniform float uNight; varying float vC; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(mix(vec3(1.0, 0.05, 0.03), vec3(1.0, 0.92, 0.78) * 1.3, vC) * exp(-r * r * 4.0) * (0.25 + uNight * 1.9), 0.0); }', blending: THREE.AdditiveBlending, premultipliedAlpha: true, transparent: true, depthWrite: false })); this.traffic.frustumCulled = false; this.traffic.renderOrder = 60; this.group.add(this.traffic);
@@ -114,12 +115,20 @@ export class Land {
     const G = new THREE.Group(), wood = air(new THREE.MeshStandardMaterial({ color: 0x5b4632, roughness: 0.95 }), 'plain'), iron = air(new THREE.MeshStandardMaterial({ color: 0x23282c, roughness: 0.5, metalness: 0.5 }), 'plain'), cap = air(new THREE.MeshStandardMaterial({ color: 0xc9ccca, roughness: 0.7 }), 'plain'), tyre = air(new THREE.MeshStandardMaterial({ color: 0x111315, roughness: 0.95 }), 'plain');
     type M16 = number[]; const P: M16[] = [], C: M16[] = [], B: M16[] = [], L: M16[] = [], F: M16[] = [], E: M16[] = [], T = (x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, ry = 0): M16 => { const c = Math.cos(ry), s = Math.sin(ry); return [c * sx, 0, -s * sx, 0, 0, sy, 0, 0, s * sz, 0, c * sz, 0, x, y, z, 1]; };
     for (const g of w.segs) { if (g.s.k !== 'pier') continue; const l = Math.hypot(g.bx - g.ax, g.by - g.ay); if (l < 4) continue; const tx = (g.bx - g.ax) / l, ty = (g.by - g.ay) / l, ry = Math.atan2(tx, -ty); for (const s of g.s.c ? [0] : [1, -1]) { const ox = ty * (g.r + 0.05) * s, oy = -tx * (g.r + 0.05) * s, n = Math.floor(l / 5.5); E.push(T((g.ax + g.bx) / 2 + ox, g.s.h + 0.1, -((g.ay + g.by) / 2 + oy), 0.24, 0.2, l, ry)); for (let i = 0; i <= n; i++) { const d = n ? (i / n) * l : l / 2, x = g.ax + tx * d + ox, y = g.ay + ty * d + oy, h = g.s.h + 0.75 + R() * 0.35; P.push(T(x, h / 2 - 1.2, -y, 1, h + 2.4, 1)); C.push(T(x, h + 0.02, -y)); if (i % 2 && w.depth(x, y) > 0.6) F.push(T(x, 1.15, -y, 1, 1, 1, ry)); if (i % 3 === 1) B.push(T(x + (g.s.c ? 0 : -ty * s * 0.5), g.s.h + 0.2, -(y + (g.s.c ? 0 : tx * s * 0.5)))); } } if (l > 16) for (let d = 8; d < l; d += 24) L.push(T(g.ax + tx * d, g.s.h, -(g.ay + ty * d))); }
-    const inst = (g: THREE.BufferGeometry, m: THREE.Material, l: M16[], r: number) => { const by = new Map<number, M16[]>(); for (const q of l) { const k = Math.floor(q[12] / 700) * 1000 + Math.floor(q[14] / 700), a = by.get(k); if (a) a.push(q); else by.set(k, [q]); } for (const a of by.values()) { const im = new THREE.InstancedMesh(g, m, a.length), M = im.instanceMatrix.array as Float32Array; for (let i = 0; i < a.length; i++) M.set(a[i], i * 16); bounded(im, 8); im.receiveShadow = true; im.castShadow = true; this.props.push([im, r]); G.add(im); } };
-    inst(new THREE.CylinderGeometry(0.19, 0.21, 1, 9), wood, P, 900); inst(new THREE.CylinderGeometry(0.02, 0.215, 0.16, 9), cap, C, 420); inst(new THREE.BoxGeometry(1, 1, 1), wood, E, 1300); inst(new THREE.TorusGeometry(0.33, 0.13, 7, 14).rotateY(Math.PI / 2).translate(0.2, 0, 0), tyre, F, 420); inst(new THREE.CylinderGeometry(0.17, 0.11, 0.42, 12), iron, B, 420); inst(new THREE.CylinderGeometry(0.045, 0.07, 3.3, 7).translate(0, 1.65, 0), iron, L, 700); inst(new THREE.CylinderGeometry(0.1, 0.24, 0.16, 10).translate(0, 3.34, 0), iron, L, 420); return G;
+    const inst = (g: THREE.BufferGeometry, m: THREE.Material, l: M16[], r: number) => { const by = new Map<number, M16[]>(); for (const q of l) { const k = Math.floor(q[12] / 700) * 1000 + Math.floor(q[14] / 700), a = by.get(k); if (a) a.push(q); else by.set(k, [q]); } for (const a of by.values()) { const im = new THREE.InstancedMesh(g, m, a.length), M = im.instanceMatrix.array as Float32Array; for (let i = 0; i < a.length; i++) M.set(a[i], i * 16); bounded(im, 8); im.receiveShadow = true; this.props.push([im, r * (light() ? 0.55 : this.q < 1 ? 0.8 : 1)]); G.add(im); } if (!light()) this.post(g, l); };
+    inst(cyl(0.19, 0.21, 1, light() ? 5 : 9), wood, P, 900); inst(cyl(0.02, 0.215, 0.16, light() ? 5 : 9), cap, C, 420); inst(new THREE.BoxGeometry(1, 1, 1), wood, E, 1300); inst((light() ? new THREE.TorusGeometry(0.33, 0.13, 3, 7) : new THREE.TorusGeometry(0.33, 0.13, this.q < 1 ? 5 : 7, this.q < 1 ? 10 : 14)).rotateY(Math.PI / 2).translate(0.2, 0, 0), tyre, F, 420); inst(cyl(0.17, 0.11, 0.42, 12), iron, B, 420); inst(new THREE.CylinderGeometry(0.045, 0.07, 3.3, 7).translate(0, 1.65, 0), iron, L, 700); inst(new THREE.CylinderGeometry(0.1, 0.24, 0.16, 10).translate(0, 3.34, 0), iron, L, 420); return G;
+  }
+  /** The shadow map covers a few metres round the boat, so of all these only the ones that near are drawn into it: a handful, copied out as she moves. */
+  private posts: { im: THREE.InstancedMesh; at: Float32Array }[] = []; private postX = NaN; private postY = NaN;
+  private post(g: THREE.BufferGeometry, l: number[][]) { const im = new THREE.InstancedMesh(g, unseen, 80); im.count = 0; im.visible = false; im.frustumCulled = false; im.castShadow = true; im.matrixAutoUpdate = false; const at = new Float32Array(l.length * 16); l.forEach((m, i) => at.set(m, i * 16)); this.posts.push({ im, at }); this.group.add(im); }
+  private stand(x: number, y: number) {
+    if (Math.hypot(x - this.postX, y - this.postY) < 6) return; this.postX = x; this.postY = y;
+    for (const { im, at } of this.posts) { let n = 0; for (let i = 0; i < at.length && n < 80; i += 16) { const dx = at[i + 12] - x, dz = at[i + 14] + y; if (dx * dx + dz * dz < (at[i + 10] ** 2 + at[i + 8] ** 2 > 9 ? 3600 : 900)) im.instanceMatrix.array.set(at.subarray(i, i + 16), n++ * 16); } im.count = n; im.visible = n > 0; im.instanceMatrix.needsUpdate = true; }
   }
   private props: [THREE.Mesh, number][] = []; private later: { x: number; y: number; r: number; make: () => void }[] = [];
+  /** Lighthouses, cranes and the like. */ private marks: THREE.Mesh[] = [];
   private seenMat = new Set<THREE.Material>();
-  private prop(m: THREE.Mesh, range: number) { const mt = m.material as THREE.Material, im = m as THREE.InstancedMesh; if (!this.frames && !this.seenMat.has(mt)) { this.seenMat.add(mt); this.warm(mt, !!im.isInstancedMesh, !!im.instanceColor); } m.matrixAutoUpdate = false; if (!(m as THREE.InstancedMesh).boundingSphere && !m.geometry.boundingSphere) m.geometry.computeBoundingSphere(); this.props.push([m, range]); this.group.add(m); }
+  private prop(m: THREE.Mesh, range: number) { const mt = m.material as THREE.Material, im = m as THREE.InstancedMesh; if (!this.frames && !this.seenMat.has(mt)) { this.seenMat.add(mt); this.warm(mt, !!im.isInstancedMesh, !!im.instanceColor); } m.matrixAutoUpdate = false; if (!(m as THREE.InstancedMesh).boundingSphere && !m.geometry.boundingSphere) m.geometry.computeBoundingSphere(); this.props.push([m, range * (light() ? 0.5 : this.q < 1 ? 0.75 : 1)]); this.group.add(m); }
 
   private warming: THREE.Mesh[] = []; private frames = 0;
   /** Draws nothing for the first frames, so a shader that is first needed later is already compiled and the game doesn't hitch. */
@@ -137,7 +146,7 @@ export class Land {
     // Waterfront roads bring their own lamps and a median of palms.
     const st = streets(w); for (const m of st.meshes) this.prop(m, 3200); const put = (to: number[], [x, y, z]: number[], s = 1, a = 0) => to.push(Math.cos(a) * s, 0, -Math.sin(a) * s, 0, 0, s, 0, 0, Math.sin(a) * s, 0, Math.cos(a) * s, 0, x, y, z, 1);
     for (let i = 0; i < st.lamps.length; i += 3) { const p = st.lamps.slice(i, i + 3); put(posts, p, 1.6); lights.push(p[0], p[1] + 7.4, p[2]); } for (let i = 0; i < st.palms.length; i += 3) put(palms, st.palms.slice(i, i + 3), 11 + R() * 4, R() * 6.28);
-    const iron = air(new THREE.MeshStandardMaterial({ color: 0x1d2a27, roughness: 0.5, metalness: 0.4 }), 'plain'), K = new Kit(); K.add(iron, at(cyl(0.05, 0.09, 4.4, 6), 0, 2.2), at(cyl(0.14, 0.18, 0.5, 6), 0, 0.25), at(cyl(0.2, 0.1, 0.42, 8), 0, 4.6)); const pg = (K.build(false).children[0] as THREE.Mesh).geometry, cells = new Map<string, number[]>();
+    const iron = air(new THREE.MeshStandardMaterial({ color: 0x1d2a27, roughness: 0.5, metalness: 0.4 }), 'plain'), K = new Kit(); if (light()) K.add(iron, at(cyl(0.07, 0.11, 4.8, 4), 0, 2.4)); else K.add(iron, at(cyl(0.05, 0.09, 4.4, 6), 0, 2.2), at(cyl(0.14, 0.18, 0.5, 6), 0, 0.25), at(cyl(0.2, 0.1, 0.42, 8), 0, 4.6)); const pg = (K.build(false).children[0] as THREE.Mesh).geometry, cells = new Map<string, number[]>();
     const spread = (g: THREE.BufferGeometry, m: THREE.Material, src: number[], range: number) => { cells.clear(); for (let i = 0; i < src.length; i += 16) { const k = `${Math.floor(src[i + 12] / 1100)},${Math.floor(src[i + 14] / 1100)}`; let l = cells.get(k); if (!l) cells.set(k, (l = [])); l.push(...src.slice(i, i + 16)); } for (const a of cells.values()) { const im = new THREE.InstancedMesh(g, m, a.length / 16); (im.instanceMatrix.array as Float32Array).set(a); if (src === palms) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(a.length / 16 * 3).map((_, i) => [0.055, 0.082, 0.024][i % 3] * (0.8 + R() * 0.5)), 3); this.prop(bounded(im), range); if (src === palms) this.solid.push(im); } };
     spread(pg, iron, posts, 900); spread(palmTree(), treeMaterial(false, low), palms, 1600);
     this.group.add(this.points(lights, () => 0.5 + R() * 0.45));
@@ -185,7 +194,8 @@ export class Land {
     }
   }
 
-  update(x: number, y: number, budget: number, px: number) {
+  update(x: number, y: number, budget: number, px: number, bx = x, by = y) {
+    this.stand(bx, by);
     this.terrain.update(x, y, budget, 15_000); this.lamps.uniforms.uPx.value = px; const night = U.uNight.value > 0.02;
     if (++this.frames === 3) {
       for (const m of this.warming.splice(0)) { this.group.remove(m); if ((m as THREE.InstancedMesh).isInstancedMesh) (m as THREE.InstancedMesh).dispose(); m.geometry.dispose(); }
@@ -193,13 +203,16 @@ export class Land {
     }
     for (let i = 0, n = budget; i < this.later.length && n > 0; i++) { const l = this.later[i]; if (Math.hypot(l.x - x, l.y - y) < l.r) { l.make(); this.later.splice(i--, 1); n -= 4; this.dirty = true; } }
     for (const [m, r] of this.props) { const s = (m as THREE.InstancedMesh).boundingSphere ?? m.geometry.boundingSphere!; m.visible = Math.hypot(s.center.x - x, -s.center.z - y) - s.radius < r; }
+    for (const m of this.marks) { const s = m.geometry.boundingSphere!; m.visible = Math.hypot(s.center.x - x, -s.center.z - y) - s.radius < (light() ? 5000 : 9000); }
     for (const c of this.cells) {
-      const d = Math.max(0, Math.hypot(c.x - x, c.y - y) - c.r), f = clamp(1.25 - d / (5200 * this.q + 1500), 0.1, 1) * (d > 13_000 * Math.max(0.6, this.q) ? 0 : 1);
-      const near = 1 + d * 1e-4; /* nearest first, for the same reason */ if (c.inst) { c.inst.renderOrder = near; c.inst.visible = f > 0; c.inst.count = Math.ceil(c.n * f); c.inst.layers.set(d > 3800 ? FAR : 0); } for (const e of c.extra) { e.visible = d < 15_000; e.layers?.set(d > 3800 ? FAR : 0); }
-      if (c.trees) { const g = clamp(1.2 - d / (3000 * this.q + 600), 0, 1), close = d < 380 * this.q + 100; if (close && c.plant) { c.plant(); c.plant = null; this.dirty = true; } for (const m of c.near) m.visible = close; c.trees.renderOrder = 10 + near; c.trees.visible = !close && g > 0.03 && d < 6500; c.trees.count = Math.ceil(c.nt * Math.max(0.12, g)); c.trees.layers.set(d > 2600 ? FAR : 0); c.far = d > (this.q < 1 ? 700 : 1300); c.trees.geometry = c.far ? this.speck : this.crown; } if (c.pts) c.pts.visible = night && d < 14_000;
+      const d = Math.max(0, Math.hypot(c.x - x, c.y - y) - c.r), f = clamp(1.25 - d / (light() ? 1700 : this.q < 1 ? 2900 : 6700), 0.1, 1) * (d > (light() ? this.homes : this.homes * Math.max(0.6, this.q)) ? 0 : 1);
+      const near = 1 + d * 1e-4; /* nearest first, for the same reason */ if (c.inst) { c.inst.renderOrder = near; c.inst.visible = f > 0; c.inst.count = Math.ceil(c.n * f); c.inst.layers.set(d > 3800 ? FAR : 0); } for (const e of c.extra) { e.visible = d < this.towers; e.layers?.set(d > 3800 ? FAR : 0); }
+      if (c.trees) { const g = clamp(1.2 - d / (3000 * this.q + 600), 0, 1), close = d < 380 * this.q + (light() ? 100 : 60); if (close && c.plant) { c.plant(); c.plant = null; this.dirty = true; } for (const m of c.near) m.visible = close; c.trees.renderOrder = 10 + near; c.trees.visible = !close && g > 0.03 && d < 6500; c.trees.count = Math.ceil(c.nt * Math.max(0.12, g)); c.trees.layers.set(d > 2600 ? FAR : 0); c.far = d > (this.q < 1 ? 700 : 1300); c.trees.geometry = c.far ? this.speck : this.crown; } if (c.pts) c.pts.visible = night && d < 14_000;
     }
   }
 }
+/** For things that are only there to throw a shadow. */
+const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 /** A bounding sphere from the instance positions alone, which is far quicker than three's own. */
 function bounded(im: THREE.InstancedMesh, pad = 12): THREE.InstancedMesh { const a = im.instanceMatrix.array, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 12; i < a.length; i += 16) for (let k = 0; k < 3; k++) { const v = a[i + k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; } im.boundingSphere = new THREE.Sphere(new THREE.Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2), Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 + pad); im.matrixAutoUpdate = false; return im; }
 const QUAY = 2.1;

@@ -20,10 +20,46 @@ const WAVE_FS = WAVES.map(([dir, l, a], i) => `{ vec2 k = vec2(${f(Math.sin(dir)
 export function setWaves(t: number, sea: number) { const ph = uWave4.uPh.value; for (let i = 0; i < WAVES.length; i++) { const [, l, , c] = WAVES[i]; ph[i] = ((c * t) % l) * ((2 * Math.PI) / l); } uWave4.uSea.value = sea; }
 
 /** The wave the boat pushes up herself: it climbs the bow, peels off along the hull and flattens astern. `l` is metres ahead and to starboard. */
-const BOW_GLSL = `uniform vec2 uHullScale; uniform float uHullMode;
+export const BOW_GLSL = `uniform vec2 uHullScale; uniform float uHullMode;
 float bowWaveOne(vec2 l, float sp, float hLen, float hBeam) { float k = clamp((sp - 1.2) / 5.0, 0.0, 1.0), en = (5.9 - 2.6 * smoothstep(4.0, 11.0, sp)) * (hLen / 6.3), aft = en - l.x; if (k <= 0.0 || aft < -1.2 || aft > 12.0) return 0.0; float b = clamp(l.x / hLen, 0.0, 1.0), sd = abs(l.y) - hBeam * (1.0 - pow(b, 2.6)), c = 0.10 + max(aft, 0.0) * (0.34 - 0.012 * sp), w = 0.32 + max(aft, 0.0) * 0.07, q = (sd - c) / w; return k * 0.42 * smoothstep(12.0, 7.5, aft) * smoothstep(-1.2, 0.5, aft) * exp(-max(aft, 0.0) * 0.26) * (exp(-q * q) - 0.35 * exp(-(q + 1.9) * (q + 1.9))); }
 float bowWave(vec2 l, float sp) { if (uHullMode > 0.5) { float inner = smoothstep(0.0, 1.6, abs(l.y)); return (bowWaveOne(vec2(l.x, l.y - 1.96), sp, 6.6, 0.64) + bowWaveOne(vec2(l.x, l.y + 1.96), sp, 6.6, 0.64)) * mix(0.45, 0.85, inner); } return bowWaveOne(l / uHullScale, sp, 6.3, 1.95); }\n`;
 const UP_Y = new THREE.Vector3(0, 1, 0);
+/** Puts how deep and how sheltered the water is into textures. Returns the depths, one for every `step` cells of the map. */
+export function seaMaps(w: World, step: number, maxTex = MAX_WORLD_TEX): THREE.DataTexture {
+  const cap = Math.min(MAX_WORLD_TEX, maxTex);
+  const stZ = fitStep(w.w, w.h, cap, step), zFit = downsampleZHalf(w.z, w.w, w.h, stZ, THREE.DataUtils.toHalfFloat);
+  const tex = new THREE.DataTexture(zFit.data, zFit.tw, zFit.th, THREE.RedFormat, THREE.HalfFloatType); tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
+  const stC = fitStep(w.w, w.h, cap, Math.max(1, step >> 1)), cFit = downsampleU8(w.clear, w.w, w.h, stC);
+  const ct = new THREE.DataTexture(cFit.data, cFit.tw, cFit.th, THREE.RedFormat, THREE.UnsignedByteType); ct.minFilter = ct.magFilter = THREE.LinearFilter; ct.needsUpdate = true; uWave4.uClear.value = ct; { const { openW: ow = 1, openH: oh = 1 } = w.meta, ot = new THREE.DataTexture(w.open, ow, oh, THREE.RedFormat, THREE.UnsignedByteType); ot.minFilter = ot.magFilter = THREE.LinearFilter; ot.needsUpdate = true; uWave4.uOpen.value = ot; } uWave4.uHalf.value.set(w.halfX, w.halfY);
+  return tex;
+}
+/** The outline of the hull at the waterline, `grow` metres wider: 1 inside it. Needs uHullMode and uHullScale. */
+export const HULL_GLSL = /* glsl */ `float hull(vec2 l, float grow) {
+          if (uHullMode > 0.5) {
+            float t = l.x / (6.6 + grow), w = (0.64 + grow) * (t > 0.0 ? 1.0 - pow(t, 2.6) : 1.0), dy = abs(abs(l.y) - 1.96);
+            return smoothstep(1.0, 0.94, abs(t)) * smoothstep(w, w - 0.10 - max(grow, 0.0) * 0.6, dy);
+          }
+          float t = l.x / (6.3 * uHullScale.x + grow), w = (2.0 * uHullScale.y + grow) * (t > 0.0 ? 1.0 - pow(t, 2.6) : 1.0);
+          return smoothstep(1.0, 0.94, abs(t)) * smoothstep(w, w - 0.12 - max(grow, 0.0) * 0.8, abs(l.y));
+        }`;
+/** Leaves out the water that would be inside the hull. Sets sd, sn, cs, sl0, ls and hMax on the way. */
+export const CUT_GLSL = /* glsl */ `vec2 sd = vQ - uShip.xy; float sn = sin(uShip.z), cs = cos(uShip.z); vec2 sl0 = vec2(dot(sd, vec2(sn, cs)), dot(sd, vec2(cs, -sn))), ls = sl0 / uHullScale; float hMax = max(uHullScale.x, uHullScale.y);
+          // Leave out water that would be inside the hull, but keep it under a bow that has lifted clear (and in a catamaran's tunnel).
+          if (vD < 9.0 * hMax && uAtt.x > -1.15) {
+            if (uHullMode > 0.5) {
+              float dy = abs(abs(sl0.y) - 1.96); bool aft = sl0.x < -6.3;
+              if (aft ? sl0.x > -7.2 && dy < 0.56 : hull(sl0, -0.14) > 0.5) {
+                float u5 = pow(clamp((sl0.x + 6.6) / 13.2, 0.0, 1.0), 5.0), keel = aft ? -0.58 : -0.76 + 0.98 * u5, edge = 0.02 + 0.55 * u5;
+                if (vP.y > uAtt.x + sl0.x * uAtt.y - sl0.y * uAtt.z + (aft ? keel : mix(keel, edge, min(dy / 0.62, 1.0)))) discard;
+              }
+            } else {
+              bool aft = ls.x < -6.0;
+              if (aft ? ls.x > -7.1 && abs(ls.y) < 1.6 : hull(sl0, -0.22) > 0.5) {
+                float u5 = pow(clamp((ls.x + 6.15) / 12.3, 0.0, 1.0), 5.0), keel = aft ? -0.60 : -0.72 + 0.98 * u5, edge = 0.02 + 0.55 * u5;
+                if (vP.y > uAtt.x + sl0.x * uAtt.y - sl0.y * uAtt.z + (aft ? keel : mix(keel, edge, min(abs(ls.y) / 1.7, 1.0)))) discard;
+              }
+            }
+          }`;
 /** The sea: moves with the same waves the hull feels, reflects the scene and sky, and carries foam and wakes. */
 export class Ocean {
   private rip: Ripples; private t = 0; readonly mesh: THREE.Mesh; readonly refl: THREE.WebGLRenderTarget | null; private mat: THREE.ShaderMaterial; private rcam = new THREE.PerspectiveCamera(); private hide: THREE.Object3D[] = [];
@@ -31,11 +67,7 @@ export class Ocean {
 
   constructor(w: World, o: { reflect: number; rings: number; seg: number; full: boolean; maxTex?: number }) {
     this.rip = new Ripples(o.full ? 512 : 256, o.full ? 44 : 36, o.full ? 8 : 4); const foamT = foamTexture(o.full ? 8 : 4), rot = (i: number) => { const c = Math.cos(TURN[i]).toFixed(6), s = Math.sin(TURN[i]); return `${c}, ${s.toFixed(6)}, ${(-s).toFixed(6)}, ${c}`; };
-    const cap = Math.min(MAX_WORLD_TEX, o.maxTex ?? MAX_WORLD_TEX);
-    const stZ = fitStep(w.w, w.h, cap, o.full ? 1 : 2), zFit = downsampleZHalf(w.z, w.w, w.h, stZ, THREE.DataUtils.toHalfFloat);
-    const tex = new THREE.DataTexture(zFit.data, zFit.tw, zFit.th, THREE.RedFormat, THREE.HalfFloatType); tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
-    const stC = fitStep(w.w, w.h, cap, 1), cFit = downsampleU8(w.clear, w.w, w.h, stC);
-    const ct = new THREE.DataTexture(cFit.data, cFit.tw, cFit.th, THREE.RedFormat, THREE.UnsignedByteType); ct.minFilter = ct.magFilter = THREE.LinearFilter; ct.needsUpdate = true; uWave4.uClear.value = ct; { const { openW: ow = 1, openH: oh = 1 } = w.meta, ot = new THREE.DataTexture(w.open, ow, oh, THREE.RedFormat, THREE.UnsignedByteType); ot.minFilter = ot.magFilter = THREE.LinearFilter; ot.needsUpdate = true; uWave4.uOpen.value = ot; } uWave4.uHalf.value.set(w.halfX, w.halfY);
+    const tex = seaMaps(w, o.full ? 1 : 2, o.maxTex);
     this.refl = o.reflect ? new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }) : null;
     const { rings, seg } = o, pos: number[] = [0, 0, 0], idx: number[] = [];
     for (let i = 1; i <= rings; i++) { const u = i / rings, R = 260 * u * u * 0.9 + 60 * u + 25_000 * Math.pow(u, 11); for (let k = 0; k < seg; k++) { const a = ((k + (i & 1) * 0.5) / seg) * Math.PI * 2; pos.push(Math.cos(a) * R, 0, Math.sin(a) * R); } }
@@ -53,35 +85,12 @@ export class Ocean {
         uniform sampler2D uZ, uRefl, uRip, uR0, uR1, uR2, uFoamT; uniform vec2 uHalf, uRipO, uO, uOff[4]; uniform float uRipS, uRipN, uSimT, uRain, uPh[${WAVES.length}]; uniform mat4 uRM; uniform vec4 uShip, uGustOff; uniform vec3 uAcc, uAtt;
         ${SKY_GLSL}
         ${BOW_GLSL}
-        float hull(vec2 l, float grow) {
-          if (uHullMode > 0.5) {
-            float t = l.x / (6.6 + grow), w = (0.64 + grow) * (t > 0.0 ? 1.0 - pow(t, 2.6) : 1.0), dy = abs(abs(l.y) - 1.96);
-            return smoothstep(1.0, 0.94, abs(t)) * smoothstep(w, w - 0.10 - max(grow, 0.0) * 0.6, dy);
-          }
-          float t = l.x / (6.3 * uHullScale.x + grow), w = (2.0 * uHullScale.y + grow) * (t > 0.0 ? 1.0 - pow(t, 2.6) : 1.0);
-          return smoothstep(1.0, 0.94, abs(t)) * smoothstep(w, w - 0.12 - max(grow, 0.0) * 0.8, abs(l.y));
-        }
+        ${HULL_GLSL}
         vec2 slopes(vec4 t, mat2 m, float k, inout vec2 vr) { vr += max(t.ba - t.rg * t.rg, 0.0) * k * k; return (t.rg * k) * m; }
         // Foam dissolves through a height map: solid when cover is high, a lace of bubble walls as it thins.
         float foamAt(vec2 q, float amt, float soft, out float tx) { vec2 a = texture2D(uFoamT, q / 9.7).rg, b = texture2D(uFoamT, mat2(0.36, 0.93, -0.93, 0.36) * q / 3.3 + 0.37).rg; tx = clamp((a.r * 0.60 + b.r * 0.40 - 0.13) * 1.35, 0.0, 1.0); float w = mix(0.24, 0.60, soft), th = mix(1.0 + w, -w * 0.4, clamp(amt, 0.0, 1.0)); float m = smoothstep(th - w, th + w, tx); float fr = texture2D(uFoamT, mat2(-0.8, 0.6, -0.6, -0.8) * q / 1.45).g * (1.0 - soft); m *= mix(1.0, smoothstep(0.18, 0.62, fr + amt * 0.55), 0.62 * (1.0 - soft)) * mix(0.62, 1.0, smoothstep(0.1, 0.75, amt)); tx = tx * 0.45 + b.g * 0.25 + mix(0.5, fr, 1.0 - soft) * 0.30; return m; }
         void main() {
-          vec2 sd = vQ - uShip.xy; float sn = sin(uShip.z), cs = cos(uShip.z); vec2 sl0 = vec2(dot(sd, vec2(sn, cs)), dot(sd, vec2(cs, -sn))), ls = sl0 / uHullScale; float hMax = max(uHullScale.x, uHullScale.y);
-          // Leave out water that would be inside the hull, but keep it under a bow that has lifted clear (and in a catamaran's tunnel).
-          if (vD < 9.0 * hMax && uAtt.x > -1.15) {
-            if (uHullMode > 0.5) {
-              float dy = abs(abs(sl0.y) - 1.96); bool aft = sl0.x < -6.3;
-              if (aft ? sl0.x > -7.2 && dy < 0.56 : hull(sl0, -0.14) > 0.5) {
-                float u5 = pow(clamp((sl0.x + 6.6) / 13.2, 0.0, 1.0), 5.0), keel = aft ? -0.58 : -0.76 + 0.98 * u5, edge = 0.02 + 0.55 * u5;
-                if (vP.y > uAtt.x + sl0.x * uAtt.y - sl0.y * uAtt.z + (aft ? keel : mix(keel, edge, min(dy / 0.62, 1.0)))) discard;
-              }
-            } else {
-              bool aft = ls.x < -6.0;
-              if (aft ? ls.x > -7.1 && abs(ls.y) < 1.6 : hull(sl0, -0.22) > 0.5) {
-                float u5 = pow(clamp((ls.x + 6.15) / 12.3, 0.0, 1.0), 5.0), keel = aft ? -0.60 : -0.72 + 0.98 * u5, edge = 0.02 + 0.55 * u5;
-                if (vP.y > uAtt.x + sl0.x * uAtt.y - sl0.y * uAtt.z + (aft ? keel : mix(keel, edge, min(abs(ls.y) / 1.7, 1.0)))) discard;
-              }
-            }
-          }
+          ${CUT_GLSL}
           float t = uSimT, z = texture2D(uZ, vec2(vQ.x / (2.0 * uHalf.x) + 0.5, 0.5 - vQ.y / (2.0 * uHalf.y))).r, dep = max(-z, 0.0);
           vec3 V = cameraPosition - vP; float L = length(V); V /= L; vec2 dx = dFdx(vQ), dy = dFdy(vQ); float px = sqrt(min(dot(dx, dx), dot(dy, dy))), pm = sqrt(max(dot(dx, dx), dot(dy, dy)));
           // Wind lays darker, rougher patches on the water that race along with it (UV offsets wrapped on CPU so long runs never snap).

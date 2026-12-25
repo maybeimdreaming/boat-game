@@ -2,6 +2,7 @@
 // position in the shader, so 127,000 buildings cost one program and no textures.
 import * as THREE from 'three';
 import { air } from './atmosphere.ts';
+import { light } from '../level.ts';
 
 /** A unit box whose top can fold up into a gable: normals of the two roof halves lean outwards so the shader knows them. */
 export function houseGeometry(): THREE.BufferGeometry {
@@ -23,6 +24,18 @@ const HEAD = /* glsl */ `
     // towers: glass, granite, bronze, white concrete
     return k < 0.20 ? vec3(0.24, 0.30, 0.35) : k < 0.42 ? vec3(0.60, 0.55, 0.46) : k < 0.50 ? vec3(0.34, 0.245, 0.185) : k < 0.70 ? vec3(0.70, 0.68, 0.62) : k < 0.80 ? vec3(0.22, 0.32, 0.33) : k < 0.92 ? vec3(0.54, 0.42, 0.31) : vec3(0.36, 0.37, 0.39); }
 `;
+
+/** The light level's fronts: the same colours, storeys and lit rooms, with plain windows and nothing round them. */
+const PLAIN = /* glsl */ `#include <color_fragment>
+      float H = vI.y, id = vI.z, tall = smoothstep(28.0, 60.0, H), lit = 0.0, pane = 0.0; vec3 glow = vec3(0.0);
+      if (vB.z > 0.5) { float k = fract(id * 31.7); diffuseColor.rgb = vI.w < -1.3 ? (k < 0.30 ? vec3(0.40, 0.165, 0.09) : k < 0.55 ? vec3(0.17, 0.165, 0.165) : k < 0.75 ? vec3(0.27, 0.215, 0.17) : vec3(0.25, 0.28, 0.26)) : vec3(0.20 + 0.16 * k); }
+      else {
+        float bx = vB.x, ww = vI.w; if (tall < 0.5 && (ww > 27.0 || ww <= 0.0)) { float sw = 11.0 + 9.0 * fract(id * 7.3), sn = floor(bx / sw); if (ww > 0.0) { sw = ww / floor(ww / sw + 0.5); sn = floor(bx / sw); } bx -= sn * sw; ww = sw; id = fract(id + sn * 0.3779 + 0.013 * sn * sn); }
+        float k = fract(id * 3.7), k2 = fract(id * 11.3), curtain = step(0.45, fract(id * 13.0)) * tall, sty = mix(3.2, 3.9, tall), bay = mix(2.4 + 1.2 * k2, 1.7 + 1.6 * k2, tall); if (ww > 0.0) bay = ww / max(1.0, floor(ww / bay));
+        vec2 g = vec2(bx / bay, vB.y / sty), f = fract(g), c = floor(g), fw = fwidth(vec2(vB.x / bay, vB.y / sty)) + 1e-4, lo = mix(vec2(0.25, 0.27), vec2(0.06, 0.16), curtain), hi = mix(vec2(0.75, 0.80), vec2(0.94, 0.95), curtain), b = clamp((f - lo) / fw + 0.5, 0.0, 1.0) * clamp((hi - f) / fw + 0.5, 0.0, 1.0);
+        float fade = clamp(1.5 - max(fw.x, fw.y) * 1.8, 0.0, 1.0), top = H - vB.y, r = h1(c + floor(id * 900.0)), occ = mix(0.05 + 0.30 * k2, 0.06 + 0.42 * k2, tall); pane = mix((hi.x - lo.x) * (hi.y - lo.y), b.x * b.y, fade) * step(1.1, top);
+        vec3 wall = mix(paint(k, uLook), cladding(k, uLook), tall) * 1.06; wall *= 0.88 + 0.12 * step(0.10, f.y); wall *= top < 0.75 ? 1.08 : 1.0; vec3 glass = mix(vec3(0.075, 0.095, 0.115), mix(vec3(0.16, 0.22, 0.26), wall * 0.30, 0.3), curtain) + uAmb * (0.10 + 0.10 * r);
+        diffuseColor.rgb = mix(wall, glass, pane) * (0.72 + 0.28 * smoothstep(0.0, 7.0, vB.y)); lit = mix(occ * 0.8, step(1.0 - occ, r), fade); glow = mix(vec3(1.0, 0.60, 0.26), vec3(1.0, 0.82, 0.60), tall) * (0.35 + 0.8 * fract(r * 17.0)); }`;
 
 export function facade(uLand: Record<string, THREE.IUniform>, low: boolean): THREE.MeshStandardMaterial {
   return air(new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0 }), 'facade' + low, (s) => {
@@ -47,6 +60,7 @@ export function facade(uLand: Record<string, THREE.IUniform>, low: boolean): THR
       { bool sx = abs(normal.x) > 0.5; vI.w = sx ? length(im[2]) : length(im[0]); vB.x = ((sx ? position.z : position.x) + 0.5) * vI.w; vTn = normalize(sx ? im[2] : im[0]); if (normal.y > 0.5) vI.w = -1.0 - aB.w; } // walls are measured from the corner, so window rows end cleanly
       #endif
       }`);
+    if (light()) { s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${HEAD}`).replace('#include <color_fragment>', PLAIN).replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\ngloss = pane * (0.2 + 0.4 * tall);').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * (glow * lit * pane * 1.2 + diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-vB.y * 0.20) * 0.38);'); return; }
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${HEAD}`).replace('#include <color_fragment>', `#include <color_fragment>
       float H = vI.y, id = vI.z, tall = smoothstep(28.0, 60.0, H), roof = step(0.5, vB.z), low_ = 1.0 - tall; float lit = 0.0, pane = 0.0, bayTilt = 0.0, mirror = 0.0; vec3 glow = vec3(0.0); float pd = length(vWp - cameraPosition), near = exp(-pd / 520.0), quay = step(abs(vI.x - 2.1), 0.01) * low_;
       if (roof > 0.5) {
