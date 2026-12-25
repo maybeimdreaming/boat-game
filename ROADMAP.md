@@ -24,7 +24,13 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 - [x] **Start screen.** The FSD visualization page, before the world, where you choose from four different boat types (`Solstice 41`, `Skipjack 30`, `Twinfin 44`, `Ironclad 38`), each with its own 3D model, handling, battery pack, and seating capacity.
 - [x] **Player character creation** (simple). The default option for the character's head is a sock.
 
+- [x] **Career saves.** Three slots and portable `SOCK1:` transfers preserve vessel registrations, incident counts, radar upgrades and gig progress.
+- [x] **Game over.** An orbiting camera and distress effects lead into recovery options, with vessel-specific deductibles and repeat claim costs.
+
 ## 3. Looks
+
+- [x] **GFX-03.** Animated helm throttles, sweeping lighthouse beams, dolphin pods and towline hooks.
+- [x] **Mooring.** Verlet ropes drape over dock edges, clear pilings and retract as the boat casts off.
 
 - [x] **Better docking and anchoring visuals:** proper ties to a dock, an actual anchor, and so on.
 - [x] **Improved simple view** with more "v14" visualizations: GPU wave-displaced trajectory ribbon (solid near + dashed far), instanced tracking brackets, velocity chevrons, berth alignment & spot arrows, LiDAR point cloud, 7-camera perception fan, destination beacon, 3D turn chevron, and floating vessel tags.
@@ -47,6 +53,9 @@ At least four big places, each based on a real one but not a copy: far more deta
 
 ## 5. Self-driving
 
+- [x] **AI-03.** All four hulls line up between covered marina posts. Controlled departures and returns cover Empire Harbor and Foghorn Bay, with Twinfin checks on Flamingo Coast and The Great Leaks.
+- [x] **Patrol Radar and Stealth.** Both tiers affect sight range and escape time. Mk II also steers clear of stations on open stretches and slows near other boats.
+
 - [x] **Cameras.** Seven, fitted where you can see them on the boat. Other vessels exist for the self-driving only while a camera can make them out: what is behind land or a ship, too far off, or unlit at night, she does not know about.
 - [x] **Cameras that take pictures.** Each of the seven takes a small picture four times a second, and other vessels are found in the pixels: where a hull meets the water gives how far off it is, and following it gives its course and speed. The Cameras page shows the pictures with a box round what she has found. Anyone can look at them. She steers by them on a computer; on a phone, where it costs more, that is a switch and starts off.
 - [x] **Cameras, further.** Camera pictures now render nearby piers, sea walls, bridge pylons, and shut drawbridges, extract per-column visual shore/pier clearance (`Eyes.shoreDist`, `Eyes.shoreAhead`), and distinguish more vessel types (`sailboat`, `powerboat`, `jetski`, `kayak`, `swimmer`, `patrol`, `barge`, `log`, `container`, `whale`, `mark`) by silhouette and motion.
@@ -55,9 +64,9 @@ At least four big places, each based on a real one but not a copy: far more deta
 
 ## 6. Marinas, Upgrades & Progression (Approved Complete-Game Expansion)
 
-- [x] **Full-service Marinas & Boatyards.** 2–3 marinas per map (distinct from local piers and remote anchorages) with 2× supercharging, express full repairs, upgrade shop, boatyard cosmetics, and boat brokerage.
+- [x] **Full-service Marinas & Boatyards.** 2–3 covered marinas per map (distinct from local piers and remote anchorages) with 2× supercharging, express full repairs, upgrade shop, boatyard cosmetics, and boat brokerage.
 - [x] **Tiered Boat Upgrades.** Persistent upgrades with real physics and economy effects: Battery Pack Mk I–III, Solar Canopy & Hydro-Regen, Reinforced Hull & Bilge Pumps, Motors & Side Thrusters, Prop Guard / Line Cutter, Active Gyro Stabilizer, Cabin Lounge & Audio, VHF Auto-Horn & Patrol AIS, and an **FSD Lifetime License** buyout.
-- [x] **Boatyard Cosmetics & Career Fleet.** Custom 3D transom boat name & hailing port, hull gelcoat & accent paint, stern ensign/flag picker, and Career Fleet purchasing (start in Skipjack 30, buy Solstice 41 / Ironclad 38 / Twinfin 44 at covered Full-Service Marinas; free-play mode keeps all boats open).
+- [x] **Boatyard Cosmetics & Career Fleet.** Switch owned hulls while docked between jobs. Custom 3D transom boat name & hailing port, hull gelcoat & accent paint, stern ensign/flag picker, and Career Fleet purchasing (start in Skipjack 30, buy Solstice 41 / Ironclad 38 / Twinfin 44 at covered Full-Service Marinas; free-play mode keeps all boats open).
 - [x] **Four Maritime Gig Types.** Beyond the usual Schlooper lifts (now with VIP charters & harbor surge hotspots): **Harbor Express / Parcel Runs** (fast island deliveries), **Scenic & Sunset Anchoring Cruises** (giving anchorages a real economic role), and **VHF Tow & Salvage Calls** (rough-weather rescues for Ironclad 38).
 - [x] **Location-Exclusive Easter Eggs & Artifact Payoff.** Sketchy Passenger (Deckster Moorgan) exclusive to Flamingo Coast, plus signature location-exclusive guests for Foghorn Bay, The Great Leaks, and New York's Harbors; world horn call-and-response; progressive clue milestones and a grand 4/4 Artifact climax payoff.
 - [x] **Captain's Log, Ranks, Photo Mode & Cross-Device Save Transfer.** Harbor discovery passport (`X/N` docks & anchorages per place with `+$25` first-visit bonuses), 6 Captain License ranks, clean manual docking bonus (`+$15`), HUD-free Photo Mode with PNG download, and copyable `SOCK1:` save transfer between phone and desktop.

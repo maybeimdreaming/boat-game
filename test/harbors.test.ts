@@ -8,3 +8,12 @@ test('Hurry exits and re-enters covered slips on every hull while honoring patro
   assert.equal(rows.length, 8 * (rounds + 1));
   assert.deepEqual(rows.filter(row => !row.ok), []);
 });
+
+import { BOATS } from '../src/sim/boats.ts';
+
+test('Twinfin clears the covered slips on Flamingo Coast and the Great Leaks', () => {
+  const rows = [...harborMatrix(0, [['flamingo', 'Flamingo Marina'], ['great-leaks', 'Beacon Quay']],
+    BOATS.filter(b => b.id === 'catamaran'))];
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.filter(row => !row.ok), []);
+});

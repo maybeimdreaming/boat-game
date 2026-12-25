@@ -1,6 +1,7 @@
 // PROG-01: Captain's Log, Harbor Discovery Passport, Captain License Ranks,
 // Clean Manual Docking Bonus, and Cross-Device Save Export/Import.
 // Pure simulation & persistence layer (zero DOM, 100% unit-testable).
+import { ACTIVE_SLOT_KEY } from './slots.ts';
 import { clamp } from './world.ts';
 
 /** First-visit bonus ($) awarded the first time you dock or anchor at a harbor/anchorage. */
@@ -28,6 +29,7 @@ export const TRANSFER_KEYS = [
   'deckster',
   'eggs',
   'gigs',
+  ACTIVE_SLOT_KEY,
 ] as const;
 
 export type TransferKey = (typeof TRANSFER_KEYS)[number];
@@ -278,6 +280,7 @@ export function encodeTransfer(source: TransferSource): string {
         : Object.prototype.hasOwnProperty.call(source, k)
           ? source[k]
           : undefined;
+    if (k === ACTIVE_SLOT_KEY && !/^[123]$/.test(val ?? '')) continue;
     if (typeof val === 'string') {
       data[k] = val;
     }
@@ -327,6 +330,7 @@ export function decodeTransfer(code: string): Record<string, string> | null {
   for (const [k, v] of Object.entries(rawData as Record<string, unknown>)) {
     if (FORBIDDEN_KEYS.has(k) || !TRANSFER_KEY_SET.has(k)) return null;
     if (typeof v !== 'string' || v.length > MAX_VALUE_CHARS) return null;
+    if (k === ACTIVE_SLOT_KEY && !/^[123]$/.test(v)) return null;
     result[k] = v;
   }
   return result;

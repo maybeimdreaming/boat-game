@@ -66,3 +66,52 @@ test('the boat stays whole when the patrol leaves or is switched off nearby', ()
     assert.ok(Number.isFinite(q.sim.boat.x + q.sim.boat.y + q.sim.boat.heave), `${r} ${left} left, ${off} switched off`);
   } assert.ok(left >= 3 && off >= 3, `${left} left, ${off} switched off`);
 });
+
+import { Garage } from '../src/sim/upgrades.ts';
+
+test('radar tiers shorten patrol sight and speed up loss of contact', () => {
+  for (const [tier, scale, escape] of [[0, 1, 1], [1, 0.65, 1.25], [2, 0.4, 1.7]]) {
+    const { sim, law } = at(RUNS[0]);
+    const garage = new Garage();
+    for (let i = 0; i < tier; i++) garage.install('stealth');
+    sim.setGarage(garage);
+    law.step(sim, 1 / 30);
+    const probe = law as unknown as { rnd: () => number; noticed(s: Sim, what: string): string | null; lost: number };
+    const random = probe.rnd;
+    probe.rnd = () => 0;
+    const { x, y, h } = sim.boat;
+    for (const u of law.units) u.x = x + 3000;
+    for (const delta of [-1, 1]) {
+      const d = 1100 * scale + delta;
+      Object.assign(law.v, { x: x + Math.sin(h) * d, y: y + Math.cos(h) * d });
+      assert.equal(probe.noticed(sim, 'speeding') === 'patrol', delta < 0);
+    }
+    probe.rnd = random;
+    law.state = 'chase';
+    law.v.x = x + 2000;
+    law.step(sim, 0.1);
+    assert.ok(Math.abs(probe.lost - escape * 0.1) < 1e-8);
+  }
+});
+
+test('only Mk II bends a clear route away from a police station', () => {
+  const { sim } = at(RUNS[0]);
+  const { x, y, h } = sim.boat;
+  const path = Array.from({ length: 101 }, (_, i) => [x + Math.sin(h) * i * 10, y + Math.cos(h) * i * 10]).flat();
+  const station = { k: 'police' as const, x: path[100] + 80 * Math.cos(h), y: path[101] - 80 * Math.sin(h) };
+  const original = world.meta.sights;
+  try {
+    world.meta.sights = [station];
+    const garage = new Garage();
+    sim.setGarage(garage);
+    const route = () => (sim.ap as unknown as { clearOf(p: number[]): number[] }).clearOf(path);
+    const standard = route();
+    garage.install('stealth');
+    assert.deepEqual(route(), standard);
+    garage.install('stealth');
+    const bent = route();
+    assert.ok(Math.hypot(bent[100] - station.x, bent[101] - station.y) > 80);
+    assert.deepEqual(bent.slice(0, 2), path.slice(0, 2));
+    assert.deepEqual(bent.slice(-2), path.slice(-2));
+  } finally { world.meta.sights = original; }
+});
