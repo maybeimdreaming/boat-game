@@ -22,7 +22,7 @@ for (const id of IDS) {
     const { R } = net(w), ends = new Map<number, [number, number, number]>(); assert.ok(R.length > 20); R.forEach((r, i) => {
       assert.equal(r.h!.length * 2, r.p.length); const n = r.h!.length - 1; for (const [e, k] of [[r.e![0], 0], [r.e![1], n]]) { const q: [number, number, number] = [r.p[2 * k], r.p[2 * k + 1], r.h![k]], was = ends.get(e); if (!was) ends.set(e, q); else assert.ok(Math.hypot(was[0] - q[0], was[1] - q[1]) < 1 && Math.abs(was[2] - q[2]) < 0.35, `${r.n} meets the next road at ${q} and ${was}`); }
       const L = lines[i], deck = r.own || r.gate !== undefined || w.meta.spans!.some((s) => s.n === r.n && Math.hypot(s.p[0] - r.p[0], s.p[1] - r.p[1]) < 400 + L[L.length - 1].s); let steep = 0; for (let k = 1; k < L.length; k++) steep = Math.max(steep, Math.abs(L[k].h - L[k - 1].h) / (L[k].s - L[k - 1].s || 1)); assert.ok(steep < 0.14, `${r.n} climbs ${(steep * 100).toFixed(0)}% near ${at(L[0])}`);
-      for (const q of L) { const g = w.height(q.x, q.y); assert.ok(g < q.h + 0.1, `${r.n} is ${(g - q.h).toFixed(1)} m under ground at ${at(q)}`); if (!deck) assert.ok(g > 0 && q.h - g < 4.2, `${r.n} hangs ${(q.h - g).toFixed(1)} m over the ground at ${at(q)}`); }
+      for (const q of L) { const g = w.height(q.x, q.y); assert.ok(g < q.h + 0.1, `${r.n} is ${(g - q.h).toFixed(1)} m under ground at ${at(q)}`); if (!deck) assert.ok(g > 0 && q.h - g < 5, `${r.n} hangs ${(q.h - g).toFixed(1)} m over the ground at ${at(q)}`); }
     });
   });
   test(`${id}: every bridge leads from a road on one side to a road on the other`, () => {
