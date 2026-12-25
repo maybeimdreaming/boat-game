@@ -5,8 +5,9 @@ import { BOATS, boatById } from '../../sim/boats.ts';
 import type { BoatId, BoatSpec } from '../../sim/boats.ts';
 import type { Berth } from '../../sim/berths.ts';
 import { waveHeight } from '../../sim/physics.ts';
-import { stations } from '../../sim/stations.ts';
-import type { Station } from '../../sim/stations.ts';
+import { marinaFleetSlots, stations } from '../../sim/stations.ts';
+import type { FleetSlot, Station } from '../../sim/stations.ts';
+export type { FleetSlot };
 import type { World } from '../../sim/world.ts';
 import { clay, ownBoat } from '../models.ts';
 import { air } from './atmosphere.ts';
@@ -22,16 +23,6 @@ export const MARINA_CANOPY_WIDTH = 14.0;
 export const MARINA_CANOPY_LENGTH = 18.0;
 
 export type MarinaStyle = 'real' | 'simple';
-
-export interface FleetSlot {
-  x: number;
-  y: number;
-  h: number;
-  ox: number;
-  oy: number;
-  shelter: number;
-  phase: number;
-}
 
 export interface DockedFleetBoat {
   spec: BoatSpec;
@@ -438,68 +429,6 @@ function instantiateBoat(tpl: BoatTemplate): THREE.Group {
   return g;
 }
 
-/** Picks 3 non-overlapping mooring slots outside a full-service marina (berths[1..3], with open-water fallback). */
-function pickFleetSlots(world: World, station: Station, b0: Berth): FleetSlot[] {
-  const slots: FleetSlot[] = [];
-  const used: { x: number; y: number }[] = [{ x: b0.x, y: b0.y }];
-
-  const farEnough = (x: number, y: number, minDist = 15) =>
-    used.every((u) => Math.hypot(u.x - x, u.y - y) >= minDist);
-
-  // 1. Prefer the marina's existing secondary berths (berths[1], berths[2], berths[3], ...)
-  for (let i = 1; i < station.berths.length && slots.length < 3; i++) {
-    const b = station.berths[i];
-    if (!farEnough(b.x, b.y, 15)) continue;
-    used.push({ x: b.x, y: b.y });
-    slots.push({
-      x: b.x,
-      y: b.y,
-      h: b.h,
-      ox: b.ox,
-      oy: b.oy,
-      shelter: world.shelter(b.x, b.y),
-      phase: i * 1.9 + (b.x * 0.013 + b.y * 0.017),
-    });
-  }
-
-  // 2. Fallback: if a marina has fewer than 4 berths, stage neatly in open water parallel to b0
-  if (slots.length < 3) {
-    const sh = Math.sin(b0.h);
-    const ch = Math.cos(b0.h);
-    const candidates: [number, number][] = [
-      [19, 0],
-      [-19, 0],
-      [36, 0],
-      [-36, 0],
-      [18, 17],
-      [-18, 17],
-      [0, 19],
-      [16, 26],
-      [-16, 26],
-    ];
-    for (const [along, out] of candidates) {
-      if (slots.length >= 3) break;
-      const cx = b0.x + sh * along + b0.ox * out;
-      const cy = b0.y + ch * along + b0.oy * out;
-      if (!farEnough(cx, cy, 16)) continue;
-      if (world.depth(cx, cy) < 1.8) continue;
-      if (world.structDist(cx, cy, 8) < 3.4) continue;
-      used.push({ x: cx, y: cy });
-      slots.push({
-        x: cx,
-        y: cy,
-        h: b0.h,
-        ox: b0.ox,
-        oy: b0.oy,
-        shelter: world.shelter(cx, cy),
-        phase: slots.length * 2.1 + (cx * 0.013 + cy * 0.017),
-      });
-    }
-  }
-
-  return slots;
-}
-
 /**
  * Covered boatyard "garage" canopies at every Full-Service Marina plus visibly docked non-active fleet boats.
  * Distance-culled beyond 1800 m and wave-animated within 600 m.
@@ -666,8 +595,8 @@ export class MarinaStructures {
         entryGroup.add(hPts);
       }
 
-      // Docked non-active fleet boats in the marina's other berths
-      const slots = pickFleetSlots(world, st, b0);
+      // Docked non-active fleet boats in the marina's other berths (shared single source of truth with sim)
+      const slots = marinaFleetSlots(world, st);
       const fleetGroup = new THREE.Group();
       const boats = new Map<BoatId, DockedFleetBoat>();
 

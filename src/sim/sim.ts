@@ -8,7 +8,7 @@ import type { Garage } from './upgrades.ts';
 import { boatScales, idle, newBoat, stepBoat, surgeDrag } from './physics.ts';
 import type { Boat, Controls, Env, Extra } from './physics.ts';
 import { hullOf, hullToDisc, hullToHull, hullToLine, outline, reachOf, solidsNear } from './contact.ts';
-import { marinaPilings } from './stations.ts';
+import { marinaFleetBoats, marinaPilings } from './stations.ts';
 import type { Shape, Touch } from './contact.ts';
 import { crippled, leak, list, mend, rudderLeft, safeKn, sound, strike, thrustLeft, zoneAt } from './damage.ts';
 import type { Body, FailKind, Failure, Zone } from './damage.ts';
@@ -22,7 +22,7 @@ import { Eyes } from './cameras.ts';
 import { Autopilot, KN, PROFILES, hullPoints, zoneLimit } from './autopilot.ts';
 import type { Goal, Host, PlanFn } from './autopilot.ts';
 import { HAUL, anchorSpot, haul, tieSpot } from './moor.ts';
-import { findAnchorSpot, findBerths } from './berths.ts';
+import { berthOccupied, findAnchorSpot, findOpenBerths } from './berths.ts';
 import type { Berth } from './berths.ts';
 
 /** `hit` comes with a collision: which side, what it cost the hull, and how fast they closed. */
@@ -58,6 +58,7 @@ export class Sim implements Host {
   tying: Berth | null = null;
   home: Berth | null = null; private stuckT = 0; private flatT = 0; private warned = 1; private sideT = 0; private diverted = false; private cause = ''; private tWatch = 0; private saveKn = 99; private wetSaid = 0; private vhfHornT = 0; private aisWarnT = 0;
   tide: number; wind: number; private windDir: number; private _env: Env = { cx: 0, cy: 0, wx: 0, wy: 0, t: 0, sea: 1 }; private tEnv = 0; private hitAt = -99; private groundAt = -99;
+  private readonly allVesselsBuf: Vessel[] = [];
 
   constructor(world: World, o: SimOpts) {
     this.world = world; this.baseSpec = this.spec = boatById(o.boat); this.weather = o.weather ? new Weather(world, o.seed ?? 1) : null; this.bridges = new Bridges(world); this.bridges.sync(this.spec); this.plan = o.plan; const seed = o.seed ?? 1, R = rng(seed * 77 + 5);
@@ -101,8 +102,25 @@ export class Sim implements Host {
   /** One long blast, which is how a drawbridge is asked to open. Returns true if one heard it. */
   horn(): boolean { const b = this.bridges.horn(this.boat.x, this.boat.y, this.spec); this.emit('horn', !b ? '' : b.d.every && b.state === 'shut' ? `${b.d.n} keeps a timetable` : b.d.n); return !!b; }
   castOff() { this.moored = null; }
+  /** Non-active fleet vessels moored outside every Full-Service Marina (shared with 3D marina visuals). */
+  parkedFleet(): readonly Vessel[] { return marinaFleetBoats(this.world, this.spec.id); }
+  /** All other vessels that can occupy berths or be seen by FSD cameras (live traffic + moored marina fleet). */
+  berthBlockers(): readonly Vessel[] {
+    const out = this.allVesselsBuf;
+    out.length = 0;
+    for (const v of this.traffic.list) out.push(v);
+    for (const v of this.parkedFleet()) out.push(v);
+    return out;
+  }
+  /** True when another vessel (NPC, moored boat, or parked marina fleet boat) occupies or has reserved `b`. */
+  isBerthOccupied(b: Berth): boolean { return berthOccupied(b, this.berthBlockers(), this.spec); }
+  /** Nearest open alternative berth near `b` at the same pier/harbor, or null if every slip is currently taken. */
+  altBerth(b: Berth): Berth | null {
+    const open = findOpenBerths(this.world, b.x, b.y, 260, 4, this.berthBlockers(), this.spec);
+    return open.find((cand) => Math.hypot(cand.x - b.x, cand.y - b.y) > 4) ?? open[0] ?? null;
+  }
   /** Where she could tie up by hand from here, or null. */
-  tieSpot(): Berth | null { return this.over || this.police?.holding || this.moored || this.ap.engaged || this.tying ? null : tieSpot(this.world, this.boat, this.traffic.list, this.spec); }
+  tieSpot(): Berth | null { return this.over || this.police?.holding || this.moored || this.ap.engaged || this.tying ? null : tieSpot(this.world, this.boat, this.berthBlockers(), this.spec); }
   /** Throws the lines. They pull her in over the next few seconds. */
   tieUp(): boolean { const b = this.tieSpot(); if (!b) return false; this.anchor = null; this.manual = idle(); this.tying = b; this.emit('info', 'Lines ashore'); return true; }
   /** How she would lie to her anchor here, or null where it would not hold. */
@@ -117,7 +135,7 @@ export class Sim implements Host {
   resolve(x: number, y: number, name = '', prefer: Place['mode'] | null = null, radius = 450): Goal | null {
     const w = this.world, water = w.depth(x, y) > 1.5;
     if (prefer !== 'anchor') {
-      const b = findBerths(w, x, y, prefer === 'dock' ? radius : water ? 45 : 300, 1, this.spec)[0];
+      const b = findOpenBerths(w, x, y, prefer === 'dock' ? radius : water ? 45 : 300, 1, this.berthBlockers(), this.spec)[0];
       if (b) return { mode: 'dock', name: name || this.nameNear(b.x, b.y, 'dock'), berth: b, x: b.x, y: b.y };
     }
     const spot = findAnchorSpot(w, this.traffic, x, y, prefer === 'anchor' ? 600 : 90, this.spec);
@@ -147,10 +165,19 @@ export class Sim implements Host {
   step() {
     const dt = DT, b = this.boat, hurt = this.body; this.t += dt;
     if ((this.tEnv -= dt) <= 0) { this.tEnv = 0.2; const news = this.weather?.step(0.2, b.x, b.y); if (news) this.emit('weather', news); this.updateEnv(); } this._env.t = this.t;
-    this.bridges.step(this, dt); this.traffic.step(dt, b); this.hazards?.step(dt, b, this.eyes.light); this.police?.step(this, dt); this.eyes.step(this.world, b, this.traffic.list, dt); const pulled = this.pulledOver, held = !!this.police?.holding;
+    this.bridges.step(this, dt);
+    const fleet = this.parkedFleet();
+    const playerBerth = this.moored ?? this.tying ?? (this.ap.goal?.mode === 'dock' ? this.ap.goal.berth : null);
+    this.traffic.step(dt, b, fleet, playerBerth);
+    this.hazards?.step(dt, b, this.eyes.light); this.police?.step(this, dt); this.eyes.step(this.world, b, this.berthBlockers(), dt); const pulled = this.pulledOver, held = !!this.police?.holding;
     const m = this.manual, active = !this.over && !held && Math.abs(m.throttle) + Math.abs(m.rudder) + Math.abs(m.sway) > 0.05;
     if (active) { if (this.ap.engaged) this.disengage(); if (this.moored) this.castOff(); if (this.anchor) this.weighAnchor(); this.tying = null; }
-    if (this.tying && !this.over) { stepBoat(b, idle(), this._env, dt, undefined, this.spec); if (haul(b, this.tying, HAUL * dt)) { const to = this.tying; this.tying = null; this.secureLines(to); this.ap.setGoal(null); this.emit('arrived', `Docked at ${this.nameNear(to.x, to.y, 'dock')}`); } return; }
+    if (this.tying && !this.over) {
+      if (this.isBerthOccupied(this.tying)) { this.tying = null; this.emit('info', 'Berth occupied'); return; }
+      stepBoat(b, idle(), this._env, dt, undefined, this.spec);
+      if (haul(b, this.tying, HAUL * dt)) { const to = this.tying; this.tying = null; this.secureLines(to); this.ap.setGoal(null); this.emit('arrived', `Docked at ${this.nameNear(to.x, to.y, 'dock')}`); }
+      return;
+    }
     const c: Controls = this.over ? idle() : held || this.ap.engaged ? (held || pulled ? { throttle: clamp(-(b.vx * Math.sin(b.h) + b.vy * Math.cos(b.h)) * 0.35, -0.6, 0), rudder: 0, sway: 0, yaw: clamp(-b.r * 3, -1, 1) } : this.ap.step(dt)) : { ...m, yaw: m.rudder * 0.8 };
     if (this.moored) { { const S = this.shore; if (this.charge < S.charge) this.charge = Math.min(S.charge, this.charge + dt / this.chargeSeconds(S.fast)); } if (this.charge > this.warned + 0.05) this.warned = this.charge; mend(hurt, dt * (this.shore.quick ? (this.shore.marina ? 2 : 1) : 0.4), this.shore.mend); this.stuckT = this.flatT = 0; const x = b.x, y = b.y, h = b.h; stepBoat(b, idle(), this._env, dt, undefined, this.spec); b.x = x; b.y = y; b.h = h; b.vx = b.vy = b.r = 0; return; }
     const extra: Extra = { fx: 0, fy: 0, n: 0, ...(this.garage && this.garage.gyroScale() < 1 && { gyro: this.garage.gyroScale() }) };
@@ -269,6 +296,10 @@ export class Sim implements Host {
     for (const v of this.traffic.list) {
       if (Math.abs(v.x - b.x) > 250 || Math.abs(v.y - b.y) > 250) continue; const t = this.touch(v, hull());
       if (t.gap < this.stats.minSep) { this.stats.minSep = t.gap; this.stats.minSepKind = v.kind; } if (t.gap < 0) { this.collide(t, `a ${label(v)}`, person(v.kind) || v.kind === 'whale' || v.kind === 'pot' || v.kind === 'mark' ? 0.35 : 0.9, v, v.kind === 'log' || v.kind === 'container', dt); me = null; }
+    }
+    for (const v of this.parkedFleet()) {
+      if (Math.abs(v.x - b.x) > 60 || Math.abs(v.y - b.y) > 60) continue; const t = this.touch(v, hull());
+      if (t.gap < this.stats.minSep) { this.stats.minSep = t.gap; this.stats.minSepKind = v.kind; } if (t.gap < 0) { this.collide(t, `moored ${v.name}`, 0.95, null, false, dt); me = null; }
     }
     // The bottom: friction that grows the further up she runs. The edge of the chart: a soft wall.
     let up = 0; for (const [x, y] of hullPoints(b, this.spec)) if (w.inside(x, y)) up = Math.max(up, this.spec.draft - w.depth(x, y));

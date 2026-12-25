@@ -36,6 +36,8 @@ import type { Garage } from './upgrades.ts';
 export interface Host {
   world: World; boat: Boat; spec?: BoatSpec; garage?: Garage | null; /** What the cameras make out. The driver has no other way to know who is about. */ eyes: Eyes; bridges: Bridges; horn(): boolean; env(): Env; plan: PlanFn;
   secureLines(b: Berth): void; dropAnchor(depth: number, horiz: number): void; weighAnchor(): void; castOff(): void;
+  isBerthOccupied?(b: Berth): boolean;
+  altBerth?(b: Berth): Berth | null;
   emit(type: string, msg: string): void;
 }
 
@@ -262,17 +264,63 @@ export class Autopilot {
         this.pose(this.ax, this.ay, this.hd, 0.5); if (this.tPhase > 7 && this.path) { this.host.weighAnchor(); [this.s, this.offset] = this.path.project(boat.x, boat.y); this.phase = 'cruise'; } break;
       case 'cruise': this.cruise(sp); break;
       case 'align': {
-        const g = this.goal; if (g.mode !== 'dock') break; const [ax, ay] = this.routeEnd(), x = ax + Math.sin(this.hd) * this.shift, y = ay + Math.cos(this.hd) * this.shift, d = Math.hypot(x - boat.x, y - boat.y), e = Math.abs(wrap(this.hd - boat.h));
+        const g = this.goal; if (g.mode !== 'dock') break;
+        if (this.host.isBerthOccupied?.(g.berth)) {
+          const alt = this.host.altBerth?.(g.berth);
+          if (alt) {
+            const b0 = g.berth, sx = alt.x + alt.ox * alt.off, sy = alt.y + alt.oy * alt.off;
+            this.host.emit('info', 'Berth occupied \u2014 moving to open slip');
+            if (Math.hypot(alt.x - b0.x, alt.y - b0.y) < 45 && alt.ox * b0.ox + alt.oy * b0.oy > 0.5 && !this.walled(boat.x, boat.y, sx, sy)) {
+              g.berth = alt; g.x = alt.x; g.y = alt.y;
+              this.berth = alt;
+              this.hd = Math.abs(wrap(alt.h - boat.h)) < Math.PI / 2 ? alt.h : wrap(alt.h + Math.PI);
+              this.shift = this.canopyShift(alt, this.hd);
+            } else {
+              this.setGoal({ mode: 'dock', name: g.name, berth: alt, x: alt.x, y: alt.y });
+              break;
+            }
+          } else {
+            const [wx, wy] = this.routeEnd();
+            this.berth = g.berth;
+            this.pose(wx, wy, this.hd, 0.9, this.feelDock(1, Math.hypot(wx - boat.x, wy - boat.y), 0));
+            this.status = 'Waiting for open berth';
+            this.detail = 'Slip occupied';
+            break;
+          }
+        }
+        const [ax, ay] = this.routeEnd(), x = ax + Math.sin(this.hd) * this.shift, y = ay + Math.cos(this.hd) * this.shift, d = Math.hypot(x - boat.x, y - boat.y), e = Math.abs(wrap(this.hd - boat.h));
         this.berth = g.berth; const D = this.feelDock(1, d, 0); this.pose(x, y, this.hd, 1.4, D); this.status = 'Lining up with the berth'; this.detail = `${((e * 180) / Math.PI).toFixed(0)}\u00b0 to turn`;
         if (d < D.nearBy && e < D.square && sp < D.still && (!this.shift || (d < 0.6 && e < 0.06 && sp < 0.3))) { this.phase = 'dock'; this.slide = g.berth.off; this.ix = this.iy = 0; this.host.emit('info', 'Autodock'); }
         break;
       }
       case 'dock': {
         const g = this.goal; if (g.mode !== 'dock') break; const b = this.berth = g.berth;
+        const real = (boat.x - b.x) * b.ox + (boat.y - b.y) * b.oy;
+        if (real > 1.8 && this.host.isBerthOccupied?.(b)) {
+          const alt = this.host.altBerth?.(b);
+          if (alt) {
+            const sx = alt.x + alt.ox * alt.off, sy = alt.y + alt.oy * alt.off;
+            this.host.emit('info', 'Berth occupied \u2014 moving to open slip');
+            if (Math.hypot(alt.x - b.x, alt.y - b.y) < 45 && alt.ox * b.ox + alt.oy * b.oy > 0.5 && !this.walled(boat.x, boat.y, sx, sy)) {
+              g.berth = alt; g.x = alt.x; g.y = alt.y;
+              this.berth = alt;
+              this.hd = Math.abs(wrap(alt.h - boat.h)) < Math.PI / 2 ? alt.h : wrap(alt.h + Math.PI);
+              this.shift = this.canopyShift(alt, this.hd);
+              this.phase = 'align';
+            } else {
+              this.setGoal({ mode: 'dock', name: g.name, berth: alt, x: alt.x, y: alt.y });
+            }
+          } else {
+            this.phase = 'align';
+            this.status = 'Waiting for open berth';
+            this.detail = 'Slip occupied';
+          }
+          break;
+        }
         // Return to the requested tie-up position once the stern clears the posts.
         const shift = this.shift * clamp(this.slide / 4, 0, 1);
         const x = b.x + Math.sin(this.hd) * shift, y = b.y + Math.cos(this.hd) * shift;
-        const real = (boat.x - b.x) * b.ox + (boat.y - b.y) * b.oy, side = Math.abs((boat.x - x) * b.oy - (boat.y - y) * b.ox);
+        const side = Math.abs((boat.x - x) * b.oy - (boat.y - y) * b.ox);
         const D = this.feelDock(2, real, side);
         // The set-point slides toward the pier and waits if the hull lags or drifts out of line.
         if (side < 1.4 && Math.abs(real - this.slide) < 2.5) this.slide = Math.max(0, this.slide - (this.slide > D.ease ? D.fast : this.slide > 1.2 ? D.slow : Math.min(D.slow, HAND_DOCK.slow))); // the last metre is never faster than the hand-set touch speed

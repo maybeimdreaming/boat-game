@@ -1,6 +1,10 @@
-// Everything else on the water: ferries and ships on planned routes, wandering small craft, drifting debris, moored boats.
+// Everything else on the water: ferries and ships on planned routes, wandering small craft, drifting debris, moored boats,
+// and NPC small craft that naturally approach, tie up at open pier berths, linger, and cast off again.
 import { World, clamp, wrap } from './world.ts';
 import type { Busy, TrafficRoute } from './world.ts';
+import { berthOccupied } from './berths.ts';
+import type { Berth } from './berths.ts';
+import { marinaFleetSlots, stations } from './stations.ts';
 
 export type Kind = 'ferry' | 'ship' | 'sailboat' | 'powerboat' | 'kayak' | 'whale' | 'log' | 'moored' | 'patrol' | 'swimmer' | 'pot' | 'container' | 'dredger' | 'tug' | 'barge' | 'towline' | 'jetski' | 'mark';
 /** Lies there or trails along with nobody aboard, so it sees nothing and minds nothing. */
@@ -18,6 +22,14 @@ export interface Vessel {
   held?: unknown;
   /** Moved by hazards.ts and not here. */
   own?: boolean;
+  /** Pier berth currently targeted, occupied, or being vacated by an NPC boat. */
+  berth?: Berth;
+  /** Live docking state for NPC powerboats and sailboats visiting harbor slips. */
+  dockPhase?: 'approach' | 'docked' | 'undock';
+  /** Remaining dwell / timeout seconds for the current docking phase. */
+  dockTimer?: number;
+  /** Cooldown seconds after leaving a berth before this NPC seeks another dock. */
+  dockCool?: number;
 }
 export const rng = (a: number) => {
   const next = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -42,9 +54,12 @@ export function foresee(v: Vessel, dt: number, n: number, out: Float64Array, at:
   }
 }
 
+const lieHeading = (b: Berth, h: number) => (Math.abs(wrap(b.h - h)) < Math.PI / 2 ? b.h : wrap(b.h + Math.PI));
+
 export class Traffic {
   readonly list: Vessel[] = [];
   private w: World; private rnd: () => number;
+  private readonly blockersScratch: Vessel[] = [];
 
   constructor(w: World, seed: number, density = 1) {
     this.w = w; this.rnd = rng(seed); const R = this.rnd;
@@ -67,6 +82,32 @@ export class Traffic {
     const room = { sailboat: [90, 250], powerboat: [120, 250], kayak: [30, 110], whale: [240, 250], log: [60, 250] } as const;
     for (const { k, n, at } of w.meta.busy ?? [{ k: 'sailboat', n: 48 }, { k: 'powerboat', n: 16 }, { k: 'kayak', n: 10 }, { k: 'whale', n: 3 }, { k: 'log', n: 60 }] as Busy[]) spots(k, n, room[k][0], room[k][1], at);
     for (const p of w.meta.places) if (p.moored) spots('moored', p.moored, 40, 250, [p.x, p.y, 420], 75);
+    this.seedDockedBerths(mk, density);
+  }
+
+  /** Seeds a natural scattering of visiting NPC boats already tied up in secondary harbor slips (never blocking primary slips or marina fleet slots). */
+  private seedDockedBerths(mk: (kind: Kind, x: number, y: number, name?: string) => Vessel, density: number) {
+    const R = this.rnd;
+    for (const st of stations(this.w)) {
+      if (st.marina || st.berths.length < 2) continue;
+      if (R() > Math.min(0.55, 0.38 * density)) continue;
+      const b = st.berths[1];
+      if (berthOccupied(b, this.list)) continue;
+      const kind: Kind = R() < 0.55 ? 'powerboat' : 'sailboat';
+      const v = mk(kind, b.x, b.y);
+      v.h = R() < 0.5 ? b.h : wrap(b.h + Math.PI);
+      v.berth = b;
+      v.dockPhase = 'docked';
+      v.dockTimer = 45 + R() * 115;
+    }
+  }
+
+  /** Directs a roaming NPC powerboat/sailboat to approach and dock at `berth` (used by live AI and deterministic tests). */
+  assignBerth(v: Vessel, berth: Berth, timeout = 90) {
+    v.berth = berth;
+    v.dockPhase = 'approach';
+    v.dockTimer = timeout;
+    v.goal = undefined;
   }
 
   private onRoute(v: Vessel, r: TrafficRoute) {
@@ -75,10 +116,25 @@ export class Traffic {
     const k = v.seg + v.dir; v.h = Math.atan2(r.p[2 * k] - v.x, r.p[2 * k + 1] - v.y);
   }
 
-  step(dt: number, own: { x: number; y: number; vx: number; vy: number }) {
+  step(
+    dt: number,
+    own: { x: number; y: number; vx: number; vy: number },
+    extraBlockers: readonly Vessel[] = [],
+    playerBerth: Berth | null = null,
+  ) {
+    const blockers = this.blockersScratch;
+    blockers.length = 0;
+    for (const v of this.list) blockers.push(v);
+    for (const v of extraBlockers) blockers.push(v);
+
     for (const v of this.list) {
       if (v.kind === 'patrol' || v.own) continue; // see police.ts and hazards.ts
       if (v.kind === 'log' || v.kind === 'moored') { if (v.px || v.py) this.move(v, v.h, dt); if (v.kind === 'moored') v.h = wrap(4.5 + Math.sin(v.id * 7.3) * 0.25); continue; }
+      if (v.dockCool && v.dockCool > 0) v.dockCool = Math.max(0, v.dockCool - dt);
+      if (v.dockPhase && v.berth) {
+        this.stepDocking(v, dt, own, blockers, playerBerth);
+        continue;
+      }
       let want = v.cruise, tx: number, ty: number;
       if (v.route) {
         const p = v.route, n = p.length / 2;
@@ -94,7 +150,17 @@ export class Traffic {
         }
         if (v.off) { const dx = tx - v.x, dy = ty - v.y, L = Math.hypot(dx, dy) || 1, o = v.off; if (this.w.clearance(v.x + (dy / L) * o, v.y - (dx / L) * o) > 40) { tx += (dy / L) * o; ty -= (dx / L) * o; } }
       } else {
-        if (!v.goal || Math.hypot(v.goal[0] - v.x, v.goal[1] - v.y) < 25) v.goal = this.pick(v);
+        if (!v.goal || Math.hypot(v.goal[0] - v.x, v.goal[1] - v.y) < 25) {
+          if ((v.kind === 'powerboat' || v.kind === 'sailboat') && !(v.dockCool && v.dockCool > 0) && this.rnd() < 0.34) {
+            const b = this.pickBerth(v, own, blockers, playerBerth);
+            if (b) {
+              this.assignBerth(v, b);
+              this.stepDocking(v, dt, own, blockers, playerBerth);
+              continue;
+            }
+          }
+          v.goal = this.pick(v);
+        }
         [tx, ty] = v.goal;
       }
       // Give way: if the player is close ahead and closing, ease off and shift to starboard.
@@ -119,6 +185,184 @@ export class Traffic {
       this.move(v, v.h + clamp(err, -turn * dt, turn * dt), dt);
     }
   }
+
+  /** Executes NPC berth approach -> docked dwell -> clean undock back to open water. */
+  private stepDocking(
+    v: Vessel,
+    dt: number,
+    own: { x: number; y: number; vx: number; vy: number },
+    blockers: readonly Vessel[],
+    playerBerth: Berth | null,
+  ) {
+    const b = v.berth!;
+    const abort = (cool = 65) => {
+      v.berth = undefined;
+      v.dockPhase = undefined;
+      v.dockTimer = undefined;
+      v.dockCool = cool;
+      v.goal = this.pick(v);
+    };
+    const takenByPlayer =
+      (playerBerth && Math.hypot(playerBerth.x - b.x, playerBerth.y - b.y) < 12) ||
+      Math.hypot(own.x - b.x, own.y - b.y) < v.len / 2 + 9;
+
+    if (v.dockPhase === 'docked') {
+      v.spd = 0;
+      v.vx = 0;
+      v.vy = 0;
+      v.turn = 0;
+      if (v.px || v.py) {
+        const k = Math.exp(-dt * 3);
+        const px = (v.px ?? 0) * k;
+        const py = (v.py ?? 0) * k;
+        v.px = Math.abs(px) < 0.01 ? 0 : px;
+        v.py = Math.abs(py) < 0.01 ? 0 : py;
+      }
+      v.dockTimer = (v.dockTimer ?? 60) - dt;
+      if (v.dockTimer <= 0 || (v.halt && v.halt > 0)) {
+        // Wait briefly before casting off if the player is sitting right off the beam.
+        const sx = b.x + b.ox * 9, sy = b.y + b.oy * 9;
+        if (Math.hypot(own.x - sx, own.y - sy) > 13 || v.dockTimer <= -20) {
+          v.halt = 0;
+          v.dockPhase = 'undock';
+          v.dockTimer = 35;
+        }
+      }
+      return;
+    }
+
+    if (v.dockPhase === 'undock') {
+      v.dockTimer = (v.dockTimer ?? 30) - dt;
+      const outTarget = Math.min(18, b.off);
+      const sx = b.x + b.ox * outTarget, sy = b.y + b.oy * outTarget;
+      const dx = sx - v.x, dy = sy - v.y, dist = Math.hypot(dx, dy);
+      const outNow = (v.x - b.x) * b.ox + (v.y - b.y) * b.oy;
+      if (outNow >= Math.min(14, b.off * 0.72) || dist < 2.2 || v.dockTimer <= 0) {
+        abort(110 + this.rnd() * 110);
+        return;
+      }
+      // Pause gently if player is directly in the undock path.
+      const pd = Math.hypot(own.x - sx, own.y - sy);
+      const stepSpd = pd < 11 ? 0 : Math.min(1.8, Math.max(0.6, dist * 0.35));
+      const ux = dist > 1e-4 ? dx / dist : b.ox, uy = dist > 1e-4 ? dy / dist : b.oy;
+      v.vx = ux * stepSpd;
+      v.vy = uy * stepSpd;
+      v.spd = stepSpd;
+      v.x += v.vx * dt;
+      v.y += v.vy * dt;
+      // Gradually swing bow toward open water once clear of the pier edge.
+      if (outNow > 4) {
+        const openH = Math.atan2(b.ox, b.oy);
+        const turn = clamp(wrap(openH - v.h), -0.35 * dt, 0.35 * dt);
+        v.turn = dt > 0 ? turn / dt : 0;
+        v.h = wrap(v.h + turn);
+      } else {
+        v.turn = 0;
+      }
+      return;
+    }
+
+    // dockPhase === 'approach'
+    v.dockTimer = (v.dockTimer ?? 85) - dt;
+    if (v.dockTimer <= 0 || takenByPlayer || berthOccupied(b, blockers, undefined, v.id)) {
+      abort(55);
+      return;
+    }
+    const sx = b.x + b.ox * b.off, sy = b.y + b.oy * b.off;
+    const out = (v.x - b.x) * b.ox + (v.y - b.y) * b.oy;
+    const along = Math.abs((v.x - b.x) * Math.sin(b.h) + (v.y - b.y) * Math.cos(b.h));
+    const dStand = Math.hypot(sx - v.x, sy - v.y);
+    const inSlotZone = dStand < Math.max(7.5, b.off * 0.42) || (out > -1 && out < b.off + 4 && along < 6.5);
+
+    if (inSlotZone) {
+      // Smooth thruster-assisted final slide alongside the pier into (b.x, b.y) aligned with b.h.
+      const dx = b.x - v.x, dy = b.y - v.y, dist = Math.hypot(dx, dy);
+      const wantH = lieHeading(b, v.h);
+      const hErr = wrap(wantH - v.h);
+      const pd = Math.hypot(own.x - v.x, own.y - v.y);
+      const slideSpd = pd < v.len / 2 + 12 ? 0 : clamp(dist * 0.32, 0.35, 1.45);
+      if (dist > 0.05) {
+        v.vx = (dx / dist) * slideSpd;
+        v.vy = (dy / dist) * slideSpd;
+      } else {
+        v.vx = 0;
+        v.vy = 0;
+      }
+      v.spd = Math.hypot(v.vx, v.vy);
+      const dH = clamp(hErr, -0.55 * dt, 0.55 * dt);
+      v.turn = dt > 0 ? dH / dt : 0;
+      v.h = wrap(v.h + dH);
+      v.x += v.vx * dt;
+      v.y += v.vy * dt;
+      if (dist < 0.75 && Math.abs(hErr) < 0.14) {
+        v.x = b.x;
+        v.y = b.y;
+        v.h = wantH;
+        v.spd = v.vx = v.vy = v.turn = 0;
+        v.dockPhase = 'docked';
+        v.dockTimer = 45 + this.rnd() * 95;
+      }
+      return;
+    }
+
+    // Outer approach leg to standoff point (sx, sy)
+    const err = wrap(Math.atan2(sx - v.x, sy - v.y) - v.h);
+    let want = Math.min(v.cruise, 4.5, Math.max(1.3, dStand * 0.14));
+    const bend = Math.abs(err) > 1.57 ? 1 : Math.sin(Math.abs(err));
+    if (bend > 0.1) want = Math.min(want, Math.max(1.2, (0.35 * dStand) / (2 * bend)));
+    const pdx = own.x - v.x, pdy = own.y - v.y, pd = Math.hypot(pdx, pdy);
+    if (pd < v.len / 2 + 28) {
+      const sh = Math.sin(v.h), ch = Math.cos(v.h), on = pdx * sh + pdy * ch - v.len / 2;
+      if (on > -4 && on < 14 && Math.abs(pdx * ch - pdy * sh) < v.beam / 2 + 8) want = 0;
+    }
+    if (v.halt && v.halt > 0) { v.halt -= dt; want = 0; }
+    if (v.held) want = 0;
+    v.spd += clamp(want - v.spd, -1.2 * dt, 0.8 * dt);
+    const turn = 0.38 * clamp(v.spd / 1.4, 0.25, 1);
+    this.move(v, v.h + clamp(err, -turn * dt, turn * dt), dt);
+  }
+
+  /** Picks a nearby open, non-primary harbor berth with clear approach water for an NPC boat. */
+  private pickBerth(
+    v: Vessel,
+    own: { x: number; y: number },
+    blockers: readonly Vessel[],
+    playerBerth: Berth | null,
+  ): Berth | null {
+    const candidates: Berth[] = [];
+    for (const st of stations(this.w)) {
+      if (st.berths.length < 2) continue;
+      if (Math.hypot(st.x - v.x, st.y - v.y) > 1100) continue;
+      const fleetSlots = st.marina ? marinaFleetSlots(this.w, st) : [];
+      const open: Berth[] = [];
+      for (let i = 0; i < st.berths.length; i++) {
+        // Keep marina covered canopy slip (i === 0) and fleet showcase slots strictly clear of visiting NPCs.
+        if (st.marina && i === 0) continue;
+        const b = st.berths[i];
+        if (fleetSlots.some((fs) => Math.hypot(fs.x - b.x, fs.y - b.y) < 14)) continue;
+        if (playerBerth && Math.hypot(playerBerth.x - b.x, playerBerth.y - b.y) < 12) continue;
+        if (Math.hypot(own.x - b.x, own.y - b.y) < v.len / 2 + 12) continue;
+        if (berthOccupied(b, blockers, undefined, v.id)) continue;
+        open.push(b);
+      }
+      // Leave at least one slip open at the station so NPCs don't lock the player out of a harbor.
+      if (open.length < 2 && !st.marina) continue;
+      for (const b of open) {
+        const sx = b.x + b.ox * b.off, sy = b.y + b.oy * b.off;
+        const dist = Math.hypot(sx - v.x, sy - v.y);
+        if (dist < 30 || dist > 1100) continue;
+        let clear = true;
+        for (let s = 20; s < dist; s += 24) {
+          const u = s / dist;
+          if (this.w.clearance(v.x + (sx - v.x) * u, v.y + (sy - v.y) * u) < 22) { clear = false; break; }
+        }
+        if (clear) candidates.push(b);
+      }
+    }
+    if (!candidates.length) return null;
+    return candidates[Math.floor(this.rnd() * candidates.length)];
+  }
+
   private move(v: Vessel, h: number, dt: number) {
     v.turn = dt > 0 ? wrap(h - v.h) / dt : 0; v.h = wrap(h); v.vx = Math.sin(v.h) * v.spd; v.vy = Math.cos(v.h) * v.spd;
     if (v.px || v.py) { const k = Math.exp(-dt / (v.kind === 'moored' ? 2 : 5)); v.px = Math.abs(v.px ?? 0) < 0.01 ? 0 : v.px! * k; v.py = Math.abs(v.py ?? 0) < 0.01 ? 0 : v.py! * k; if (this.w.depth(v.x + v.px * dt, v.y + v.py * dt) > 0.8) { v.vx += v.px; v.vy += v.py; } } v.x += v.vx * dt; v.y += v.vy * dt;

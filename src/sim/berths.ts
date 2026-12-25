@@ -3,12 +3,50 @@ import { BOAT, World } from './world.ts';
 import type { BoatSpec } from './boats.ts';
 import { solidsNear } from './contact.ts';
 import { isThing } from './traffic.ts';
-import type { Traffic } from './traffic.ts';
+import type { Traffic, Vessel } from './traffic.ts';
 
 export interface Berth { x: number; y: number; h: number; ox: number; oy: number; off: number } // (ox,oy): unit vector pointing away from the pier
 export interface AnchorSpot { x: number; y: number; depth: number }
 
 const HALF = BOAT.length / 2, RB = BOAT.beam / 2, FENDER = 0.6;
+
+/** True when another vessel is physically sitting in `b`, or has reserved `b` while docking/undocking. */
+export function berthOccupied(b: Berth, vessels: readonly Vessel[], spec?: BoatSpec, ignoreId?: number): boolean {
+  const half = spec && spec.id !== 'yacht' ? spec.length / 2 : HALF;
+  const rb = spec && spec.id !== 'yacht' ? spec.beam / 2 : RB;
+  const sh = Math.sin(b.h), ch = Math.cos(b.h);
+  for (const v of vessels) {
+    if (v.id === ignoreId || isThing(v.kind)) continue;
+    // Active berth reservation by a docking/docked/undocking NPC boat
+    if (v.berth && Math.hypot(v.berth.x - b.x, v.berth.y - b.y) < v.len / 2 + half + 1.5) return true;
+    // Physical hull overlap in the berth's oriented frame (distinguishes opposite sides of a finger pier)
+    const dx = v.x - b.x, dy = v.y - b.y;
+    const along = Math.abs(dx * sh + dy * ch);
+    const across = Math.abs(dx * b.ox + dy * b.oy);
+    if (along < v.len / 2 + half + 1.2 && across < v.beam / 2 + rb + 2.6) return true;
+  }
+  return false;
+}
+
+/** Finds up to `limit` physically valid berths near `(x, y)` that are NOT occupied or reserved by any vessel in `vessels`. */
+export function findOpenBerths(
+  w: World,
+  x: number,
+  y: number,
+  radius: number,
+  limit: number,
+  vessels: readonly Vessel[],
+  spec?: BoatSpec,
+  ignoreId?: number,
+): Berth[] {
+  const candidates = findBerths(w, x, y, radius, Math.max(limit + 8, 12), spec);
+  const out: Berth[] = [];
+  for (const b of candidates) {
+    if (out.length >= limit) break;
+    if (!berthOccupied(b, vessels, spec, ignoreId)) out.push(b);
+  }
+  return out;
+}
 
 function hullFree(w: World, x: number, y: number, tx: number, ty: number, gap: number, depth: number, half = HALF, rb = RB): boolean {
   const span = half - rb * 0.6, rad = Math.max(25, half + rb + 18), lim = Math.max(12, rb + gap + 6);

@@ -1,8 +1,11 @@
 // Charging stations at the harbours, what they ask for power and repairs, and the skipper's money.
 import type { Berth } from './berths.ts';
 import { findBerths } from './berths.ts';
+import { BOATS, boatById } from './boats.ts';
+import type { BoatId } from './boats.ts';
 import type { Body } from './damage.ts';
 import type { Sim } from './sim.ts';
+import type { Vessel } from './traffic.ts';
 import type { World } from './world.ts';
 import { placeInfo } from '../places.ts';
 
@@ -86,6 +89,153 @@ export function marinaPilings(w: World): readonly MarinaPiling[] {
     pilingBooks.set(w, list);
   }
   return list;
+}
+
+/** A mooring slot reserved outside a Full-Service Marina for a non-active fleet vessel. */
+export interface FleetSlot {
+  x: number;
+  y: number;
+  h: number;
+  ox: number;
+  oy: number;
+  shelter: number;
+  phase: number;
+}
+
+const fleetSlotBooks = new WeakMap<World, Map<string, FleetSlot[]>>();
+
+/** Picks up to 3 non-overlapping mooring slots outside a full-service marina (`berths[1..3]`, with flank open-water fallback). */
+export function marinaFleetSlots(w: World, st: Station): FleetSlot[] {
+  let bySt = fleetSlotBooks.get(w);
+  if (!bySt) {
+    bySt = new Map();
+    fleetSlotBooks.set(w, bySt);
+  }
+  const hit = bySt.get(st.name);
+  if (hit) return hit;
+
+  const b0 = st.berths[0];
+  if (!st.marina || !b0) {
+    bySt.set(st.name, []);
+    return [];
+  }
+
+  const slots: FleetSlot[] = [];
+  const used: { x: number; y: number }[] = [{ x: b0.x, y: b0.y }];
+  const farEnough = (x: number, y: number, minDist = 16) =>
+    used.every((u) => Math.hypot(u.x - x, u.y - y) >= minDist);
+
+  // Never park a fleet boat inside the canopy mouth / approach corridor directly in front of b0.
+  const clearOfApproach = (x: number, y: number) => {
+    const out = (x - b0.x) * b0.ox + (y - b0.y) * b0.oy;
+    const along = Math.abs((x - b0.x) * Math.sin(b0.h) + (y - b0.y) * Math.cos(b0.h));
+    return !(out > -2 && out < b0.off + 12 && along < 12);
+  };
+
+  for (let i = 1; i < st.berths.length && slots.length < 3; i++) {
+    const b = st.berths[i];
+    if (!farEnough(b.x, b.y, 16) || !clearOfApproach(b.x, b.y)) continue;
+    used.push({ x: b.x, y: b.y });
+    slots.push({
+      x: b.x,
+      y: b.y,
+      h: b.h,
+      ox: b.ox,
+      oy: b.oy,
+      shelter: w.shelter(b.x, b.y),
+      phase: i * 1.9 + (b.x * 0.013 + b.y * 0.017),
+    });
+  }
+
+  if (slots.length < 3) {
+    const sh = Math.sin(b0.h);
+    const ch = Math.cos(b0.h);
+    // Flank-only fallback positions so open-water staging never blocks the covered canopy entrance.
+    const candidates: [number, number][] = [
+      [20, 0],
+      [-20, 0],
+      [37, 0],
+      [-37, 0],
+      [20, 17],
+      [-20, 17],
+      [22, 26],
+      [-22, 26],
+    ];
+    for (const [along, out] of candidates) {
+      if (slots.length >= 3) break;
+      const cx = b0.x + sh * along + b0.ox * out;
+      const cy = b0.y + ch * along + b0.oy * out;
+      if (!farEnough(cx, cy, 16) || !clearOfApproach(cx, cy)) continue;
+      if (w.depth(cx, cy) < 1.8) continue;
+      if (w.structDist(cx, cy, 8) < 3.4) continue;
+      used.push({ x: cx, y: cy });
+      slots.push({
+        x: cx,
+        y: cy,
+        h: b0.h,
+        ox: b0.ox,
+        oy: b0.oy,
+        shelter: w.shelter(cx, cy),
+        phase: slots.length * 2.1 + (cx * 0.013 + cy * 0.017),
+      });
+    }
+  }
+
+  bySt.set(st.name, slots);
+  return slots;
+}
+
+const fleetVesselBooks = new WeakMap<World, Map<BoatId, readonly Vessel[]>>();
+
+/**
+ * Physical hull descriptors for the non-active fleet boats moored outside every Full-Service Marina.
+ * Shared between 3D visuals (`marina3d.ts`), berth occupancy, collision, and FSD camera perception.
+ */
+export function marinaFleetBoats(w: World, activeBoatId: BoatId): readonly Vessel[] {
+  const active = boatById(activeBoatId).id;
+  let byBoat = fleetVesselBooks.get(w);
+  if (!byBoat) {
+    byBoat = new Map();
+    fleetVesselBooks.set(w, byBoat);
+  }
+  const hit = byBoat.get(active);
+  if (hit) return hit;
+
+  const out: Vessel[] = [];
+  let id = -1000;
+  for (const st of stations(w)) {
+    if (!st.marina) continue;
+    const slots = marinaFleetSlots(w, st);
+    let idx = 0;
+    for (const spec of BOATS) {
+      if (spec.id === active) continue;
+      if (idx >= slots.length) break;
+      const slot = slots[idx++];
+      const extraOut = Math.max(0, (spec.beam - 4.0) * 0.5) + 0.15;
+      out.push({
+        id: id--,
+        kind: 'moored',
+        x: slot.x + slot.ox * extraOut,
+        y: slot.y + slot.oy * extraOut,
+        h: slot.h,
+        spd: 0,
+        vx: 0,
+        vy: 0,
+        len: spec.length,
+        beam: spec.beam,
+        name: spec.name,
+        seg: 0,
+        dir: 1,
+        wait: 0,
+        cruise: 0,
+        off: 0,
+        seen: false,
+        own: true,
+      });
+    }
+  }
+  byBoat.set(active, out);
+  return out;
 }
 
 /** Dollars to put right everything that is wrong with her. */

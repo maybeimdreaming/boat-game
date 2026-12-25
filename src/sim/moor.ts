@@ -1,9 +1,8 @@
 // Tying up and anchoring by hand: where it can be done from, and the lines that pull her in.
-import { findBerths } from './berths.ts';
+import { berthOccupied, findBerths } from './berths.ts';
 import type { Berth } from './berths.ts';
 import type { BoatSpec } from './boats.ts';
 import type { Boat } from './physics.ts';
-import { isThing } from './traffic.ts';
 import type { Vessel } from './traffic.ts';
 import { clamp, wrap } from './world.ts';
 import type { World } from './world.ts';
@@ -18,12 +17,11 @@ export const lieAt = (b: Berth, h: number) => (Math.abs(wrap(b.h - h)) < Math.PI
 /** The berth she can throw lines to: close by, on its open side, nearly stopped, lying roughly along it, and with nobody in it. */
 export function tieSpot(w: World, o: Boat, others: readonly Vessel[], spec?: BoatSpec): Berth | null {
   if (Math.hypot(o.vx, o.vy) > SLOW || w.structDist(o.x, o.y, 14) >= 14) return null;
-  const ownPad = spec && spec.id !== 'yacht' ? spec.length / 2 + 0.75 : 7;
   let best: Berth | null = null, near = Infinity;
   for (const b of findBerths(w, o.x, o.y, 10, 6, spec)) {
     const dx = o.x - b.x, dy = o.y - b.y, out = dx * b.ox + dy * b.oy, along = Math.abs(dx * b.oy - dy * b.ox), d = Math.hypot(dx, dy);
     if (out < -0.8 || out > REACH_OUT || along > REACH_ALONG || Math.abs(wrap(lieAt(b, o.h) - o.h)) > SQUARE || d >= near) continue;
-    if (others.some((v) => !isThing(v.kind) && Math.hypot(v.x - b.x, v.y - b.y) < v.len / 2 + ownPad)) continue;
+    if (berthOccupied(b, others, spec)) continue;
     near = d; best = b;
   }
   return best;

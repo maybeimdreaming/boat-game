@@ -357,7 +357,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   // Open berths worth pointing out: around the destination, or around you when creeping along by hand.
   let spotKey = ''; const findSpots = () => {
     const g = ap.goal, b = sim.boat, c = g?.mode === 'dock' && far(g.x, g.y) < 520 && ap.phase !== 'dock' ? [g.x, g.y] : !ap.engaged && !sim.moored && !sim.anchor && sim.speedKn < 9 && world.structDist(b.x, b.y, 90) < 80 ? [b.x, b.y] : null, key = c ? `${Math.round(c[0] / 25)},${Math.round(c[1] / 25)},${g ? 1 : 0},${sim.spec.id}` : ''; if (key === spotKey) return; spotKey = key;
-    viz.spots = c ? findBerths(world, c[0], c[1], g ? 150 : 95, 9, sim.spec).filter((s) => !(g && Math.hypot(s.x - g.x, s.y - g.y) < 9) && !sim.traffic.list.some((v) => v.kind === 'moored' && Math.hypot(v.x - s.x, v.y - s.y) < 14)) : [];
+    viz.spots = c ? findBerths(world, c[0], c[1], g ? 150 : 95, 9, sim.spec).filter((s) => !(g && Math.hypot(s.x - g.x, s.y - g.y) < 9) && !sim.isBerthOccupied(s)) : [];
   };
 
   // ---- learning ----
