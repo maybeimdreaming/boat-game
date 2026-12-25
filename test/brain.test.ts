@@ -68,3 +68,22 @@ test('after going round something she comes back to her route', () => {
   const at = sim.ap.path!.at(sim.ap.s + 260); sim.traffic.list.push({ id: 900, kind: 'moored', x: at[0], y: at[1], h: 0, spd: 0, vx: 0, vy: 0, len: 10, beam: 3.2, name: '', seg: 0, dir: 1, wait: 0, cruise: 0, off: 0, seen: false });
   let widest = 0; const from = sim.ap.s; while (sim.ap.s < from + 900) { sim.step(); widest = Math.max(widest, Math.abs(sim.ap.offset)); } assert.ok(widest > 10, `side-step ${widest}`); assert.ok(Math.abs(sim.ap.offset) < 6, `still ${sim.ap.offset.toFixed(0)} m off`); assert.equal(sim.stats.collisions, 0);
 });
+
+test('picture, weather, bridge and hazard replay can branch repeatedly', () => {
+  const sim = makeSim(world, { seed: 21, weather: true, hazards: 1, density: 0.1 });
+  sim.eyes.pictures = true;
+  const advance = () => { for (let i = 0; i < 35; i++) sim.step(); };
+  advance();
+  const restore = snapshot(sim, { a: 1 });
+  function run() {
+    advance();
+    return structuredClone([sim.eyes.list, sim.eyes.shoreDist, sim.traffic.list, sim.weather?.cells, sim.bridges.list, sim.boat]);
+  }
+  const expected = run();
+  sim.eyes.pictures = false;
+  advance();
+  restore();
+  assert.deepEqual(run(), expected);
+  restore();
+  assert.deepEqual(run(), expected);
+});

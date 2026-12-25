@@ -1,9 +1,10 @@
+import { checkpoint } from './rewind.ts';
 // The cameras the self-driving sees with. Each is fixed to the boat and looks one way, and the driver knows about another vessel
 // only while one of them can make it out: in the frame, big enough to recognise at that distance, lit well enough, and not behind land or a ship.
 // The chart tells her about shore, piers and depth, as a map does in a car. Everything that moves has to be seen.
 import { Painter, UP, WIDE } from './picture.ts';
 import type { Picture } from './picture.ts';
-import { Follower, readScene } from './reader.ts';
+import { Follower, markReader, readScene } from './reader.ts';
 import type { Kind, Vessel } from './traffic.ts';
 import type { World } from './world.ts';
 import { wrap } from './world.ts';
@@ -129,5 +130,9 @@ export class Eyes {
     return [cam, px, d];
   }
   /** Remembers everything as it is, and gives back a way to return to it. For practice runs that live a moment twice. */
-  mark(): () => void { const t = this.t, light = this.light, shoreAhead = this.shoreAhead, was = [...this.tracks].map(([id, k]) => [id, { ...k, as: { ...k.as } }] as const); return () => { this.t = t; this.light = light; this.shoreAhead = shoreAhead; this.tracks.clear(); for (const [id, k] of was) this.tracks.set(id, { ...k, as: { ...k.as } }); this.list = [...this.tracks.values()].filter((k) => k.looks > 1).map((k) => k.as); }; }
+  mark(): () => void {
+    const restore = checkpoint(this), reader = (this.painter ?? this.show)?.pics;
+    const calibration = reader && markReader(reader);
+    return () => { restore(); calibration?.(); };
+  }
 }

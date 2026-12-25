@@ -31,7 +31,7 @@ const DARK: Partial<Record<Kind, true>> = { kayak: true, whale: true, log: true,
 const noise = (() => { const R = rng(77), a = new Int8Array(65536); for (let i = 0; i < a.length; i++) a[i] = Math.round((R() + R() + R() - 1.5) * 9); return a; })();
 export class Painter {
   readonly pics: Picture[]; private n = 0; private ridge = new Float32Array((WIDE / CELL + 1) * STEPS); private shore = new Float32Array(WIDE / CELL + 1);
-  private sDist = new Float32Array(WIDE); private sPeak = new Float32Array(WIDE); private seenSegs = new Set<Seg>();
+  private depth = new Float32Array(WIDE * TALL); private seenSegs = new Set<Seg>();
   constructor(cams: readonly Camera[]) { this.pics = cams.map((cam) => ({ set: this, n: 0, cam, f: WIDE / 2 / Math.tan(cam.fov / 2), px: new Uint8Array(WIDE * TALL * 3), blank: Array.from({ length: 3 }, () => new Uint8Array(WIDE * TALL * 3)), air: '' })); }
 
   /** Takes a new picture with one camera. */
@@ -59,10 +59,10 @@ export class Painter {
     for (const [z, v, x] of seen) this.hull(pic, z, x, v, wrap(v.h - a), mix, lit, eye);
     return pic;
   }
-  /** Paints nearby piers, seawalls, pylons and low/shut bridges into `pic` and records per-column occlusion depth. */
+  /** Paints nearby piers, seawalls, pylons and low/shut bridges into `pic` and records per-pixel occlusion depth. */
   private structures(pic: Picture, w: World, ex: number, ey: number, sa: number, ca: number, eye: number, mix: (c: C, d: number, k?: number) => C) {
-    const { f, px } = pic, sDist = this.sDist, sPeak = this.sPeak, seenSegs = this.seenSegs;
-    sDist.fill(1e9); sPeak.fill(TALL); seenSegs.clear();
+    const { f, px } = pic, seenSegs = this.seenSegs;
+    this.depth.fill(Infinity); seenSegs.clear();
     const halfTan = WIDE / 2 / f;
     const list: [number, Seg, number, number, number, number, number, number][] = [];
     for (const g of w.near(ex, ey, STRUCT_FAR)) {
@@ -111,10 +111,8 @@ export class Painter {
         let k = 0; while (k < STEPS - 1 && REACH[k + 1] < z - 4) k++;
         const hill = this.ridge[cell * STEPS + k];
         if (REACH[k] < z && hill > -500) foot = Math.min(foot, UP - hill);
-        if (z > sDist[i]) foot = Math.min(foot, sPeak[i]);
         if (peak >= foot) continue;
-        this.bar(px, i, peak, foot, mix(baseCol, z), 4);
-        if (z < sDist[i]) { sDist[i] = z; sPeak[i] = peak; }
+        this.bar(px, i, peak, foot, mix(baseCol, z), 4, 1, z);
       }
     }
   }
@@ -132,16 +130,17 @@ export class Painter {
         if (a >= b) continue; const u = (p0 + p1 * ((a + b) / 2)) / L; hit++; zs += a; us += u; top += this.shape(v.kind, u, low, high);
       }
       if (!hit) continue; const z = zs / hit, cover = hit / sub, u = us / hit, y = top / hit; let foot = UP + (eye * f) / z; const cell = Math.min(WIDE / CELL, Math.round(i / CELL)); let k = 0; while (k < STEPS - 1 && REACH[k + 1] < z - 4) k++; const hill = this.ridge[cell * STEPS + k]; if (REACH[k] < z && hill > -500) foot = Math.min(foot, UP - hill);
-      if (z > this.sDist[i]) foot = Math.min(foot, this.sPeak[i]);
       const deck = UP - ((Math.min(y, low) - eye) * f) / z, peak = UP - ((y - eye) * f) / z; if (peak >= foot) continue;
-      if (y > low) this.bar(px, i, peak, Math.min(foot, deck), v.kind === 'sailboat' || v.kind === 'moored' ? sail : badge, 0, cover); if (deck < foot) this.bar(px, i, deck, foot, Math.abs(u) > 0.96 ? shade : body, 0, cover);
+      if (y > low) this.bar(px, i, peak, Math.min(foot, deck), v.kind === 'sailboat' || v.kind === 'moored' ? sail : badge, 0, cover, z); if (deck < foot) this.bar(px, i, deck, foot, Math.abs(u) > 0.96 ? shade : body, 0, cover, z);
     }
   }
   private shape(k: Kind, u: number, low: number, high: number): number {
     switch (k) { case 'sailboat': return u > -0.55 && u < 0.7 ? low + (high - low) * (u < 0.1 ? (u + 0.55) / 0.65 : (0.7 - u) / 0.6) : low; case 'moored': return Math.abs(u - 0.1) < 0.05 ? high : Math.abs(u) < 0.4 ? low + 0.8 : low; case 'powerboat': case 'patrol': return u > -0.5 && u < 0.35 ? high : low; case 'ferry': return Math.abs(u) < 0.8 ? high * 0.8 : low; case 'ship': return u < -0.62 && u > -0.85 ? high : Math.abs(u) < 0.85 ? low + 9 : low; case 'kayak': case 'jetski': return Math.abs(u) < 0.14 ? high : low; case 'tug': return u > -0.1 && u < 0.5 ? high * 0.7 : low; case 'dredger': return u > 0.2 && u < 0.45 ? high : Math.abs(u) < 0.8 ? low + 2 : low; case 'barge': case 'container': case 'towline': return low; default: return high * Math.sqrt(Math.max(0, 1 - u * u * 0.8)); }
   }
   /** Paints one column from `y0` down to `y1`, with soft ends. */
-  private bar(px: Uint8Array, x: number, y0: number, y1: number, c: C, grain = 0, cover = 1) {
-    const a = Math.max(0, y0), b = Math.min(TALL, y1); if (b <= a) return; for (let r = a | 0; r < b; r++) { const k = (Math.min(b, r + 1) - Math.max(a, r)) * cover; if (k <= 0) continue; const p = (r * WIDE + x) * 3, g = grain ? (noise[(x * 37 + r * 911) & 65535] * grain) / 9 : 0; if (k > 0.999) { px[p] = clamp(c[0] + g, 0, 255); px[p + 1] = clamp(c[1] + g, 0, 255); px[p + 2] = clamp(c[2] + g, 0, 255); continue; } px[p] = clamp(px[p] + (c[0] + g - px[p]) * k, 0, 255); px[p + 1] = clamp(px[p + 1] + (c[1] + g - px[p + 1]) * k, 0, 255); px[p + 2] = clamp(px[p + 2] + (c[2] + g - px[p + 2]) * k, 0, 255); }
+  private bar(px: Uint8Array, x: number, y0: number, y1: number, c: C, grain = 0, cover = 1, z = Infinity) {
+    const a = Math.max(0, y0), b = Math.min(TALL, y1); if (b <= a) return; for (let r = a | 0; r < b; r++) { const k = (Math.min(b, r + 1) - Math.max(a, r)) * cover; if (k <= 0) continue; const pixel = r * WIDE + x;
+      if (z !== Infinity) { if (z > this.depth[pixel] + 1e-4) continue; this.depth[pixel] = z; }
+      const p = pixel * 3, g = grain ? (noise[(x * 37 + r * 911) & 65535] * grain) / 9 : 0; if (k > 0.999) { px[p] = clamp(c[0] + g, 0, 255); px[p + 1] = clamp(c[1] + g, 0, 255); px[p + 2] = clamp(c[2] + g, 0, 255); continue; } px[p] = clamp(px[p] + (c[0] + g - px[p]) * k, 0, 255); px[p + 1] = clamp(px[p + 1] + (c[1] + g - px[p + 1]) * k, 0, 255); px[p + 2] = clamp(px[p + 2] + (c[2] + g - px[p + 2]) * k, 0, 255); }
   }
 }

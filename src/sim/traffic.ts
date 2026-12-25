@@ -19,7 +19,11 @@ export interface Vessel {
   /** Moved by hazards.ts and not here. */
   own?: boolean;
 }
-export const rng = (a: number) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+export const rng = (a: number) => {
+  const next = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  next.mark = () => { const saved = a; return () => { a = saved; }; };
+  return next;
+};
 
 const DIM: Record<Kind, [number, number, number]> = { // length, beam, cruise m/s
   ferry: [40, 11, 14], ship: [290, 40, 5.5], sailboat: [11, 3.4, 2.8], powerboat: [9, 3, 8], kayak: [4.5, 0.8, 1.2], whale: [13, 3.5, 1.1], log: [5, 0.8, 0], moored: [10, 3.2, 0], patrol: [10, 3.3, 18],

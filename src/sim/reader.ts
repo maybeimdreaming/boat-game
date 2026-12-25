@@ -201,3 +201,17 @@ export class Follower {
     if (real) { v.vx = s[2]; v.vy = s[3]; v.spd = sp; v.h = Math.atan2(s[2], s[3]); } else { v.vx = v.vy = v.spd = 0; }
   }
 }
+
+// Calibration lives outside the frames. Restore absent entries too, since a
+// checkpoint can fall before a camera's first turn.
+export function markReader(pics: Picture[]) {
+  const saved = pics.map(p => structuredClone(EYES.get(p)));
+  const sky = structuredClone(SHARED.get(pics[0].set));
+  return () => {
+    pics.forEach((p, i) => {
+      const e = saved[i];
+      if (e) EYES.set(p, structuredClone(e)); else EYES.delete(p);
+    });
+    if (sky) SHARED.set(pics[0].set, structuredClone(sky)); else SHARED.delete(pics[0].set);
+  };
+}

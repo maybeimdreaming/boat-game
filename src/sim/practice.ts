@@ -1,3 +1,4 @@
+import { checkpoint } from './rewind.ts';
 // Where the driver practises: short, hard situations set up on the first map in the list, a score for how each went, and the
 // evolution-strategy step that turns scores into better weights. No DOM: tools/train.ts runs it in Node to make the
 // shipped weights, and practice.worker.ts runs the same code on the player's own machine.
@@ -25,7 +26,7 @@ export interface Outcome {
 }
 /** Hull-to-hull distance that counts as a near miss, metres. */
 export const NEAR_MISS: Record<Kind, number> = { log: 2, moored: 6, kayak: 12, sailboat: 10, powerboat: 10, ferry: 20, ship: 40, whale: 45, patrol: 4, swimmer: 15, pot: 2, container: 4, dredger: 15, tug: 15, barge: 15, towline: 12, jetski: 10, mark: 2 };
-const SIZE_OF: Partial<Record<Kind, [number, number, number]>> = { ferry: [40, 11, 14], ship: [290, 40, 5.5], sailboat: [11, 3.4, 2.8], powerboat: [9, 3, 8], kayak: [4.5, 0.8, 1.2], whale: [13, 3.5, 1.1], log: [5, 0.8, 0], swimmer: [1.8, 0.6, 0], pot: [0.6, 0.6, 0], container: [6.1, 2.4, 0] };
+const SIZE_OF: Partial<Record<Kind, [number, number, number]>> = { ferry: [40, 11, 14], ship: [290, 40, 5.5], sailboat: [11, 3.4, 2.8], powerboat: [9, 3, 8], kayak: [4.5, 0.8, 1.2], whale: [13, 3.5, 1.1], log: [5, 0.8, 0], swimmer: [1.8, 0.6, 0], pot: [0.6, 0.6, 0], container: [12.2, 2.4, 0] };
 const NAMES: ProfileName[] = ['Sloth', 'Chill', 'Standard', 'Hurry'], ROUTES = 56;
 
 /** Watches a sim and keeps score. Used on practice runs and on full trips alike. */
@@ -145,9 +146,8 @@ export interface Lesson { x: Float32Array; q: Float32Array }
 type Bag = Record<string, unknown>;
 /** Remembers the whole state of a sim so a moment can be lived again. The traffic's dice must be a `dice()`. */
 export function snapshot(sim: Sim, die: { a: number }): () => void {
-  const S = sim as unknown as Bag, A = sim.ap as unknown as Bag, keep = (o: Bag) => { const c = { ...o }; return () => { for (const k of Object.keys(o)) if (!(k in c)) o[k] = undefined; for (const k of Object.keys(c)) if (k !== 'world' && k !== 'ap' && k !== 'boat' && k !== 'traffic' && o[k] !== c[k]) o[k] = c[k]; }; };
-  const back = [keep(S), keep(A), keep(S._env as Bag), keep(S.stats as Bag), keep(sim.boat as unknown as Bag), keep(sim.body as unknown as Bag), sim.eyes.mark(), ...sim.traffic.list.map((v) => keep(v as unknown as Bag))], wet = sim.boat.wet.slice(), ctl = { ...sim.ap.controls }, ev = sim.events.length, a = die.a;
-  return () => { for (const f of back) f(); sim.boat.wet = wet.slice(); Object.assign(sim.ap.controls, ctl); sim.events.length = Math.min(sim.events.length, ev); die.a = a; };
+  const state = checkpoint({ sim, die }, [sim.world, sim.eyes]), eyes = sim.eyes.mark();
+  return () => { state(); eyes(); };
 }
 export const dice = (seed: number) => { const s = { a: seed }, f = () => { s.a = (s.a + 0x6d2b79f5) | 0; let t = Math.imul(s.a ^ (s.a >>> 15), 1 | s.a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; return { s, f }; };
 export const LOOK = { hold: 2, ahead: 36, tries: 9, moments: 3 } as const;
