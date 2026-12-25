@@ -370,6 +370,12 @@ export class Garage {
     return this.stealthLevel() >= 2 ? 1.7 : this.stealthLevel() === 1 ? 1.25 : 1.0;
   }
 
+  /** Gives her the self-driving for good. Returns what was paid for the license, if one had been bought. */
+  grantFsd(): number {
+    const had = this.levels.fsd > 0; this.levels.fsd = 1;
+    return had ? upgradeById('fsd').tiers[0].cost : 0;
+  }
+
   hasLifetimeFsd(): boolean {
     return this.levels.fsd > 0;
   }
