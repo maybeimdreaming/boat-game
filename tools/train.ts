@@ -1,6 +1,7 @@
 // Trains the driver by practice and writes src/sim/weights.ts. See src/sim/practice.ts for what it practises.
 //   nice node tools/train.ts --group sail --minutes 15 --workers 5 --out .train/sail       practise one group
 //   nice node tools/train.ts --lessons --rounds 3 --from .train/sail.best.json --out .train/judge   teach the judge by playing out the alternatives
+//   Add --pictures 0.5 to have her find everyone in the camera pictures in half of the runs.
 //   node tools/train.ts --ship .train/sail.best.json .train/berth.best.json --version 1    merge heads and write the weights file
 import { JUDGE } from '../src/sim/brain.ts';
 import { PLACES } from '../src/places.ts';
@@ -15,7 +16,7 @@ type Job = { id: number; w: Float32Array | null; group: Group } & ({ seed: numbe
 const arg = (k: string, d: string) => { const i = process.argv.indexOf(`--${k}`); return i < 0 ? d : process.argv[i + 1]; };
 
 if (!isMainThread) {
-  const gym = Gym.fleet(PLACES.filter(p => p.ready).map(p => loadWorld(p.id))); void workerData;
+  const gym = Gym.fleet(PLACES.filter(p => p.ready).map(p => loadWorld(p.id))); gym.pictures = (workerData as { pictures: number }).pictures;
   parentPort!.on('message', (j: Job) => {
     if ('play' in j) { const b = awaken(j.w); parentPort!.postMessage({ id: j.id, out: j.play.map((n) => gym.play(j.group, n, b)) }); }
     else if ('ponder' in j) parentPort!.postMessage({ id: j.id, ...ponder(gym, awaken(j.w)!, j.ponder) });
@@ -40,7 +41,7 @@ if (!isMainThread) {
   const from = arg('from', ''), prev = from ? (JSON.parse(fs.readFileSync(from, 'utf8')) as { w: number[]; trips: number; next: number }) : null;
   if (prev && prev.w.length !== SIZE) throw Error('Incompatible checkpoint. Start a fresh run.');
   const learner = new Learner(prev ? Float32Array.from(prev.w) : newborn()), log = fs.createWriteStream(`${out}.log`, { flags: 'a' }); let trips = prev?.trips ?? 0, next = prev?.next ?? 10_000, id = 0;
-  const wait = new Map<number, (m: never) => void>(), pool = Array.from({ length: n }, () => { const w = new Worker(new URL(import.meta.url)); w.on('message', (m: { id: number }) => { wait.get(m.id)!(m as never); wait.delete(m.id); idle(w); }); w.on('error', (e) => { throw e; }); return w; }), queue: object[] = [], free: Worker[] = [...pool];
+  const wait = new Map<number, (m: never) => void>(), pool = Array.from({ length: n }, () => { const w = new Worker(new URL(import.meta.url), { workerData: { pictures: Number(arg('pictures', '0')) } }); w.on('message', (m: { id: number }) => { wait.get(m.id)!(m as never); wait.delete(m.id); idle(w); }); w.on('error', (e) => { throw e; }); return w; }), queue: object[] = [], free: Worker[] = [...pool];
   const idle = (w: Worker) => { const j = queue.shift(); if (j) w.postMessage(j); else free.push(w); };
   const ask = <T>(j: object) => new Promise<T>((ok) => { const q = { ...j, id: ++id }; wait.set(id, ok as (m: never) => void); const w = free.pop(); if (w) w.postMessage(q); else queue.push(q); });
   // A fixed validation set, separate from both practice and the frozen evaluation set, picks which checkpoint to keep.

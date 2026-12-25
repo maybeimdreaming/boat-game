@@ -5,6 +5,7 @@ import { checkpoint } from './rewind.ts';
 import { Painter, UP, WIDE } from './picture.ts';
 import type { Picture } from './picture.ts';
 import { Follower, markReader, readScene } from './reader.ts';
+import type { Find } from './reader.ts';
 import type { Kind, Vessel } from './traffic.ts';
 import type { World } from './world.ts';
 import { wrap } from './world.ts';
@@ -20,6 +21,8 @@ export const CAMERAS: readonly Camera[] = [
 ];
 /** Metres across the middle of the frame, a metre away, for one pixel. */
 const focal = CAMERAS.map((c) => PIXELS / 2 / Math.tan(c.fov / 2));
+/** The same in the pictures she reads, which are smaller. */
+const PIX = CAMERAS.map((c) => WIDE / 2 / Math.tan(c.fov / 2));
 /** Precomputed boat-relative bearing (and sin/cos) for each pixel column of each camera. */
 const COL_ANG = CAMERAS.map((c) => {
   const f = WIDE / 2 / Math.tan(c.fov / 2), ang = new Float32Array(WIDE), sn = new Float32Array(WIDE), cs = new Float32Array(WIDE);
@@ -30,6 +33,14 @@ const COL_ANG = CAMERAS.map((c) => {
 const TALL: Record<Kind, number> = { ferry: 12, ship: 38, sailboat: 13, powerboat: 3, kayak: 1.3, whale: 1.1, log: 0.4, moored: 9, patrol: 3.6, swimmer: 0.45, pot: 0.6, container: 0.5, dredger: 16, tug: 11, barge: 3.5, towline: 0.3, jetski: 1.5, mark: 1.8 }, DARK: Partial<Record<Kind, true>> = { kayak: true, whale: true, log: true, swimmer: true, pot: true, container: true, mark: true };
 /** How long something is remembered once it is out of sight: a while if it was lying still, not long if it was under way. */
 const KEEP = (v: Vessel) => (v.spd < 0.3 ? 90 : 12);
+
+/** Whether something found in a picture is where the chart has a pier, a wall, a bridge or the shore, give or take how well its distance is known.
+ *  Haze and darkness hide the line where a thing meets the water, which makes a pier look further off than it is and a shore nearer. */
+function charted(w: World, q: Find): boolean {
+  if (w.depth(q.x, q.y) < 0.3) return true; const dim = q.along < 2 ? 0 : 1 - (q.plain ?? 1), land = q.along > 4 ? q.d * 0.25 : 0, low = q.tall < 0.9, wide = q.along > 4 ? 4 + q.across : low ? 3.2 : 0.9, slack = q.along > 4 ? q.along * 2.4 : low ? 3 + q.along : 1.2, from = Math.max(-0.7 * q.d, -Math.min(160, slack) - q.d * 0.6 * dim), to = Math.min(160, slack) + q.d * 0.6 * dim;
+  if (w.clearance(q.x, q.y) > to + land + wide + 25) return false; const s = Math.sin(q.dir), c = Math.cos(q.dir), n = Math.ceil((to + land - from) / 6);
+  for (let k = 0; k <= n; k++) { const e = from + ((to + land - from) * k) / n, x = q.x + s * e, y = q.y + c * e; if (w.clearance(x, y) < 25 && (w.depth(x, y) < 0.3 || (e <= to && w.structDist(x, y, wide + 0.5) < wide))) return true; } return false;
+}
 
 /** Something seen, as the driver believes it to be. */
 export interface Track { as: Vessel; /** The camera with the best view, how many pixels across, and how far off. */ cam: number; px: number; d: number; /** Seconds since any camera had it, 0 while one does. */ gone: number; /** Looks in a row, before it counts as real. */ looks: number; /** Where it is in that camera's picture. */ box?: [number, number, number, number] }
@@ -96,14 +107,14 @@ export class Eyes {
   }
   /** One picture at a time, round all the cameras four times a second, each read as soon as it is taken. */
   private watch(w: World, o: { x: number; y: number; h: number }, others: readonly Vessel[], dt: number) {
-    const F = (this.follower ??= new Follower()), P = (this.painter ??= this.show ?? new Painter(CAMERAS)); this.show = null; F.advance(dt); for (const k of F.leads.values()) k.gone += dt;
+    const F = (this.follower ??= new Follower()), P = (this.painter ??= this.show ?? new Painter(CAMERAS)); this.show = null; F.advance(dt); for (const k of F.leads.values()) { k.gone += dt; k.lost += dt; }
     if ((this.t -= dt) <= 0) {
       this.t += ROUND / CAMERAS.length; if (this.t < -ROUND) this.t = 0;
       for (let n = 0; n < 2; n++) {
         const i = this.turn++ % CAMERAS.length;
         const scene = readScene(P.take(i, w, o, others, { light: this.light, clear: Math.min(9000, this.sight / 2.2) }), i, o, CAMERAS);
         this.shoreDist[i] = scene.shoreAt;
-        F.take(scene.finds, i, o, (x, y) => w.depth(x, y) < 0.3);
+        F.take(scene.finds, i, o, (q) => charted(w, q));
         if (this.t > 0) break; this.t += ROUND / CAMERAS.length;
       }
       this.shoreAhead = this.shoreClearance(o, 0, Math.PI / 6);
@@ -111,7 +122,7 @@ export class Eyes {
     const told: Vessel[] = []; if ((this.ears -= dt) <= 0) { this.ears = ROUND; const old = this.heard, big = others.filter((u) => u.kind === 'ship' || u.kind === 'ferry'); this.heard = new Map(); for (const v of others) { if (!Eyes.radio.has(v.kind)) continue; const at = this.best(w, o, big, v, 1), k = old.get(v.id); if (at) this.heard.set(v.id, { as: { ...v }, cam: at[0], px: at[1], d: at[2], gone: 0, looks: (k?.looks ?? 0) + 1 }); else if (k && k.gone < 12) { k.gone += ROUND; this.heard.set(v.id, k); } } }
     else for (const k of this.heard.values()) { const v = k.as, t = (v.turn ?? 0) * dt; v.x += v.vx * dt; v.y += v.vy * dt; if (t && v.spd > 0.05) { v.h = wrap(v.h + t); v.vx = Math.sin(v.h) * v.spd; v.vy = Math.cos(v.h) * v.spd; } }
     this.list = []; this.tracks.clear(); for (const [id, k] of this.heard) { this.tracks.set(id, k); if (k.looks > 1) { this.list.push(k.as); told.push(k.as); } }
-    for (const [id, k] of F.leads) { if (k.gone > (k.looks < 5 ? 0.5 : Math.min(5, KEEP(k.as)) * Math.min(1, k.looks / 40 + 0.2))) { F.leads.delete(id); continue; } const d = Math.hypot(k.s[0] - o.x, k.s[1] - o.y); if (k.looks < 5 || Math.sqrt(Math.max(0, Math.max(k.P[0], k.P[5]))) > Math.max(12, d * 0.13)) continue; /* not sure enough of it to steer by */ if (told.some((v) => this.hides(v, k.s[0], k.s[1], o))) continue; /* part of something that has said what it is */ this.list.push(k.as); this.tracks.set(id, { as: k.as, cam: k.cam, px: k.px, d: k.d, gone: k.gone < ROUND * 2 ? 0 : k.gone, looks: k.looks, box: k.box }); }
+    for (const [id, k] of F.leads) { if (k.gone > (k.looks < 5 ? 0.5 : Math.min(5, KEEP(k.as)) * Math.min(1, k.looks / 40 + 0.2))) { F.leads.delete(id); continue; } const d = Math.hypot(k.s[0] - o.x, k.s[1] - o.y); if (k.looks < 5 || Math.sqrt(Math.max(0, Math.max(k.P[0], k.P[5]))) > Math.max(12, d * 0.13)) continue; /* not sure enough of it to steer by */ if ((0.4 * k.d * k.d) / (CAMERAS[k.cam].z * PIX[k.cam]) > Math.max(12, d * 0.18) || k.d > d * 1.6 + 20) continue; /* so near the horizon that half a pixel would put it somewhere else, however long she looks */ if (told.some((v) => this.hides(v, k.s[0], k.s[1], o))) continue; /* part of something that has said what it is */ this.list.push(k.as); this.tracks.set(id, { as: k.as, cam: k.cam, px: k.px, d: k.d, gone: k.gone < ROUND * 2 ? 0 : k.gone, looks: k.looks, box: k.box }); }
   }
   /** Whether a place seen from the boat is on a big hull, or beyond it where it could not be seen. */
   private hides(v: Vessel, x: number, y: number, o: { x: number; y: number }) {

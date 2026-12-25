@@ -8,7 +8,7 @@ import type { Kind, Vessel } from './traffic.ts';
 import { clamp, wrap } from './world.ts';
 
 /** One thing found in one picture, in metres on the water, with how sure each way is: `along` the line of sight and `across` it. */
-export interface Find { cam: number; x: number; y: number; d: number; dir: number; along: number; across: number; wide: number; tall: number; /** Direction its near side lies in, when it is big enough to tell. */ lie: number | null; edge: boolean; c: [number, number, number]; box: [number, number, number, number]; /** Silhouette fullness (0..1): flat barges/ferries are near 1, bare masts are low. */ fill?: number; /** Peak height in metres including narrow masts or gantries. */ spike?: number; /** Colour of the upper hull / cabin / superstructure. */ topC?: [number, number, number] }
+export interface Find { cam: number; x: number; y: number; d: number; dir: number; along: number; across: number; wide: number; tall: number; /** Direction its near side lies in, when it is big enough to tell. */ lie: number | null; edge: boolean; c: [number, number, number]; box: [number, number, number, number]; /** Silhouette fullness (0..1): flat barges/ferries are near 1, bare masts are low. */ fill?: number; /** Peak height in metres including narrow masts or gantries. */ spike?: number; /** How much of its colour the air has left, 1 when close or clear, times how light it is. */ plain?: number; /** Colour of the upper hull / cabin / superstructure. */ topC?: [number, number, number] }
 /** Everything read out of one camera picture: floating things found, plus per-column visual distance to shore or structures. */
 export interface Scene { finds: Find[]; /** Estimated distance in metres where shore or a pier/wall/bridge meets the water in each column (0 = open water to horizon). */ shoreAt: Float32Array }
 /** What has been found is numbered from here, clear of the game's own numbers. */
@@ -93,8 +93,10 @@ export function readScene(p: Picture, cam: number, o: { x: number; y: number; h:
         if (top[i] < bestTop || (top[i] === bestTop && Math.abs(i - m) < Math.abs(topCol - m))) { bestTop = top[i]; topCol = i; }
       }
       const fill = clamp(sumH / (n * boxH), 0, 1);
+      // Colours as they would look close to in daylight: the haze taken off, and the dark made up for. Boats show lights, so they never get darker than this.
+      const left = far[clamp(Math.floor(waterY), 0, TALL - 1)], lit = clamp(ref[1] / 210, 0.42, 1), clean = (p: number, k: number) => clamp((ref[k] + (p - ref[k]) / Math.max(left, 0.12)) / lit, 0, 255);
       let lie: number | null = null, len = wide; if (n > 14 && z < 900) { const q = Math.max(1, n >> 3), avg = (i: number) => { let s = 0; for (let k = 0; k < q; k++) s += foot[i + k]; return zAt(s / q - UP); }, z0 = avg(x), z1 = avg(e - q + 1), x0 = (z0 * (x + q / 2 - WIDE / 2)) / f, x1 = (z1 * (e - q / 2 + 1 - WIDE / 2)) / f, L = Math.hypot(x1 - x0, z1 - z0); if (L > 6 && Math.abs(z1 - z0) < 2.2 * Math.abs(x1 - x0)) { lie = wrap(a + Math.atan2(x1 - x0, z1 - z0)); len = Math.max(wide, (L * n) / (n - q)); } }
-      if (wide > LEAST && d < 6000) out.push({ cam, x: ex + sa * z + ca * X, y: ey + ca * z - sa * X, d, dir: Math.atan2(sa * z + ca * X, ca * z - sa * X), along: slip + 0.6 + d * 0.004, across: d / f + 0.4 + (cut ? wide * 0.5 : 0), wide: len, tall: high, lie, edge: cut, c: [rs[m], gs[m], bs[m]], box: [x, UP - hi, e + 1, UP + y], fill, spike, topC: [urs[topCol], ugs[topCol], ubs[topCol]] });
+      if (wide > LEAST && d < 6000) out.push({ cam, x: ex + sa * z + ca * X, y: ey + ca * z - sa * X, d, dir: Math.atan2(sa * z + ca * X, ca * z - sa * X), along: slip + 0.6 + d * 0.004, across: d / f + 0.4 + (cut ? wide * 0.5 : 0), wide: len, tall: high, lie, edge: cut, c: [clean(rs[m], 0), clean(gs[m], 1), clean(bs[m], 2)], box: [x, UP - hi, e + 1, UP + y], fill, spike, plain: Math.min(1, left / 0.7) * (0.55 + 0.45 * clamp(ref[1] / 150, 0, 1)), topC: [clean(urs[topCol], 0), clean(ugs[topCol], 1), clean(ubs[topCol], 2)] });
     } x = e;
   }
   // A wide lens leaves whatever a longer one can also see to the longer one, except close to.
@@ -108,7 +110,7 @@ export function read(p: Picture, cam: number, o: { x: number; y: number; h: numb
 }
 
 /** Something followed from picture to picture. Position and speed, each with how unsure it is. */
-export interface Lead { as: Vessel; s: Float64Array; P: Float64Array; cam: number; px: number; d: number; gone: number; looks: number; wide: number; tall: number; box: Find['box']; near: [number, number]; still: number; c: Find['c']; fill: number; spike: number; topC: Find['c'] }
+export interface Lead { as: Vessel; s: Float64Array; P: Float64Array; cam: number; px: number; d: number; gone: number; looks: number; /** Looks at it with open water behind, and seconds since the last. */ sure: number; lost: number; wide: number; tall: number; box: Find['box']; near: [number, number]; /** Seconds since it was last seen to move. */ still: number; c: Find['c']; fill: number; spike: number; topC: Find['c'] }
 /** A filter for position and velocity with a measurement that is good across the line of sight and poorer along it. */
 const K_BUF = new Float64Array(8), Q_BUF = new Float64Array(16), R_BUF = new Float64Array(16);
 function believe(k: Lead, zx: number, zy: number, dir: number, along: number, across: number) {
@@ -119,6 +121,8 @@ function believe(k: Lead, zx: number, zy: number, dir: number, along: number, ac
   const Q = Q_BUF; Q.set(P); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) P[i * 4 + j] = Q[i * 4 + j] - K[i * 2] * Q[j] - K[i * 2 + 1] * Q[4 + j];
   for (let i = 0; i < 4; i++) { P[i * 4 + i] = Math.max(1e-4, P[i * 4 + i]); for (let j = i + 1; j < 4; j++) P[i * 4 + j] = P[j * 4 + i] = 0.5 * (P[i * 4 + j] + P[j * 4 + i]); }
 }
+/** One look's colour is grainy, so it settles over several. */
+const soak = (c: Find['c'], to: Find['c']) => { for (let i = 0; i < 3; i++) c[i] += (to[i] - c[i]) * 0.2; };
 const miss = (k: Lead, zx: number, zy: number, dir: number, along: number, across: number) => { const s = Math.sin(dir), c = Math.cos(dir), dx = zx - k.s[0], dy = zy - k.s[1], P = k.P, va = along * along + s * s * P[0] + 2 * s * c * P[1] + c * c * P[5], vb = across * across + c * c * P[0] - 2 * s * c * P[1] + s * s * P[5], u = dx * s + dy * c, v = dx * c - dy * s; return (u * u) / va + (v * v) / vb; };
 /** Size by kind, once it is known what it is. */
 const SIZE: Record<Kind, [number, number]> = {
@@ -139,14 +143,14 @@ const name = (w: number, h: number, c: Find['c'], fill = 0.7, spike = h, topC: F
   if ((w > 75 && h > 5) || h > 22) return 'ship';
   if (w > 14 && (h > 4.2 || spike > 9) && (yellowish(c) || yellowish(topC))) return 'dredger';
   if (w > 19 && h > 4.6) return whiteish(c) || fill > 0.68 ? 'ferry' : 'tug';
-  if (w > 8 && h > 5.0 && h < 13 && fill > 0.72 && whiteish(c)) return 'ferry';
+  if (w > 13 && h > 5.0 && h < 12 && fill > 0.72 && whiteish(c)) return 'ferry'; // a sailboat end on is as tall and as white, and never as wide
   if (w > 19 && h > 1.75) return 'barge';
   if (w > 8 && h > 4.6 && h < 12 && !whiteish(c) && !whiteish(topC)) return 'tug';
   if (h > 5.5) return 'sailboat';
   if (spike > 5.2 && h < 4.8 && fill < 0.38 && w > 3.5 && w < 18) return 'moored';
   if (h > 1.4 && w < 2.2 && bright(c)) return 'mark';
   if (h > 1.75) return whiteish(c) && blueish(topC) ? 'patrol' : 'powerboat';
-  if (w > 7.5) return h < 0.82 && !darkNeutral(c) ? 'container' : 'whale';
+  if (w > 7.5) return darkNeutral(c) ? 'whale' : h < 0.82 ? 'container' : 'powerboat'; // only a whale is that long, that low and that dark
   if (h > 0.85) return 'kayak';
   if (w < 3 && bright(c)) return 'swimmer';
   if (w < 1.3 && d < 55 && whiteish(c)) return 'pot';
@@ -158,30 +162,31 @@ export class Follower {
   /** Carries everything on by `dt`. */
   advance(dt: number) {
     const Q = Q_BUF, R = R_BUF;
-    for (const k of this.leads.values()) { const { s, P } = k; s[0] += s[2] * dt; s[1] += s[3] * dt; const q = 0.25; Q.set(P); for (let i = 0; i < 4; i++) { P[i] = Q[i] + dt * Q[8 + i]; P[4 + i] = Q[4 + i] + dt * Q[12 + i]; } R.set(P); for (let i = 0; i < 4; i++) { P[i * 4] = R[i * 4] + dt * R[i * 4 + 2]; P[i * 4 + 1] = R[i * 4 + 1] + dt * R[i * 4 + 3]; } P[0] += q * dt * dt * 0.25; P[5] += q * dt * dt * 0.25; P[10] += q * dt; P[15] += q * dt; this.tell(k); }
+    for (const k of this.leads.values()) { k.still += dt; const { s, P } = k; s[0] += s[2] * dt; s[1] += s[3] * dt; const q = 0.25; Q.set(P); for (let i = 0; i < 4; i++) { P[i] = Q[i] + dt * Q[8 + i]; P[4 + i] = Q[4 + i] + dt * Q[12 + i]; } R.set(P); for (let i = 0; i < 4; i++) { P[i * 4] = R[i * 4] + dt * R[i * 4 + 2]; P[i * 4 + 1] = R[i * 4 + 1] + dt * R[i * 4 + 3]; } P[0] += q * dt * dt * 0.25; P[5] += q * dt * dt * 0.25; P[10] += q * dt; P[15] += q * dt; this.tell(k); }
   }
   /** Fits one picture's finds to what is already being followed, best matches first, and starts following the rest. */
-  take(finds: Find[], cam: number, boat: { x: number; y: number }, dry: (x: number, y: number) => boolean = () => false) {
-    finds = finds.filter((q) => !dry(q.x, q.y));
-    const pairs: [number, Lead, Find][] = []; for (const q of finds) for (const k of this.leads.values()) { const [x, y] = this.middle(k, q), bx = k.s[0] - boat.x, by = k.s[1] - boat.y, bd = Math.hypot(bx, by); if (Math.max(bd, q.d) / Math.max(8, Math.min(bd, q.d)) > 1.7 || (bd > 15 && Math.abs(wrap(Math.atan2(bx, by) - q.dir)) > 0.05 + (k.as.len * 0.6 + 4 + k.gone * 4) / bd)) continue; const m = miss(k, x, y, q.dir, q.along, q.across + (q.edge ? 8 : 0)); if (m < 14) pairs.push([m + Math.abs(Math.log((k.tall + 0.5) / (q.tall + 0.5))) * 3, k, q]); }
+  take(finds: Find[], cam: number, boat: { x: number; y: number }, charted: (q: Find) => boolean = () => false) {
+    // Whatever stands where the chart already has a pier, a wall or the shore is most likely that. It never starts a new lead, and can only carry on one that was well followed before it got there.
+    const old = new Set<Find>(); for (const q of finds) if (charted(q)) old.add(q);
+    const pairs: [number, Lead, Find][] = []; for (const q of finds) for (const k of this.leads.values()) { if (old.has(q) && (k.sure < 8 || k.lost > 3)) continue; const [x, y] = this.middle(k, q), bx = k.s[0] - boat.x, by = k.s[1] - boat.y, bd = Math.hypot(bx, by); if (Math.max(bd, q.d) / Math.max(8, Math.min(bd, q.d)) > 1.7 || (bd > 15 && Math.abs(wrap(Math.atan2(bx, by) - q.dir)) > 0.05 + (k.as.len * 0.6 + 4 + k.gone * 4) / bd)) continue; const m = miss(k, x, y, q.dir, q.along, q.across + (q.edge ? 8 : 0)); if (m < 14) pairs.push([m + Math.abs(Math.log((k.tall + 0.5) / (q.tall + 0.5))) * 3, k, q]); }
     pairs.sort((p, q) => p[0] - q[0]); const used = new Set<Find>(), done = new Set<Lead>();
     for (const [, k, q] of pairs) {
       if (used.has(q)) continue; if (done.has(k)) { used.add(q); continue; } used.add(q); done.add(k); const [x, y] = this.middle(k, q); believe(k, x, y, q.dir, q.along, q.across + (q.edge ? 8 : 0));
-      if (k.gone > 0 || q.box[2] - q.box[0] > k.px * 0.6 || k.cam === cam) { k.cam = cam; k.px = q.box[2] - q.box[0]; k.box = q.box; k.d = q.d; k.c = q.c; if (q.topC) k.topC = q.topC; }
-      k.gone = 0; k.looks++;
+      if (k.gone > 0 || q.box[2] - q.box[0] > k.px * 0.6 || k.cam === cam) { k.cam = cam; k.px = q.box[2] - q.box[0]; k.box = q.box; k.d = q.d; soak(k.c, q.c); if (q.topC) soak(k.topC, q.topC); }
+      k.gone = 0; k.looks++; if (!old.has(q)) { k.sure++; k.lost = 0; }
       const w = q.edge ? 0 : 0.12, hRate = q.along < 40 ? 0.15 : 0.04;
       k.tall += (q.tall - k.tall) * hRate;
       if (q.spike !== undefined) k.spike += (q.spike - k.spike) * hRate;
       if (q.fill !== undefined) k.fill += (q.fill - k.fill) * 0.15;
-      k.wide = q.wide > k.wide ? k.wide + (q.wide - k.wide) * w * 2 : k.wide + (q.wide - k.wide) * w * 0.15;
+      k.wide = q.wide > k.wide ? k.wide + (q.wide - k.wide) * w * 2 : k.wide + (q.wide - k.wide) * w * (k.wide > q.wide * 1.6 ? 0.8 : 0.25); // a first look far off can be well out
       if (q.lie !== null && k.wide > 14) { const g = Math.abs(wrap(q.lie - k.as.h)) < Math.PI / 2 ? q.lie : wrap(q.lie + Math.PI); if (Math.hypot(k.s[2], k.s[3]) < 1.5) k.as.h = wrap(k.as.h + wrap(g - k.as.h) * 0.3); }
       this.tell(k);
     }
-    for (const q of finds) if (!used.has(q) && q.d < 4000) {
+    for (const q of finds) if (!used.has(q) && !old.has(q) && q.d < 4000) {
       const s = Math.sin(q.dir), c = Math.cos(q.dir), A = q.along ** 2, B = q.across ** 2, P = new Float64Array(16); P[0] = s * s * A + c * c * B; P[5] = c * c * A + s * s * B; P[1] = P[4] = s * c * (A - B); P[10] = P[15] = 20;
       const fill = q.fill ?? 0.7, spike = q.spike ?? q.tall, topC = q.topC ?? q.c;
       const kind = name(q.wide, q.tall, q.c, fill, spike, topC, q.d), id = this.next++;
-      const k: Lead = { as: { id, kind, x: q.x, y: q.y, h: q.lie ?? q.dir + Math.PI / 2, spd: 0, vx: 0, vy: 0, len: q.wide, beam: 3, name: '', seg: 0, dir: 1, wait: 0, cruise: 0, off: 0, seen: false }, s: new Float64Array([q.x, q.y, 0, 0]), P, cam, px: q.box[2] - q.box[0], d: q.d, gone: 0, looks: 1, wide: q.wide, tall: q.tall, box: q.box, near: [q.x, q.y], still: 0, c: q.c, fill, spike, topC }; const [x, y] = this.middle(k, q); k.s[0] = x; k.s[1] = y; this.tell(k); this.leads.set(id, k);
+      const k: Lead = { as: { id, kind, x: q.x, y: q.y, h: q.lie ?? q.dir + Math.PI / 2, spd: 0, vx: 0, vy: 0, len: q.wide, beam: 3, name: '', seg: 0, dir: 1, wait: 0, cruise: 0, off: 0, seen: false }, s: new Float64Array([q.x, q.y, 0, 0]), P, cam, px: q.box[2] - q.box[0], d: q.d, gone: 0, looks: 1, sure: 1, lost: 0, wide: q.wide, tall: q.tall, box: q.box, near: [q.x, q.y], still: 0, c: [...q.c], fill, spike, topC: [...topC] }; const [x, y] = this.middle(k, q); k.s[0] = x; k.s[1] = y; this.tell(k); this.leads.set(id, k);
     }
   }
   /** The middle of her, from the near side that was measured. */
@@ -192,7 +197,7 @@ export class Follower {
     // A speed smaller than its own doubt is no speed at all.
     const sp = Math.hypot(s[2], s[3]), doubt = Math.sqrt(Math.max(0, (k.P[10] + k.P[15]) / 2)), moving = sp > Math.max(0.7, doubt * 2.2) && k.looks > 6;
     if (moving && sp > 3.5 && (kind === 'mark' || kind === 'kayak' || kind === 'swimmer')) kind = 'jetski'; // a mark never planes at speed; a bow-on jet ski does
-    if (moving && sp > 1.2 && kind === 'moored') kind = 'sailboat';
+    if (moving) k.still = 0; if (moving && sp > 1.2 && kind === 'moored') kind = 'sailboat'; if (k.still > 8 && k.looks > 40 && (kind === 'powerboat' || kind === 'sailboat')) kind = 'moored'; // lying to an anchor, or tied up
     if (moving && sp > 11.5 && kind === 'powerboat' && whiteish(k.c)) kind = 'patrol';
     const size = SIZE[kind]; v.kind = kind;
     v.len = kind === 'ship' ? clamp(k.wide, 120, 320) : kind === 'ferry' ? clamp(k.wide, 30, 60) : kind === 'dredger' ? clamp(k.wide, 35, 70) : kind === 'tug' ? clamp(k.wide, 18, 34) : kind === 'barge' || kind === 'towline' ? clamp(k.wide, 20, 110) : size[0];

@@ -58,6 +58,8 @@ export class Referee {
 export class Gym {
   readonly world: World; private planner: Planner; private bank = new Map<number, number[]>(); private berths: { b: Berth; n: string }[] | null = null; private legs = new Map<string, number[] | null>();
   private rotation: Gym[] = [];
+  /** Share of the runs under way in which she has to find everyone in the camera pictures, as she does at sea on a computer. It costs three times as much, so the player's own machine leaves it at none. */
+  pictures = 0;
   private hull = 0;
   constructor(world: World) { this.world = world; this.planner = new Planner(world); }
 
@@ -89,7 +91,7 @@ export class Gym {
       const gym = this.rotation[n % this.rotation.length];
       const hull = Math.floor(n / this.rotation.length) % BOATS.length;
       if (gym.hull !== hull) { gym.hull = hull; gym.berths = null; }
-      return gym.setup(group, n, held);
+      gym.pictures = this.pictures; return gym.setup(group, n, held);
     }
     const w = this.world, R = rng((n * 7919 + (group === 'sail' ? 1 : 2) * 104_729 + (held ? 0x5bd1e995 : 0)) | 0), pickOf = <T>(a: readonly T[]) => a[(R() * a.length) | 0], profile = NAMES[(R() * 4) | 0], cruise = PROFILES[profile].kn * KN;
     const x = R(), kind: Kind2 = group === 'berth' ? (x < 0.8 ? 'dock' : 'undock') : x < 0.25 ? 'crossing' : x < 0.4 ? 'head-on' : x < 0.55 ? 'overtaking' : x < 0.78 ? 'busy' : x < 0.88 ? 'debris' : 'harbour';
@@ -120,7 +122,7 @@ export class Gym {
     const near = () => { const [px, py, tx, ty] = P.at(Math.min(P.length, 60 + R() * want)), off = (R() - 0.5) * 400; return [px + ty * off, py - tx * off] as const; }, clutter = (c: number, kinds: readonly Kind[]) => { for (let i = 0; i < c; i++) { const [px, py] = near(); add(pickOf(kinds), px, py, R() * 6.283, 0.8 + R() * 0.4, R() < 0.3); } };
     const cross = () => (R() < 0.5 ? 1 : -1) * (0.7 + R() * 1.6), ahead = () => Math.PI + (R() - 0.5) * 0.6, along = () => (R() - 0.5) * 0.6, big: Kind[] = ['ferry', 'sailboat', 'powerboat', 'powerboat', 'ship', 'sailboat', 'whale'], small: Kind[] = ['sailboat', 'powerboat', 'kayak', 'sailboat', 'moored'];
     // Half the time the cameras have something against them: the dark, or rain and fog. It has dice of its own, so the rest of the situation is the same either way.
-    const see = rng(n * 53 + (held ? 9 : 4)), q = see(); if (q < 0.25) sim.eyes.light = see() * 0.25; else if (q < 0.5) sim.eyes.sight = 260 + see() ** 2 * 1800;
+    const see = rng(n * 53 + (held ? 9 : 4)), q = see(); if (q < 0.25) sim.eyes.light = see() * 0.25; else if (q < 0.5) sim.eyes.sight = 260 + see() ** 2 * 1800; if (this.pictures && rng(n * 91 + 7)() < this.pictures) sim.eyes.pictures = true;
     if (kind === 'crossing') { meet(cross, big); if (R() < 0.5) meet(cross, big); clutter(2, ['log', 'sailboat']); } else if (kind === 'head-on') { meet(ahead, ['ferry', 'powerboat', 'sailboat', 'ship']); if (R() < 0.4) meet(cross, big); }
     else if (kind === 'overtaking') { meet(along, ['sailboat', 'kayak', 'whale', 'ship', 'sailboat']); if (R() < 0.5) meet(ahead, ['powerboat', 'sailboat', 'ferry']); } else if (kind === 'busy') { meet(cross, big); meet(cross, ['sailboat', 'powerboat']); meet(ahead, ['ferry', 'powerboat', 'sailboat']); clutter(5 + ((R() * 7) | 0), ['sailboat', 'powerboat', 'log', 'kayak', 'moored']); }
     else if (kind === 'debris') for (let i = 0; i < 7; i++) { const [px, py, tx, ty] = P.at(Math.min(P.length, 70 + R() * want)), off = (R() - 0.5) * 50; add(see() < 0.5 ? 'log' : (['swimmer', 'pot', 'container', 'swimmer'] as const)[(see() * 4) | 0], px + ty * off, py - tx * off, R() * 6.283, 0, false); } else { meet(ahead, small.slice(0, 3)); clutter(3, small); }
