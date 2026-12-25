@@ -6,6 +6,7 @@
 // without upsetting anyone's save, and a compartment that has been opened stays open.
 import { FOGHORN } from './clues/foghorn.ts';
 import { FLAMINGO } from './clues/flamingo.ts';
+import { LEAKS } from './clues/great-leaks.ts';
 
 /** Somewhere to look: tied up at a named harbor, or passing within `r` metres of a point. */
 export type Where = { dock: string } | { x: number; y: number; r: number };
@@ -25,4 +26,4 @@ export interface PlaceClue {
   /** Three digits: this place's part of the code. */
   digits: string;
 }
-export const CLUES: readonly PlaceClue[] = [FOGHORN, FLAMINGO];
+export const CLUES: readonly PlaceClue[] = [FOGHORN, FLAMINGO, LEAKS];

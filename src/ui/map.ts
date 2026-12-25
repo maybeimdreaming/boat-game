@@ -36,7 +36,23 @@ export class ChartMap {
     const it = this.ptr.values(), a = it.next().value!, b = it.next().value!;
     return [Math.hypot(a[0] - b[0], a[1] - b[1]), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   }
-  zoomAt(f: number, px: number, py: number) { const [wx, wy] = this.world(px, py); this.scale = clamp(this.scale * f, 0.025, 3); if (!this.follow) { const [nx, ny] = this.world(px, py); this.x += wx - nx; this.y += wy - ny; } this.rebuildAt = performance.now() + 90; }
+  // Let a small display show the entire region, including long trips between lakes.
+  // On tall phones, leave room above the chart for the helm and zoom buttons.
+  private overviewTop() { return clamp(this.h - this.pad - this.w * 0.78, 0, 188); }
+  private overviewScale() {
+    const { halfX, halfY } = this.sim.world;
+    return Math.min(0.025, 0.47 * this.w / halfX, 0.47 * Math.max(1, this.h - this.pad - this.overviewTop()) / halfY);
+  }
+  zoomAt(f: number, px: number, py: number) {
+    const [wx, wy] = this.world(px, py), overview = this.overviewScale();
+    this.scale = clamp(this.scale * f, overview, 3);
+    if (f < 1 && this.scale === overview && overview < 0.025) {
+      this.follow = false; this.x = 0; this.y = this.overviewTop() / (2 * overview);
+    } else if (!this.follow) {
+      const [nx, ny] = this.world(px, py); this.x += wx - nx; this.y += wy - ny;
+    }
+    this.rebuildAt = performance.now() + 90;
+  }
   zoomBy(f: number) { this.zoomAt(f, this.w / 2, (this.h - this.pad) / 2); }
   private world(px: number, py: number): [number, number] { return [this.x + (px - this.w / 2) / this.scale, this.y - (py - (this.h - this.pad) / 2) / this.scale]; }
   /** Real aerial photography for the land, covering the whole chart. */
@@ -48,7 +64,7 @@ export class ChartMap {
   /** Where a point on the chart falls on screen. */
   at(x: number, y: number): [number, number] { return [(x - this.x) * this.scale + this.w / 2, (this.y - y) * this.scale + (this.h - this.pad) / 2]; }
   /** Frames a whole trip. */
-  fit(pts: [number, number][], pad = 70) { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (const [x, y] of pts) { a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); } this.follow = false; this.x = (a + b) / 2; this.y = (c + d) / 2; this.scale = clamp(Math.min((this.w - pad * 2) / Math.max(200, b - a), Math.max(60, this.h - this.pad - pad * 2) / Math.max(200, d - c)), 0.025, 1); this.stale = true; }
+  fit(pts: [number, number][], pad = 70) { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (const [x, y] of pts) { a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); } this.follow = false; this.x = (a + b) / 2; this.y = (c + d) / 2; this.scale = clamp(Math.min((this.w - pad * 2) / Math.max(200, b - a), Math.max(60, this.h - this.pad - pad * 2) / Math.max(200, d - c)), this.overviewScale(), 1); this.stale = true; }
 
   private rebuild() {
     const w = this.sim.world, over = 1.35, W = Math.ceil(this.w * over), H = Math.ceil(this.h * over + this.pad), img = new ImageData(W, H), d = img.data, p = this.pal; this.base.width = W; this.base.height = H; this.bx = this.x; this.by = this.y; this.bs = this.scale; const st = 1 / this.scale, e = Math.max(12, st), sat = this.sat && !!this.photo;
@@ -70,6 +86,14 @@ export class ChartMap {
     if (this.stale || Math.abs(this.x - this.bx) * this.bs > (this.base.width - this.w) * 0.47 || Math.abs(this.y - this.by) * this.bs > (this.base.height - this.h - this.pad) * 0.47 || (this.bs !== this.scale && now > this.rebuildAt)) this.rebuild();
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.imageSmoothingEnabled = true; const X = (x: number) => (x - this.x) * this.scale + this.w / 2, Y = (y: number) => (this.y - y) * this.scale + (this.h - this.pad) / 2, k = this.scale / this.bs, bw = this.base.width * k, bh = this.base.height * k;
     g.fillStyle = `rgb(${pal.deep})`; g.fillRect(0, 0, this.w, this.h); g.drawImage(this.base, X(this.bx) - bw / 2, Y(this.by) - bh / 2, bw, bh);
+    // At regional scale, distinguish the edge of the chart from open water.
+    if (!this.mini && this.scale < 0.025) {
+      const { halfX, halfY } = sim.world;
+      g.fillStyle = this.night ? '#101418' : '#e0e6e9';
+      g.beginPath(); g.rect(0, 0, this.w, this.h);
+      g.rect(X(-halfX), Y(halfY), 2 * halfX * this.scale, 2 * halfY * this.scale);
+      g.fill('evenodd');
+    }
     const vis = (x: number, y: number, m = 40) => { const a = X(x), b = Y(y); return a > -m && b > -m && a < this.w + m && b < this.h + m; }; g.lineCap = g.lineJoin = 'round';
     for (const c of sim.weather?.cells ?? []) { const on = clamp(Math.min(c.age, c.life - c.age) / 60, 0, 1), a = X(c.x), b = Y(c.y), r = c.r * 1.15 * this.scale; if (on <= 0 || !vis(c.x, c.y, r)) continue; const q = g.createRadialGradient(a, b, 0, a, b, r), col = c.k === 'squall' ? '86,72,196' : this.night ? '150,160,172' : '118,128,138'; q.addColorStop(0, `rgba(${col},${0.62 * on})`); q.addColorStop(0.6, `rgba(${col},${0.42 * on})`); q.addColorStop(1, `rgba(${col},0)`); g.fillStyle = q; g.beginPath(); g.arc(a, b, r, 0, 7); g.fill(); }
     if (this.scale > 0.05) { g.strokeStyle = pal.pier; g.beginPath(); for (const s of sim.world.segs) if (s.s.k !== 'ruin' && vis(s.ax, s.ay)) { g.moveTo(X(s.ax), Y(s.ay)); g.lineTo(X(s.bx), Y(s.by)); } g.lineWidth = clamp(3 * this.scale, 0.7, 5); g.stroke(); }
@@ -79,10 +103,13 @@ export class ChartMap {
     if (ap.path) { const p = ap.path; g.globalAlpha = ap.engaged ? 1 : 0.65; g.beginPath(); g.moveTo(X(pose.x), Y(pose.y)); for (let s = ap.s + 10, st = Math.max(10, 3 / this.scale); s < p.length; s += st) { const [x, y] = p.at(s); g.lineTo(X(x), Y(y)); } const [ex, ey] = p.at(p.length); g.lineTo(X(ex), Y(ey)); if (!this.mini) { g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 8.5; g.stroke(); } g.strokeStyle = pal.path; g.lineWidth = 5.5; g.stroke(); g.globalAlpha = 1; }
     if (!this.mini) {
     if (this.sat) pal = { ...pal, text: '#f3f5f7', halo: 'rgba(10,14,18,.75)', ghost: '#e3e8ec' };
-    const used: number[][] = [], put = (t: string, x: number, y: number, col: string) => { const a = X(x), b = Y(y), hw = t.length * 3.5 + 6; if (used.some((u) => Math.abs(u[0] - a) < u[2] + hw && Math.abs(u[1] - b) < 17)) return; used.push([a, b, hw]); g.strokeText(t, a, b); g.fillStyle = col; g.fillText(t, a, b); };
-    for (const v of sim.traffic.list) { if (isThing(v.kind) || (v.kind === 'moored' || v.kind === 'swimmer') && this.scale < 0.15 || !vis(v.x, v.y)) continue; const s = v.kind === 'ship' ? 8 : v.kind === 'ferry' ? 6 : 3.6; g.save(); g.translate(X(v.x), Y(v.y)); g.rotate(v.h); g.fillStyle = sim.eyes.same(ap.focus, v, sim.boat) ? pal.path : pal.ghost; g.globalAlpha = 0.85; g.beginPath(); g.moveTo(0, -s); g.lineTo(s * 0.55, s * 0.8); g.lineTo(-s * 0.55, s * 0.8); g.fill(); g.restore(); }
+    const used: number[][] = [], put = (t: string, x: number, y: number, col: string) => { const hw = t.length * 3.5 + 6, a = this.scale < 0.025 ? clamp(X(x), hw, this.w - hw) : X(x), b = Y(y); if (used.some((u) => Math.abs(u[0] - a) < u[2] + hw && Math.abs(u[1] - b) < 17)) return; used.push([a, b, hw]); g.strokeText(t, a, b); g.fillStyle = col; g.fillText(t, a, b); };
+    for (const v of sim.traffic.list) { if (isThing(v.kind) || (this.scale < 0.02 && v.len < 20 && !sim.eyes.same(ap.focus, v, sim.boat)) || (v.kind === 'moored' || v.kind === 'swimmer') && this.scale < 0.15 || !vis(v.x, v.y)) continue; const s = v.kind === 'ship' ? 8 : v.kind === 'ferry' ? 6 : 3.6; g.save(); g.translate(X(v.x), Y(v.y)); g.rotate(v.h); g.fillStyle = sim.eyes.same(ap.focus, v, sim.boat) ? pal.path : pal.ghost; g.globalAlpha = 0.85; g.beginPath(); g.moveTo(0, -s); g.lineTo(s * 0.55, s * 0.8); g.lineTo(-s * 0.55, s * 0.8); g.fill(); g.restore(); }
     if (ap.goal) { const a = X(ap.goal.x), b = Y(ap.goal.y); used.push([a, b - 12, 16]); g.fillStyle = pal.path; g.beginPath(); g.arc(a, b - 17, 9, Math.PI * 0.86, Math.PI * 0.14); g.lineTo(a, b); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(a, b - 17, 3.6, 0, 7); g.fill(); }
     g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = pal.halo; g.font = '600 12px "Inter Variable", system-ui, sans-serif';
+    if (this.scale < 0.025) {
+      for (const l of sim.world.meta.labels) if (l.k === 'water' && vis(l.x, l.y)) put(l.n, l.x, l.y, this.sat ? pal.text : pal.water);
+    }
     for (const p of sim.world.meta.places) if (vis(p.x, p.y)) { g.fillStyle = pal.text; g.beginPath(); g.arc(X(p.x), Y(p.y), 3, 0, 7); g.fill(); put(p.n, p.x, p.y - 15 / this.scale, pal.text); }
     if (this.scale > 0.045) {
       for (const l of sim.world.meta.labels) if (l.k !== 'water' && vis(l.x, l.y)) put(l.n, l.x, l.y, pal.text);
