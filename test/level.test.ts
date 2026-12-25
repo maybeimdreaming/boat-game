@@ -28,7 +28,7 @@ test('a choice holds, a level found the hard way holds on the same graphics, and
 });
 
 // ---- what a picture costs ----
-THREE.PMREMGenerator.prototype.fromScene = () => new THREE.WebGLRenderTarget(4, 4); // the sky that shiny things mirror: made now and then, not with every picture
+THREE.PMREMGenerator.prototype.fromScene = () => new THREE.WebGLCubeRenderTarget(4); // the sky that shiny things mirror: made now and then, not with every picture
 const canvas = () => { const ctx: unknown = new Proxy(() => {}, { get: (_, k) => (k === 'measureText' ? () => ({ width: 10 }) : k === 'createImageData' || k === 'getImageData' ? (_x: number, _y: number, w = 4, h = 4) => ({ data: new Uint8ClampedArray(w * h * 4 || 1 << 20), width: w, height: h }) : k === Symbol.toPrimitive ? () => 0 : ctx), set: () => true, apply: () => ctx }); return { width: 64, height: 64, style: {}, getContext: () => ctx, addEventListener() {} }; };
 interface Cost { tris: number; draws: number; passes: number }
 /** A renderer that draws nothing and counts what it is asked for, leaving out what the camera can't see. */
@@ -45,7 +45,7 @@ function counter() {
   return { r: r as unknown as THREE.WebGLRenderer, cost };
 }
 /** Most triangles and draw calls in one picture, shadows and reflections aside, and how many times the scene is drawn. */
-const BUDGET: Record<'light' | 'balanced', { tris: number; draws: number; passes: number }> = { light: { tris: 380_000, draws: 260, passes: 1 }, balanced: { tris: 900_000, draws: 420, passes: 40 } };
+const BUDGET: Record<'light' | 'balanced', { tris: number; draws: number; passes: number }> = { light: { tris: 380_000, draws: 260, passes: 1 }, balanced: { tris: 900_000, draws: 420, passes: 24 } };
 for (const level of ['light', 'balanced'] as const) test(`a ${level} picture of the busiest coast stays within its budget`, async () => {
   const g = globalThis as unknown as Record<string, unknown>, was = [g.document, g.devicePixelRatio, drawing.level as Level]; g.document = { createElement: canvas, createElementNS: canvas, visibilityState: 'visible', addEventListener() {} }; g.devicePixelRatio = 1; drawing.level = level;
   try {

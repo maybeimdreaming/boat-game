@@ -105,7 +105,7 @@ wordmark(); void document.fonts.load("850 40px 'Inter Variable'").then(wordmark)
 
 // How much to draw, settled before anything is: a weak machine starts light instead of stuttering first.
 const graphics = readSaved(store.get('graphics')); { const asked = readSaved(JSON.stringify({ choice: q.get('graphics') })).choice; if (asked !== 'auto') graphics.choice = asked; drawing.level = startLevel(graphics, graphics.choice === 'auto' ? probe(needsTest(graphics)) : { gpu: '', touch: false, cores: 0, memory: 0 }); }
-const lower = () => drawing.level !== 'full';
+const lower = () => drawing.level !== 'full'; document.documentElement.dataset.gfx = drawing.level;
 // FSD boat showcase & craft selector, showing ONLY owned boats right from first paint.
 const initGarage = new Garage(store.get('garage'));
 const initCheats = new Cheats(store.get('cheats'));
@@ -228,7 +228,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   /** Changes how much is drawn, on the spot: the last picture stays up, with the world held still, while the new view is made. */
   const setLevel = async (l: Level) => {
     if (l === drawing.level || swapping || loadingReal || posing) return; const old = real, showing = !!old && viz === old, held = paused; swapping = showing; if (showing) setPause(true);
-    if (old) { real = null; old.dispose(); } drawing.level = l; land = sceneryP = null; rested = false;
+    if (old) { real = null; old.dispose(); } drawing.level = root.dataset.gfx = l; land = sceneryP = null; rested = false;
     if (showing) try { await setView('real'); if (!real) await setView('simple'); } finally { swapping = false; setPause(held); }
   };
   const chooseGraphics = (c: Choice) => { graphics.choice = c; delete graphics.found; delete graphics.gpu; store.set('graphics', JSON.stringify(graphics)); return setLevel(c === 'auto' ? startLevel(graphics, probe()) : c); };
@@ -478,10 +478,11 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     el.title = tip;
     el.setAttribute('aria-label', tip || 'Self-Driving status');
   };
-  const practise = () => { if (!flag('learn', !phone) || !flag('brain') || q.get('learn') === '0') learner.stop(); else if (!paused && !document.hidden && !document.body.classList.contains('titled')) { learner.start(); learner.rest(false); } else learner.rest(true); drawWheel(); }; setTimeout(practise, 15_000); document.addEventListener('visibilitychange', practise);
+  /** Whether there is processor time over for extras. */ const spare = () => !phone && drawing.level !== 'light';
+  const practise = () => { if (!flag('learn', spare()) || !flag('brain') || q.get('learn') === '0') learner.stop(); else if (!paused && !document.hidden && !document.body.classList.contains('titled')) { learner.start(); learner.rest(false); } else learner.rest(true); drawWheel(); }; setTimeout(practise, 15_000); document.addEventListener('visibilitychange', practise);
   learner.onUpdate(() => { brain = ap.brain ?? brain; if (!flag('brain')) ap.brain = null; drawWheel(); });
 
-  let reading = flag('reading', !phone); // how she drives on a computer; a phone has less to spend, so there it waits to be asked for
+  let reading = flag('reading', spare()); // how she drives on a computer; a phone or an old machine has less to spend, so there it waits to be asked for
 
   // ---- the state of the boat ----
   const big = boatDiagram(chosenBoat), small = boatDiagram(chosenBoat), ended = boatDiagram(chosenBoat); $('cond').prepend(small.el); $('overb').append(ended.el); $('cond').onclick = () => panel.open('Boat'); $('cash').onclick = () => panel.open('Dock');
@@ -599,7 +600,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       const top = profileTop(ap.profile), set = p.head('Top speed', `${Math.round(ap.cruiseKn)} kn`); p.slider('Top speed in knots', 4, top, 1, Math.round(ap.cruiseKn), (v) => { setCap(v); set(`${v} kn`); });
       if (purse.on && !sub.free) { const say = () => (sub.left > 0 ? (sub.left < 90 ? 'Under 2 min left' : `${mins(sub.left)} left`) : sub.grace ? 'Ends with this trip' : 'Off'), due = p.head('Subscription', say()); live = () => due(say()); p.note(`${usd(DAY_PRICE)} for each game day, which is ${DAY / 60} minutes of play. It only comes out of money you have, never as a debt. Without it you can still steer, tie up, charge and make repairs.`); p.toggle('Renew each day', 'Off lets it run out', () => sub.renew, (v) => { sub.renew = v; store.set('renew', v ? '1' : '0'); p.redraw(); }); }
       p.head('On screen'); p.toggle('Vessel labels', 'Name, distance and speed of boats being tracked', () => flag('labels'), (v) => { setFlag('labels', v); showFlags(); }); p.toggle('Close-range sensing', 'Points on piers and walls when moving slowly', () => flag('sensing'), (v) => { setFlag('sensing', v); showFlags(); }); p.toggle('Show route thinking', 'Highlight candidate routes while self-driving', () => thinking, (v) => { thinking = v; setFlag('mind', v); });
-      p.head('Driver'); p.toggle('Learn in background', 'Practises simulated trips while you have the helm; shows a grey wheel on the HUD when active', () => flag('learn', !phone), (v) => { setFlag('learn', v); practise(); });
+      p.head('Driver'); p.toggle('Learn in background', 'Practises simulated trips while you have the helm; shows a grey wheel on the HUD when active', () => flag('learn', spare()), (v) => { setFlag('learn', v); practise(); });
       const dueUpdate = live;
       const runs = p.head('Practice runs', ''), local = p.head('On this device', '');
       p.note('Runs include short simulations of different choices on the same stretch of water. The driver keeps a change only after it passes two sets of checks.');
@@ -1190,7 +1191,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       else mind.clear();
     } if (mode === 'map') map.draw(pose);
     const showMini = !asleep && !posing && !document.body.classList.contains('titled') && mode !== 'calm' && !sim.over && $('now').dataset.page === '0';
-    if (showMini && (mapT += dt) > (phone ? 0.095 : 0.045)) { mapT = 0; mini.draw(pose); }
+    if (showMini && (mapT += dt) > (lower() ? 0.095 : 0.045)) { mapT = 0; mini.draw(pose); }
     placePick();
     if (!paused) { events(); ferry(); } else { ridW = performance.now(); ridT = sim.t; }
     if ((hudT += dt) > 0.09) { hudT = 0; hud(); if (!paused && !asleep && !posing && !document.body.classList.contains('titled')) hunt.tick(); }

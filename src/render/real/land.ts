@@ -42,7 +42,7 @@ export class Land {
     else { for (const c of this.swapped) { c.trees!.visible = false; for (const m of c.near) m.visible = true; } for (const m of this.small) m.visible = true; this.swapped.length = this.small.length = 0; for (const c of this.cells) if (c.trees) c.trees.geometry = c.far ? this.speck : this.crown; }
   }
   /** Draws less in the distance from now on. */
-  thin() { this.q = Math.min(this.q, light() ? 0.1 : 0.3); }
+  thin() { this.dirty = true; this.q = Math.min(this.q, light() ? 0.1 : 0.3); }
   casters(): THREE.Object3D[] { const l = [this.terrain.group, ...this.solid]; for (const c of this.cells) { for (const o of [c.inst, c.trees, ...c.near]) if (o) l.push(o); for (const e of c.extra) if (e instanceof THREE.Object3D) l.push(e); } return l.filter((o) => o.visible); }
 
   constructor(w: World, c: CityData, photo: THREE.Texture, low: boolean) {
@@ -119,7 +119,7 @@ export class Land {
     inst(cyl(0.19, 0.21, 1, light() ? 5 : 9), wood, P, 900); inst(cyl(0.02, 0.215, 0.16, light() ? 5 : 9), cap, C, 420); inst(new THREE.BoxGeometry(1, 1, 1), wood, E, 1300); inst((light() ? new THREE.TorusGeometry(0.33, 0.13, 3, 7) : new THREE.TorusGeometry(0.33, 0.13, this.q < 1 ? 5 : 7, this.q < 1 ? 10 : 14)).rotateY(Math.PI / 2).translate(0.2, 0, 0), tyre, F, 420); inst(cyl(0.17, 0.11, 0.42, 12), iron, B, 420); inst(new THREE.CylinderGeometry(0.045, 0.07, 3.3, 7).translate(0, 1.65, 0), iron, L, 700); inst(new THREE.CylinderGeometry(0.1, 0.24, 0.16, 10).translate(0, 3.34, 0), iron, L, 420); return G;
   }
   /** The shadow map covers a few metres round the boat, so of all these only the ones that near are drawn into it: a handful, copied out as she moves. */
-  private posts: { im: THREE.InstancedMesh; at: Float32Array }[] = []; private postX = NaN; private postY = NaN;
+  private posts: { im: THREE.InstancedMesh; at: Float32Array }[] = []; private sortX = NaN; private sortY = NaN; private wasNight = false; private postX = NaN; private postY = NaN;
   private post(g: THREE.BufferGeometry, l: number[][]) { const im = new THREE.InstancedMesh(g, unseen, 80); im.count = 0; im.visible = false; im.frustumCulled = false; im.castShadow = true; im.matrixAutoUpdate = false; const at = new Float32Array(l.length * 16); l.forEach((m, i) => at.set(m, i * 16)); this.posts.push({ im, at }); this.group.add(im); }
   private stand(x: number, y: number) {
     if (Math.hypot(x - this.postX, y - this.postY) < 6) return; this.postX = x; this.postY = y;
@@ -195,13 +195,14 @@ export class Land {
   }
 
   update(x: number, y: number, budget: number, px: number, bx = x, by = y) {
-    this.stand(bx, by);
-    this.terrain.update(x, y, budget, 15_000); this.lamps.uniforms.uPx.value = px; const night = U.uNight.value > 0.02;
+    this.stand(bx, by); this.terrain.update(x, y, budget, 15_000); this.lamps.uniforms.uPx.value = px; const night = U.uNight.value > 0.02;
     if (++this.frames === 3) {
       for (const m of this.warming.splice(0)) { this.group.remove(m); if ((m as THREE.InstancedMesh).isInstancedMesh) (m as THREE.InstancedMesh).dispose(); m.geometry.dispose(); }
       this.dirty = true;
     }
     for (let i = 0, n = budget; i < this.later.length && n > 0; i++) { const l = this.later[i]; if (Math.hypot(l.x - x, l.y - y) < l.r) { l.make(); this.later.splice(i--, 1); n -= 4; this.dirty = true; } }
+    // What is in range only changes as she gets about, so it is gone through every few metres and not with every picture.
+    if (this.frames > 4 && !this.dirty && night === this.wasNight && Math.hypot(x - this.sortX, y - this.sortY) < 8) return; this.sortX = x; this.sortY = y; this.wasNight = night;
     for (const [m, r] of this.props) { const s = (m as THREE.InstancedMesh).boundingSphere ?? m.geometry.boundingSphere!; m.visible = Math.hypot(s.center.x - x, -s.center.z - y) - s.radius < r; }
     for (const m of this.marks) { const s = m.geometry.boundingSphere!; m.visible = Math.hypot(s.center.x - x, -s.center.z - y) - s.radius < (light() ? 5000 : 9000); }
     for (const c of this.cells) {
