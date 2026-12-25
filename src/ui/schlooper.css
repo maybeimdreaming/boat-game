@@ -21,5 +21,5 @@
 #rapp { width: 34px; height: 34px; margin: -5px 0 -5px -4px; flex: none; display: grid; place-items: center; position: relative; border-radius: 9px; background: #ffc93c; color: #23262d; } #rapp::after { content: ''; position: absolute; inset: -6px; } #rapp svg { width: 24px; height: 24px; } #ride header #rtitle { flex: 1; } #ride header { align-items: center; }
 @media (max-width: 700px) and (orientation: portrait) { #schlooper { inset: calc(8px + var(--st)) calc(8px + var(--sr)) max(8px, var(--sb)) calc(8px + var(--sl)); width: auto; max-height: none; margin: 0; } }
 @media (max-height: 520px) { #schlooper { inset: calc(6px + var(--st)) calc(6px + var(--sr)) max(6px, var(--sb)) auto; max-height: none; margin: 0; } #schlooper > header { padding-top: 7px; padding-bottom: 7px; } #schlooper > header img { width: 36px; height: 36px; } #schlooper .shut { top: 1px; } #schlooper > header small { display: none; } #schlooper nav { padding-bottom: 7px; } .splash img { width: 110px; height: 110px; } }
-@media (max-width: 380px) { #bar button { min-width: 38px !important; } }
+@media (max-width: 380px) { #capv { min-width: 30px; font-size: 21px; } }
 @media (prefers-reduced-motion: reduce) { .splash img { animation: none; } #schlooper { animation: none; } }

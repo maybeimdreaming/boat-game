@@ -20,14 +20,17 @@ test('the notes are never two in the same place, as the story says', () => { con
 /** Just enough of a page to turn the story's own. */
 const stage = () => {
   const node = () => { const n = { textContent: '', className: '', hidden: false, kids: [] as unknown[], focused: 0, onclick: null as ((e: { target: unknown }) => void) | null, replaceChildren(...k: unknown[]) { n.kids = k; }, focus() { n.focused++; } }; return n; };
-  const say = node(), next = node(), skip = node(), dots = node(), box = { ...node(), hidden: true, querySelector: (q: string) => ({ div: say, '#snext': next, '#sskip': skip, i: dots })[q] }, keys = new Set<(e: object) => void>(), g = globalThis as Record<string, unknown>;
+  const say = node(), back = node(), next = node(), skip = node(), dots = node(), box = { ...node(), hidden: true, querySelector: (q: string) => ({ div: say, '#sback': back, '#snext': next, '#sskip': skip, i: dots })[q] }, keys = new Set<(e: object) => void>(), g = globalThis as Record<string, unknown>;
   g.document = { createElement: node }; g.addEventListener = (_: string, f: (e: object) => void) => keys.add(f); g.removeEventListener = (_: string, f: (e: object) => void) => keys.delete(f);
   const seen: Page[] = [], log = { done: 0, firsts: 0 }; tellStory(box as unknown as HTMLElement, (p, first) => { seen.push(p); if (first) log.firsts++; }, () => log.done++);
-  return { say, next, skip, dots, box, keys, seen, log, head: () => (say.kids[0] as { textContent: string }).textContent, press: (code: string, repeat = false) => { for (const f of [...keys]) f({ code, repeat }); }, tap: (target: unknown = box) => box.onclick?.({ target }) };
+  return { say, back, next, skip, dots, box, keys, seen, log, head: () => (say.kids[0] as { textContent: string }).textContent, press: (code: string, repeat = false) => { for (const f of [...keys]) f({ code, repeat }); }, tap: (target: unknown = box) => box.onclick?.({ target }) };
 };
-test('taps and Next turn the pages, and the last one sets off', () => {
-  const s = stage(); assert.equal(s.box.hidden, false); assert.equal(s.head(), PAGES[0].head); assert.equal(s.dots.kids.length, PAGES.length); PAGES.forEach((p, i) => { assert.equal(s.head(), p.head); assert.equal(s.skip.hidden, i === PAGES.length - 1); assert.equal(s.next.textContent, i === PAGES.length - 1 ? 'Take the helm' : 'Next'); s.tap(i % 2 ? s.next : undefined); });
-  assert.equal(s.log.done, 1); assert.deepEqual(s.seen, [...PAGES]); assert.equal(s.log.firsts, 1); assert.equal(s.keys.size, 0); s.tap(); assert.equal(s.log.done, 1);
+test('taps and Next turn the pages, Back rewinds, and the last one sets off', () => {
+  const s = stage(); assert.equal(s.box.hidden, false); assert.equal(s.head(), PAGES[0].head); assert.equal(s.back.hidden, true); assert.equal(s.dots.kids.length, PAGES.length);
+  s.tap(s.next); assert.equal(s.head(), PAGES[1].head); assert.equal(s.back.hidden, false);
+  s.tap(s.back); assert.equal(s.head(), PAGES[0].head); assert.equal(s.back.hidden, true);
+  PAGES.forEach((p, i) => { assert.equal(s.head(), p.head); assert.equal(s.back.hidden, i === 0); assert.equal(s.skip.hidden, i === PAGES.length - 1); assert.equal(s.next.textContent, i === PAGES.length - 1 ? 'Take the helm' : 'Next'); s.tap(i % 2 ? s.next : undefined); });
+  assert.equal(s.log.done, 1); assert.deepEqual(s.seen, [PAGES[0], PAGES[1], ...PAGES]); assert.equal(s.log.firsts, 1); assert.equal(s.keys.size, 0); s.tap(); assert.equal(s.log.done, 1);
 });
 test('arrows go both ways, a held key does not race through, and Skip and Escape both leave', () => {
   const s = stage(); s.press('ArrowLeft'); assert.equal(s.head(), PAGES[0].head); s.press('ArrowRight'); s.press('ArrowRight'); for (let i = 0; i < 9; i++) s.press('ArrowRight', true); assert.equal(s.head(), PAGES[2].head); s.press('ArrowLeft'); assert.equal(s.head(), PAGES[1].head); assert.equal(s.log.done, 0); s.tap(s.skip); assert.equal(s.log.done, 1);

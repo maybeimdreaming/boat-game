@@ -38,15 +38,16 @@ let detach: (() => void) | null = null;
 /** Runs through the pages in `box`, calling `turn` for each one it shows, and `done` at the end or as soon as it is skipped. */
 export function tellStory(box: HTMLElement, turn: (p: Page, first: boolean) => void, done: () => void) {
   detach?.();
-  const say = box.querySelector<HTMLElement>('div')!, next = box.querySelector<HTMLButtonElement>('#snext')!, skip = box.querySelector<HTMLButtonElement>('#sskip')!, dots = box.querySelector<HTMLElement>('i')!; let i = 0, over = false;
+  const say = box.querySelector<HTMLElement>('div')!, back = box.querySelector<HTMLButtonElement>('#sback'), next = box.querySelector<HTMLButtonElement>('#snext')!, skip = box.querySelector<HTMLButtonElement>('#sskip')!, dots = box.querySelector<HTMLElement>('i')!; let i = 0, over = false;
   const clean = () => { over = true; removeEventListener('keydown', key); if (detach === clean) detach = null; box.onclick = null; };
   const end = () => { if (over) return; clean(); done(); };
   const show = (first = false) => {
-    const h = document.createElement('h2'), p = document.createElement('p'); h.textContent = PAGES[i].head; p.textContent = PAGES[i].text; say.replaceChildren(h, p); next.textContent = i === PAGES.length - 1 ? 'Take the helm' : 'Next'; skip.hidden = i === PAGES.length - 1;
+    const h = document.createElement('h2'), p = document.createElement('p'); h.textContent = PAGES[i].head; p.textContent = PAGES[i].text; say.replaceChildren(h, p); next.textContent = i === PAGES.length - 1 ? 'Take the helm' : 'Next'; skip.hidden = i === PAGES.length - 1; if (back) back.hidden = i === 0;
     dots.replaceChildren(...PAGES.map((_, k) => { const d = document.createElement('u'); d.className = k === i ? 'on' : ''; return d; })); next.focus({ preventScroll: true }); turn(PAGES[i], first);
   };
   const go = () => { if (++i >= PAGES.length) end(); else show(); };
-  const key = (e: KeyboardEvent) => { if (e.repeat) return; if (e.code === 'Escape') end(); else if (e.code === 'ArrowRight') go(); else if (e.code === 'ArrowLeft' && i > 0) { i--; show(); } };
-  // A tap anywhere turns the page; the skip button is the only place that does something else.
-  box.onclick = (e) => { if (e.target === skip) end(); else go(); }; detach = clean; addEventListener('keydown', key); box.hidden = false; show(true);
+  const prev = () => { if (i > 0) { i--; show(); } };
+  const key = (e: KeyboardEvent) => { if (e.repeat) return; if (e.code === 'Escape') end(); else if (e.code === 'ArrowRight') go(); else if (e.code === 'ArrowLeft') prev(); };
+  // A tap anywhere turns the page; Back goes one page back, and Skip leaves the story.
+  box.onclick = (e) => { const t = e.target as Element | null; if (t === skip || t?.closest?.('#sskip')) end(); else if (back && (t === back || t?.closest?.('#sback'))) prev(); else go(); }; detach = clean; addEventListener('keydown', key); box.hidden = false; show(true);
 }

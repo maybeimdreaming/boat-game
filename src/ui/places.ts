@@ -10,13 +10,17 @@ export const PLACE: string = (() => { let v = asked; try { v ??= localStorage.ge
 /** The button on the title screen, and the list it opens. The button stays hidden while there is only one place to go. */
 export function choosePlace(open: HTMLElement, box: HTMLElement, here: PlaceInfo, tap: () => void) {
   const list = PLACES.filter((p) => p.ready || p === here); if (list.length < 2) return; open.hidden = false; open.dataset.many = '1'; open.textContent = 'Places';
-  const close = () => { if (box.hidden) return; box.hidden = true; open.focus({ preventScroll: true }); }, h = document.createElement('h2'); h.textContent = 'Where to sail'; box.tabIndex = -1; box.replaceChildren(h);
+  const close = () => { if (box.hidden) return; box.hidden = true; open.focus({ preventScroll: true }); };
+  const sheet = document.createElement('div'); sheet.className = 'sheet';
+  const h = document.createElement('h2'); h.textContent = 'Where to sail'; box.tabIndex = -1; sheet.append(h);
   for (const p of list) {
-    const b = document.createElement('button'), n = document.createElement('b'), s = document.createElement('span'); n.textContent = p.name; s.textContent = p === here ? 'You are here' : p.about; b.append(n, s); b.classList.toggle('on', p === here); box.append(b);
+    const b = document.createElement('button'), n = document.createElement('b'), s = document.createElement('span'); n.textContent = p.name; s.textContent = p === here ? 'You are here' : p.about; b.append(n, s); b.classList.toggle('on', p === here); sheet.append(b);
     b.onclick = () => { tap(); if (p === here) { close(); return; } let saved = true; try { localStorage.setItem('place', p.id); } catch { saved = false; /* private mode: the link carries it */ } const u = new URL(location.href); for (const k of ['from', 'to', 'go', 'place']) u.searchParams.delete(k); if (!p.ready || !saved) u.searchParams.set('place', p.id); location.href = u.href; if (u.href === location.href) location.reload(); };
   }
-  const x = document.createElement('button'); x.className = 'close'; x.textContent = 'Close'; x.onclick = close; box.append(x);
+  const x = document.createElement('button'); x.className = 'close'; x.textContent = 'Close'; x.onclick = close; sheet.append(x);
+  box.replaceChildren(sheet);
+  box.onclick = (e) => { if (e.target === box) close(); };
   box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } e.stopPropagation(); });
-  addEventListener('keydown', (e) => { if (!box.hidden && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } }, true);
+  addEventListener('keydown', (e) => { if (!box.hidden && e.key === 'Escape') { e.preventDefault(); close(); } }, true);
   open.onclick = () => { tap(); box.hidden = false; box.querySelector<HTMLElement>('button')!.focus({ preventScroll: true }); };
 }
