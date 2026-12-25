@@ -4,7 +4,9 @@ import { test } from 'node:test';
 import { loadWorld, makeSim } from './load.ts';
 import { CLUES } from '../src/sim/clues.ts';
 import type { PlaceClue } from '../src/sim/clues.ts';
-import { Hunt } from '../src/sim/hunt.ts';
+import { Hunt, MILESTONES } from '../src/sim/hunt.ts';
+import { Garage, upgradeById } from '../src/sim/upgrades.ts';
+import { GOLD, readLook } from '../src/sim/look.ts';
 import { findBerths } from '../src/sim/berths.ts';
 import { PLACES } from '../src/places.ts';
 
@@ -56,4 +58,16 @@ test('one card points a player who has not noticed to the hunt, and never comes 
     const h = new Hunt().load(save), got = play(h, 30, 'dock'); assert.equal(got.length, 1); assert.ok(got[0] < 12); assert.ok(h.news); const again = new Hunt().load(JSON.stringify(h.save())); assert.ok(again.news, 'the dot waits over a reload'); assert.equal(play(again, 400, 'out').length, 0); assert.ok(again.read()); assert.equal(again.news, false); assert.equal(again.read(), false);
   }
   const seen = new Hunt(); seen.read(); assert.equal(play(seen, 400, 'out').length, 0, 'already looked'); const done = new Hunt().load(JSON.stringify({ v: 1, notes: { [c.id]: 9 }, solved: [c.id], open: true })); assert.equal(play(done, 400, 'out').length, 0, 'already found');
+});
+test('each place solved hands over one milestone, in any order, once, and again never after a reload', () => {
+  assert.equal(MILESTONES.length, CLUES.length); assert.ok(MILESTONES.every((m, i) => m.text && m.cash > (MILESTONES[i - 1]?.cash ?? 0))); let h = new Hunt().load(JSON.stringify({ v: 1, notes: Object.fromEntries(CLUES.map((c) => [c.id, 9])) })); assert.equal(h.claim(), null);
+  [2, 0, 3, 1].forEach((k, i) => { assert.ok(h.answer(CLUES[k], CLUES[k].answers[0])); assert.equal(h.done.length, i + 1); assert.equal(h.claim(), MILESTONES[i]); assert.equal(h.claim(), null); h = new Hunt().load(JSON.stringify(h.save())); assert.equal(h.claim(), null); });
+  const old = new Hunt().load(JSON.stringify({ v: 1, notes: {}, solved: [CLUES[1].id, CLUES[2].id], open: false, rattles: 0 })); assert.equal(old.claim(), MILESTONES[0], 'a save from before there were milestones catches up'); assert.equal(old.claim(), MILESTONES[1]); assert.equal(old.claim(), null);
+  assert.equal(new Hunt([...CLUES, fake('later', '999')]).load(JSON.stringify({ v: 1, solved: [...CLUES.map((c) => c.id), 'later'], paid: 4 })).claim(), null, 'more places than milestones'); assert.equal(new Hunt().load('{"v":1,"solved":[],"paid":-3}').claim(), null);
+});
+test('the prize comes with the open compartment, once, and older finds get theirs', () => {
+  const h = new Hunt(); assert.equal(h.prize(), false); h.unlock(code(CLUES), 0); assert.equal(h.given, false); assert.ok(h.prize()); assert.ok(h.given); assert.equal(h.prize(), false); assert.equal(new Hunt().load(JSON.stringify(h.save())).prize(), false); assert.ok(new Hunt().load('{"v":1,"open":true}').prize());
+});
+test('the artifact gives free self-driving, and the price of a license back to whoever bought one', () => {
+  const a = new Garage(null), b = new Garage(null); assert.equal(a.grantFsd(), 0); assert.ok(a.hasLifetimeFsd() && new Garage(a.save()).hasLifetimeFsd()); b.install('fsd'); assert.equal(b.grantFsd(), upgradeById('fsd').tiers[0].cost); assert.ok(b.hasLifetimeFsd()); assert.equal(readLook(JSON.stringify({ sock: GOLD })).sock, GOLD);
 });

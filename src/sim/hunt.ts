@@ -3,14 +3,22 @@ import { CLUES } from './clues.ts';
 import type { Lead, PlaceClue, Where } from './clues.ts';
 import type { Sim } from './sim.ts';
 
-export interface SavedHunt { v: 1; notes: Record<string, number>; solved: string[]; open: boolean; rattles: number; /** The player knows there is a hunt, and there is something on its page they haven't read. */ told?: boolean; news?: boolean }
+export interface SavedHunt { v: 1; notes: Record<string, number>; solved: string[]; open: boolean; rattles: number; /** The player knows there is a hunt, and there is something on its page they haven't read. */ told?: boolean; news?: boolean; /** How many milestones have been handed over, and whether the prize has. */ paid?: number; prized?: boolean }
+/** What turns up each time another place is solved: some money, and a word from somebody who would rather you stopped. */
+export interface Milestone { cash: number; text: string }
+export const SALESMAN = 'The salesman', MILESTONES: readonly Milestone[] = [
+  { cash: 100, text: 'Courtesy call! You haven\u2019t read anything odd about your boat lately, have you? No reason.' },
+  { cash: 200, text: 'Me again. If anybody mentions a compartment, that\u2019s for snacks.' },
+  { cash: 300, text: 'I\u2019d like to buy the boat back. Full price, today. Don\u2019t clean under the dash first.' },
+  { cash: 400, text: 'That\u2019s all of the numbers, isn\u2019t it. Could we talk about this?' },
+];
 export type HuntEvent = { type: 'note'; clue: PlaceClue; lead: Lead } | { type: 'rattle' } | { type: 'card' };
 const PART = 3, DOCK = 450, SETTLE = 6, RATTLES = 3, RATTLE_KN = 14, TRIES = 3, WAIT = 20, LATE = 300;
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\b(an?|the|its|it is|this is|im|i am|youre|you are|my|your)\b/g, '').replace(/\s+/g, '');
 
 export class Hunt {
   readonly clues: readonly PlaceClue[]; open = false; /** Something on the Artifact page is waiting to be read. */ news = false;
-  private notes: Record<string, number> = {}; private solved = new Set<string>(); private rattles = 0; private shook = false; private tied = 0; private misses = 0; private until = 0; private told = false; private sailed = false; private since = -1;
+  private notes: Record<string, number> = {}; private solved = new Set<string>(); private rattles = 0; private shook = false; private tied = 0; private misses = 0; private until = 0; private told = false; private sailed = false; private paid = 0; private prized = false; private since = -1;
   constructor(clues: readonly PlaceClue[] = CLUES) { this.clues = clues; }
 
   /** What this map knows, or null if nobody here has heard of it. */
@@ -23,6 +31,15 @@ export class Hunt {
   parts(): { clue: PlaceClue; digits: string | null }[] { return this.clues.map((clue) => ({ clue, digits: this.isSolved(clue) ? clue.digits : null })); }
   get length() { return this.clues.length * PART; }
   get complete() { return this.clues.every((c) => this.isSolved(c)); }
+
+  /** The places solved so far, in the order of the code. */
+  get done(): PlaceClue[] { return this.clues.filter((c) => this.isSolved(c)); }
+  /** Hands over the next milestone that has been earned, once each, whatever order the places were solved in. Saves from before there were any catch up. */
+  claim(): Milestone | null { return this.paid < Math.min(this.done.length, MILESTONES.length) ? MILESTONES[this.paid++] : null; }
+  /** The prize has been handed over. */
+  get given() { return this.open && this.prized; }
+  /** True the first time it is asked once the compartment is open. */
+  prize(): boolean { if (!this.open || this.prized) return false; return (this.prized = true); }
 
   /** Looks around. Call it now and then as the boat moves; `t` is the simulation's own clock. */
   step(sim: Sim): HuntEvent | null {
@@ -58,14 +75,14 @@ export class Hunt {
     if (++this.misses >= TRIES) { this.misses = 0; this.until = now + WAIT; } return false;
   }
 
-  save(): SavedHunt { return { v: 1, notes: { ...this.notes }, solved: [...this.solved], open: this.open, rattles: this.rattles, told: this.told, news: this.news }; }
+  save(): SavedHunt { return { v: 1, notes: { ...this.notes }, solved: [...this.solved], open: this.open, rattles: this.rattles, told: this.told, news: this.news, paid: this.paid, prized: this.prized }; }
   /** Picks up what `save` wrote. Anything missing or damaged counts as not found yet; places this version doesn't know are kept for one that does. */
   load(text: string | null): this {
     try {
       const s = JSON.parse(text ?? '') as Partial<SavedHunt>; if (s?.v !== 1) return this;
       for (const [k, n] of Object.entries(s.notes ?? {})) if (Number.isInteger(n) && n > 0) this.notes[k] = n;
       if (Array.isArray(s.solved)) for (const k of s.solved) if (typeof k === 'string') this.solved.add(k);
-      this.told = s.told === true; this.news = s.news === true; this.open = s.open === true; this.rattles = Number.isInteger(s.rattles) ? Math.max(0, s.rattles!) : 0;
+      this.told = s.told === true; this.news = s.news === true; this.open = s.open === true; this.prized = s.prized === true; this.paid = Number.isInteger(s.paid) ? Math.min(MILESTONES.length, Math.max(0, s.paid!)) : 0; this.rattles = Number.isInteger(s.rattles) ? Math.max(0, s.rattles!) : 0;
     } catch { /* nothing saved, or not ours */ } return this;
   }
 }
