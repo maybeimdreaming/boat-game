@@ -6,6 +6,8 @@ import { moonAt, sunAt } from '../view.ts';
 import { COVER_GLSL, Clouds } from './clouds.ts';
 import { noiseTexture } from './textures.ts';
 import { SHADE_GLSL, shaded, uShade } from './shade.ts';
+import { light } from '../level.ts';
+import { LEAN_GLSL, lean } from './lean.ts';
 
 type V3 = [number, number, number];
 interface Key { zen: V3; hor: V3; horS: V3; sun: V3; amb: V3; gnd: V3; cl: V3; cd: V3; haze: number; exp: number; stars: number; glow: number; env: number }
@@ -74,13 +76,14 @@ vec3 air(vec3 c, vec3 p) {
 /** Adds the shared haze and the shade of clouds, land and buildings (and optionally more shader code) to a built-in material. `lift` is how far above the shade map, in metres, a surface must be thought of so that it doesn't shade itself. */
 export function air<T extends THREE.Material>(m: T, key = '', patch?: (s: { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> }) => void, lift = 1): T {
   m.onBeforeCompile = (s) => {
+    if (light()) { lean(s as never); patch?.(s as never); return; }
     Object.assign(s.uniforms, U);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 wA = vec4(transformed, 1.0);\n#ifdef USE_BATCHING\nwA = batchingMatrix * wA;\n#endif\n#ifdef USE_INSTANCING\nwA = instanceMatrix * wA;\n#endif\nvWp = (modelMatrix * wA).xyz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp;\n${SKY_GLSL}`).replace('#include <fog_fragment>', 'gl_FragColor.rgb = air(gl_FragColor.rgb, vWp);');
     s.fragmentShader = shaded(s.fragmentShader, `sunThrough(vWp) * landSun(vWp, inverseTransformDirection(normal, viewMatrix), ${lift.toFixed(1)})`, 'skyOpen(vWp, inverseTransformDirection(normal, viewMatrix))');
     patch?.(s as never);
   };
-  m.customProgramCacheKey = () => `air-${key}`; return m;
+  m.customProgramCacheKey = () => `${light() ? 'lean' : 'air'}-${key}`; return m;
 }
 
 /** PMREM environment map rebuild thresholds; throttled under high time acceleration so 10x/20x speed never hitches. */
@@ -96,13 +99,24 @@ export function pmremPolicy(rate: number): { hourDelta: number; murkDelta: numbe
   return { hourDelta: 0.018, murkDelta: 0.05, minMs: 140 };
 }
 
+/** The sky for the light level: the same colours, sun, moon and stars, with flat clouds painted from the noise picture. */
+function paintedSky(): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), new THREE.ShaderMaterial({ uniforms: U, side: THREE.BackSide, depthWrite: false, vertexShader: 'varying vec3 vD; void main() { vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }',
+    fragmentShader: `varying vec3 vD; uniform mat3 uTurn; ${LEAN_GLSL} void main() { vec3 d = normalize(vD), c = skyBase(normalize(vec3(d.x, max(d.y, 0.0) + 0.015, d.z)));
+      if (d.y > 0.004) { float clear = exp(-uHaze * 240.0 * smoothstep(0.0004, 0.0026, uHaze) / max(d.y, 0.02)), cover = 0.0; vec2 p = d.xz / (d.y + 0.11) + uT * vec2(0.0016, 0.0003); float a = texture2D(uNoise, p * 0.043 + 0.13).r, n = a * 0.60 + texture2D(uNoise, p * 0.171).r * 0.27 + texture2D(uNoise, p * 0.61).g * 0.13;
+        cover = smoothstep(0.52 - 0.36 * uMurk, 0.76 - 0.30 * uMurk, n) * smoothstep(0.004, 0.13, d.y); float lit = clamp(0.62 + (a - texture2D(uNoise, (p + uKey.xz * 1.1) * 0.043 + 0.13).r) * 1.9 - cover * 0.22, 0.0, 1.0);
+        if (uStars > 0.01) { vec3 e = uTurn * d, q = abs(e); vec2 g = (q.y > max(q.x, q.z) ? e.xz / q.y + step(0.0, -e.y) * 11.0 : q.x > q.z ? e.yz / q.x + 3.0 : e.xy / q.z + 7.0) * 150.0, f = fract(g) - 0.5; vec4 r = texture2D(uNoise, (floor(g) + 0.5) / 256.0); c += step(0.965, r.a) * vec3(0.85, 0.92, 1.0) * smoothstep(0.22, 0.0, length(f - (r.rg - 0.5) * 0.5)) * (0.15 + 1.7 * pow(fract(r.a * 57.0), 4.0)) * uStars * smoothstep(0.0, 0.25, d.y); float md = max(dot(d, uMoon), 0.0); c = mix(c + vec3(0.55, 0.65, 0.85) * pow(md, 600.0) * 0.4 * uStars, vec3(1.7, 1.75, 1.8), smoothstep(0.99990, 0.99993, md) * uStars); }
+        float sd = max(dot(d, uSun), 0.0); c += uSunC * (9.0 * smoothstep(0.99986, 0.99994, sd) + 0.55 * pow(sd, 2600.0) + 0.10 * pow(sd, 260.0)) * uDisc; c = mix(c, mix(uCd, uCl, lit) * (1.0 + 0.5 * pow(sd, 9.0)), cover * 0.88 * clear); }
+      gl_FragColor = vec4(mix(c, uAmb * vec3(0.03, 0.10, 0.13), smoothstep(-0.03, -0.08, d.y)), 1.0); }` })); m.frustumCulled = false; m.renderOrder = 100; return m;
+}
+
 const POLE = new THREE.Vector3(0, Math.sin(0.6602), -Math.cos(0.6602));
 export class Atmosphere {
   readonly dome: THREE.Mesh; readonly sun = new THREE.DirectionalLight(0xffffff, 1); readonly hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
-  exposure = 1; hour = 18.4; private to = 18.4; private pm: THREE.PMREMGenerator; private envScene = new THREE.Scene(); private env: THREE.WebGLRenderTarget | null = null; private envAt = -99; private envHour = -1; private envAlt = 99; envK = 1; alt = 0; private r: THREE.WebGLRenderer; private clouds: Clouds; private fresh = true; private turn = new THREE.Matrix4();
+  exposure = 1; hour = 18.4; private to = 18.4; private pm: THREE.PMREMGenerator | null = null; private envScene = new THREE.Scene(); private env: THREE.WebGLRenderTarget | null = null; private envAt = -99; private envHour = -1; private envAlt = 99; envK = 1; alt = 0; private r: THREE.WebGLRenderer; private clouds: Clouds | null = null; private fresh = true; private turn = new THREE.Matrix4();
 
   constructor(r: THREE.WebGLRenderer, low = false) { this.r = r; U.uCloudLod.value = low ? 1.0 : 0.4;
-    U.uNoise.value = noiseTexture(); this.clouds = new Clouds(r, U, low);
+    U.uNoise.value ??= noiseTexture(); if (light()) { this.dome = paintedSky(); return; } this.clouds = new Clouds(r, U, low);
     const vs = 'varying vec3 vD; void main() { vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }';
     const mat = (body: string) => new THREE.ShaderMaterial({ uniforms: U, vertexShader: vs, fragmentShader: `varying vec3 vD; ${SKY_GLSL}\n void main() { vec3 d = normalize(vD); ${body} }`, side: THREE.BackSide, depthWrite: false, depthTest: true });
     const g = new THREE.SphereGeometry(1, 48, 24); this.dome = new THREE.Mesh(g, mat('vec3 c = d.y < 0.0 ? skyBase(vec3(d.x, 0.0, d.z)) : mix(skyBase(normalize(vec3(d.x, d.y + 0.015, d.z))), skyFull(d), clearSky(d)); vec4 fb = fogBank(cameraPosition, d, 12000.0); c = mix(c, uAmb * vec3(0.03, 0.10, 0.13), smoothstep(-0.03, -0.08, d.y)); gl_FragColor = vec4(mix(c, fb.rgb, fb.a * 0.8), 1.0);')); this.dome.frustumCulled = false; this.dome.renderOrder = 100;
@@ -130,7 +144,7 @@ export class Atmosphere {
     // The key light is the sun until it sets, then the moon.
     if (alt > -5) U.uKey.value.copy(U.uSun.value).setY(Math.max(0.035, U.uSun.value.y)).normalize(); else U.uKey.value.copy(U.uMoon.value).setY(Math.max(0.12, U.uMoon.value.y)).normalize();
     const s = U.uSunC.value, m = Math.max(s.x, s.y, s.z, 1e-4); this.sun.color.setRGB(s.x / m, s.y / m, s.z / m); this.sun.intensity = m * 0.9; const am = U.uAmb.value; this.hemi.color.setRGB(am.x, am.y, am.z); this.hemi.groundColor.setRGB(mix(a.gnd[0], b.gnd[0]), mix(a.gnd[1], b.gnd[1]), mix(a.gnd[2], b.gnd[2])); this.hemi.intensity = 1.1 + 0.55 * clamp(alt / 25, 0, 1); if (this.bolt > 0.01) { this.exposure *= 1 + this.bolt * (0.5 + 2.2 * U.uNight.value); this.hemi.intensity += this.bolt * 3; this.bolt *= Math.exp(-dt * 7); }
-    const e0 = this.sun.target.position; this.clouds.update(this.r, e0.x, e0.z, this.fresh, rate); this.fresh = false;
+    const e0 = this.sun.target.position; if (!this.clouds || !this.pm) { this.hemi.intensity *= 1.7; return; } /* no light from a mirrored sky at the light level, so the plain sky light makes up for it */ this.clouds.update(this.r, e0.x, e0.z, this.fresh, rate); this.fresh = false;
     const now = performance.now(), deepNight = alt < -16 && this.envAlt < -16, pol = pmremPolicy(rate);
     const dHour = this.envHour < 0 ? 24 : Math.abs(((this.hour - this.envHour + 36) % 24) - 12);
     if ((!this.env || (!deepNight && dHour > pol.hourDelta) || Math.abs(this.murk - this.envMurk) > pol.murkDelta) && now - this.envAt > pol.minMs) { const old = this.env; this.env = this.pm.fromScene(this.envScene, 0.01, 0.1, 10); scene.environment = this.env.texture; old?.dispose(); this.envAt = now; this.envHour = this.hour; this.envMurk = this.murk; this.envAlt = alt; }
@@ -139,6 +153,7 @@ export class Atmosphere {
 
 /** Sunlight bouncing off the water onto anything standing beside it, and a dark wet band at the waterline. */
 export function byWater<T extends THREE.Material>(m: T, k = 1): T {
+  if (light()) return air(m, 'water');
   m.onBeforeCompile = (q) => { q.uniforms.uT = U.uT; q.uniforms.uKey = U.uKey; q.uniforms.uSunC = U.uSunC; q.uniforms.uNoise = U.uNoise; Object.assign(q.uniforms, uShade);
     q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWat;').replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 wq = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nwq = instanceMatrix * wq;\n#endif\nvWat = (modelMatrix * wq).xyz; }');
     q.fragmentShader = q.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWat; uniform float uT; uniform vec3 uKey, uSunC; uniform sampler2D uNoise;\n' + SHADE_GLSL).replace('#include <opaque_fragment>', `{ vec3 _wc = cross(dFdx(vWat), dFdy(vWat)); float _wl = length(_wc); vec3 wn = _wl > 1e-6 ? _wc / _wl : vec3(0.0, 1.0, 0.0); float up = max(vWat.y, 0.0), face = clamp(1.0 - abs(wn.y) * 1.1, 0.0, 1.0); vec2 p = vWat.xz * 0.10 + wn.xz * vWat.y * 0.11 + vec2(0.0, vWat.y * 0.05); float a = texture2D(uNoise, p + uT * vec2(0.011, 0.007)).r, b = texture2D(uNoise, p * 1.27 - uT * vec2(0.008, 0.012) + 0.37).r; float a2 = texture2D(uNoise, p * 2.3 + uT * vec2(-0.017, 0.012)).r, b2 = texture2D(uNoise, p * 2.9 + uT * vec2(0.013, -0.015) + 0.6).r; float c = pow(clamp(1.0 - abs(a - b) * 4.0, 0.0, 1.0), 2.0) * 0.6 + pow(clamp(1.0 - abs(a2 - b2) * 4.5, 0.0, 1.0), 2.0) * 0.6;

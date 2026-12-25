@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { U, air, byWater } from './atmosphere.ts';
 import type { P3 } from './shapes.ts';
+import { light } from '../level.ts';
 
 /** What a surface does beyond plain colour. 1-6 glow with the matching entry of uGlow. */
 export const S = { plain: 0, accent: 1, warm: 2, red: 3, green: 4, white: 5, spare: 6, window: 7, teak: 8, hide: 9, solar: 10, gel: 11, sail: 12, deck: 13, knit: 14 } as const;
@@ -45,10 +46,11 @@ export const glowSet = () => Array.from({ length: 7 }, () => new THREE.Vector3()
 const patch = (s: Shader, glow: THREE.Vector3[], teak: THREE.Texture | null, night: string, sun: string) => {
   s.uniforms.uGlow = { value: glow }; s.uniforms.uTeak = { value: teak }; s.uniforms.uNight = U.uNight;
   s.vertexShader = s.vertexShader.replace('#include <common>', HEAD_V).replace('#include <begin_vertex>', '#include <begin_vertex>\nvM = aM; vT = uv;');
-  s.fragmentShader = s.fragmentShader.replace('#include <common>', HEAD_F).replace('#include <metalnessmap_fragment>', BODY(night, sun));
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', HEAD_F).replace('#include <metalnessmap_fragment>', BODY(night, sun) + (light() ? '\n  gloss = vM.z;' : ''));
 };
 /** The player's boat: lacquer over colour, with the sea shimmering in it. */
 export function yachtFinish(glow: THREE.Vector3[], teak: THREE.Texture): THREE.MeshPhysicalMaterial {
+  if (light()) { return air(new THREE.MeshPhysicalMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'yacht', (s) => patch(s as never, glow, teak, 'uNight', 'uSunC')); }
   const m = byWater(new THREE.MeshPhysicalMaterial({ vertexColors: true, clearcoat: 1, clearcoatRoughness: 0.03, side: THREE.DoubleSide, shadowSide: THREE.BackSide })), base = m.onBeforeCompile;
   m.onBeforeCompile = (q, r) => { base.call(m, q, r); patch(q as never, glow, teak, 'uNight', 'uSunC'); q.fragmentShader = q.fragmentShader.replace('uniform sampler2D uTeak;', 'uniform sampler2D uTeak; uniform float uNight;')
     // Gelcoat mirrors a moving sea, so the horizon in it wavers.

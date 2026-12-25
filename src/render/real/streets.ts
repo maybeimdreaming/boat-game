@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { World } from '../../sim/world.ts';
 import { air } from './atmosphere.ts';
+import { light } from '../level.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 interface Road { name: string; half: number; lanes: number[]; m: THREE.Vector3[] /* metres, with a height where the road is off the ground */; high?: boolean }
@@ -15,8 +16,8 @@ export function streets(w: World): { meshes: THREE.Mesh[]; lamps: number[]; palm
     const c = new THREE.CatmullRomCurve3(r.m, false, 'centripetal'), n = Math.round(c.getLength() / STEP), P = c.getSpacedPoints(n), T = P.map((_, i) => P[Math.min(n, i + 1)].clone().sub(P[Math.max(0, i - 1)]).normalize());
     const raw = P.map((q, i) => { let h = 1.6; for (const s of [-1, -0.5, 0, 0.5, 1]) h = Math.max(h, w.height(q.x - T[i].z * s * r.half, -(q.z + T[i].x * s * r.half))); return h; }); if (r.high) for (const q of P) q.y += 0.14; else P.forEach((q, i) => { let h = 0; for (let k = -3; k <= 3; k++) h = Math.max(h, raw[Math.min(n, Math.max(0, i + k))] - Math.abs(k) * 0.25); q.y = h + 0.14; });
     const at = (i: number, s: number, y = 0): [number, number, number] => [P[i].x - T[i].z * s, P[i].y + y, P[i].z + T[i].x * s], pos: number[] = [], lat: number[] = [], ix: number[] = [], prof: [number, number][] = [[-r.half - 0.6, -1.6], [-r.half, 0.0], [r.half, 0.0], [r.half + 0.6, -1.6]];
-    for (let i = 0; i <= n; i++) for (const [s, y] of prof) { pos.push(...at(i, s, y)); lat.push(s, i * STEP, r.half); } for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { const a = i * 4 + k; ix.push(a, a + 1, a + 4, a + 1, a + 5, a + 4); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aR', new THREE.Float32BufferAttribute(lat, 3)); g.setIndex(ix); g.computeVertexNormals(); g.computeBoundingSphere(); const m = new THREE.Mesh(g, road); m.receiveShadow = true; meshes.push(m);
+    for (let i = 0; i <= n; i++) for (const [s, y] of prof) { pos.push(...at(i, s, y)); lat.push(s, i * STEP, r.half); } for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { const a = i * 4 + k; ix.push(a, a + 1, a + 4, a + 1, a + 5, a + 4); } const SPAN = 100; // also drawn a stretch at a time
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aR', new THREE.Float32BufferAttribute(lat, 3)); g.setIndex(ix); g.computeVertexNormals(); for (let i = 0; i < n; i += SPAN) { const q = new THREE.BufferGeometry(), to = Math.min(n, i + SPAN); for (const k of Object.keys(g.attributes)) q.setAttribute(k, g.attributes[k]); q.setIndex(ix.slice(i * 18, to * 18)); q.boundingSphere = new THREE.Sphere().setFromPoints(P.slice(i, to + 1)); q.boundingSphere.radius += r.half + 3; const m = new THREE.Mesh(q, road); m.receiveShadow = true; meshes.push(m); }
     for (let i = 1; i < n; i++) { if (i % 3 === 0) lamps.push(...at(i, r.half > 7 ? 0 : r.half + 1)); else if (r.half > 11 && i % 3 === 1) palms.push(...at(i, (i % 2) * 0.8 - 0.4)); }
     // Each car crosses one stretch, then hands over to the next stretch's car, which takes on its colour: an endless stream with no path lookups.
     // Split along the road, so only the stretch in view is drawn.
@@ -40,6 +41,7 @@ export function roadMaterial() {
 /** A car seen from the water: body, glasshouse, lamps. aK: 0 paint, 1 glass, 2 headlamp, 3 tail lamp, 4 tyre. Faces +z. */
 function carGeometry(): THREE.BufferGeometry {
   const part = (g: THREE.BufferGeometry, k: number) => { g.deleteAttribute('uv'); g.setAttribute('aK', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(k), 1)); return g; }, B = (w: number, h: number, l: number, y: number, z: number, x = 0) => new THREE.BoxGeometry(w, h, l).translate(x, y, z), cab = new THREE.CylinderGeometry(0.88, 1.28, 0.62, 4, 1).rotateY(Math.PI / 4).scale(0.88, 1, 1.5).translate(0, 1.18, -0.25);
+  if (light()) return mergeGeometries([part(B(1.8, 0.75, 4.5, 0.58, 0), 0), part(cab, 1), part(B(1.6, 0.16, 0.06, 0.68, 2.26), 2), part(B(1.6, 0.14, 0.06, 0.74, -2.26), 3)])!;
   return mergeGeometries([part(B(1.8, 0.62, 4.5, 0.60, 0), 0), part(cab, 1), part(B(1.2, 0.05, 1.7, 1.50, -0.25), 0), part(B(1.6, 0.16, 0.06, 0.68, 2.26), 2), part(B(1.6, 0.14, 0.06, 0.74, -2.26), 3), part(B(1.84, 0.5, 0.62, 0.30, 1.4), 4), part(B(1.84, 0.5, 0.62, 0.30, -1.4), 4)])!;
 }
 export function carMaterial() {

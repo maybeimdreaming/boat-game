@@ -8,9 +8,11 @@ const box = (x: number, y: number, z: number) => new THREE.BoxGeometry(x, y, z),
 
 /** `a` turns a thing to face that way, radians from east; it is built facing east. `lights` holds lamps lit at night. */
 export function sights(w: World, m: Paint): { group: THREE.Group; lights: number[] } {
-  const K = new Kit(), lights: number[] = []; let n = 0;
+  // One set of meshes for each mile or so, so that those out of view cost nothing.
+  const kits = new Map<string, Kit>(), lights: number[] = []; let n = 0;
   for (const s of w.meta.sights ?? []) {
     if (s.k === 'lions' || s.k === 'flags') continue; // real/landmarks.ts has these
+    const key = `${Math.floor(s.x / 1600)},${Math.floor(s.y / 1600)}`, K = kits.get(key) ?? new Kit(); kits.set(key, K);
     const h = Math.max(1.2, w.height(s.x, s.y)), c = Math.cos(s.a ?? 0), q = Math.sin(s.a ?? 0);
     const put = (mat: THREE.Material, g: THREE.BufferGeometry, x: number, y: number, z: number, rx = 0, rz = 0, ry = 0) => K.add(mat, at(at(g, x, y, z, rx, ry, rz), s.x, h, -s.y, 0, s.a ?? 0));
     const lamp = (x: number, y: number, z: number) => lights.push(s.x + x * c + z * q, h + y, -s.y - x * q + z * c);
@@ -342,6 +344,7 @@ export function sights(w: World, m: Paint): { group: THREE.Group; lights: number
       put(m.red, box(0.04, 0.65, 1.15), 1.75, 7.75, 1.15);
     }
   }
-  return { group: K.build(), lights };
+  const group = new THREE.Group(); for (const K of kits.values()) group.add(...K.build().children);
+  return { group, lights };
 }
 

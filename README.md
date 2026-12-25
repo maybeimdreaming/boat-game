@@ -44,7 +44,7 @@ Handy when testing: `?seed=3&from=Pepperwood&to=Argyle%20Pier&go&view=real&hour=
   - `planner.ts`: long-range route (A*), run in a web worker in the browser
   - `autopilot.ts`: local planning around traffic, path following, docking, anchoring, emergency braking
   - `cameras.ts`: the seven cameras the self-driving sees with. Other vessels reach the autopilot only through them
-  - `picture.ts` and `reader.ts`: the picture each camera takes, and finding other vessels in it from the pixels alone. The pictures always show under Controls, Cameras, and on a computer she steers by them. On a phone that waits until you turn it on there. Ships, ferries, tugs and dredgers in view broadcast their size and course, as real ones must, since a hull that fills a picture cannot be measured from it. Without the pictures, `cameras.ts` works out what each camera could make out
+  - `picture.ts` and `reader.ts`: the picture each camera takes, and finding other vessels in it from the pixels alone. The pictures always show under Controls, Cameras, and on a computer she steers by them. On a phone, or a machine that draws the Light level, that waits until you turn it on there. Ships, ferries, tugs and dredgers in view broadcast their size and course, as real ones must, since a hull that fills a picture cannot be measured from it. Without the pictures, `cameras.ts` works out what each camera could make out
   - `bridges.ts`: drawbridges, which open to a horn or a timetable; `weather.ts`: changing wind, sea, rain, fog and drifting squalls; `hazards.ts`: swimmers, crab pots, races, tows and the rest
   - `berths.ts`: finds places to dock or anchor from the charted piers and depths
 - `src/render/simple.ts` is the plain view. `src/render/real/` is the reality view:
@@ -60,6 +60,23 @@ Handy when testing: `?seed=3&from=Pepperwood&to=Argyle%20Pier&go&view=real&hour=
 - `src/ui/` holds the map, alerts, Controls panel, trip figures and sounds, and `mind.ts`, which draws every way ahead the driver is weighing; `src/main.ts` joins them up.
 - `src/sim/moor.ts` is tying up and anchoring by hand, and `src/sim/save.ts` writes a trip down so a reload carries on where it was. Links that set up a trip of their own (`from`, `to` or `seed`) leave the saved one alone.
 - `test/` runs self-driving trips with no graphics and fails on any contact or grounding, and checks how the hull floats. `npm test` for the normal set, `SOAK=4 npm test` for many more conditions.
+
+## Graphics levels
+
+The detailed view comes in three levels (`src/render/level.ts`), picked for the machine before anything is drawn, and changed under Controls, Display, Graphics:
+
+| | Full | Balanced | Light |
+| --- | --- | --- | --- |
+| For | A proper graphics card | Phones, good built-in graphics | Old laptops, cheap phones, no graphics card at all |
+| Leaves out | Nothing | Some detail far off, half the shadow and reflection size | Reflections, cast shadows, moving clouds, glow, the finest shapes |
+| Triangles in a busy harbor | 2.5 million | 0.72 million at most | 0.32 million at most |
+| Times the scene is drawn per picture | About 24 | About 14 | 1 |
+| Pixels | Sharper than the screen | 0.9 to 1.6 million | 0.45 to 1 million, down to 0.12 if it must |
+
+- `machine.ts` asks what the graphics are called and, where that says nothing, times a small test picture. A machine that still can't keep up gives up extras, then sharpness, then settles for an even 30 pictures a second, and at last moves down a level and remembers it.
+- `real/lean.ts` turns every material made through `air()` into a light one, and `real/sealight.ts` is its sea: the same waves the hull feels, with the shine and foam worked out more simply. Shapes made with `real/shapes.ts` get fewer steps by themselves.
+- `test/level.test.ts` holds each level to its budget. Those are counts of the work asked for, not a promise of smoothness: that still has to be seen on the machine itself, under Controls, Display, Frame rate.
+- `?graphics=light` (or `balanced`, `full`) tries a level for one visit.
 
 ## Schlooper and the subscription
 

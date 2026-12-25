@@ -17,7 +17,7 @@ const makeLamps = (useAir: boolean): LampSet => {
 };
 let plainLamps: LampSet | null = null, airLamps: LampSet | null = null;
 const lampsFor = (useAir: boolean) => (useAir ? (airLamps ??= makeLamps(true)) : (plainLamps ??= makeLamps(false)));
-const ball = new THREE.SphereGeometry(0.44, 14, 9);
+const ball = new THREE.SphereGeometry(0.44, 10, 7);
 const HIGH = 26, TILT = 1.36, THICK = 1.2;
 
 /** One leaf, `L` long, lying along +x from its hinge at the origin, its underside at y = 0. */
@@ -59,7 +59,7 @@ function leaf(k: Kit, s: BridgeSkin, L: number, w: number, bascule: boolean) {
 export class BridgeModel {
   readonly group = new THREE.Group(); private b: Draw; private moving: THREE.Group[] = []; private arms: THREE.Group[] = []; private lamps: { m: THREE.Mesh; c: 'red' | 'green' | 'amber' }[] = []; private weight: THREE.Group | null = null; private lampSet: LampSet;
   constructor(b: Draw, s: BridgeSkin) {
-    this.b = b; this.lampSet = lampsFor(s.steel.customProgramCacheKey?.().startsWith('air-') ?? false);
+    this.b = b; this.lampSet = lampsFor(/^(air|lean)-/.test(s.steel.customProgramCacheKey?.() ?? ''));
     const { d } = b, L = b.half * 2, g = this.group, k = new Kit(), w = d.w, [ax, ay] = d.a, dir = Math.atan2(d.b[1] - ay, d.b[0] - ax);
     g.position.set(ax, 0, -ay); g.rotation.y = dir; // +x runs from a to b
     const hy = d.clear + THICK;
@@ -194,7 +194,8 @@ export class BridgeModel {
     }
     g.add(k.build());
   }
-  update(t: number) {
+  /** `far` leaves out lamps that are off, which nobody could make out from there. */
+  update(t: number, far = false) {
     const { b } = this, u = b.up * b.up * (3 - 2 * b.up), { d } = b;
     this.moving.forEach((m, i) => {
       if (d.k === 'lift') m.position.y = d.clear + u * HIGH;
@@ -207,7 +208,7 @@ export class BridgeModel {
     for (const a of this.arms) a.rotation.x = -arm * 1.45;
     const on = b.state === 'open' ? 'green' : shut ? 'red' : 'amber', blink = on !== 'amber' || (t * 1.6) % 1 < 0.6;
     const ls = this.lampSet;
-    for (const l of this.lamps) l.m.material = l.c === on && blink ? ls[on] : ls.off;
+    for (const l of this.lamps) { const lit = l.c === on && blink; l.m.material = lit ? ls[on] : ls.off; l.m.visible = lit || !far; }
     this.group.updateMatrixWorld();
   }
 }

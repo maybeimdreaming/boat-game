@@ -1,6 +1,7 @@
 // What the land is made of: the painted picture of it sets the colour from afar, and close up it gives way to grass, scrub, paving, rock and sand.
 import * as THREE from 'three';
 import { air } from './atmosphere.ts';
+import { light } from '../level.ts';
 import type { CityData } from './land.ts';
 
 export const uCover = { value: null as THREE.Texture | null };
@@ -28,10 +29,19 @@ export function coverTexture(c: CityData, built: Uint8Array): THREE.DataTexture 
   const t = new THREE.DataTexture(d, c.cw, c.ch, THREE.RGBAFormat); t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
 }
 
+/** The light level's ground: the aerial picture, tinted by what grows there, with rock on steep slopes and sand or rubble by the water. */
+const PLAIN = /* glsl */ `
+      vec2 gp = vec2(vWp.x, -vWp.z), guv = vec2(gp.x / (2.0 * uSize.x) + 0.5, 0.5 - gp.y / (2.0 * uSize.y)); vec3 ph = texture2D(uPhoto, guv).rgb; vec4 cv = texture2D(uCover, guv), t = texture2D(uNoise, gp / 47.0); float lum = dot(ph, vec3(0.30, 0.55, 0.15)), wild = clamp(1.0 - cv.b * 1.25, 0.0, 1.0), slope = 1.0 - normalize(vGn).y, hgt = vWp.y;
+      vec3 town = mix(vec3(lum), ph, 0.9) * vec3(0.95, 0.965, 0.90) * mix(0.34, 0.66, smoothstep(0.10, 0.62, lum)), grass = mix(mix(vec3(0.075, 0.105, 0.034), vec3(0.24, 0.19, 0.08), smoothstep(0.35, 0.65, t.r)), mix(vec3(0.062, 0.112, 0.030), vec3(0.125, 0.165, 0.058), t.r), uLook), land = mix(mix(ph * vec3(0.95, 0.95, 0.80), grass, 0.45), vec3(0.040, 0.050, 0.023), cv.r * 0.5);
+      vec3 col = mix(town, land, wild) * (0.72 + 0.56 * t.g); col = mix(col, mix(vec3(0.115, 0.095, 0.072), vec3(0.33, 0.265, 0.185), t.b), smoothstep(0.17, 0.36, slope));
+      float beach = (1.0 - smoothstep(0.02, 0.07, slope)) * smoothstep(0.25, 0.7, wild), shore = smoothstep(2.6, 1.1, hgt + (t.g - 0.5) * 1.5); if (uLook > 0.5) { float pale = smoothstep(0.40, 0.56, lum); shore = max(pale * wild, smoothstep(0.55, 0.15, hgt)); beach = mix(beach * pale, pale, wild); }
+      col = mix(col, mix(vec3(0.18, 0.165, 0.143) * (0.6 + 0.8 * t.b), mix(vec3(0.45, 0.38, 0.27), vec3(0.65, 0.59, 0.46), uLook), beach), shore); diffuseColor.rgb = col * mix(vec3(1.0), vec3(0.42, 0.45, 0.42), smoothstep(0.85, 0.05, hgt));`;
+
 export function groundMaterial(uLand: Record<string, THREE.IUniform>, low: boolean): THREE.MeshStandardMaterial {
   return air(new THREE.MeshStandardMaterial({ roughness: 0.96, metalness: 0 }), 'ground' + low, (s) => {
     Object.assign(s.uniforms, uLand, { uCover });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGn = normal;');
+    if (light()) { s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uPhoto, uCover; uniform vec2 uSize; varying vec3 vGn;').replace('#include <map_fragment>', PLAIN).replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * cv.b * smoothstep(1.5, 3.0, vWp.y) * vec3(1.0, 0.60, 0.28) * (0.02 + 0.10 * smoothstep(0.45, 0.8, t.r) * lum);'); return; }
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uPhoto, uCover; uniform vec2 uSize; varying vec3 vGn; vec2 gRel; float gWet, gRub;').replace('#include <map_fragment>', `
       vec2 gp = vec2(vWp.x, -vWp.z), guv = vec2(gp.x / (2.0 * uSize.x) + 0.5, 0.5 - gp.y / (2.0 * uSize.y)); float gd = length(vWp - cameraPosition), near = exp(-gd / 420.0), mid = exp(-gd / 1500.0), hgt = vWp.y, slope = 1.0 - normalize(vGn).y;
       vec3 ph = texture2D(uPhoto, guv).rgb; vec4 t1 = texture2D(uNoise, gp / 31.0), t2 = texture2D(uNoise, gp / 7.3); float n1 = t1.g, n2 = t2.g, n3 = texture2D(uNoise, gp / 260.0).r, n4 = texture2D(uNoise, gp / 90.0).r;

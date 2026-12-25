@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { air } from './atmosphere.ts';
+import { light } from '../level.ts';
 
 type Blob4 = [number, number, number, number, number]; // x, y, z, radius, height ratio
 const tag = (g: THREE.BufferGeometry, f: (x: number, y: number, z: number, ny: number) => [number, number]) => { const p = g.attributes.position, n = g.attributes.normal, a = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) a.set(f(p.getX(i), p.getY(i), p.getZ(i), n.getY(i)), i * 2); g.setAttribute('aL', new THREE.BufferAttribute(a, 2)); return g; };
@@ -29,17 +30,20 @@ export function warmSpecies(low: boolean): THREE.BufferGeometry[] {
     tree([[0, 0.56, 0, 0.42, 0.95], [-0.24, 0.40, 0.18, 0.31, 0.95], [0.26, 0.42, -0.14, 0.31, 0.95]], [limb([0, -0.05, 0], [0, 0.36, 0], 0.036, 0.028)], d),
     tree([[0, 0.62, 0, 0.40, 0.85], [-0.28, 0.48, 0.16, 0.33, 0.85], [0.29, 0.50, -0.14, 0.33, 0.85], [0.02, 0.44, 0.30, 0.28, 0.85]], stilts, d)];
 }
+/** The light level's trees: a crown or two on a trunk, about fifty triangles. */
+export const plainSpecies = (warm: boolean): THREE.BufferGeometry[] => { const t = (...b: Blob4[]) => tree(b, [limb([0, -0.05, 0], [0, 0.5, 0], 0.036, 0.024)], 0); return warm ? [palmTree(), t([0, 0.66, 0, 0.46, 0.66], [0.26, 0.60, 0.12, 0.34, 0.66]), t([0, 0.54, 0, 0.44, 0.95]), t([0, 0.56, 0, 0.44, 0.85])] : [t([0.05, 0.68, 0, 0.44, 0.56], [-0.24, 0.55, 0.1, 0.33, 0.56]), t([0.02, 0.78, 0, 0.21, 1], [-0.04, 0.52, 0.05, 0.22, 1]), t([0, 0.60, 0, 0.42, 0.90]), t([0, 0.80, 0, 0.24, 0.85], [0, 0.48, 0, 0.35, 0.75])]; };
 export const farTree = () => tree([[0, 0.64, 0, 0.36, 0.95]], [], 1);
 /** The same crown with a quarter of the triangles, for when a tree is a few pixels high. */
 export const dotTree = () => tree([[0, 0.64, 0, 0.385, 0.95]], [], 0);
 export function palmTree(): THREE.BufferGeometry {
-  const parts = [limb([0, -0.03, 0], [0.012, 0.5, 0], 0.030, 0.022), limb([0.012, 0.5, 0], [0, 0.90, 0], 0.022, 0.020)], p: number[] = []; const N = 17;
-  for (let i = 0; i < N * 2; i++) { const a = (i / N) * Math.PI * 2 + (i >= N ? 0.24 : 0), up = i >= N ? 0.15 + 0.05 * Math.sin(i * 2.3) : 0.035 + 0.05 * Math.sin(i * 1.7), L = i >= N ? 0.25 : 0.29, ca = Math.cos(a), sa = Math.sin(a); let q0: number[] | null = null; for (let k = 0; k <= 3; k++) { const u = k / 3, r = u * L, y = 0.90 + up * Math.sin(u * 2.2) - 0.20 * u * u, wd = 0.036 * Math.sin(0.35 + u * 2.6), c = [r * ca - wd * sa, y - wd * 0.35, r * sa + wd * ca], d = [r * ca + wd * sa, y - wd * 0.35, r * sa - wd * ca], m = [r * ca, y + 0.012, r * sa], q = [...c, ...m, ...d]; if (q0) for (const o of [0, 3]) p.push(...q0.slice(o, o + 3), ...q.slice(o, o + 3), ...q0.slice(o + 3, o + 6), ...q0.slice(o + 3, o + 6), ...q.slice(o, o + 3), ...q.slice(o + 3, o + 6)); q0 = q; } }
+  const parts = [limb([0, -0.03, 0], [0.012, 0.5, 0], 0.030, 0.022), limb([0.012, 0.5, 0], [0, 0.90, 0], 0.022, 0.020)], p: number[] = []; const N = light() ? 5 : 17;
+  for (let i = 0; i < N * 2; i++) { const a = (i / N) * Math.PI * 2 + (i >= N ? 0.24 : 0), up = i >= N ? 0.15 + 0.05 * Math.sin(i * 2.3) : 0.035 + 0.05 * Math.sin(i * 1.7), L = i >= N ? 0.25 : 0.29, ca = Math.cos(a), sa = Math.sin(a); let q0: number[] | null = null; const K = light() ? 2 : 3; for (let k = 0; k <= K; k++) { const u = k / K, r = u * L, y = 0.90 + up * Math.sin(u * 2.2) - 0.20 * u * u, wd = (light() ? 0.075 : 0.036) * Math.sin(0.35 + u * 2.6), c = [r * ca - wd * sa, y - wd * 0.35, r * sa + wd * ca], d = [r * ca + wd * sa, y - wd * 0.35, r * sa - wd * ca], m = [r * ca, y + 0.012, r * sa], q = [...c, ...m, ...d]; if (q0) for (const o of [0, 3]) p.push(...q0.slice(o, o + 3), ...q.slice(o, o + 3), ...q0.slice(o + 3, o + 6), ...q0.slice(o + 3, o + 6), ...q.slice(o, o + 3), ...q.slice(o + 3, o + 6)); q0 = q; } }
   const f = new THREE.BufferGeometry(); f.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); f.computeVertexNormals(); { const n = f.attributes.normal; for (let i = 0; i < n.count; i++) if (n.getY(i) < 0) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i)); } { let q = 0; const mid = [0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 1, 0]; /* which corners lie on the rib, in the order they were laid */ parts.push(tag(f, (x, y, z) => [mid[q++ % 12] ? 2 : 3, 0.55 + 1.4 * Math.hypot(x, z) + (y - 0.8) * 0.6])); } return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)));
 }
 
 export function treeMaterial(far: boolean, low: boolean): THREE.MeshStandardMaterial {
   return air(new THREE.MeshStandardMaterial({ roughness: 0.95, side: far ? THREE.FrontSide : THREE.DoubleSide }), 'tree' + far + low, (s) => {
+    if (light()) { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aL; varying vec2 vL;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = aL;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vL;').replace('#include <color_fragment>', '#include <color_fragment>\nfloat leaf = step(0.5, vL.x); diffuseColor.rgb = leaf > 0.5 ? diffuseColor.rgb * vL.y * 1.55 * (0.55 + 0.95 * texture2D(uNoise, vWp.xz * 0.09 + vWp.y * 0.11).g) : vec3(0.25, 0.21, 0.17);'); return; }
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aL; varying vec2 vL; varying float vR; uniform float uT;').replace('#include <begin_vertex>', `#include <begin_vertex>
       vL = aL; vR = length(position.xz); { vec3 ip = instanceMatrix[3].xyz; float sway = position.y * position.y, ph = uT * 1.1 + ip.x * 0.05 + ip.z * 0.04; transformed.x += sway * 0.012 * (sin(ph) + 0.6 * sin(ph * 2.3 + position.z * 4.0)); transformed.z += sway * 0.010 * sin(ph * 1.3 + position.x * 3.0); }`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vL; varying float vR;').replace('#include <color_fragment>', `#include <color_fragment>
