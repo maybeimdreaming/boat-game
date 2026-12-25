@@ -133,7 +133,8 @@ export class Riders {
       const z = this.deck(w, c);
       const i = q.spot;
       const along = q.along;
-      const off = 3.75 + q.jx;
+      const pierLip = this.yacht.spec.beam / 2 + 0.6;
+      const off = Math.max(3.4, pierLip + 1.0) + q.jx;
       const x = c.x + Math.sin(c.h) * along - c.ox * off;
       const y = c.y + Math.cos(c.h) * along - c.oy * off;
       const away = Math.hypot(p.x - c.x, p.y - c.y);
@@ -221,18 +222,28 @@ export class Riders {
 
   /** Lays out the path between the dock and a seat, tagging gap step-overs and deck step-downs cleanly. */
   private start(q: Rider, aboard: boolean, p: Pose, b: Berth, z: number) {
+    this.boat.updateMatrixWorld(true);
     const ch = Math.cos(p.h);
     const sh = Math.sin(p.h);
     const side = -b.ox * ch + b.oy * sh > 0 ? 1 : -1;
     const L = (x: number, y: number, h: number) => this.boat.worldToLocal(new THREE.Vector3(x, h, -y));
+    const bsh = Math.sin(b.h);
+    const bch = Math.cos(b.h);
     const bow = (a: number, off: number) => {
-      const x = b.x + Math.sin(b.h) * a - b.ox * off;
-      const y = b.y + Math.cos(b.h) * a - b.oy * off;
+      const x = b.x + bsh * a - b.ox * off;
+      const y = b.y + bch * a - b.oy * off;
       return L(x, y, z);
     };
     const gate = ACCESS[this.yacht.spec.id];
-    const pierEdgeOff = Math.max(b.off ? b.off + 0.14 : 2.75, 2.35);
-    const edge = L(b.x - b.ox * pierEdgeOff - sh * gate.z, b.y - b.oy * pierEdgeOff - ch * gate.z, z);
+    // Berth.off is open-water approach standoff (13..33 m); the pier water lip is beam/2 + 0.6 m from berth center.
+    const pierLip = this.yacht.spec.beam / 2 + 0.6;
+    const pierEdgeOff = pierLip + 0.25;
+    const walkOff = Math.max(3.8, pierLip + 1.35) + q.jx;
+    // Project the boat's boarding gate onto the pier edge so the step-across is always directly abeam.
+    const gateX = p.x - sh * gate.z;
+    const gateY = p.y - ch * gate.z;
+    const alongGate = (gateX - b.x) * bsh + (gateY - b.y) * bch;
+    const edge = L(b.x + bsh * alongGate - b.ox * pierEdgeOff, b.y + bch * alongGate - b.oy * pierEdgeOff, z);
     const gunwale = new THREE.Vector3(side * gate.edge, gate.step, gate.z);
     const aisleWay = this.aisle(q.seat, side);
     const hasStepDiff = Math.abs(gate.step - gate.deck) > 0.12;
@@ -251,7 +262,7 @@ export class Riders {
     } else {
       const revAisle = [...aisleWay].reverse();
       // seat aisle ('walk'...) -> gunwale ('stepup') -> pier edge ('gap') -> pier walk ('walk', 'walk')
-      q.way = [...revAisle, gunwale, edge, bow(-2.4 + q.jz, 4.1 + q.jx), bow(16 + q.seat * 1.4, 4.1 + q.jx)];
+      q.way = [...revAisle, gunwale, edge, bow(-2.4 + q.jz, walkOff), bow(16 + q.seat * 1.4, walkOff)];
       q.kinds = [
         ...Array<SegKind>(Math.max(0, revAisle.length - 1)).fill('walk'),
         hasStepDiff ? 'stepup' : 'walk',
@@ -312,11 +323,22 @@ export class Riders {
             segU = n > 1e-5 ? left / n : 1;
             if (n > 1e-5) {
               if (segKind === 'gap' || segKind === 'stepdown' || segKind === 'stepup') {
-                // Smoothstep stride with arched vertical clearance so riders step cleanly over the gunwale instead of air-shuffling!
+                // Grounded step trajectory: smoothstep horizontally, with natural ease-in descent (step down)
+                // or ease-out push-up (step up) and subtle clearance instead of a midair hop.
+                const aPt = q.way[i];
+                const bPt = q.way[i + 1];
                 const su = segU * segU * (3 - 2 * segU);
-                V.lerpVectors(q.way[i], q.way[i + 1], su);
-                const arc = segKind === 'gap' ? 0.26 : 0.14;
-                V.y += Math.sin(segU * Math.PI) * arc;
+                const dy = bPt.y - aPt.y;
+                V.x = aPt.x + (bPt.x - aPt.x) * su;
+                V.z = aPt.z + (bPt.z - aPt.z) * su;
+                if (dy < -0.15) {
+                  V.y = aPt.y + dy * (segU * segU) + Math.sin(segU * Math.PI) * 0.04;
+                } else if (dy > 0.15) {
+                  const up = 1 - (1 - segU) * (1 - segU);
+                  V.y = aPt.y + dy * up + Math.sin(segU * Math.PI) * 0.06;
+                } else {
+                  V.y = aPt.y + dy * su + Math.sin(segU * Math.PI) * 0.07;
+                }
               } else {
                 V.lerpVectors(q.way[i], q.way[i + 1], segU);
               }
@@ -351,7 +373,8 @@ export class Riders {
           if (segKind === 'gap' || segKind === 'stepdown' || segKind === 'stepup') {
             q.who.stance = 'step';
             q.who.stepPhase = segU;
-            speed = PACE * 0.5;
+            q.who.stepLeg = segKind === 'gap' ? 1 : -1;
+            speed = PACE * 0.55;
           } else {
             q.who.stance = 'walk';
             speed = PACE;

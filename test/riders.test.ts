@@ -3,12 +3,15 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { Person } from '../src/render/real/people.ts';
 import { Riders } from '../src/render/real/riders.ts';
+import { SimplePeople } from '../src/render/simple-extras.ts';
 import { BOAT_SEATS } from '../src/render/real/yacht.ts';
+import { findBerths } from '../src/sim/berths.ts';
 import { BOATS, type BoatSpec } from '../src/sim/boats.ts';
 import { SOCK_BOY } from '../src/sim/look.ts';
 import { stepping, type Party, type Ride, type Rides } from '../src/sim/rides.ts';
 import type { Sim } from '../src/sim/sim.ts';
 import type { World } from '../src/sim/world.ts';
+import { loadWorld } from './load.ts';
 
 function trip(spec: BoatSpec, side: number) {
   const group = new THREE.Group(), seats = BOAT_SEATS[spec.id];
@@ -121,5 +124,66 @@ test('Deckster walks to the starboard rail and returns to the same seat on each 
     advance(5);
     assert.ok(mesh.position.distanceTo(seat) < 0.01);
     riders.dispose();
+  }
+});
+
+test('real berths with large approach standoff (b.off = 22 m) board tightly from pier edge in Reality & Simple views', () => {
+  const world = loadWorld('foghorn');
+  const place = world.meta.places.find((p) => p.mode === 'dock')!;
+  for (const spec of BOATS) {
+    const berth = findBerths(world, place.x, place.y, 200, 1, spec)[0];
+    assert.ok(berth && berth.off >= 13, `expected real berth with approach standoff >= 13 m for ${spec.id}`);
+    const pierH = 2.2;
+    const pose = { x: berth.x, y: berth.y, h: berth.h, z: 0, roll: 0, pitch: 0 };
+
+    // Reality View Riders
+    const boat = new THREE.Group();
+    boat.position.set(pose.x, 0, -pose.y);
+    boat.rotation.y = -pose.h;
+    boat.updateMatrixWorld(true);
+    const riders = new Riders({ group: boat, seats: BOAT_SEATS[spec.id], spec }, () => pierH);
+    const party = { people: [SOCK_BOY], from: place, on: false, out: false } as unknown as Party;
+    const ride = { parties: [party], t: 0, leg: 'board' } as Ride;
+    const sim = { t: 0, spec, boat: pose, moored: berth, ap: {} } as unknown as Sim;
+
+    let maxCrossDist = 0;
+    let maxY = -Infinity;
+    for (let i = 0; i < 90; i++) {
+      sim.t += 0.1;
+      ride.t += 0.1;
+      riders.update({ ride } as Rides, sim, pose, world);
+      const m = boat.children[0];
+      if (m) {
+        maxCrossDist = Math.max(maxCrossDist, Math.abs(m.position.x));
+        maxY = Math.max(maxY, m.position.y);
+      }
+    }
+    assert.ok(maxCrossDist < spec.beam / 2 + 2.8, `${spec.id} Reality rider strayed ${maxCrossDist.toFixed(2)} m laterally (must not use b.off=${berth.off})`);
+    assert.ok(maxY <= pierH + 0.12, `${spec.id} Reality rider hopped too high: ${maxY.toFixed(2)} m vs pier ${pierH} m`);
+    assert.equal(boat.children.length, 1);
+    riders.dispose();
+
+    // Simple View SimplePeople
+    const own = new THREE.Group();
+    own.position.set(pose.x, 0, -pose.y);
+    own.rotation.y = -pose.h;
+    own.updateMatrixWorld(true);
+    const simple = new SimplePeople(own, spec.id, world);
+    const sParty = { people: [SOCK_BOY], from: place, on: false, out: false } as unknown as Party;
+    const sRide = { parties: [sParty], t: 0, leg: 'board' } as Ride;
+    const sSim = { t: 0, spec, boat: pose, moored: berth, ap: {} } as unknown as Sim;
+
+    let sMaxCross = 0;
+    for (let i = 0; i < 90; i++) {
+      sSim.t += 0.1;
+      sRide.t += 0.1;
+      simple.update({ ride: sRide } as Rides, sSim, pose, world);
+      // own.children[0] is skipper, own.children[1] is boarding passenger
+      const m = own.children[1];
+      if (m) sMaxCross = Math.max(sMaxCross, Math.abs(m.position.x));
+    }
+    assert.ok(sMaxCross < spec.beam / 2 + 2.8, `${spec.id} Simple rider strayed ${sMaxCross.toFixed(2)} m laterally (must not use b.off=${berth.off})`);
+    assert.equal(own.children.length, 2, `${spec.id} Simple rider should finish boarding cleanly`);
+    simple.dispose();
   }
 });

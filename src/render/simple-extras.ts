@@ -255,9 +255,10 @@ export class SimpleMoorings {
       const bsh = Math.sin(b.h) * dir;
       const bch = Math.cos(b.h) * dir;
       const run = [-2.9, 3.6, -3.6, 2.9];
-      const reach = 2.95;
+      const pierLip = sim.spec.beam / 2 + 0.6;
+      const reach = Math.max(2.95, pierLip + 0.25);
       const away = !activeBerth && Math.hypot(pose.x - b.x, pose.y - b.y) > 8.5;
-      const edgeOff = b.off - 0.15;
+      const edgeOff = pierLip - 0.05;
       const pierFloor = (rx: number, rz: number) => ((rx - b.x) * b.ox + (-rz - b.y) * b.oy < -edgeOff ? z : -12);
       env.floorY = pierFloor;
 
@@ -660,7 +661,8 @@ export class SimplePeople {
       q.root.visible = !!c;
       if (!c) continue;
       const z = pierDeck(w, c);
-      const off = 3.75 + q.jx;
+      const pierLip = sim.spec.beam / 2 + 0.6;
+      const off = Math.max(3.4, pierLip + 1.0) + q.jx;
       const x = c.x + Math.sin(c.h) * q.along - c.ox * off;
       const y = c.y + Math.cos(c.h) * q.along - c.oy * off;
       if (q.root.parent !== this.group) this.group.add(q.root);
@@ -669,7 +671,7 @@ export class SimplePeople {
       setFigureSeated(q.body, false);
       q.ring.visible = true;
       q.ring.scale.setScalar(0.92 + 0.14 * Math.sin(sim.t * 3.5 + q.spot));
-      if (on.leg === 'board' && c === sim.moored && on.t > q.wait + 1) this.start(q, true, pose, c, z);
+      if (on.leg === 'board' && c === sim.moored && on.t > q.wait + 1) this.start(q, true, pose, c, z, sim.spec.beam);
     }
 
     for (const q of this.riders) {
@@ -684,29 +686,36 @@ export class SimplePeople {
           q.told = true;
           q.wait = n++ * 1.5;
         }
-        if (q.told && q.state === 'seated' && on.t > q.wait + 0.8) this.start(q, false, pose, sim.moored, z);
+        if (q.told && q.state === 'seated' && on.t > q.wait + 0.8) this.start(q, false, pose, sim.moored, z, sim.spec.beam);
       }
     }
 
     this.walk(sim, dt);
   }
 
-  private start(q: SimpleRider, aboard: boolean, p: Pose, b: Berth, z: number) {
+  private start(q: SimpleRider, aboard: boolean, p: Pose, b: Berth, z: number, beam: number) {
     this.own.updateMatrixWorld(true);
     const ch = Math.cos(p.h);
     const sh = Math.sin(p.h);
     const side = -b.ox * ch + b.oy * sh > 0 ? 1 : -1;
     const L = (x: number, y: number, h: number) => this.own.worldToLocal(new THREE.Vector3(x, h, -y));
+    const bsh = Math.sin(b.h);
+    const bch = Math.cos(b.h);
     const bow = (a: number, off: number) => {
-      const x = b.x + Math.sin(b.h) * a - b.ox * off;
-      const y = b.y + Math.cos(b.h) * a - b.oy * off;
+      const x = b.x + bsh * a - b.ox * off;
+      const y = b.y + bch * a - b.oy * off;
       return L(x, y, z);
     };
     const gate = ACCESS[this.boatId];
     const seats = BOAT_SEATS[this.boatId];
     const s = seats[Math.min(q.seat, seats.length - 1)];
-    const pierEdgeOff = Math.max(b.off ? b.off + 0.14 : 2.75, 2.35);
-    const edge = L(b.x - b.ox * pierEdgeOff - sh * gate.z, b.y - b.oy * pierEdgeOff - ch * gate.z, z);
+    const pierLip = beam / 2 + 0.6;
+    const pierEdgeOff = pierLip + 0.25;
+    const walkOff = Math.max(3.8, pierLip + 1.35) + q.jx;
+    const gateX = p.x - sh * gate.z;
+    const gateY = p.y - ch * gate.z;
+    const alongGate = (gateX - b.x) * bsh + (gateY - b.y) * bch;
+    const edge = L(b.x + bsh * alongGate - b.ox * pierEdgeOff, b.y + bch * alongGate - b.oy * pierEdgeOff, z);
     const gunwale = new THREE.Vector3(side * gate.edge, gate.step, gate.z);
     const rail = new THREE.Vector3(side * gate.rail, gate.deck, gate.z);
     const seatSpot = new THREE.Vector3(s[0], gate.deck, s[2]);
@@ -717,7 +726,7 @@ export class SimplePeople {
       q.way = [this.own.worldToLocal(V.clone()), edge, gunwale, rail, seatSpot];
       q.kinds = ['walk', 'gap', hasStep ? 'stepdown' : 'walk', 'walk'];
     } else {
-      q.way = [seatSpot, rail, gunwale, edge, bow(-2.4 + q.jz, 4.1 + q.jx), bow(16 + q.seat * 1.4, 4.1 + q.jx)];
+      q.way = [seatSpot, rail, gunwale, edge, bow(-2.4 + q.jz, walkOff), bow(16 + q.seat * 1.4, walkOff)];
       q.kinds = ['walk', hasStep ? 'stepup' : 'walk', 'gap', 'walk', 'walk'];
     }
     q.d = 0;
@@ -770,9 +779,20 @@ export class SimplePeople {
             segU = n > 1e-5 ? left / n : 1;
             if (n > 1e-5) {
               if (kind !== 'walk') {
+                const aPt = q.way[i];
+                const bPt = q.way[i + 1];
                 const su = segU * segU * (3 - 2 * segU);
-                V.lerpVectors(q.way[i], q.way[i + 1], su);
-                V.y += Math.sin(segU * Math.PI) * (kind === 'gap' ? 0.26 : 0.14);
+                const dy = bPt.y - aPt.y;
+                V.x = aPt.x + (bPt.x - aPt.x) * su;
+                V.z = aPt.z + (bPt.z - aPt.z) * su;
+                if (dy < -0.15) {
+                  V.y = aPt.y + dy * (segU * segU) + Math.sin(segU * Math.PI) * 0.04;
+                } else if (dy > 0.15) {
+                  const up = 1 - (1 - segU) * (1 - segU);
+                  V.y = aPt.y + dy * up + Math.sin(segU * Math.PI) * 0.06;
+                } else {
+                  V.y = aPt.y + dy * su + Math.sin(segU * Math.PI) * 0.07;
+                }
               } else {
                 V.lerpVectors(q.way[i], q.way[i + 1], segU);
               }

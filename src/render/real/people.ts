@@ -361,8 +361,8 @@ const UP = new THREE.Vector3(0.03, ELBOW - SHOULDER, 0), LOW = new THREE.Vector3
 const chestwards = (p: THREE.Vector3, chest: THREE.Bone, hips: THREE.Bone) => p.sub(hips.position).sub(chest.position).applyQuaternion(q3.copy(chest.quaternion).invert());
 const clamp = THREE.MathUtils.clamp;
 export class Person {
-  readonly mesh: THREE.SkinnedMesh; stance: Stance = 'stand'; /** Which way the head is turned, radians. */ gaze = 0; /** Progress [0..1] through a boarding step-over/step-down stride when `stance === 'step'`. */ stepPhase = 0; look: Look;
-  private bones: THREE.Bone[]; private now = REST.stand.slice(); private stride = 0; private t = Math.random() * 20; private first = true;
+  readonly mesh: THREE.SkinnedMesh; stance: Stance = 'stand'; /** Which way the head is turned, radians. */ gaze = 0; /** Progress [0..1] through a boarding step-over/step-down stride when `stance === 'step'`. */ stepPhase = 0; /** Lead foot (+1 right, -1 left) so consecutive boarding steps alternate cleanly. */ stepLeg: 1 | -1 = 1; look: Look;
+  private bones: THREE.Bone[]; private now = REST.stand.slice(); private stride = 0; private stepBlend = 0; private t = Math.random() * 20; private first = true;
   constructor(look: Look) {
     this.look = look; this.bones = PIVOT.map(() => new THREE.Bone()); PIVOT.forEach(([n, up, p], i) => { const o = up ? PIVOT[B[up]][2] : [0, 0, 0]; this.bones[i].position.set(p[0] - o[0], p[1] - o[1], p[2] - o[2]); if (up) this.bones[B[up]].add(this.bones[i]); void n; });
     this.mesh = new THREE.SkinnedMesh(build(look), vesselFinish()); this.mesh.add(this.bones[0]); this.mesh.updateMatrixWorld(true); this.mesh.bind(new THREE.Skeleton(this.bones)); this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.scale.setScalar(look.height);
@@ -390,27 +390,29 @@ export class Person {
     this.stride += (speed / 0.68) * Math.PI * dt;
 
     const walk = this.stance === 'walk' ? Math.min(1, speed / 0.55) : 0;
-    const step = this.stance === 'step' ? 1 : 0;
+    const stepTarget = this.stance === 'step' ? 1 : 0;
+    this.stepBlend += (stepTarget - this.stepBlend) * (this.first ? 1 : 1 - Math.exp(-dt * 12));
+    const step = this.stepBlend;
     const sp = clamp(this.stepPhase, 0, 1);
     const stepArc = Math.sin(sp * Math.PI);
-    const landDip = step ? Math.sin(Math.max(0, (sp - 0.65) / 0.35) * Math.PI) * 0.055 : 0;
+    const landDip = step * Math.sin(Math.max(0, (sp - 0.65) / 0.35) * Math.PI) * 0.055;
     const sw = Math.sin(this.stride) * walk;
     const br = Math.sin(this.t * 1.5) * 0.012;
     const b = this.bones;
     const seated = this.stance === 'sit' || this.stance === 'steer' || this.stance === 'lean';
 
-    // Grounded pelvis bob & subtle lateral weight shift while walking, or knee-bend dip during boarding step.
-    b[B.hips].position.y = HIP - walk * (0.022 * Math.cos(this.stride * 2) + 0.014) - step * (0.02 + landDip);
-    b[B.hips].rotation.set(step * 0.06 * stepArc, walk * sw * -0.07, walk * sw * 0.055 + step * 0.07 * stepArc);
-    b[B.chest].rotation.set(-n[0] + br - step * 0.08 * stepArc, sw * 0.14 - step * 0.12 * stepArc, -sway * 0.6 - step * 0.05 * stepArc);
+    // Grounded pelvis bob (highest at vertical mid-stance, lowest at double-support) or knee-bend dip during boarding step.
+    b[B.hips].position.y = HIP + walk * (0.020 * Math.cos(this.stride * 2) - 0.020) - step * (0.02 + landDip);
+    b[B.hips].rotation.set(step * 0.06 * stepArc, walk * sw * -0.07, walk * sw * 0.055 + step * 0.07 * stepArc * this.stepLeg);
+    b[B.chest].rotation.set(-n[0] + br - step * 0.08 * stepArc, sw * 0.14 - step * 0.10 * stepArc * this.stepLeg, -sway * 0.6 - step * 0.05 * stepArc * this.stepLeg);
     b[B.head].rotation.set(-n[1] - br * 0.8, this.gaze + Math.sin(this.t * 0.31) * Math.sin(this.t * 0.17) * 0.28, -sway * 0.3);
 
     for (const s of [1, -1]) {
       const arm = b[s > 0 ? B.armR : B.armL], fore = b[s > 0 ? B.foreR : B.foreL], th = b[s > 0 ? B.thighR : B.thighL], sh = b[s > 0 ? B.shinR : B.shinL];
       const phase = this.stride + (s > 0 ? 0 : Math.PI), wave = this.stance === 'wave' && s > 0;
       const armSwing = sw * s * 0.52;
-      const balOut = step ? 0.24 * stepArc : 0;
-      const balFwd = step ? -s * 0.28 * Math.sin((sp - 0.15) * Math.PI) : 0;
+      const balOut = step * 0.24 * stepArc;
+      const balFwd = step * -s * this.stepLeg * 0.26 * Math.sin((sp - 0.15) * Math.PI);
       arm.rotation.set(n[2] - armSwing + balFwd + (this.stance === 'steer' ? steer * s * 0.22 : 0), 0, s * (n[3] + balOut));
       fore.rotation.set(n[4] + Math.max(0, -sw * s) * 0.34 + step * 0.22 * stepArc, 0, this.stance === 'steer' ? -s * 0.12 : seated ? -s * 0.34 : 0);
       if (wave) { arm.rotation.set(0.25, 0, 2.55); fore.rotation.set(0.35, 0, 0.25 + Math.sin(this.t * 8) * 0.38); }
@@ -419,19 +421,17 @@ export class Person {
         if (grip) { to.copy(grip).sub(this.mesh.position).applyAxisAngle(UPY, -this.mesh.rotation.y).divideScalar(h); this.reach(s, chestwards(to, b[B.chest], b[B.hips]), 0.25, this.hold); }
         else if (this.stance === 'sit') { to.set(s * 0.085, 1.015 + (s > 0 ? 0.012 : 0), -0.26 + s * 0.02); this.reach(s, chestwards(to, b[B.chest], b[B.hips]), 1.25, this.hold); }
       }
-      if (step) {
-        // Right leg leads over the gunwale first, left leg pushes off and follows cleanly onto the deck.
-        const lead = s > 0;
-        const lift = lead ? Math.sin(clamp(sp * 1.25, 0, 1) * Math.PI) : Math.sin(clamp((sp - 0.28) * 1.4, 0, 1) * Math.PI);
-        const swing = lead ? Math.sin(sp * Math.PI * 0.9) * 0.78 : -0.34 * (1 - sp) + Math.max(0, sp - 0.35) * 0.62;
-        th.rotation.set(n[5] + swing + lift * 0.24, 0, s * (n[6] + 0.08 * lift));
-        sh.rotation.set(n[7] - 0.18 - lift * 0.98 - landDip * 3.2, 0, 0);
-      } else {
-        // Crisp heel-strike & knee-clearance walk cycle (swing knee bends on forward pass so feet don't skate).
-        const swingFoot = Math.max(0, Math.cos(phase - 0.35));
-        th.rotation.set(n[5] + walk * Math.sin(phase) * 0.56, 0, s * n[6]);
-        sh.rotation.set(n[7] - walk * (0.08 + 0.88 * swingFoot ** 1.35), 0, 0);
-      }
+      // Smoothly blend between grounded walk cycle and alternating lead/trail boarding step (no 1-frame leg snaps).
+      const swingFoot = Math.max(0, Math.cos(phase - 0.35));
+      const walkThX = walk * Math.sin(phase) * 0.56;
+      const walkShX = -walk * (0.08 + 0.88 * swingFoot ** 1.35);
+      const lead = s === this.stepLeg;
+      const lift = lead ? Math.sin(clamp(sp * 1.25, 0, 1) * Math.PI) : Math.sin(clamp((sp - 0.28) * 1.4, 0, 1) * Math.PI);
+      const swing = lead ? Math.sin(sp * Math.PI * 0.9) * 0.72 : -0.30 * (1 - sp) + Math.max(0, sp - 0.35) * 0.56;
+      const stepThX = swing + lift * 0.22;
+      const stepShX = -0.14 - lift * 0.92 - landDip * 2.8;
+      th.rotation.set(n[5] + walkThX * (1 - step) + stepThX * step, 0, s * (n[6] + 0.07 * lift * step));
+      sh.rotation.set(n[7] + walkShX * (1 - step) + stepShX * step, 0, 0);
     }
   }
   dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); this.mesh.skeleton.dispose(); }

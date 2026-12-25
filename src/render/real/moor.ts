@@ -569,11 +569,12 @@ export class Moorings {
       const bsh = Math.sin(b.h) * dir;
       const bch = Math.cos(b.h) * dir;
       const run = [-2.9, 3.6, -3.6, 2.9];
-      const reach = 2.95;
+      const pierLip = sim.spec.beam / 2 + 0.6;
+      const reach = Math.max(2.95, pierLip + 0.25);
       const away = !activeBerth && Math.hypot(p.x - b.x, p.y - b.y) > 8.5;
 
-      // Pier deck plane collision: particles behind the pier edge (toward -ox, -oy) rest cleanly on deck height `z`.
-      const edgeOff = b.off - 0.15;
+      // Pier deck plane collision: particles behind the pier water lip (beam/2 + 0.6 m toward -ox, -oy) rest cleanly on deck height `z`.
+      const edgeOff = pierLip - 0.05;
       const pierFloor = (rx: number, rz: number) => {
         const out = (rx - b.x) * b.ox + (-rz - b.y) * b.oy;
         return out < -edgeOff ? z : -12;
