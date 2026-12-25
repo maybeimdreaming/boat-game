@@ -14,6 +14,7 @@ import type { Vessel } from './traffic.ts';
 import type { AnchorSpot, Berth } from './berths.ts';
 import { solidsNear } from './contact.ts';
 import type { Solid } from './contact.ts';
+import { marinaPilings } from './stations.ts';
 import { HAND_DOCK, HAND_PACE, JUDGE, awaken } from './brain.ts';
 import type { Brain, Decision, DockSet, Pace } from './brain.ts';
 import { SHIPPED, SHIPPED_VERSION } from './weights.ts';
@@ -350,7 +351,14 @@ export class Autopilot {
 
   private rocks: Solid[] = [];
   /** Charted rocks, wrecks and buoys near the boat, which structures and depth alone do not show. */
-  private findRocks() { const { boat, world } = this.host; this.rocks = solidsNear(world, boat.x, boat.y, 700); }
+  private findRocks() {
+    const { boat, world } = this.host;
+    const list = solidsNear(world, boat.x, boat.y, 700);
+    for (const p of marinaPilings(world)) {
+      if (Math.abs(p.x - boat.x) < 700 && Math.abs(p.y - boat.y) < 700) list.push(p);
+    }
+    this.rocks = list;
+  }
   private rockDist(x: number, y: number, m: number): number { for (const q of this.rocks) { const d = Math.hypot(q.x - x, q.y - y) - q.r; if (d < m) m = d; } return m; }
   /** What the judge saw of each candidate at the last decision, JUDGE.length numbers each. */
   readonly feats = new Float32Array(NC * NF); private roll = new Float64Array(N_ROLL * 7); private helm = new Float64Array(N_ROLL * 5); private span = new Int16Array(MAX_OBS * 2); private ob = new Float64Array(MAX_OBS * N_ROLL * 4); private still: [number, number, number] | null = null; private kept = 0; private hand = HAND_DOCK.handOver; private endV = HAND_DOCK.endSpeed; private clearS = 0; private slow = 0; private boxed = false; private away = 0;

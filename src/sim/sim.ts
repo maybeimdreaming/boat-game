@@ -8,6 +8,7 @@ import type { Garage } from './upgrades.ts';
 import { boatScales, idle, newBoat, stepBoat, surgeDrag } from './physics.ts';
 import type { Boat, Controls, Env, Extra } from './physics.ts';
 import { hullOf, hullToDisc, hullToHull, hullToLine, outline, reachOf, solidsNear } from './contact.ts';
+import { marinaPilings } from './stations.ts';
 import type { Shape, Touch } from './contact.ts';
 import { crippled, leak, list, mend, rudderLeft, safeKn, sound, strike, thrustLeft, zoneAt } from './damage.ts';
 import type { Body, FailKind, Failure, Zone } from './damage.ts';
@@ -248,6 +249,7 @@ export class Sim implements Host {
       const t = hullToLine(hull(), g.ax, g.ay, g.bx, g.by, g.r, b.x, b.y); if (t.gap < 0) { const k = g.s.k; this.collide(t, k === 'pylon' ? 'a bridge pier' : k === 'wall' ? 'a sea wall' : k === 'ruin' ? 'old pilings' : k === 'lowbridge' ? (w.gates.some((q) => q.g === g) ? 'a shut drawbridge' : 'a low bridge') : 'a pier', k === 'pier' || k === 'ruin' ? 1 : 1.3, null, false, dt); me = null; }
     }
     for (const q of solidsNear(w, b.x, b.y, reach + 6)) { if (Math.hypot(q.x - b.x, q.y - b.y) - q.r > reach) continue; const t = hullToDisc(hull(), q.x, q.y, q.r); if (t.gap < 0) { this.collide(t, q.what, q.kind === 'rock' ? 1.6 : 0.7, null, q.kind === 'rock', dt); me = null; } }
+    for (const q of marinaPilings(w)) { if (Math.hypot(q.x - b.x, q.y - b.y) - q.r > reach) continue; const t = hullToDisc(hull(), q.x, q.y, q.r); if (t.gap < 0) { this.collide(t, q.what, 1.05, null, false, dt); me = null; } }
     for (const v of this.traffic.list) {
       if (Math.abs(v.x - b.x) > 250 || Math.abs(v.y - b.y) > 250) continue; const t = this.touch(v, hull());
       if (t.gap < this.stats.minSep) { this.stats.minSep = t.gap; this.stats.minSepKind = v.kind; } if (t.gap < 0) { this.collide(t, `a ${label(v)}`, person(v.kind) || v.kind === 'whale' || v.kind === 'pot' || v.kind === 'mark' ? 0.35 : 0.9, v, v.kind === 'log' || v.kind === 'container', dt); me = null; }

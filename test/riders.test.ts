@@ -88,8 +88,9 @@ test('both heads and all styles of headwear animate with finite skinned geometry
   for (const head of ['sock', 'person'] as const) {
     for (const [i, hat] of (['none', 'captain', 'beanie', 'sun', 'hood'] as const).entries()) {
       person.dress({ ...SOCK_BOY, head, hat, style: styles[i], glasses: i === 2, beard: i === 4 });
-      for (const stance of ['walk', 'sit', 'steer'] as const) {
+      for (const stance of ['walk', 'step', 'sit', 'steer'] as const) {
         person.stance = stance;
+        person.stepPhase = 0.5;
         person.update(1, 1.25, 0.2, 0.08);
         person.mesh.updateMatrixWorld(true);
         person.mesh.computeBoundingBox();

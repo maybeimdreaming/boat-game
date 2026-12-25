@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { BOATS } from '../src/sim/boats.ts';
-import { stations } from '../src/sim/stations.ts';
+import { marinaPilings, stations } from '../src/sim/stations.ts';
 import {
   FLEET_BOB_DIST,
   MARINA_CLEAR_HEADROOM,
   MARINA_CULL_DIST,
   MarinaStructures,
 } from '../src/render/real/marina3d.ts';
-import { loadWorld } from './load.ts';
+import { loadWorld, makeSim } from './load.ts';
 
 test('MarinaStructures builds a covered garage canopy for every full-service marina on Foghorn Bay and zero for local piers', () => {
   const world = loadWorld('foghorn');
@@ -193,4 +193,37 @@ test('MarinaStructures generates canvas MARINA sign textures when document is av
   } finally {
     (globalThis as unknown as { document: unknown }).document = prevDoc;
   }
+});
+
+test('Full-Service Marina outer dolphin pilings have solid collision without blocking moored boats in the slip', () => {
+  const world = loadWorld('foghorn');
+  const pilings = marinaPilings(world);
+  const marinas = stations(world).filter((s) => s.marina);
+  assert.equal(pilings.length, marinas.length * 2, 'each marina canopy should register 2 outer water-side dolphin pilings');
+
+  const sim = makeSim(world, { seed: 3, density: 0, boat: 'catamaran' });
+  const m0 = marinas[0];
+  const p0 = pilings[0];
+
+  // Moored inside the covered slip at berth center has zero collisions.
+  sim.startAtBerth(m0.berths[0]);
+  sim.step();
+  assert.equal(sim.stats.collisions, 0, 'widest boat (Twinfin 44) must fit inside covered marina slip with 0 collisions');
+
+  // Driving straight into the outer marina dolphin piling registers a solid collision and bounces off.
+  sim.castOff();
+  const dirX = Math.sin(m0.berths[0].h), dirY = Math.cos(m0.berths[0].h);
+  sim.boat.x = p0.x - dirX * 9.5;
+  sim.boat.y = p0.y - dirY * 9.5;
+  sim.boat.h = m0.berths[0].h;
+  sim.boat.vx = dirX * 4.5;
+  sim.boat.vy = dirY * 4.5;
+  sim.manual.throttle = 0.6;
+  for (let i = 0; i < 60; i++) sim.step();
+
+  assert.ok(sim.stats.collisions >= 1, 'driving into a marina canopy piling must trigger a solid collision');
+  assert.ok(
+    sim.events.some((e) => e.type === 'collision' && e.msg.includes('marina piling')),
+    'collision event should identify the marina piling',
+  );
 });

@@ -9,12 +9,12 @@ export interface Page { head: string; text: string; shot: Shot }
 const N: number = FREE_DAYS, free = `${['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven'][N] ?? N} day${N === 1 ? '' : 's'}`;
 export const PAGES: readonly Page[] = [
   { shot: { cam: 'meet', zoom: 1 }, head: 'You are Sock Boy.', text: 'Until last Tuesday, you had a life\u2019s savings. Now you have a boat.' },
-  { shot: { cam: 'orbit', zoom: 0.8 }, head: 'She\u2019s electric, she\u2019s beautiful, and she drives herself.', text: `You signed before the salesman finished that sentence. The rest of it was \u201cfor ${free}, and after that it\u2019s $${DAY_PRICE} a day.\u201d You have a full battery and $${START_CASH}.` },
-  { shot: { cam: 'top', zoom: 1.3 }, head: 'So you need work.', text: 'Power costs money, and so do dents. You\u2019re a Schlooper captain now. People on one dock pay you to drop them at another, then rate you out of five. You don\u2019t get to rate them.' },
-  { shot: { cam: 'helm', zoom: 1 }, head: 'Passengers tip for speed.', text: 'The harbor patrol gives you something for it too. The boat has a mode called Hurry and will happily do the speeding for you, but the ticket always has your name on it.' },
-  { shot: { cam: 'chase', zoom: 2.2 }, head: 'Nobody mentioned the water.', text: 'It comes with drawbridges, squalls, fog, and swimmers who are sure you\u2019ve seen them. The brochure just had a sunset.' },
-  { shot: { cam: 'orbit', zoom: 3 }, head: 'And then there\u2019s the artifact.', text: 'It\u2019s lost, it\u2019s out there somewhere, and whoever finds it will be rich beyond their wildest dreams. Nobody can tell you what it looks like, but somebody has been leaving notes about it, and never two in the same place.' },
-  { shot: { cam: 'chase', zoom: 1 }, head: 'One day, you\u2019ll find it.', text: 'Today, you could use some gas money. Not that she takes gas.' },
+  { shot: { cam: 'orbit', zoom: 0.8 }, head: 'She\u2019s electric, she\u2019s yours, and she drives herself.', text: `You signed before the salesman got to the fine print: self-driving is only free for ${free}\u2014after that, it\u2019s $${DAY_PRICE} a day. You\u2019ve got a full battery and $${START_CASH} left.` },
+  { shot: { cam: 'top', zoom: 1.3 }, head: 'So you need work.', text: 'Charging costs money, and so do hull repairs. You\u2019re a Schlooper captain now: pick up riders at one dock, drop them at another, and get rated out of five. You don\u2019t get to rate them.' },
+  { shot: { cam: 'helm', zoom: 1 }, head: 'Passengers tip for speed.', text: 'So does the harbor patrol, in a different way. Your boat has a Hurry mode that will gladly speed for you\u2014but the ticket always has your name on it.' },
+  { shot: { cam: 'chase', zoom: 2.2 }, head: 'Nobody mentioned the water.', text: 'It comes with drawbridges, squalls, fog, and swimmers who are certain you\u2019ve seen them. The brochure just had a sunset.' },
+  { shot: { cam: 'orbit', zoom: 3 }, head: 'And then there\u2019s the artifact.', text: 'It\u2019s lost out there somewhere, and whoever finds it will never worry about rent again. Nobody knows what it looks like, only that someone left clues behind\u2014never two in the same place.' },
+  { shot: { cam: 'chase', zoom: 1 }, head: 'One day, you\u2019ll find it.', text: 'Today, you just need gas money. Not that she takes gas.' },
 ];
 
 /** Points whichever view is in use the way a page wants, and puts it back afterwards. Only the camera moves, so there is nothing extra to load or draw. */

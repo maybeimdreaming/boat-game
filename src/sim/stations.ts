@@ -60,6 +60,34 @@ export const nearestMarina = (w: World, x: number, y: number): Station | null =>
   return best;
 };
 
+/** Solid water-side dolphin piling clusters supporting each Full-Service Marina's covered boathouse canopy. */
+export interface MarinaPiling { x: number; y: number; r: number; what: string; kind: 'buoy'; station: string }
+const pilingBooks = new WeakMap<World, MarinaPiling[]>();
+/** Matches `marina3d.ts` outer dolphin clusters (`OUTER_COL_OFF = 9.5 m`, `colZ = ±8.3 m`, timber cluster radius `0.78 m`). */
+export function marinaPilings(w: World): readonly MarinaPiling[] {
+  let list = pilingBooks.get(w);
+  if (!list) {
+    list = [];
+    for (const s of stations(w)) {
+      if (!s.marina || !s.berths.length) continue;
+      const b0 = s.berths[0];
+      const sh = Math.sin(b0.h), ch = Math.cos(b0.h);
+      for (const along of [-8.3, 8.3]) {
+        list.push({
+          x: b0.x + b0.ox * 9.5 - sh * along,
+          y: b0.y + b0.oy * 9.5 - ch * along,
+          r: 0.78,
+          what: 'a marina piling',
+          kind: 'buoy',
+          station: s.name,
+        });
+      }
+    }
+    pilingBooks.set(w, list);
+  }
+  return list;
+}
+
 /** Dollars to put right everything that is wrong with her. */
 export const repairCost = (b: Body) => Math.ceil((1 - b.hull) * 900 + (1 - b.motors) * 600 + (1 - b.steering) * 300);
 export const chargeCost = (from: number, to: number, price: number, pack = PACK) => Math.max(0, to - from) * pack * price;

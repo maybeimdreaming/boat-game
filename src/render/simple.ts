@@ -24,6 +24,7 @@ import { sunAt } from './view.ts';
 import { clay, navaid, ownBoat, vessel } from './models.ts';
 import { round } from './real/shapes.ts';
 import { MarinaStructures } from './real/marina3d.ts';
+import { SimpleMoorings, SimplePeople } from './simple-extras.ts';
 import { BridgeModel } from './drawbridge.ts';
 import { Rain } from './rain.ts';
 import { Bags } from './bags.ts';
@@ -478,7 +479,8 @@ export class SimpleView implements View {
   private aids: { g: THREE.Object3D; x: number; y: number; b: boolean; r: number }[] = [];
   private dome: THREE.Mesh;
   private domeU = { a: { value: new THREE.Color() }, b: { value: new THREE.Color() } };
-  private chain: THREE.Line;
+  private moorings: SimpleMoorings;
+  private people: SimplePeople;
   private spans: BridgeModel[];
   private rain = new Rain(true);
   private bags: Bags;
@@ -576,27 +578,44 @@ export class SimpleView implements View {
     this.scene.add(this.bags.group);
     this.marinas = new MarinaStructures(w, boatId, 'simple');
     this.scene.add(this.marinas.group);
+    this.moorings = new SimpleMoorings(boatId);
+    this.scene.add(this.moorings.group);
+    this.people = new SimplePeople(this.own, boatId, w);
+    this.scene.add(this.people.group);
     this.spans = sim.bridges.list.map((b) => new BridgeModel(b, { steel: this.m.bridge, road: this.m.focus, stone: this.m.pier, glass: this.m.glass, stripe: this.m.white }));
     for (const s of this.spans) this.scene.add(s.group);
 
     for (const a of w.meta.navaids) { const g = navaid(!!a.b, this.m[a.k], this.m.pier); this.aids.push({ g, x: a.x, y: a.y, b: !!a.b, r: 1800 }); }
     const rock = new THREE.DodecahedronGeometry(1, 0);
+    const shoalDome = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    const shoalPost = new THREE.ConeGeometry(0.45, 2.2, 6);
+    const shoalMat = new THREE.MeshBasicMaterial({ color: 0xff9a1f, transparent: true, opacity: 0.28, depthWrite: false });
     for (const h of w.meta.hazards) {
       const g = new THREE.Group();
-      if (h.awash) { const k = new THREE.Mesh(rock, this.m.rock); k.scale.set(h.r * 0.6, 1.5, h.r * 0.5); g.add(k); }
-      this.aids.push({ g, x: h.x, y: h.y, b: false, r: 420 });
+      if (h.awash) {
+        const k = new THREE.Mesh(rock, this.m.rock);
+        k.scale.set(h.r * 0.6, 1.5, h.r * 0.5);
+        g.add(k);
+      } else {
+        // Submerged shoal / rock / wreck: translucent amber FSD dome + caution cone so EVERY charted obstacle is visible in 3D!
+        const d = new THREE.Mesh(shoalDome, shoalMat);
+        d.scale.set(Math.max(1.5, h.r * 0.72), 1.15, Math.max(1.5, h.r * 0.72));
+        const p = new THREE.Mesh(shoalPost, this.m.amber);
+        p.position.y = 1.25;
+        g.add(d, p);
+      }
+      this.aids.push({ g, x: h.x, y: h.y, b: false, r: 520 });
     }
     for (const a of this.aids) { a.g.position.set(a.x, 0, -a.y); a.g.visible = false; this.scene.add(a.g); }
 
-    this.chain = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0x7b858d }));
-    this.chain.frustumCulled = false; this.chain.visible = false;
-    this.scene.add(this.chain);
     this.theme(DAY);
   }
 
-  /** Swaps the player's boat and docking ghost model cleanly while keeping bags and scene state intact. */
+  /** Swaps the player's boat and docking ghost model cleanly while keeping bags, ropes, people, and scene state intact. */
   setBoat(id: BoatId) {
     this.marinas.setActiveBoat(id);
+    this.moorings.setBoat(id);
+    this.people.setBoat(id);
     if (id === this.boatId) return;
     this.boatId = id;
     this.spec = boatById(id);
@@ -652,7 +671,7 @@ export class SimpleView implements View {
     (this.beam.material as THREE.ShaderMaterial).uniforms.uC.value.set(t.path);
     (this.beam.material as THREE.ShaderMaterial).uniforms.uNight.value = night;
     (this.sign.material as THREE.ShaderMaterial).uniforms.uC.value.set(t.path);
-    (this.chain.material as THREE.LineBasicMaterial).color.set(0x5c6770).lerp(this.tmpC.set(0x8c9aa8), night);
+    this.moorings.setTheme(night > 0.5);
     this.hemi.intensity = t.amb; this.sun.intensity = t.sun;
   }
 
@@ -831,30 +850,23 @@ export class SimpleView implements View {
     // 7-camera perception envelope around own boat
     this.fan.update(pose.x, pose.y, pose.h, this.clock, this.mode === 'helm' ? 0.55 : 1.0);
 
-    // ---- tracked vessels (material swap on focus change, zero rebuilds; shared geometries never disposed) ----
-    for (const [id, e] of this.vessels) {
-      const k = sim.eyes.tracks.get(id);
-      if (k && k.looks > 1) continue;
-      e.g.visible = false;
-      if (!k && id >= FOUND) {
-        this.scene.remove(e.g);
-        this.vessels.delete(id);
-        disposeGroup(e.g);
-      }
-    }
-
+    // ---- ALL nearby vessels & dynamic obstacles (whales, swimmers, kayaks, logs, ferries, moored boats) ----
+    const liveIds = new Set<number>();
     const nearTracks: [number, Vessel, number, number, number][] = [];
-    for (const v of sim.eyes.list) {
+    for (const v of sim.traffic.list) {
+      if (v.own) continue;
       const d = Math.hypot(v.x - pose.x, v.y - pose.y);
-      const range = REACH[v.kind] ? Math.min(5000, REACH[v.kind]!) : v.kind === 'ship' ? 5000 : v.kind === 'ferry' ? 3000 : v.kind === 'log' ? 420 : 1700;
+      const range = REACH[v.kind] ? Math.min(5000, REACH[v.kind]!) : v.kind === 'ship' ? 5000 : v.kind === 'ferry' ? 3000 : v.kind === 'log' ? 520 : 1700;
       let e = this.vessels.get(v.id);
       if (d > range) { if (e) e.g.visible = false; continue; }
+      liveIds.add(v.id);
+      const track = sim.eyes.tracks.get(v.id);
       const f = ap.focus?.id === v.id;
       if (!e || e.kind !== v.kind) {
         if (e) { this.scene.remove(e.g); disposeGroup(e.g); }
         const M = this.vesselMats(v, f);
         e = { g: vessel(v.kind, v.len, v.beam, M[0], M[1]), v, focus: f, kind: v.kind };
-        if (isSmall(v.kind) || v.kind === 'swimmer') {
+        if (isSmall(v.kind) || v.kind === 'swimmer' || isThing(v.kind)) {
           const o = new THREE.Mesh(this.hazardRingGeo, this.ringMat);
           o.scale.setScalar(Math.max(2.4, v.len * 0.68));
           o.position.y = 0.4; o.renderOrder = 2;
@@ -880,10 +892,18 @@ export class SimpleView implements View {
       e.g.position.set(x, v.kind === 'whale' ? Math.sin(t * 0.25 + v.id) * 1.1 - 0.5 : z, -y);
       e.g.rotation.set(big ? (H(x + Math.sin(v.h) * 4, y + Math.cos(v.h) * 4) - z) * 0.12 : 0, -v.h, v.kind === 'sailboat' ? 0.16 : 0, 'YXZ');
 
-      const track = sim.eyes.tracks.get(v.id);
-      const gone = track?.gone ?? 0;
+      const gone = track ? track.gone : 3;
       const trackRange = v.kind === 'ship' ? 2200 : v.kind === 'ferry' ? 1500 : 720;
       if (d < trackRange) nearTracks.push([d - (f ? 1e5 : 0), v, x, y, gone]);
+    }
+    for (const [id, e] of this.vessels) {
+      if (liveIds.has(id)) continue;
+      e.g.visible = false;
+      if (!sim.eyes.tracks.has(id) && id >= FOUND) {
+        this.scene.remove(e.g);
+        this.vessels.delete(id);
+        disposeGroup(e.g);
+      }
     }
 
     nearTracks.sort((a, c) => a[0] - c[0]);
@@ -924,6 +944,9 @@ export class SimpleView implements View {
     }
     this.bags.update(this.rides, t, H);
     this.marinas.update(t, pose.x, pose.y, sea, night);
+    this.moorings.setTheme(night > 0.5);
+    this.moorings.update(sim, pose, this.own, rate > 0 ? dt * Math.min(rate, 4) : 0, w, H);
+    this.people.update(this.rides, sim, pose, w);
 
     // ---- GPU-displaced path ribbons & wake (reusable scratch buffers, seamless near→far join) ----
     const near = this.nearBuf, far = this.farBuf, pts = this.ptsBuf, rb = ap.ribbon;
@@ -1022,15 +1045,9 @@ export class SimpleView implements View {
     }
 
     const an = sim.anchor;
-    this.chain.visible = !!an;
     if (an) {
       const swingD = (an.horiz + this.spec.length) * 2;
       dc.put(DK.Circle, an.x, an.y, 0, swingD, swingD, this.cPath, 0.68);
-      const bowOff = this.spec.length * 0.48;
-      const p = this.chain.geometry.attributes.position as THREE.BufferAttribute;
-      p.setXYZ(0, pose.x + sh * bowOff, 1.5, -(pose.y + ch * bowOff));
-      p.setXYZ(1, pose.x + (an.x - pose.x) * 0.7, -0.6, -(pose.y + (an.y - pose.y) * 0.7));
-      p.needsUpdate = true;
     }
 
     dc.end();
