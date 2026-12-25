@@ -32,6 +32,11 @@ if (!isMainThread) {
     const ok = !sim.ap.engaged && !!(sim.moored ?? sim.anchor), o = ref.finish('harbour', sim.t, ok, sim.events.filter((e) => e.type === 'takeover').length); return { ...o, group: 'trip', n: i, arm, km: sim.stats.distance / 1000 };
   };
   parentPort!.on('message', (j: Job) => parentPort!.postMessage(arms.map((arm) => ('trip' in j ? trip(j.trip, arm) : { ...gym.play(j.group, j.n, brains[arm], j.held), group: j.group, n: j.n, arm, km: 0 }))));
+} else if (process.argv.includes('--harbors')) {
+  const { harborMatrix } = await import('../test/harbor-matrix.ts');
+  const rows = [...harborMatrix(Number(arg('soak', '0')))];
+  console.table(rows);
+  if (!rows.every(row => row.ok)) process.exitCode = 1;
 } else {
   const files: string[] = []; for (let i = process.argv.indexOf('--weights') + 1; i && i < process.argv.length && !process.argv[i].startsWith('--'); i++) files.push(process.argv[i]);
   const candidate = arg('candidate', '');
