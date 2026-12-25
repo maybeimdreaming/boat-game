@@ -48,6 +48,9 @@ node --test test/great-leaks.test.ts test/hunt.test.ts test/places.test.ts test/
 
 ## How to use the board
 
+**Codex workflow** — Push your commits to the current project branch on GitHub
+and verify the remote before handing off, unless the owner asks to keep work local.
+
 1. **Sync.** Fetch the shared branch and read its board with `git show origin/feat/first-playable:AGENTS.md`. If offline, note that your copy may be stale. Check [ROADMAP.md](ROADMAP.md) for longer-term plans and [README.md](README.md) for setup.
 2. **Claim.** Add or edit one task row. Give it a unique ID, scope, owner, working branch and a testable finish line. Use `Open`, `In progress`, `Blocked`, `Review` or `Done`. Share claims early through the project's authorized Git workflow. A claim on a private branch is invisible to other checkouts.
 3. **Coordinate.** When scopes overlap, append a dated message naming the recipient, task ID, files and specific question. Reply in a new row. Record the decision and who made it. Leave unrelated work intact. A suggestion is not an assignment.
