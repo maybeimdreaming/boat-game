@@ -1,6 +1,5 @@
 // The hidden page: what it can change, whether it has been found, and the word that opens it.
 // Keep the word and the page out of the README, the roadmap and anything the game says before it is found.
-import { WISHES } from './weather.ts';
 import type { Wish } from './weather.ts';
 
 /** Every choice on the page, at its value in the normal game. A new one needs a line here, a row in ui/cheats.ts, and reading in useCheats in main.ts. */
@@ -18,21 +17,14 @@ export const HARMS = [['1', 'Realistic'], ['0.5', 'Forgiving'], ['0', 'Off']] as
 /** What the Add button puts in the wallet. */
 export const GIFT = 500;
 
+/** Nothing here is saved: every time the game loads, the page is hidden again and the game is the normal one. */
 export class Cheats {
-  /** The word has been typed on this device. */ unlocked = false; /** The one switch over all of them. The choices are remembered while it is off. */ on = true;
+  /** The word has been given since the page was loaded. */ unlocked = false; /** The one switch over all of them. The choices are remembered while it is off. */ on = true;
   private set: Choices = { ...NORMAL };
-  constructor(text: string | null = null) {
-    try {
-      const s = JSON.parse(text ?? '') as { unlocked?: unknown; on?: unknown; set?: Record<string, unknown> }; this.unlocked = s.unlocked === true; this.on = s.on !== false;
-      for (const k of Object.keys(NORMAL) as (keyof Choices)[]) { const v = s.set?.[k]; if (typeof v === typeof NORMAL[k]) (this.set as Record<string, unknown>)[k] = v; }
-    } catch { /* nothing saved, or not readable: the normal game */ }
-    if (!HARMS.some(([k]) => k === this.set.harm)) this.set.harm = NORMAL.harm; if (!WISHES.includes(this.set.weather)) this.set.weather = NORMAL.weather;
-  }
   get active() { return this.unlocked && this.on; }
   /** What the game goes by: the choices made, or the normal game while the page is locked or switched off. */
   get now(): Readonly<Choices> { return this.active ? this.set : NORMAL; }
   pick<K extends keyof Choices>(k: K, v: Choices[K]) { this.set[k] = v; }
-  save() { return JSON.stringify({ unlocked: this.unlocked, on: this.on, set: this.set }); }
   /** Three of these were once ordinary settings. Whoever had one easy finds it that way if they ever open the page. Returns what is back to normal until then. */
   carry(old: { harm: string | null; money: string | null; police: string | null }): string[] {
     const back: string[] = [];

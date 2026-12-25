@@ -9,7 +9,7 @@ import { SLOT_IDS, formatSlotTime } from '../sim/slots.ts';
 import type { SaveSlotData, SlotId } from '../sim/slots.ts';
 import { icon } from './controls.ts';
 
-export type MenuView = 'pause' | 'save' | 'load' | 'new' | 'options' | 'pad';
+export type MenuView = 'pause' | 'save' | 'load' | 'new' | 'options' | 'pad' | 'graphics';
 
 export interface PauseOptionsHost {
   getView(): 'real' | 'simple';
@@ -64,6 +64,10 @@ export interface PauseMenuHost {
   options: PauseOptionsHost;
   /** The controller page. */
   drawPad(p: Rows): void;
+  /** The graphics page. */
+  drawGraphics(p: Rows): void;
+  /** Saves and closes the game, as far as the browser allows. */
+  quit(): void;
   onToggle?(open: boolean, view: MenuView): void;
 }
 
@@ -172,7 +176,7 @@ export class PauseMenu {
     this.confirmDel = null;
     this.confirmOver = null;
     this.flashMsg = '';
-    if (this.view === 'pad') { this.go('options'); return; }
+    if (this.deeper) { this.go(this.from); return; }
     if (this.origin === 'pause' && this.view !== 'pause') {
       this.view = 'pause';
       this.body.scrollTop = 0;
@@ -215,9 +219,10 @@ export class PauseMenu {
   draw() {
     if (this.root.hidden) return;
     const sum = this.host.summary();
-    const showBack = this.view === 'pad' || (this.origin === 'pause' && this.view !== 'pause');
+    const showBack = this.deeper || (this.origin === 'pause' && this.view !== 'pause');
     this.backBtn.hidden = !showBack;
     this.shell.dataset.view = this.view;
+    this.shell.toggleAttribute('data-deep', this.deeper);
 
     if (this.view === 'pause') {
       this.headTitle.textContent = 'Paused';
@@ -237,15 +242,26 @@ export class PauseMenu {
       this.headTitle.textContent = 'New Voyage';
       this.headSub.textContent = 'Pick your starting waters and a save slot for a fresh career';
       this.drawNewGame();
-    } else if (this.view === 'pad') {
-      this.headTitle.textContent = 'Controller';
-      this.headSub.textContent = 'Sticks, buttons and vibration';
-      const at = this.body.scrollTop; holdFocus(this.body); this.body.replaceChildren(); this.host.drawPad(new Rows(this.body)); this.body.scrollTop = at;
+    } else if (this.deeper) {
+      const pad = this.view === 'pad';
+      this.headTitle.textContent = pad ? 'Controller' : 'Graphics';
+      this.headSub.textContent = pad ? 'Sticks, buttons and vibration' : 'How much is drawn, and how finely';
+      const at = this.body.scrollTop; holdFocus(this.body); this.body.replaceChildren(); this.host[pad ? 'drawPad' : 'drawGraphics'](new Rows(this.body)); this.body.scrollTop = at;
     } else {
       this.headTitle.textContent = 'Options';
       this.headSub.textContent = 'Display, audio, controller, skipper look, and story';
       this.drawOptions();
     }
+  }
+
+  /** Pages that go back to the one they were opened from. */
+  private get deeper() {
+    return this.view === 'pad' || this.view === 'graphics';
+  }
+  private from: MenuView = 'options';
+  private into(view: MenuView) {
+    this.from = this.view;
+    this.go(view);
   }
 
   private drawPause() {
@@ -277,6 +293,7 @@ export class PauseMenu {
         this.dismissSilent();
         this.host.openControls();
       }),
+      makeBtn('Graphics', 'Sharpness, shadows, reflections, and frame limit', '', () => this.into('graphics')),
       makeBtn('Photo Mode', 'Hide the HUD and capture a clean snapshot', '', () => {
         this.host.tap();
         this.dismissSilent();
@@ -286,6 +303,11 @@ export class PauseMenu {
         this.host.tap();
         this.dismissSilent();
         this.host.returnToTitle();
+      }),
+      makeBtn('Save and Quit', act ? `Saves to Slot ${act} and closes the game` : 'Saves your voyage and closes the game', 'subtle', () => {
+        this.host.tap();
+        this.dismissSilent();
+        this.host.quit();
       }),
     );
 
@@ -521,6 +543,12 @@ export class PauseMenu {
     };
 
     addSeg('Visual Mode', [['real', 'Reality 3D'], ['simple', 'Simple FSD']] as const, () => o.getView(), (v) => o.setView(v));
+    const gfxBtn = el('button', 'sbtn', 'Graphics settings');
+    gfxBtn.type = 'button';
+    gfxBtn.onclick = () => this.into('graphics');
+    const gfx = el('div', 'pextras');
+    gfx.append(gfxBtn);
+    this.body.append(gfx);
     addSeg('Day Cycle', DAY_OPTS, () => o.getDayLen(), (v) => o.setDayLen(v));
     addSeg('Chart Style', [['sat', 'Satellite'], ['chart', 'Nautical Chart']] as const, () => (o.getSat() ? 'sat' : 'chart'), (v) => o.setSat(v === 'sat'));
 
@@ -549,7 +577,7 @@ export class PauseMenu {
     const extras = el('div', 'pextras');
     const padBtn = el('button', 'sbtn', 'Controller');
     padBtn.type = 'button';
-    padBtn.onclick = () => this.go('pad');
+    padBtn.onclick = () => this.into('pad');
     extras.append(padBtn);
     const charBtn = el('button', 'sbtn', 'Customize Character');
     charBtn.type = 'button';

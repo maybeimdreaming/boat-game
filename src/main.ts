@@ -6,6 +6,7 @@ import { StartScreen } from './ui/start.ts';
 import { BOATS, boatById } from './sim/boats.ts';
 import type { BoatId } from './sim/boats.ts';
 import { fitImageSize } from './render/texfit.ts';
+import { frameGap, readTuning } from './render/tuning.ts'; import { drawGraphics } from './ui/graphics.ts'; import type { GraphicsPage } from './ui/graphics.ts';
 import { below, drawing, needsTest, readSaved, startLevel } from './render/level.ts';
 import type { Choice, Level } from './render/level.ts';
 import { probe } from './render/machine.ts';
@@ -107,12 +108,11 @@ wordmark(); void document.fonts.load("850 40px 'Inter Variable'").then(wordmark)
 
 // How much to draw, settled before anything is: a weak machine starts light instead of stuttering first.
 const graphics = readSaved(store.get('graphics')); { const asked = readSaved(JSON.stringify({ choice: q.get('graphics') })).choice; if (asked !== 'auto') graphics.choice = asked; drawing.level = startLevel(graphics, graphics.choice === 'auto' ? probe(needsTest(graphics)) : { gpu: '', touch: false, cores: 0, memory: 0 }); }
-const lower = () => drawing.level !== 'full'; document.documentElement.dataset.gfx = drawing.level;
+const tuning = readTuning(store.get('tuning')), lower = () => drawing.level !== 'full'; document.documentElement.dataset.gfx = drawing.level;
 // The film behind the title, and the boat you were last in, if she is still yours.
 const initGarage = new Garage(store.get('garage'));
-const initCheats = new Cheats(store.get('cheats'));
-const initFree = initCheats.now.noMoney || initCheats.now.allBoats;
-const initOwned: BoatId[] = BOATS.filter((b) => initGarage.canUseBoat(b.id, initFree)).map((b) => b.id);
+const newToBoats = store.get('garage') === null; // from before boats could be bought
+const initOwned: BoatId[] = BOATS.filter((b) => initGarage.canUseBoat(b.id, false)).map((b) => b.id);
 let chosenBoat: BoatId = boatById(q.get('boat') ?? store.get('boat') ?? STARTER_BOAT).id;
 if (!q.has('boat') && !initOwned.includes(chosenBoat)) chosenBoat = initOwned[0] ?? STARTER_BOAT;
 let startScreen: StartScreen | null = null, onBoatPick: ((id: BoatId) => void) | null = null;
@@ -177,11 +177,11 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const home = world.meta.places.find((p) => p.n === (q.get('from') ?? store.get('last') ?? here.start) && p.mode === 'dock') ?? world.meta.places[0]; sim.startAtBerth(berthAt(world, home.x, home.y, 450, sim.berthBlockers(), sim.spec) ?? findBerths(world, home.x, home.y, 450, 1)[0]);
   if (!garage.homePort) { garage.setHomePort(home.n); store.set('garage', garage.save()); }
   // The trip carries on where it was left. A link that sets up a trip of its own neither reads the saved one nor writes over it.
-  const law = new Police(), keep = !['from', 'to', 'seed'].some((k) => q.has(k)), saved = keep ? read(store.get('trip'), world) : null; if (keep && !saved) carry(sim, store.get('trip'), PLACES.map((p) => p.name), law); let resume = !!saved && restore(sim, saved, law); if (!q.has('boat') && sim.spec.id !== chosenBoat) { chosenBoat = sim.spec.id;  } else if (q.has('boat')) { sim.setBoat(chosenBoat); } if (saved?.boat) { garage.grantBoat(sim.spec.id); store.set('garage', garage.save()); } let asleep = titled && !!saved && !sim.moored && !sim.over; // out on the water, she waits for the title screen
+  const law = new Police(), keep = !['from', 'to', 'seed'].some((k) => q.has(k)), saved = keep ? read(store.get('trip'), world) : null; if (keep && !saved) carry(sim, store.get('trip'), PLACES.map((p) => p.name), law); let resume = !!saved && restore(sim, saved, law); if (!q.has('boat') && sim.spec.id !== chosenBoat) { chosenBoat = sim.spec.id;  } else if (q.has('boat')) { sim.setBoat(chosenBoat); } if (saved?.boat && newToBoats) { garage.grantBoat(sim.spec.id); store.set('garage', garage.save()); } let asleep = titled && !!saved && !sim.moored && !sim.over; // out on the water, she waits for the title screen
   const sky = sim.weather!, link = WISHES.find((w) => w === q.get('weather')) ?? 'changing'; let bolts = sky.flashes; if (link !== 'changing') sky.ask(link, sim.boat.x, sim.boat.y, true);
   const touch = phone, vizC = $<HTMLCanvasElement>('viz'), mapC = $<HTMLCanvasElement>('map'), stage = $('stage'), map = new ChartMap(mapC, sim), miniC = $<HTMLCanvasElement>('mini'), mini = new ChartMap(miniC, sim, true);
   let real: RealView | null = null, simple: SimpleView | null = null, Simple: Awaited<ReturnType<typeof simpleCode>> | null = null, viz!: View, camMode: CamMode = 'chase', loadingReal: Promise<void> | null = null;
-  if (land) try { real = await land.make(sim); real.dress(readLook(store.get('me'))); real.setCosmetics(garage.cosmeticsFor(sim.spec.id)); } catch (e) { console.error(e); } if (!real) Simple = await simpleCode();
+  if (land) try { real = await land.make(sim); real.dress(readLook(store.get('me'))); real.setCosmetics(garage.cosmeticsFor(sim.spec.id)); real.tune(tuning); } catch (e) { console.error(e); } if (!real) Simple = await simpleCode();
   const alerts = new Alerts($('alert'), $('glow')), lockdown = new Lockdown($('alert')), trips = new Trips(sim, store.get, store.set);
   type Mode = 'reality' | 'map' | 'calm'; let mode: Mode = 'reality', back: Mode = 'reality';
   let paused = false, rate = clamp(Number(q.get('rate')) || 1, 1, 20), hour = startHour(), dark = false, evN = 0, arrivedAt: { name: string; t: number } | null = null, legLen = 1;
@@ -206,7 +206,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         loadingReal = (async () => {
           try {
             land = await scenery();
-            real = await land.make(sim);
+            real = await land.make(sim); real.tune(tuning);
             real.dress(readLook(store.get('me')));
             real.setBoat(sim.spec.id);
             real.setCosmetics(garage.cosmeticsFor(sim.spec.id));
@@ -236,6 +236,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (showing) try { await setView('real'); if (!real) await setView('simple'); } finally { swapping = false; setPause(held); }
   };
   const chooseGraphics = (c: Choice) => { graphics.choice = c; delete graphics.found; delete graphics.gpu; store.set('graphics', JSON.stringify(graphics)); return setLevel(c === 'auto' ? startLevel(graphics, probe()) : c); };
+  const gfxPage: GraphicsPage = { tuning, level: () => drawing.level, choice: () => graphics.choice, choose: chooseGraphics, view: () => (viz === real ? 'real' : 'simple'), apply: () => { store.set('tuning', JSON.stringify(tuning)); real?.tune(tuning); }, redraw: () => { redrawTab('Display'); if (pauseMenu.currentView === 'graphics') pauseMenu.draw(); } };
   /** When even the last economies were not enough: draws nothing for a moment to see whether the drawing really is what takes the time (and not a screen or a battery saver that only shows 30 a second), and if so moves down a level for good. True while it looks. */
   const tooMuch = (dt: number): boolean => {
     if (!real?.tired || rested || viz !== real || paused || graphics.choice !== 'auto') { rest = null; return false; } const next = below(drawing.level); if (!next) { rested = true; return false; }
@@ -398,12 +399,12 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const rides = new Rides(), guest = (rides.guest = new Deckster(Math.random, store.get('deckster'), q.get('deckster'))), eggs = (rides.eggs = new LocationEggs(Math.random, store.get('eggs'), q.get('egg'))), gigs = (rides.gigs = new Gigs(Math.random, store.get('gigs'), q.get('gig'))); rides.seats = sim.spec.seats;
   // ---- the hidden page ----
   // Damage, money and the patrol were once ordinary settings, so the first time round the old choices are put away with the page.
-  const cheats = new Cheats(store.get('cheats')), backOn = store.get('cheats') === null ? cheats.carry({ harm: store.get('harm'), money: store.get('money'), police: store.get('police') }) : []; if (backOn.length && store.get('harm') === '0') sim.harm = 0;
+  const cheats = new Cheats(), backOn = store.get('cheats') === null ? cheats.carry({ harm: store.get('harm'), money: store.get('money'), police: store.get('police') }) : []; if (backOn.length && store.get('harm') === '0') sim.harm = 0;
   /** Puts the choices into effect, or the normal game while the page is locked or switched off. */
   const useCheats = (first = false) => {
     const c = cheats.now, soft = !sim.harm || !sim.drain; sim.harm = Number(c.harm); sim.drain = c.endless ? 0 : 1; if (c.endless) sim.charge = 1; else if (soft && sim.harm && !sim.moored) sim.charge = Math.max(sim.charge, 0.3); /* enough to get home, now that it counts again */
-    purse.on = !c.noMoney; purse.freePower = c.freePower; purse.freeWork = c.freeRepairs; purse.sync(sim); sub.free = c.freeDriving || garage.hasLifetimeFsd(); garage.allBoats = c.allBoats; if (!c.noPatrol) sim.police = law; else if (sim.police) { law.clear(); sim.police = null; } rides.on = !c.noRides; { const w = c.weather === 'changing' ? link : c.weather; if (sky.wish !== w) sky.ask(w, sim.boat.x, sim.boat.y, first && !saved); } $('bsky').hidden = !cheats.active; store.set('cheats', cheats.save());
-  }; useCheats(true);
+    purse.on = !c.noMoney; purse.freePower = c.freePower; purse.freeWork = c.freeRepairs; purse.sync(sim); sub.free = c.freeDriving || garage.hasLifetimeFsd(); garage.allBoats = c.allBoats; if (!c.noPatrol) sim.police = law; else if (sim.police) { law.clear(); sim.police = null; } rides.on = !c.noRides; { const w = c.weather === 'changing' ? link : c.weather; if (sky.wish !== w) sky.ask(w, sim.boat.x, sim.boat.y, first && !saved); } $('bsky').hidden = !cheats.active;
+  }; useCheats(true); store.set('cheats', 'off'); // only says that the old settings have been seen to
   const usd = (v: number) => { const n = Math.abs(v); return `${v < -0.004 ? '\u2212' : ''}$${n < 100 && n % 1 > 0.004 ? n.toFixed(2) : Math.round(n).toLocaleString('en-US')}`; }, dock = () => (sim.moored ? stationAt(world, sim.moored.x, sim.moored.y) : null), bank = (force = false) => { if (force || purse.cash !== cashKept) { cashKept = purse.cash; store.set('cash', cashKept.toFixed(2)); store.set('debts', String(purse.level)); } sim.tough = law.strict = purse.on ? purse.hard : 1; };
   // In Career mode (money on, no URL override), make sure starting craft is an owned boat (defaulting to STARTER_BOAT).
   if (!q.has('boat') && !garage.canUseBoat(sim.spec.id, !purse.on)) { chosenBoat = STARTER_BOAT; store.set('boat', STARTER_BOAT); sim.setBoat(STARTER_BOAT); setBoatSound(STARTER_BOAT); real?.setBoat(STARTER_BOAT); }
@@ -682,7 +683,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     { icon: 'note', name: 'Artifact', draw: (p: Panel) => hunt.log(p) },
     { icon: 'screen', name: 'Display', draw: (p: Panel) => {
       p.head('View'); p.seg([['real', 'Reality'], ['simple', 'Simple']] as const, () => (viz === real ? 'real' : 'simple'), (v) => void setView(v)); p.head('Camera'); p.seg(CAMS, () => camMode, setCam);
-      p.head('Graphics', `${drawing.level[0].toUpperCase()}${drawing.level.slice(1)} now`); p.seg([['auto', 'Automatic'], ['light', 'Light'], ['balanced', 'Balanced'], ['full', 'Full']] as const, () => graphics.choice, (v) => void chooseGraphics(v).then(() => panel.redraw())); p.note('Automatic picks what this device can draw smoothly. Light leaves out reflections and shadows and suits older machines.');
+      drawGraphics(p, gfxPage);
       const wxHead = p.head('Weather', sky.name); p.note('It pushes the boat about, raises the sea, and cuts how far you, the cameras and everyone else can see.');
       p.head('Length of a day'); p.seg(DAYS, () => dayLen, (v) => { dayLen = v; hourT = sim.t; store.set('day', v); });
       p.head('Map'); p.seg([['sat', 'Satellite'], ['chart', 'Chart']] as const, () => (map.sat ? 'sat' : 'chart'), (v) => setSat(v === 'sat'));
@@ -838,7 +839,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const speedBy = (d: number) => { step(d); alerts.show(`Game speed ${rate}\u00d7`, '', 'plain', 1000); }, capBy = (d: number) => { setCap(capKn() + d); alerts.show(`Top speed ${$('capv').textContent} kn`, '', 'plain', 900); };
   const DOES: Record<Action, () => void> = { drive: () => { if (!paused) toggle(); }, horn: () => { if (!paused) sim.horn(); }, tie: tieUp, cam: () => { if (!paused) nextCam(); }, map: () => $('bmap').click(), find: openSearch, hud: () => { hudRing = !hudRing; }, slower: () => speedBy(-1), faster: () => speedBy(1), capup: () => capBy(1), capdown: () => capBy(-1), rides: () => $('bsch').click(), controls: () => $('bboat').click(), calm: () => $('bcalm').click(), sky: nextTime, stop: () => setPause(!paused), photo: () => { if (!sim.over) photo.enter(); }, mute: () => $('bvol').click() };
   const padScope = (): Scope | null => {
-      const tablet = document.getElementById('tablet'), open = (id: string) => !$(id).hidden; if (tablet) return { root: tablet, whole: true }; if (open('places2')) return { root: $('places2'), whole: true, back: () => { $('places2').hidden = true; }, scroll: $('places2').querySelector<HTMLElement>('.sheet') ?? $('places2') }; if (open('debt')) return { root: $('debt'), whole: true }; if (posing) return { root: $('me'), whole: true, back: doneMe, scroll: $('mebody') };
+      const tablet = document.getElementById('tablet'), open = (id: string) => !$(id).hidden; if (open('bye')) return { root: $('bye'), whole: true }; if (tablet) return { root: tablet, whole: true }; if (open('places2')) return { root: $('places2'), whole: true, back: () => { $('places2').hidden = true; }, scroll: $('places2').querySelector<HTMLElement>('.sheet') ?? $('places2') }; if (open('debt')) return { root: $('debt'), whole: true }; if (posing) return { root: $('me'), whole: true, back: doneMe, scroll: $('mebody') };
       if (pauseMenu.isOpen) return { root: $('pause-menu'), whole: true, back: () => pauseMenu.back(), scroll: pauseMenu.scrollEl };
       if (document.body.classList.contains('titled')) return { root: $(open('story') ? 'story' : 'tbox'), whole: true }; if (open('over')) return { root: $('over'), whole: true };
       if (photo.active) return { root: document.getElementById('photobar') ?? stage, whole: true, back: () => photo.exit() };
@@ -1213,7 +1214,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     hud();
   };
   const frame = (now: number) => {
-    requestAnimationFrame(frame); if ((phone || lower()) && !rest) { const stepMs = viz === real && real.pace === 30 ? 1000 / 30 : 1000 / 60; if (now + 2 < due) return; due = Math.max(now, due + stepMs); } meter.tick(now); const began = performance.now(), dt = clamp((now - last) / 1000, 0, 0.1); last = now; if (!rest) usual += (dt - usual) * 0.05; pollPads(now, dt);
+    requestAnimationFrame(frame); const gap = frameGap(tuning, phone || lower() ? (viz === real && real.pace === 30 ? 1000 / 30 : 1000 / 60) : 0); if (gap && !rest) { const stepMs = gap; if (now + 2 < due) return; due = Math.max(now, due + stepMs); } meter.tick(now); const began = performance.now(), dt = clamp((now - last) / 1000, 0, 0.1); last = now; if (!rest) usual += (dt - usual) * 0.05; pollPads(now, dt);
     if (paused) pauseTimers(dt * 1000);
     if (!paused && !asleep) acc += dt * rate; let n = 0; const b = sim.boat;
     while (acc >= DT) { prev.x = b.x; prev.y = b.y; prev.h = b.h; prev.z = b.heave; prev.pitch = b.pitch; prev.roll = b.roll; sim.step(); if (document.body.classList.contains('titled')) sim.shore.charge = sim.shore.mend = 0; /* nothing is used up or billed behind the title */ else till(); acc -= DT; if (++n >= 80) { acc = 0; break; } }
@@ -1324,6 +1325,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     tap: () => chime.tap(),
     resume: () => { if (!pausedBeforeMenu) setPause(false); },
     drawPad: (p) => drawPad(p, padPage),
+    drawGraphics: (p) => drawGraphics(p, gfxPage),
+    quit: () => quit(),
     saveToSlot,
     loadSlot,
     deleteSlot: (slot) => {
@@ -1369,6 +1372,14 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     writeSlot(rawStorage, target, buildSlotMeta(), PLACES);
   }
 
+  /** Saves, then closes the window. Browsers only let a page close windows it opened itself (or an installed app), so otherwise it says that it is safe to close. */
+  const quit = () => {
+    const act = activeSlot(rawStorage) ?? (document.body.classList.contains('titled') ? null : listSlots(rawStorage).findIndex((v) => !v) + 1 || null) as SlotId | null, had = !!act && !!listSlots(rawStorage)[act - 1];
+    if (act && (had || !document.body.classList.contains('titled'))) saveToSlot(act); else keepTrip();
+    setPause(true); startScreen?.stop(); chime.tap(); window.close();
+    setTimeout(() => { text('byet', act ? 'Saved. See you soon.' : 'See you soon.'); $('bye').hidden = false; $('byeback').focus(); }, 200);
+  };
+  $('byeback').onclick = () => navigatePlace(here.id, {}); $('tquit').onclick = () => quit();
   const refreshTitleMenu = () => {
     const allSlots = listSlots(rawStorage);
     const used = allSlots.filter(Boolean).length;
@@ -1382,7 +1393,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       text('tcont-sub', `Slot ${m.slot} \u00b7 ${m.placeName}${m.moneyOn ? ` \u00b7 ${usd(Math.floor(m.cash))}` : ''}`);
     }
     text('tnew-sub', used >= 3 ? 'Choose region & overwrite a slot' : 'Pick waters & start fresh');
-    text('tload-sub', used ? `${used} of 3 slots saved` : 'No saved slots yet');
+    text('tquit-t', cont ? 'Save and Quit' : 'Quit'); text('tload-sub', used ? `${used} of 3 slots saved` : 'No saved slots yet');
   };
 
   const openTitle = () => {

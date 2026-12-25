@@ -39,6 +39,8 @@ import { LightSea } from './sealight.ts';
 import type { Sea } from './sealight.ts';
 import { curve, goLean } from './lean.ts';
 import { PIXELS, drawing, light } from '../level.ts';
+import { fixedScale, plain } from '../tuning.ts';
+import type { Tuning } from '../tuning.ts';
 import { D, Decals, Dots, Ribbon, beacon, turnSign, uOver } from './overlay.ts';
 import { Post } from './post.ts';
 import { realNavaid, realVessel } from './vessels.ts';
@@ -231,7 +233,7 @@ export class RealView implements View {
   /** What a phone that can't keep up gives away besides sharpness. First the shore's reflection and far-off trees and houses; then, if it still can't hold 60 frames a second, every other frame: an even 30 looks smoother than a wavering 45. */
   private lean = 0; pace: 60 | 30 = 60; /** Set once even the last of that was not enough, so that whoever built this view can build a lighter one. */ tired = false;
   private lighten(last: boolean): boolean {
-    if (this.low && !this.lean) { this.lean = 1; this.ocean.still = true; this.land.thin(); return true; }
+    if (this.low && !this.lean) { this.lean = 1; if (this.tuning.water === 'auto') this.ocean.still = true; this.land.thin(); return true; }
     if (!last || this.seen < 300) return false;
     if (this.low && this.lean < 2) { this.lean = 2; this.pace = 30; this.sharp.halve(); return true; }
     this.tired = true; return false;
@@ -246,7 +248,14 @@ export class RealView implements View {
     for (const part of [this.post, this.wakes, this.shade, this.ocean, this.atmo]) if (part) { for (const v of Object.values(part)) dig(v, 1); }
     this.scene.environment = null; this.scene.clear();
   }
-  private fit(w: number, h: number) { const P = PIXELS[drawing.level], at = (millions: number) => Math.min(devicePixelRatio, P.ratio, Math.sqrt((millions * 1e6) / (w * h))), floor = at(P.least); if (!this.seen) this.sharp.bounds(at(P.start), floor); this.sharp.bounds(at(P.best), floor); this.scale = this.sharp.scale; }
+  private fit(w: number, h: number) { const P = PIXELS[drawing.level], at = (millions: number) => Math.min(devicePixelRatio, P.ratio, Math.sqrt((millions * 1e6) / (w * h))), floor = at(P.least); if (!this.seen) this.sharp.bounds(at(P.start), floor); this.sharp.bounds(at(P.best), floor); this.scale = this.fixed() ?? this.sharp.scale; }
+  private tuning: Tuning = plain(); private usual: { edges: number; shadows: number } | null = null; private fixed() { return fixedScale(this.tuning, devicePixelRatio, ...this.size); }
+  /** Takes the player's graphics choices, on the spot. */
+  tune(t: Tuning) {
+    this.tuning = { ...t }; if (this.size[0] > 1) this.pendingScale = this.fixed() ?? this.sharp.scale; this.sharp.every(t.fps === '30' || (t.fps === 'auto' && this.pace === 30) ? 2 : 1); if (!this.post) return;
+    const s = this.atmo.sun.shadow; this.usual ??= { edges: this.post.main.samples, shadows: s.mapSize.x }; this.post.smooth(t.edges === 'auto' ? this.usual.edges : Number(t.edges)); this.post.glow = t.glow !== 'off'; this.post.corners = t.corners !== 'off'; this.ocean.still = t.water === 'sky' || (t.water === 'auto' && this.lean > 0);
+    s.intensity = t.shadows === 'off' ? 0 : 1; const n = Math.min(t.shadows === 'auto' || t.shadows === 'off' ? this.usual.shadows : Number(t.shadows), this.r.capabilities.maxTextureSize); if (s.mapSize.x !== n) { s.mapSize.setScalar(n); s.map?.dispose(); s.map = null; }
+  }
   private updateCameraOffset(w: number, h: number) {
     if (w < 1 || h < 1) return;
     this.cam.aspect = w / h; this.cam.fov = w < h ? 60 : 48;
@@ -392,14 +401,14 @@ export class RealView implements View {
       if (o === this.land.group) { if (this.land.dirty) { o.updateMatrixWorld(); this.land.dirty = false; } }
       else o.updateMatrixWorld();
     }
-    if (!this.post) { for (const o of tiny) o.visible = true; r.shadowMap.enabled = false; r.setRenderTarget(null); curve(r, at.exposure); r.render(this.scene, this.cam); curve(r, null); this.first = false; if (active && ++this.seen > 0 && document.visibilityState === 'visible' && this.sharp.tick(dt)) this.pendingScale = this.sharp.scale; return; }
+    if (!this.post) { for (const o of tiny) o.visible = true; r.shadowMap.enabled = false; r.setRenderTarget(null); curve(r, at.exposure); r.render(this.scene, this.cam); curve(r, null); this.first = false; if (active && ++this.seen > 0 && document.visibilityState === 'visible' && this.tuning.sharp === 'auto' && this.sharp.tick(dt)) this.pendingScale = this.sharp.scale; return; }
     r.shadowMap.enabled = true;
     r.shadowMap.autoUpdate = false;
-    const few = this.wn === 384; this.ocean.every = few ? 2 : 1; for (const o of tiny) o.visible = false; this.land.mirror(true, few); this.ocean.reflect(r, this.scene, this.cam); this.land.mirror(false, few); for (const o of tiny) o.visible = true; /* specks in the water's reflection */
-    r.shadowMap.needsUpdate = true;
+    const few = this.wn === 384; this.ocean.every = this.tuning.water === 'full' ? 1 : few || this.tuning.water === 'half' ? 2 : 1; for (const o of tiny) o.visible = false; this.land.mirror(true, few); this.ocean.reflect(r, this.scene, this.cam); this.land.mirror(false, few); for (const o of tiny) o.visible = true; /* specks in the water's reflection */
+    r.shadowMap.needsUpdate = this.tuning.shadows !== 'off';
     r.setRenderTarget(this.post.main); r.setClearColor(0, 1); r.clear(); r.render(this.scene, this.cam); this.post.shafts(this.cam, U.uSun.value, this.v3.copy(U.uSunC.value).multiplyScalar(0.065), clamp((at.alt + 3) / 4, 0, 1) * clamp((26 - at.alt) / 16, 0, 1) * (1 - at.murk)); this.post.finish(r, this.cam, at.exposure, 0.055 + night * 0.06, this.clock); this.first = false;
     // Defer resolution change until the start of the next frame so resizing never clears the just-presented frame to black.
-    if (active && ++this.seen > 0 && document.visibilityState === 'visible' && this.sharp.tick(dt)) this.pendingScale = this.sharp.scale;
+    if (active && ++this.seen > 0 && document.visibilityState === 'visible' && this.tuning.sharp === 'auto' && this.sharp.tick(dt)) this.pendingScale = this.sharp.scale;
   }
   private v = new THREE.Vector3(); private v3 = new THREE.Vector3(); private v2 = new THREE.Vector2();
   private tag(id: string, x: number, z: number, y: number, title: string, sub: string, kind: Tag['kind']) { const v = this.v.set(x, z, -y).project(this.cam); if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) return; const X = ((v.x + 1) / 2) * this.size[0], Yp = ((1 - v.y) / 2) * this.size[1]; if ((X < 250 && Yp < 470) || Yp < 60) return; /* keep clear of the readouts */ this.tags.push({ id, x: X, y: Yp, title, sub, kind }); }
