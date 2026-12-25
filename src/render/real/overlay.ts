@@ -38,9 +38,10 @@ export class Ribbon {
 }
 
 export const D = { Ring: 0, Track: 1, Berth: 2, Wake: 3, Circle: 4, Ahead: 5, Glow: 6, Arrow: 7, Pin: 8 } as const;
+const UP_Y = new THREE.Vector3(0, 1, 0);
 /** Flat markings on the water, all in one draw call. */
 export class Decals {
-  readonly mesh: THREE.InstancedMesh; private n = 0; private col: THREE.InstancedBufferAttribute; private inf: THREE.InstancedBufferAttribute; private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private max: number;
+  readonly mesh: THREE.InstancedMesh; private n = 0; private wasN = 0; private col: THREE.InstancedBufferAttribute; private inf: THREE.InstancedBufferAttribute; private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private pos = new THREE.Vector3(); private scl = new THREE.Vector3(); private max: number;
   constructor(max: number) {
     this.max = max; const g = new THREE.PlaneGeometry(1, 1, 18, 18).rotateX(-Math.PI / 2); this.col = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4); this.inf = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4); g.setAttribute('aC', this.col); g.setAttribute('aI', this.inf);
     const mat = lit({ vertexShader: `${HEAD} attribute vec4 aC, aI; varying vec4 vC, vI; varying vec2 vU; void main() { vC = aC; vI = aI; vU = vec2(position.x, -position.z) * 2.0; vec4 w = instanceMatrix * vec4(position, 1.0); vec2 q = vec2(w.x, -w.z); float dist = distance(w.xz, cameraPosition.xz), h = 0.0; vec2 n = vec2(0.0); ${WAVE_GLSL} w.y = h + 0.25 + dist * 0.0022; vec4 vp = viewMatrix * w; vp.xyz *= 0.985; /* never half drowned by a crest */ gl_Position = projectionMatrix * vp; }`,
@@ -66,20 +67,20 @@ export class Decals {
     this.mesh = new THREE.InstancedMesh(g, mat, max); this.mesh.frustumCulled = false; this.mesh.renderOrder = 2;
   }
   begin() { this.n = 0; }
-  put(kind: number, x: number, y: number, h: number, w: number, l: number, c: THREE.Color, a: number) { if (this.n >= this.max || a < 0.01) return; const i = this.n++; this.m.compose(new THREE.Vector3(x, 0, -y), this.q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -h), new THREE.Vector3(w, 1, l)); this.mesh.setMatrixAt(i, this.m); this.col.setXYZW(i, c.r, c.g, c.b, a); this.inf.setXYZW(i, kind, w, l, 0); }
-  end() { this.mesh.count = this.n; this.mesh.instanceMatrix.needsUpdate = this.col.needsUpdate = this.inf.needsUpdate = true; this.mesh.visible = this.n > 0; }
+  put(kind: number, x: number, y: number, h: number, w: number, l: number, c: THREE.Color, a: number) { if (this.n >= this.max || a < 0.01) return; const i = this.n++; this.m.compose(this.pos.set(x, 0, -y), this.q.setFromAxisAngle(UP_Y, -h), this.scl.set(w, 1, l)); this.mesh.setMatrixAt(i, this.m); this.col.setXYZW(i, c.r, c.g, c.b, a); this.inf.setXYZW(i, kind, w, l, 0); }
+  end() { this.mesh.count = this.n; if (this.n > 0 || this.wasN > 0) this.mesh.instanceMatrix.needsUpdate = this.col.needsUpdate = this.inf.needsUpdate = true; this.wasN = this.n; this.mesh.visible = this.n > 0; }
 }
 
 /** Soft points for spray and close-range sensing. */
 export class Dots {
-  readonly pts: THREE.Points; private p: Float32Array; private c: Float32Array; private g = new THREE.BufferGeometry(); n = 0; private max: number; readonly px = { value: 900 };
+  readonly pts: THREE.Points; private p: Float32Array; private c: Float32Array; private g = new THREE.BufferGeometry(); n = 0; private wasN = 0; private max: number; readonly px = { value: 900 };
   constructor(max: number, light: boolean) {
     this.max = max; this.p = new Float32Array(max * 4); this.c = new Float32Array(max * 4); this.g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(max * 3), 3)); this.g.setAttribute('aP', new THREE.BufferAttribute(this.p, 4).setUsage(THREE.DynamicDrawUsage)); this.g.setAttribute('aC', new THREE.BufferAttribute(this.c, 4).setUsage(THREE.DynamicDrawUsage));
     this.pts = new THREE.Points(this.g, lit({ uniforms: { uPx: this.px }, vertexShader: 'uniform float uPx; attribute vec4 aP, aC; varying vec4 vC; void main() { vec4 p = viewMatrix * vec4(aP.xyz, 1.0); vC = aC; gl_PointSize = clamp(aP.w * uPx / max(-p.z, 0.5), 1.0, 220.0); gl_Position = projectionMatrix * p; }', fragmentShader: light ? 'uniform float uEx; varying vec4 vC; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vC.rgb * 0.95 / uEx, vC.a * smoothstep(1.0, 0.55, r)); }' : 'uniform vec3 uAmb, uSunC, uKey; uniform sampler2D uNoise; varying vec4 vC; void main() { float r = length(gl_PointCoord - 0.5) * 2.0, n = texture2D(uNoise, gl_PointCoord * 0.22 + vC.rg).g * 0.6 + texture2D(uNoise, gl_PointCoord * 0.5 + vC.gr).g * 0.4; gl_FragColor = vec4((uAmb * 1.2 + uSunC * (0.12 + max(uKey.y, 0.0) * 0.4)) * 0.9, vC.a * smoothstep(1.0, 0.1, r) * smoothstep(0.34 + vC.b * 0.25, 0.62 + vC.b * 0.2, n)); }' })); this.pts.frustumCulled = false; this.pts.renderOrder = 6;
   }
   begin() { this.n = 0; }
   put(x: number, y: number, z: number, s: number, r: number, g: number, b: number, a: number) { if (this.n >= this.max) return; const i = this.n++ * 4; this.p[i] = x; this.p[i + 1] = y; this.p[i + 2] = z; this.p[i + 3] = s; this.c[i] = r; this.c[i + 1] = g; this.c[i + 2] = b; this.c[i + 3] = a; }
-  end() { this.g.setDrawRange(0, this.n); this.g.attributes.aP.needsUpdate = this.g.attributes.aC.needsUpdate = true; this.pts.visible = this.n > 0; }
+  end() { this.g.setDrawRange(0, this.n); if (this.n > 0 || this.wasN > 0) this.g.attributes.aP.needsUpdate = this.g.attributes.aC.needsUpdate = true; this.wasN = this.n; this.pts.visible = this.n > 0; }
 }
 
 /** Stripes standing over the water where the route turns, running the way it goes. */

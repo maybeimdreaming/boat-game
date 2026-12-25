@@ -28,9 +28,18 @@ test('anything missing, damaged or from another map is left alone', () => {
   const good = JSON.stringify(save(makeSim(world))); assert.ok(read(good, world)); for (const bad of [null, '', 'null', '{}', '[]', good.slice(0, 50), good.replace('Foghorn Bay', 'Elsewhere'), good.replace(/"at":\[[^\]]*\]/, '"at":[1e9,0,0]'), good.replace(/"at":\[[^\]]*\]/, '"at":["x",0,0]'), good.replace(/"hull":1/, '"hull":null'), good.replace(/"moored":\[/, '"moored":[7,')]) assert.equal(read(bad, world), null, String(bad).slice(0, 60));
 });
 test('a trip saved on a map that has since been taken away starts at the first dock, with what mattered kept', () => {
-  const old = makeSim(world, { seed: 4, tide: 0.4 }); old.charge = 0.62; old.body.hull = 0.8; const law0 = new Police(); law0.tickets = 3; const text = (o: object = {}) => JSON.stringify({ ...save(old, law0), map: 'The Old Bay', at: [-9000, 9000, 1], ...o });
+  const old = makeSim(world, { seed: 4, tide: 0.4, boat: 'launch' }); old.charge = 0.62; old.body.hull = 0.8; const law0 = new Police(); law0.tickets = 3; const text = (o: object = {}) => JSON.stringify({ ...save(old, law0), map: 'The Old Bay', at: [-9000, 9000, 1], ...o });
   const go = (t: string | null) => { const sim = makeSim(world, { seed: 9 }), law = new Police(), home = [sim.boat.x, sim.boat.y]; return { ok: carry(sim, t, [world.meta.name], law), sim, law, home }; };
-  const a = go(text()); assert.ok(a.ok); assert.equal(read(text(), world), null); assert.ok(a.sim.moored && !a.sim.over); assert.deepEqual([a.sim.boat.x, a.sim.boat.y], a.home); assert.equal(a.sim.charge, 0.62); assert.equal(a.sim.body.hull, 0.8); assert.equal(a.sim.body.water, 0); assert.equal(a.law.tickets, 3);
+  const a = go(text()); assert.ok(a.ok); assert.equal(read(text(), world), null); assert.ok(a.sim.moored && !a.sim.over); assert.deepEqual([a.sim.boat.x, a.sim.boat.y], a.home); assert.equal(a.sim.spec.id, 'launch'); assert.equal(a.sim.charge, 0.62); assert.equal(a.sim.body.hull, 0.8); assert.equal(a.sim.body.water, 0); assert.equal(a.law.tickets, 3);
   assert.equal(go(text({ charge: 0.01 })).sim.charge, 0.3); assert.equal(go(text({ over: { kind: 'sunk', why: '', t: 1 } })).sim.body.hull, 1); // never stranded, and a lost boat comes back whole
   for (const bad of [null, '', '{', '[]', text({ map: world.meta.name }), text({ charge: 'x' }), text({ body: null })]) assert.equal(go(bad).ok, false);
+});
+test('boat selection and fouled propeller timer survive save/restore', () => {
+  const sim = makeSim(world, { seed: 8, boat: 'catamaran' }); sim.fouled = 18.4;
+  const r = again(sim).sim;
+  assert.equal(r.spec.id, 'catamaran');
+  assert.ok(Math.abs(r.fouled - 18.4) < 0.05);
+  const raw = JSON.stringify(save(sim));
+  assert.equal(read(raw.replace('"fouled":18.4', '"fouled":-3'), world), null);
+  assert.equal(read(raw.replace('"boat":"catamaran"', '"boat":123'), world), null);
 });

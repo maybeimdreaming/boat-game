@@ -74,7 +74,7 @@ export class Pads {
   constructor(host: PadHost) { this.host = host; }
   /** True once a controller has been used. */
   get used() { return this.using >= 0; }
-  private spots(s: Scope): HTMLElement[] { return [...s.root.querySelectorAll<HTMLElement>('button, input[type="range"]')].filter((e) => !(e as HTMLButtonElement).disabled && e.getClientRects().length > 0); }
+  private spots(s: Scope): HTMLElement[] { return [...s.root.querySelectorAll<HTMLElement>('button, input[type="range"], input[type="text"], a.btn')].filter((e) => !(e as HTMLButtonElement).disabled && e.getClientRects().length > 0); }
   /** Once a frame. `focused` is false while another window has the keyboard: then the pad is somebody else's. */
   step(pads: readonly (Gamepad | null)[], now: number, dt: number, focused = true) {
     let r: Reading | null = null; for (const p of pads) {
@@ -91,10 +91,14 @@ export class Pads {
     if (s?.whole || (idle && this.slack)) this.steer(0, 0, 0); else this.steer(t, h, r.sway);
     let a = r.hit.has(B.a), b = r.hit.has(B.b);
     if (s) {
-      const all = this.spots(s); if (this.cursor.at || s.whole || s.scroll) this.cursor.keep(all, all.find((e) => e === globalThis.document?.activeElement) ?? s.root.querySelector<HTMLElement>('button.on')); if (r.move) this.cursor.move(all, r.move);
+      if (r.move || (this.cursor.at ? !this.cursor.at.isConnected : s.whole || !!s.scroll)) {
+        const all = this.spots(s);
+        if (this.cursor.at || s.whole || s.scroll) this.cursor.keep(all, all.find((e) => e === globalThis.document?.activeElement) ?? s.root.querySelector<HTMLElement>('button.on'));
+        if (r.move) this.cursor.move(all, r.move);
+      }
       if ((a || (s.whole && r.hit.has(B.start))) && this.cursor.at) { this.cursor.press(); a = false; } if (b && s.back && (s.whole || s.scroll || this.cursor.at)) { s.back(); this.cursor.clear(); b = false; } if (s.scroll && r.lookY) s.scroll.scrollTop += r.lookY * 900 * dt; if (s.whole) return;
     }
-    if (!s?.scroll) { if (r.lookX || r.lookY) H.look(r.lookX, r.lookY, dt); if (r.flick) H.flick(r.flick); }
+    if (!s?.scroll) { if (r.lookX || r.lookY) H.look(r.lookX, r.lookY, dt); if (!s && r.flick) H.flick(r.flick); }
     for (const n of r.hit) if ((n !== B.a || a) && (n !== B.b || b)) H.button(n);
   }
 }

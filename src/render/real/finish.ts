@@ -28,11 +28,11 @@ export class Fused {
 type Shader = { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> };
 const HEAD_V = '#include <common>\nattribute vec4 aM; varying vec4 vM; varying vec2 vT;', HEAD_F = '#include <common>\nvarying vec4 vM; varying vec2 vT; uniform vec3 uGlow[7]; uniform sampler2D uTeak;';
 const BODY = (night: string, sun: string) => /* glsl */ `#include <metalnessmap_fragment>
-  roughnessFactor = vM.x; metalnessFactor = vM.y; int kind = int(vM.w + 0.5); vec3 teak = texture2D(uTeak, vT).rgb;
+  roughnessFactor = vM.x; metalnessFactor = vM.y; int kind = int(vM.w + 0.5);
   if (kind > 0 && kind < 7) totalEmissiveRadiance += uGlow[kind];
   else if (kind == 7) { vec2 f = fract(vT), w = floor(vT), e = max(fwidth(vT), 1e-3); float near = 1.0 - smoothstep(0.25, 0.8, e.x), fr = max(smoothstep(0.90 - e.x, 0.90, f.x), max(smoothstep(0.24 + e.y, 0.24, f.y), smoothstep(0.84 - e.y, 0.84, f.y))) * step(0.001, vT.x * vT.x + vT.y * vT.y); fr = mix(0.35 * step(0.001, vT.x * vT.x), fr, near);
     float on = fract(sin(dot(w, vec2(12.9, 78.2))) * 43758.5), glass = 1.0 - fr; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.81, 0.80), fr); roughnessFactor = mix(roughnessFactor, 0.4, fr); totalEmissiveRadiance += mix(vec3(1.0, 0.72, 0.42), vec3(0.85, 0.92, 1.0), step(0.86, on)) * ${night} * (0.14 + (0.35 + 0.8 * fract(on * 7.3)) * step(0.35, on)) * glass; }
-  else if (kind == 8) diffuseColor.rgb = teak * vColor.rgb;
+  else if (kind == 8) diffuseColor.rgb = texture2D(uTeak, vT).rgb * vColor.rgb;
   else if (kind == 9) { vec2 q = vT / vec2(0.17, 0.62), f = abs(fract(q) - 0.5) * 2.0, e = fwidth(q) * 2.0; float fade = 1.0 - smoothstep(0.25, 0.9, e.x), a = smoothstep(1.0 - 0.16 - e.x, 1.0, f.x), b = smoothstep(1.0 - 0.045 - e.y, 1.0, f.y); diffuseColor.rgb *= 1.0 - (0.34 * a * a + 0.10 * f.x * f.x) * fade - 0.34 * b * (1.0 - smoothstep(0.3, 1.0, e.y)); }
   else if (kind == 10) { vec2 q = vT / 0.156, f = abs(fract(q) - 0.5) * 2.0, e = fwidth(q) * 2.0; float cut = step(1.72, f.x + f.y), l = max(smoothstep(0.985 - e.x * 1.5, 0.985, f.x), smoothstep(0.985 - e.y * 1.5, 0.985, f.y)), bus = smoothstep(0.03 + e.y, 0.03, abs(f.y - 0.45)); float fade = 1.0 - smoothstep(0.3, 1.0, max(e.x, e.y)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.19, 0.23), max(max(l, cut) * 0.55, bus * 0.22) * fade); }
   else if (kind == 12) { float e = fwidth(vT.y * 6.0), f = abs(fract(vT.y * 6.0 - vT.x * 0.5) - 0.5) * 2.0; diffuseColor.rgb *= 1.0 - 0.13 * smoothstep(0.95 - e * 1.5, 0.97, f) * (1.0 - smoothstep(0.3, 1.0, e)); totalEmissiveRadiance += (${sun} * 0.045 + ${night} * 0.03) * diffuseColor.rgb; }
@@ -55,7 +55,7 @@ export function yachtFinish(glow: THREE.Vector3[], teak: THREE.Texture): THREE.M
     .replace('#include <clearcoat_normal_fragment_maps>', `#include <clearcoat_normal_fragment_maps>
       if (kind == 11) { vec2 g = vec2(vWat.x + vWat.z, vWat.y * 3.2); float w0 = texture2D(uNoise, g * 0.085 + uT * vec2(0.013, 0.021)).r - 0.5, w1 = texture2D(uNoise, g * 0.21 - uT * vec2(0.017, 0.03)).r - 0.5; clearcoatNormal = normalize(clearcoatNormal + (viewMatrix * vec4(0.0, w0 * 0.24 + w1 * 0.13, 0.0, 0.0)).xyz); }`);
     // The hull's own smooth normal, not one from screen derivatives, which turn grainy far from the origin; and no water light on the furniture.
-    q.fragmentShader = q.fragmentShader.replace('vec3 wn = normalize(cross(dFdx(vWat), dFdy(vWat)));', 'vec3 wn = inverseTransformDirection(normal, viewMatrix);').replace('float up = max(vWat.y, 0.0),', 'float up = max(vWat.y, 0.0) + (kind == 11 ? 0.0 : 2.0),');
+    q.fragmentShader = q.fragmentShader.replace('vec3 _wc = cross(dFdx(vWat), dFdy(vWat)); float _wl = length(_wc); vec3 wn = _wl > 1e-6 ? _wc / _wl : vec3(0.0, 1.0, 0.0);', 'vec3 wn = inverseTransformDirection(normal, viewMatrix);').replace('float up = max(vWat.y, 0.0),', 'float up = max(vWat.y, 0.0) + (kind == 11 ? 0.0 : 2.0),');
     q.fragmentShader = q.fragmentShader.replace('#include <lights_physical_fragment>', THREE.ShaderChunk.lights_physical_fragment.replace('material.clearcoat = clearcoat;', 'material.clearcoat = clearcoat * vM.z;')); };
   m.customProgramCacheKey = () => 'yacht-finish'; return m;
 }

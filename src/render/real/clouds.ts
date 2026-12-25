@@ -6,11 +6,20 @@ import * as THREE from 'three';
 export const COVER_GLSL = `uniform float uMurk; float cloudCover(vec2 x) { x += uT * vec2(5.5, 0.8); float n = textureLod(uNoise, x / 24000.0 + 0.13, 2.0).r * 0.56 + textureLod(uNoise, x / 7300.0, 2.6).r * 0.44; return smoothstep(0.44 - 0.36 * uMurk, 0.72 - 0.30 * uMurk, n); }\n`;
 const TX = 8, TY = 4;
 
+/** How many cloud-map tiles to march in one frame: full sky only before the first frame is ready; jumps and high time-rates spread work smoothly across frames. */
+export function cloudTilesPerFrame(all: boolean, ready: boolean, jump: boolean, rate: number, low: boolean): number {
+  const n = TX * TY;
+  if (!ready) return n;
+  if (all || jump) return low ? 2 : 4;
+  if (rate > 2) return low ? 2 : 3;
+  return 1;
+}
+
 export class Clouds {
-  private maps: THREE.WebGLRenderTarget[] = []; private job = 0; private mat: THREE.ShaderMaterial; private scene = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private at = new THREE.Vector2(1e9, 0); private U: Record<string, THREE.IUniform>; private w: number; private h: number; private sunWas = new THREE.Vector3();
+  private maps: THREE.WebGLRenderTarget[] = []; private job = 0; private mat: THREE.ShaderMaterial; private scene = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private at = new THREE.Vector2(1e9, 0); private U: Record<string, THREE.IUniform>; private w: number; private h: number; private sunWas = new THREE.Vector3(); private low: boolean; private ready = false;
 
   constructor(r: THREE.WebGLRenderer, U: Record<string, THREE.IUniform>, low: boolean) {
-    this.U = U; this.w = low ? 2048 : 3072; this.h = low ? 512 : 768;
+    this.U = U; this.low = low; this.w = low ? 2048 : 3072; this.h = low ? 512 : 768;
     for (let i = 0; i < 3; i++) { const m = new THREE.WebGLRenderTarget(this.w, this.h, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, depthBuffer: false }); m.texture.mipmapsAutoUpdate = false; this.maps.push(m); }
     // Billowy noise in three dimensions: R soft lumps, G finer curls.
     const N = low ? 48 : 64, vol = new THREE.WebGL3DRenderTarget(N, N, N, { depthBuffer: false, type: THREE.UnsignedByteType }); vol.texture.wrapS = vol.texture.wrapT = vol.texture.wrapR = THREE.RepeatWrapping; vol.texture.minFilter = vol.texture.magFilter = THREE.LinearFilter;
@@ -36,12 +45,25 @@ export class Clouds {
         Ls += (1.0 - a) * ci * 0.72; La += (1.0 - a) * ci * 0.35; a += (1.0 - a) * ci; o = vec4(Ls, La, a, 1.0); }` });
     quad.material = this.mat;
   }
-  /** Draws the next piece, or the whole sky at once after a jump in time or place. */
-  update(r: THREE.WebGLRenderer, x: number, z: number, all: boolean) {
-    const n = TX * TY, U = this.U, k = U.uKey.value as THREE.Vector3; if (Math.hypot(x - this.at.x, z - this.at.y) > 1500 || k.dot(this.sunWas) < 0.93) all = true;
-    if (this.job === 0) { this.at.set(x, z); this.sunWas.copy(k); } else if (all) { this.job = 0; this.at.set(x, z); this.sunWas.copy(k); }
+  /** Draws the next piece, spreading catch-up smoothly across frames during high time-rates or jumps so the GPU never stalls on a full 32-tile rebuild mid-play. */
+  update(r: THREE.WebGLRenderer, x: number, z: number, all: boolean, rate = 1) {
+    if (rate <= 0 && this.ready && !all) return;
+    const n = TX * TY, U = this.U, k = U.uKey.value as THREE.Vector3;
+    const dist = Math.hypot(x - this.at.x, z - this.at.y), sunDot = k.dot(this.sunWas);
+    const jump = dist > 1500 || sunDot < 0.93;
+    const first = !this.ready;
+    if (this.job === 0) { this.at.set(x, z); this.sunWas.copy(k); }
+    else if (first || (all && sunDot < 0.8 && this.job < n / 2)) { this.job = 0; this.at.set(x, z); this.sunWas.copy(k); }
     // One map fades into the next while the third is being drawn.
-    const m = this.maps[2], tw = this.w / TX, th = this.h / TY, prev = r.getRenderTarget(); for (let c = all ? n : 1; c > 0; c--) { const j = this.job++; m.scissorTest = true; m.scissor.set((j % TX) * tw, Math.floor(j / TX) * th, tw, th); m.texture.mipmapsAutoUpdate = j === n - 1; r.setRenderTarget(m); r.render(this.scene, this.cam); }
-    r.setRenderTarget(prev); if (this.job >= n) { this.job = 0; const [a, b, c] = this.maps; this.maps = [b, c, a]; U.uSkyA.value = (all ? c : b).texture; U.uSkyB.value = c.texture; } U.uSkyK.value = this.job / n;
+    const m = this.maps[2], tw = this.w / TX, th = this.h / TY, prev = r.getRenderTarget();
+    const tiles = Math.min(cloudTilesPerFrame(all, this.ready, jump, rate, this.low), n - this.job);
+    for (let c = tiles; c > 0; c--) { const j = this.job++; m.scissorTest = true; m.scissor.set((j % TX) * tw, Math.floor(j / TX) * th, tw, th); m.texture.mipmapsAutoUpdate = j === n - 1; r.setRenderTarget(m); r.render(this.scene, this.cam); }
+    r.setRenderTarget(prev);
+    if (this.job >= n) {
+      this.job = 0; this.ready = true;
+      const [a, b, c] = this.maps; this.maps = [b, c, a];
+      U.uSkyA.value = (first ? c : b).texture; U.uSkyB.value = c.texture;
+    }
+    U.uSkyK.value = this.job / n;
   }
 }

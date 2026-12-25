@@ -12,10 +12,12 @@ export class Lockdown {
     this.box.innerHTML = `<div class="lkcard"><svg viewBox="0 0 96 96" aria-hidden="true"><path class="lkblue" d="${MARK.left}"/><path class="lkred" d="${MARK.right}"/><path class="lkshield" d="${MARK.shield}"/><path class="lkshut" d="${MARK.shut}"/><path class="lkopen" d="${MARK.open}"/><path class="lkbody" d="${MARK.body}"/><path class="lkkey" d="${MARK.key}"/></svg><div><b role="alert"></b><span></span></div></div>`;
     this.title = this.box.querySelector('b')!; this.sub = this.box.querySelector('span')!; alert.before(this.box);
   }
+  /** Extends the "lockdown lifted" banner timer while paused. */
+  freeze(ms: number) { if (this.until > 0 && ms > 0) this.until += ms; }
   /** Called every time the readouts are. `say` is false where there is nobody to tell, as on the title screen. */
-  update(held: boolean, aboard: boolean, gap: number, say: boolean) {
+  update(held: boolean, aboard: boolean, gap: number, say: boolean, paused = false) {
     if (held !== this.held) { this.held = held; document.body.classList.toggle('locked', held); this.box.classList.toggle('lifted', !held); this.until = held || !say ? 0 : performance.now() + LIFTED; this.box.hidden = !held && !say; if (held) chime.lockdown(); else if (say) { chime.latch(); this.put('Lockdown lifted', 'You have the controls back'); } }
-    if (held) this.put(...words(aboard, gap)); else if (this.until && performance.now() > this.until) { this.until = 0; this.box.hidden = true; }
+    if (held) this.put(...words(aboard, gap)); else if (!paused && this.until && performance.now() > this.until) { this.until = 0; this.box.hidden = true; }
   }
   /** Somebody tried the controls. */
   refuse() { const now = performance.now(); if (!this.held || now - this.nudged < 900) return; this.nudged = now; this.box.classList.remove('no'); void this.box.offsetWidth; this.box.classList.add('no'); }

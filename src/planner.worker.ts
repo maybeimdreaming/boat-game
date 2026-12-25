@@ -11,5 +11,5 @@ self.onmessage = async (e: MessageEvent<{ meta?: Meta; bin?: ArrayBuffer; grid?:
   if (meta && bin) {
     try { const w = unpack(meta, await gunzip(bin)), clear = w.clear.slice(); say({ z: w.z, cur: w.cur.slice(), clear: w.clear, reach: w.reach, open: w.open.slice() }, [w.z.buffer, w.clear.buffer, w.reach.buffer]); p = new Planner({ w: w.w, h: w.h, dx: w.dx, dy: w.dy, clear, toll: tolls(w) }); } catch (x) { say({ error: String(x) }); }
   } else if (grid) p = new Planner(grid);
-  else say({ id, path: p!.plan(...q) });
+  else { try { say({ id, path: p ? p.plan(...q) : null }); } catch { say({ id, path: null }); } }
 };

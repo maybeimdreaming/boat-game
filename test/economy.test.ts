@@ -41,3 +41,14 @@ test('saying no ends the game, and the dock stops billing', () => {
 test('in debt the dock charges slowly for nothing, and only charges on credit when asked', () => {
   const { sim, purse } = tied(-40, 0.1); purse.step(sim); run(sim, purse, 60); assert.equal(purse.cash, -40); assert.equal(purse.level, 0); assert.ok(sim.charge > 0.1 && sim.charge < 0.16, `${sim.charge}`); purse.lend = true; const said = run(sim, purse, 60); assert.deepEqual(said, ['fee']); assert.ok(sim.charge > 0.22); assert.ok(purse.cash < -65);
 });
+test('moored at a dock with no charging station does not trickle-charge', () => {
+  const sim = makeSim(world, { density: 0, seed: 2 }), purse = new Purse();
+  // Synthetic berth far from every harbor station.
+  sim.startAtBerth({ x: 99999, y: 99999, h: 0, ox: 1, oy: 0, off: 20 });
+  sim.charge = 0.15;
+  assert.equal(stationAt(world, sim.boat.x, sim.boat.y), null);
+  purse.step(sim);
+  assert.equal(sim.shore.charge, 0);
+  run(sim, purse, 30);
+  assert.equal(sim.charge, 0.15);
+});

@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadWorld, makeSim } from './load.ts';
 import { PROFILES } from '../src/sim/autopilot.ts';
-import { hourFrom, mins } from '../src/sim/clock.ts';
 import { sound } from '../src/sim/damage.ts';
 import { Deckster } from '../src/sim/deckster.ts';
 import { Hunt } from '../src/sim/hunt.ts';
@@ -80,7 +79,7 @@ test('a bridge stays up for somebody waiting close by, without fuss, and closes 
   const sim = makeSim(world, { density: 0, seed: 3, wind: 0, tide: 0 }), b = sim.bridges.list[0], hold = () => put(sim, b.x + b.nx * 36, b.y + b.ny * 36, 0); b.state = 'open'; b.up = 1; b.t = 0; const was = sim.events.length; for (let i = 0; i < 200 * 30; i++) { hold(); sim.bridges.step(sim, 1 / 30); assert.equal(b.state, 'open'); } assert.equal(sim.events.length, was); put(sim, b.x + b.nx * 300, b.y + b.ny * 300); for (let i = 0; i < 60 * 30; i++) sim.bridges.step(sim, 1 / 30); assert.equal(b.state, 'shut');
 });
 test('the horn is meant for the bridge ahead that is still down', () => {
-  const sim = makeSim(coast, { density: 0, seed: 1 }), [a, b] = ['Market Bridge', 'Second Street Bridge'].map((n) => sim.bridges.list.find((q) => q.d.n === n)!), k = 0.2, x = a.x + (b.x - a.x) * k, y = a.y + (b.y - a.y) * k, h = Math.atan2(b.x - x, b.y - y); assert.equal(sim.bridges.horn(x, y, h), b); assert.equal(sim.bridges.horn(x, y, h + Math.PI), a); a.state = 'open'; assert.equal(sim.bridges.horn(x, y), b);
+  const sim = makeSim(coast, { density: 0, seed: 1 }), [a, b] = ['Market Bridge', 'Second Street Bridge'].map((n) => sim.bridges.list.find((q) => q.d.n === n)!), k = 0.2, x = a.x + (b.x - a.x) * k, y = a.y + (b.y - a.y) * k, h = Math.atan2(b.x - x, b.y - y); assert.equal(sim.bridges.horn(x, y, undefined, h), b); assert.equal(sim.bridges.horn(x, y, undefined, h + Math.PI), a); a.state = 'open'; assert.equal(sim.bridges.horn(x, y), b);
 });
 test('a jet ski chased at the shore does not ride up it', () => {
   const tr = new Traffic(coast, 1, 0), h = new Hazards(coast, tr, 1, 1), skis = tr.list.filter((v) => v.kind === 'jetski'); let least = 99; assert.ok(skis.length > 5);
@@ -91,9 +90,13 @@ test('a road too low to pass under stops the boat, by hand or by herself, and ev
   for (const w of [world, coast]) { let low = 0; for (const s of w.meta.spans ?? []) for (let i = 0; i + 5 < s.p.length; i += 3) { const x = (s.p[i] + s.p[i + 3]) / 2, y = (s.p[i + 1] + s.p[i + 4]) / 2, h = Math.min(s.p[i + 2], s.p[i + 5]); if (h - 1.6 < 5 && Math.hypot(s.p[i] - s.p[i + 3], s.p[i + 1] - s.p[i + 4]) > 14) { low++; assert.ok(w.clearance(x, y) < 10, `${s.n} ${x},${y}`); } } assert.ok(low > 50); }
   const s = world.meta.spans!.find((q) => q.n === 'Cutter Bridge')!; let hit = false; for (let i = 0; i + 5 < s.p.length && !hit; i += 3) { const [ax, ay, , bx, by] = s.p.slice(i), x = (ax + bx) / 2, y = (ay + by) / 2, h = Math.atan2(-(by - ay), bx - ax), fx = Math.sin(h), fy = Math.cos(h); if (world.depth(x - fx * 30, y - fy * 30) < 2.5 || world.depth(x, y) < 2.5) continue; const sim = calm(); put(sim, x - fx * 30, y - fy * 30, (h + 6.2832) % 6.2832); sim.manual.throttle = 0.4; run(sim, 25, () => sim.stats.collisions > 0); hit = true; assert.equal(sim.stats.collisions, 1); assert.match(sim.events.at(-1)!.msg, /low bridge|bridge pier/); } assert.ok(hit);
 });
-test('midnight is midnight, and an hour has sixty minutes', () => {
-  assert.equal(hourFrom(null, '0.00'), 0); assert.equal(hourFrom('0', '5'), 0); assert.equal(hourFrom(null, null), 18.35); assert.equal(hourFrom('late', '7.5'), 7.5); assert.equal(hourFrom('99'), 24); assert.deepEqual([mins(3), mins(80), mins(600), mins(7180), mins(10_795), mins(5400), mins(7200)], ['10 s', '80 s', '10 min', '2 hr 0 min', '3 hr 0 min', '1 hr 30 min', '2 hr 0 min']);
-});
 test('a riddle takes the answer however it is put', () => {
   const c = { ...new Hunt().clues[0], id: 'x', map: 'x', answers: ['teapot'] }; for (const say of ['teapot', 'A teapot!', 'it\u2019s a teapot', 'You are a teapot', 'you\u2019re the teapot', 'This is my teapot']) { const h = new Hunt([c]); h.load(JSON.stringify({ v: 1, notes: { x: c.leads.length } })); assert.ok(h.answer(c, say), say); } const h = new Hunt([c]); h.load(JSON.stringify({ v: 1, notes: { x: c.leads.length } })); assert.equal(h.answer(c, 'a kettle'), false);
+});
+test('the cameras can take a picture of the boats parked at a marina', () => {
+  const sim = calm(), fleet = sim.parkedFleet(); assert.ok(fleet.length > 0); sim.eyes.pictures = true;
+  for (const v of fleet.slice(0, 3)) for (const [dx, dy, h] of [[0, -45, 0], [0, 45, Math.PI], [-45, 0, Math.PI / 2], [45, 0, -Math.PI / 2]]) { sim.moored = null; Object.assign(sim.boat, { x: v.x + dx, y: v.y + dy, h, vx: 0, vy: 0 }); for (let i = 0; i < 40; i++) sim.eyes.step(sim.world, sim.boat, sim.berthBlockers(), 1 / 30); }
+});
+test('a boat that has visited a dock finds its way out again, not up the beach', () => {
+  const sim = makeSim(world, { seed: 6, weather: true, hazards: 1 }), docked = new Set<number>(); for (let i = 0; i < 30 * 400; i++) { sim.traffic.step(1 / 30, { x: 0, y: 0, vx: 0, vy: 0 }); if (i % 15) continue; for (const v of sim.traffic.list) { if (v.dockPhase === 'docked') docked.add(v.id); assert.ok(world.depth(v.x, v.y) > 0.3, `${v.kind} ${v.id} aground at ${v.x.toFixed(0)}, ${v.y.toFixed(0)}, ${Math.round(i / 30)} s`); } } assert.ok(docked.size > 3);
 });

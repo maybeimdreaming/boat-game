@@ -28,7 +28,7 @@ export class HuntPages {
   tick() {
     const t = this.o.sim.t; if (t - this.last < 0.3 && t >= this.last) return; this.last = t; const e = this.hunt.step(this.o.sim); if (!e) return; this.keep(); this.dot();
     if (e.type === 'rattle') { chime.rattle(); this.o.alerts.show('Something rattles', this.hunt.complete ? 'It\u2019s coming from under the dash' : 'It stops when you slow down', 'plain', 4200); return; }
-    if (e.type === 'card') { chime.notice(); this.o.alerts.show('Somebody left you a card', 'It mentions an artifact. It\u2019s on the Artifact page', 'blue', 8000); return; }
+    if (e.type === 'card') { const p = this.o.panel(); if (p.isOpen && p.tab === 'Artifact') p.redraw(); return; }
     this.hint = ''; chime.notice(); this.o.alerts.show('You found a note', this.hunt.next(e.clue) ? 'It\u2019s in the Artifact log' : 'That\u2019s the last one here. The riddle is in the Artifact log', 'blue', 6500); const p = this.o.panel(); if (p.isOpen && p.tab === 'Artifact') p.redraw();
   }
 
@@ -40,9 +40,9 @@ export class HuntPages {
     if (!c) p.note('Nobody around here has heard of it. Try somewhere else.');
     else {
       const got = h.found(c), next = h.next(c); p.head(c.name, h.isSolved(c) ? 'Solved' : `${got.length} of ${c.leads.length} notes`);
-      if (next) { p.note(next.lead); if (this.hint === c.id + got.length) { p.note(next.hint); const at = next.at; p.button('Show me on the map', () => { p.close(); if ('dock' in at) { const q = this.o.sim.world.meta.places.find((v) => v.n === at.dock)!; this.o.show(q.x, q.y, q.n); } else this.o.show(at.x, at.y, null); }); } else p.button('Give me a hint', () => { this.hint = c.id + got.length; p.redraw(); }); }
+      if (next) { p.note(next.lead); if (this.hint === c.id + got.length) { p.note(next.hint); const at = next.at; p.button('Show me on the map', () => { p.close(); if ('dock' in at) { const q = this.o.sim.world.meta.places.find((v) => v.n === at.dock); if (q) this.o.show(q.x, q.y, q.n); } else this.o.show(at.x, at.y, null); }); } else p.button('Give me a hint', () => { this.hint = c.id + got.length; p.redraw(); }); }
       else if (!h.isSolved(c)) this.riddle(p, c);
-      if (h.isSolved(c) && !h.complete) p.note(`That\u2019s everything there is to find here. The rest is in ${h.parts().filter((q) => !q.digits).map((q) => q.clue.name).join(' and ')}, which you can sail to from Places on the title screen.`);
+      if (h.isSolved(c) && !h.complete) { const left = h.parts().filter((q) => !q.digits).map((q) => q.clue.name); const where = left.length < 2 ? (left[0] ?? '') : `${left.slice(0, -1).join(', ')} and ${left[left.length - 1]}`; p.note(`That\u2019s everything there is to find here. The rest is in ${where}, which you can sail to from Places on the title screen.`); }
       if (got.length) { p.head('Notes'); for (const l of [...got].reverse()) { const d = el('figure', 'note'); d.append(el('blockquote', '', l.note), el('figcaption', '', l.from)); p.add(d); } }
     }
     p.head('The code', `${known} of ${h.clues.length} ${h.clues.length === 1 ? 'piece' : 'pieces'}`); const list = el('dl', 'pieces'); for (const q of h.parts()) list.append(el('dt', '', q.clue.name), this.cells(q.digits ?? '', 3, q.digits ? '' : 'Not found yet')); p.add(list);
@@ -50,8 +50,8 @@ export class HuntPages {
   }
   private riddle(p: Panel, c: NonNullable<ReturnType<Hunt['here']>>) {
     const f = el('form', 'ask'), i = el('input'), b = el('button', 'btn', 'Answer'), id = `${c.id}?`; i.id = 'riddle'; i.type = 'text'; i.value = this.draft; i.autocomplete = 'off'; i.autocapitalize = 'off'; i.spellcheck = false; i.enterKeyHint = 'go'; i.placeholder = 'Your answer'; i.setAttribute('aria-label', 'Your answer to the riddle'); i.oninput = () => { this.draft = i.value; }; b.type = 'submit';
-    p.note(c.ask); f.append(i, b); p.add(f); if (this.wrong) { const w = el('p', 'wrong', this.wrong); w.setAttribute('role', 'status'); p.add(w); } if (this.hint === id) p.note(c.hint); else p.button('Give me a hint', () => { this.hint = id; p.redraw(); });
-    f.onsubmit = (e) => { e.preventDefault(); if (!this.draft.trim()) return; if (this.hunt.answer(c, this.draft)) { this.keep(); this.draft = this.wrong = ''; chime.arrive(); this.o.alerts.show('That\u2019s it', `${c.name}: ${c.digits}`, 'blue', 5200); p.redraw(); p.focus(); } else { chime.tap(); this.wrong = `It isn\u2019t \u201c${this.draft.trim()}\u201d.`; p.redraw(); document.getElementById('riddle')?.focus({ preventScroll: true }); } };
+    p.note(c.ask); f.append(i, b); p.add(f); if (this.wrong) { const w = el('p', 'wrong', this.wrong); w.setAttribute('role', 'status'); p.add(w); } if (this.hint === id) p.note(c.hint); else p.button('Give me a hint', () => { i.blur(); this.hint = id; p.redraw(); });
+    f.onsubmit = (e) => { e.preventDefault(); if (!this.draft.trim()) return; i.blur(); if (this.hunt.answer(c, this.draft)) { this.keep(); this.draft = this.wrong = ''; chime.arrive(); this.o.alerts.show('That\u2019s it', `${c.name}: ${c.digits}`, 'blue', 5200); p.redraw(); p.focus(); } else { chime.tap(); this.wrong = `It isn\u2019t \u201c${this.draft.trim()}\u201d.`; p.redraw(); document.getElementById('riddle')?.focus({ preventScroll: true }); } };
   }
   /** A row of digits, with a gap after every third. */
   private cells(s: string, n: number, empty = '') { const d = el('dd', 'cells'); for (let i = 0; i < n; i++) d.append(el('i', s[i] ? 'on' : '', s[i] ?? '')); d.setAttribute('role', 'img'); d.setAttribute('aria-label', s ? s.split('').join(' ') : empty || 'Empty'); return d; }

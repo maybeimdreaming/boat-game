@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Berth } from '../sim/berths.ts';
 export interface Pose { x: number; y: number; h: number; /** Height, nose-up and starboard-down angles, smoothed between steps. */ z: number; pitch: number; roll: number }
+export interface TowTarget { x: number; y: number; /** True once the tow hawser is made fast from stern to target. */ hooked: boolean; /** Optional pulsing red maritime distress flare above the stranded craft. */ flare?: boolean }
 export type CamMode = 'chase' | 'helm' | 'orbit' | 'top';
 /** A way of drawing the simulation. Both views share one renderer and canvas. */
 export interface View {
@@ -15,6 +16,8 @@ export interface View {
   artifact(found: boolean, now?: boolean): void;
   /** Brings the skipper out for a close look, in a view that can draw him. `x`, `y`: how far off centre, as a share of the picture. */
   portrait?(on: boolean, x?: number, y?: number): void;
+  /** Optional VHF Tow & Salvage visual hook: live Verlet towline and/or red distress flare at a world spot. */
+  setTowTarget?(target: TowTarget | null): void;
 }
 const ray = new THREE.Raycaster(), p2 = new THREE.Vector2(), p3 = new THREE.Vector3(), sea = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 /** The point on the water under a screen position, or null when that is sky. */
@@ -36,7 +39,7 @@ export const moonAt = (hour: number): [number, number, number] => { const [e, u,
 
 /** Trades resolution for smoothness on slower machines, and settles: each failed attempt to win sharpness back waits longer before the next. */
 export class Sharpness {
-  scale: number; private best: number; private floor: number; private avg = 0.016; private n = 0; private long = 0; private wait = 900; private raised = false; private misses = 0; private from: { scale: number; avg: number } | null = null; private cap = 0.0182; /* seconds a frame may take, about 55 a second: a few late frames in a hundred already look choppy */
+  scale: number; private best: number; private floor: number; private avg = 0.016; private n = 0; private total = 0; private long = 0; private wait = 900; private raised = false; private misses = 0; private from: { scale: number; avg: number } | null = null; private cap = 0.0182; /* seconds a frame may take, about 55 a second: a few late frames in a hundred already look choppy */
   /** Asked for something else to give up before sharpness goes; `last` when there is no sharpness left to give, or none that helps. True if it found something. */
   relief: ((last: boolean) => boolean) | null = null; private beat = 1;
   /** Settles for an even 30 a second, which leaves twice the time for each picture. */
@@ -47,14 +50,19 @@ export class Sharpness {
   bounds(best: number, floor = this.floor) { this.best = best; this.floor = Math.min(floor, best); const s = Math.min(this.scale, best); if (s !== this.scale) { this.scale = s; this.n = 0; this.from = null; this.misses = 0; } }
   /** Takes one frame time in seconds; true when `scale` has changed. */
   tick(dt: number): boolean {
+    this.total++;
     this.long = dt < 0.075 ? 0 : this.long + 1; if (this.long && this.long < 20) return false; // a few long gaps are the browser pausing us, not slow drawing
     this.avg = ++this.n < 12 ? dt : this.avg * 0.97 + dt * 0.03; const bad = this.avg > 0.026 * this.beat; if (this.n <= (bad ? 50 : 90)) return false;
     if (this.avg > this.cap) {
       if (this.relief?.(false)) { this.n = 0; return false; }
       this.misses = this.from && this.avg > this.from.avg * 0.93 ? this.misses + 1 : 0; if (!this.misses) this.from = { scale: this.scale, avg: this.avg };
-      // Three cuts that bought nothing: something else sets the pace (a 30 Hz screen, a busy processor), so keep the picture sharp.
-      if (this.misses >= 3 || (this.misses && this.scale <= this.floor)) { if (this.avg < 0.031 && this.relief?.(true)) return false; this.cap = this.avg * 1.3; return this.set(this.from!.scale, false); }
-      if (this.scale <= this.floor) { this.relief?.(true); return false; } if (this.raised) this.wait = Math.max(this.wait * 3, 7200); /* two minutes: every try that fails is a moment of stutter */ return this.set(Math.max(this.floor, this.scale * (bad ? 0.77 : 0.88)), false);
+      // Three cuts that bought nothing (or already at floor): let relief switch to 30 fps before assuming an external cap.
+      if (this.misses >= 3 || (this.misses && this.scale <= this.floor)) {
+        if (this.relief?.(true)) { this.n = 0; return false; }
+        if (this.relief && this.beat === 1 && this.total < 360) { this.n = 0; return false; }
+        this.cap = this.avg * 1.3; return this.set(this.from!.scale, false);
+      }
+      if (this.scale <= this.floor) { this.n = 0; this.relief?.(true); return false; } if (this.raised) this.wait = Math.max(this.wait * 3, 7200); /* two minutes: every try that fails is a moment of stutter */ return this.set(Math.max(this.floor, this.scale * (bad ? 0.77 : 0.88)), false);
     }
     if (this.n > 900) this.raised = false; if (this.avg < 0.0173 * this.beat && this.n > this.wait && this.scale < this.best) return this.set(Math.min(this.best, this.scale / 0.88), true); // the rush has passed
     return false;

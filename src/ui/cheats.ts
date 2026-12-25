@@ -18,7 +18,7 @@ export function drawCheats(p: Panel, { cheats, use, clock, cash, sky, hide }: Ch
   p.head('Battery'); flip('endless', 'Endless battery', 'Always full, however far you go');
   p.head('Money'); flip('noMoney', 'No money at all', 'No wallet, no bills and no fares', true);
   if (!c.noMoney) {
-    flip('freePower', 'Free charging', 'At every dock'); flip('freeRepairs', 'Free repairs', 'The dock mends everything while you\u2019re tied up'); flip('freeDriving', 'Free self-driving', 'No subscription');
+    flip('freePower', 'Free charging', 'At every dock'); flip('freeRepairs', 'Free repairs', 'The dock mends everything while you\u2019re tied up'); flip('freeDriving', 'Free self-driving', 'No subscription'); flip('allBoats', 'Unlock all boats', 'Switch between every boat without buying them');
     p.button(`Add $${GIFT}`, () => cash(GIFT));
   }
   p.head('Harbor patrol'); flip('noPatrol', 'No patrol', 'Nobody stops you, however fast you go');

@@ -9,6 +9,7 @@ export const NORMAL = {
   /** The battery stays full. */ endless: false,
   /** What the docks and the self-driving do for nothing. */ freePower: false, freeRepairs: false, freeDriving: false,
   /** No wallet: nothing costs anything, and nobody pays. */ noMoney: false,
+  /** Every boat in the fleet available without buying at a marina. */ allBoats: false,
   noPatrol: false, /** Nobody asks for a lift. */ noRides: false,
   /** Left to change by itself, or held to one kind. */ weather: 'changing' as Wish,
 };

@@ -1,0 +1,157 @@
+// Unit tests for the 3-slot career save / load / delete system.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { PLACES, keyFor } from '../src/places.ts';
+import {
+  ACTIVE_SLOT_KEY,
+  activeSlot,
+  clearCareerLive,
+  deleteSlot,
+  firstEmptySlot,
+  formatSlotTime,
+  hasLegacyCareer,
+  listSlots,
+  loadSlotToLive,
+  mostRecentSlot,
+  readSlot,
+  writeSlot,
+} from '../src/sim/slots.ts';
+import type { SlotStorage } from '../src/sim/slots.ts';
+
+function memStorage(initial: Record<string, string> = {}): SlotStorage & { map: Map<string, string> } {
+  const map = new Map<string, string>(Object.entries(initial));
+  return {
+    map,
+    getItem: (k) => (map.has(k) ? map.get(k)! : null),
+    setItem: (k, v) => { map.set(k, String(v)); },
+    removeItem: (k) => { map.delete(k); },
+  };
+}
+
+test('writeSlot, listSlots, loadSlotToLive, and deleteSlot round-trip 3 independent slots', () => {
+  const st = memStorage({
+    // Global user preferences (must survive New Game & Load Game!)
+    sound: 'on',
+    volume: '0.8',
+    view: 'real',
+    // Career 1 keys
+    cash: '420.50',
+    boat: 'runabout',
+    place: 'foghorn',
+    trip: '{"v":1,"map":"Foghorn Bay"}',
+    [keyFor(PLACES[1], 'last')]: 'Pelican Cove',
+  });
+
+  assert.equal(firstEmptySlot(st), 1);
+  assert.equal(mostRecentSlot(st), null);
+
+  const s1 = writeSlot(st, 1, {
+    savedAt: 1_000,
+    placeId: 'foghorn',
+    placeName: 'Foghorn Bay',
+    boatId: 'runabout',
+    boatName: 'Skipjack 30',
+    cash: 420.5,
+    moneyOn: true,
+    rank: 'Harbor Pilot',
+    odoNm: 12.4,
+    ownedBoats: 1,
+    harbors: 4,
+    dockName: 'Quill Marina',
+  });
+  assert.equal(s1.meta.slot, 1);
+  assert.equal(activeSlot(st), 1);
+  assert.equal(firstEmptySlot(st), 2);
+
+  // Start a fresh New Game in slot 2: career keys wipe, user options stay!
+  clearCareerLive(st, PLACES, 2, 'empire-harbor');
+  assert.equal(st.getItem('cash'), null);
+  assert.equal(st.getItem('trip'), null);
+  assert.equal(st.getItem(keyFor(PLACES[1], 'last')), null);
+  assert.equal(st.getItem('place'), 'empire-harbor');
+  assert.equal(st.getItem('sound'), 'on');
+  assert.equal(st.getItem('volume'), '0.8');
+  assert.equal(st.getItem('view'), 'real');
+
+  // Play and save slot 2
+  st.setItem('cash', '3200');
+  st.setItem('boat', 'catamaran');
+  writeSlot(st, 2, {
+    savedAt: 2_000,
+    placeId: 'empire-harbor',
+    placeName: 'Empire Harbor',
+    boatId: 'catamaran',
+    boatName: 'S.S. Midtown',
+    cash: 3200,
+    moneyOn: true,
+    rank: 'Fleet Commodore',
+    odoNm: 84.2,
+    ownedBoats: 4,
+    harbors: 19,
+    dockName: 'Battery Slip',
+  });
+
+  assert.equal(activeSlot(st), 2);
+  assert.equal(firstEmptySlot(st), 3);
+  assert.equal(mostRecentSlot(st)?.meta.slot, 2);
+
+  // Load slot 1 back: live storage switches cleanly to slot 1
+  const loaded = loadSlotToLive(st, 1);
+  assert.ok(loaded);
+  assert.equal(activeSlot(st), 1);
+  assert.equal(st.getItem('cash'), '420.50');
+  assert.equal(st.getItem('boat'), 'runabout');
+  assert.equal(st.getItem('place'), 'foghorn');
+  assert.equal(st.getItem(keyFor(PLACES[1], 'last')), 'Pelican Cove');
+  assert.equal(st.getItem('sound'), 'on');
+
+  // Delete active slot 1 -> active shifts to remaining most recent slot (2)
+  assert.equal(deleteSlot(st, 1), true);
+  assert.equal(readSlot(st, 1), null);
+  assert.equal(activeSlot(st), 2);
+  assert.equal(mostRecentSlot(st)?.meta.slot, 2);
+
+  // Delete slot 2 -> all slots empty, active cleared
+  assert.equal(deleteSlot(st, 2), true);
+  assert.deepEqual(listSlots(st), [null, null, null]);
+  assert.equal(activeSlot(st), null);
+  assert.equal(st.getItem(ACTIVE_SLOT_KEY), null);
+});
+
+test('hasLegacyCareer detects pre-slot saves and readSlot rejects corrupt payloads', () => {
+  const empty = memStorage({ sound: 'off', view: 'simple' });
+  assert.equal(hasLegacyCareer(empty), false);
+
+  const legacy = memStorage({ cash: '190', story: '1' });
+  assert.equal(hasLegacyCareer(legacy), true);
+
+  // Once a slot exists, legacy migration does not re-trigger.
+  writeSlot(legacy, 1, {
+    placeId: 'foghorn',
+    placeName: 'Foghorn Bay',
+    boatId: 'runabout',
+    boatName: 'Skipjack 30',
+    cash: 190,
+    moneyOn: true,
+    rank: 'Deckhand',
+    odoNm: 1.5,
+    ownedBoats: 1,
+    harbors: 1,
+    dockName: 'Quill Marina',
+  });
+  assert.equal(hasLegacyCareer(legacy), false);
+
+  // Corrupt JSON or wrong version safely yields null.
+  legacy.setItem('slot.2', '{broken json');
+  legacy.setItem('slot.3', JSON.stringify({ v: 99, meta: {}, keys: {} }));
+  assert.equal(readSlot(legacy, 2), null);
+  assert.equal(readSlot(legacy, 3), null);
+});
+
+test('formatSlotTime formats recent and older timestamps cleanly', () => {
+  const now = 1_700_000_000_000;
+  assert.equal(formatSlotTime(now - 10_000, now), 'Just now');
+  assert.equal(formatSlotTime(now - 15 * 60_000, now), '15m ago');
+  assert.equal(formatSlotTime(now - 3 * 3600_000, now), '3h ago');
+  assert.ok(formatSlotTime(now - 5 * 86_400_000, now).length > 3);
+});

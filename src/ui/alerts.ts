@@ -21,5 +21,7 @@ export class Alerts {
   /** A short, faint wash that says something was heard. */
   blink() { if (performance.now() < this.until && this.level !== 'plain') return; this.glow.className = ''; void this.glow.offsetWidth; this.glow.className = 'blink'; }
   clear() { this.until = 0; this.held = ''; this.level = 'plain'; this.box.classList.remove('show'); this.glow.className = ''; }
-  tick() { if (this.until && performance.now() > this.until) this.clear(); }
+  /** Extends an active alert deadline while the game is paused so alerts freeze instead of expiring silently. */
+  freeze(ms: number) { if (this.until > 0 && ms > 0) this.until += ms; }
+  tick(paused = false) { if (paused) return; if (this.until && performance.now() > this.until) this.clear(); }
 }

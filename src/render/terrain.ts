@@ -5,6 +5,19 @@ import type { Theme } from './theme.ts';
 
 const T = 64; // cells per tile side
 const LODS = [1, 2, 4, 8], verts = (lod: number) => (T / lod + 1) * (T / lod + 5);
+const MAX_LOD_CAPS = [16, 64, 288, 1280] as const;
+
+/** Pre-sizes per-LOD BatchedMesh slot capacities for the world's land tiles and tile footprint, preventing mid-cruise reallocations and 16->32-bit index buffer promotions on 51 km maps like Great Leaks. */
+export function terrainCapacities(landTiles: number, tileW: number, tileH: number): [number, number, number, number] {
+  const area = Math.max(1, tileW * tileH);
+  const clampCap = (want: number, min: number, max: number) => Math.max(1, Math.min(Math.max(1, landTiles), Math.max(min, Math.min(max, want))));
+  return [
+    clampCap(Math.ceil((Math.PI * 1300 * 1300) / area) + 4, 12, MAX_LOD_CAPS[0]),
+    clampCap(Math.ceil((Math.PI * (2900 * 2900 - 800 * 800)) / area) + 8, 48, MAX_LOD_CAPS[1]),
+    clampCap(Math.ceil((Math.PI * (6800 * 6800 - 2200 * 2200)) / area) + 16, 128, MAX_LOD_CAPS[2]),
+    clampCap(Math.ceil((Math.PI * (16600 * 16600 - 5800 * 5800)) / area) + 32, 128, MAX_LOD_CAPS[3]),
+  ];
+}
 /** Every tile of one level has the same outline, so they share an index list. Skirts hide the cracks between neighbouring levels. */
 const INDEX = LODS.map((lod) => {
   const n = T / lod, m = n + 1, idx: number[] = []; let v = m * m;
@@ -19,28 +32,34 @@ interface Level { batch: THREE.BatchedMesh; free: number[]; used: number; cap: n
 export class Terrain {
   readonly group = new THREE.Group(); readonly mat: THREE.Material;
   private w: World; private has: Uint8Array; private nx: number; private ny: number; private live = new Map<number, { lod: number; slot: number }>(); private lo = new THREE.Color(); private hi = new THREE.Color(); private levels: Level[]; private tint: boolean;
+  private lastX = NaN; private lastY = NaN; private lastFar = -1; private pending = true;
 
   constructor(w: World, mat: THREE.Material = new THREE.MeshLambertMaterial({ vertexColors: true })) {
     this.mat = mat; this.tint = mat.vertexColors; this.w = w; this.nx = Math.floor((w.w - 1) / T); this.ny = Math.floor((w.h - 1) / T); this.has = new Uint8Array(this.nx * this.ny);
-    for (let j = 0; j < this.ny; j++) for (let i = 0; i < this.nx; i++) for (let r = 0; r <= T && !this.has[j * this.nx + i]; r++) for (let c = 0; c <= T; c++) if (w.z[(j * T + r) * w.w + i * T + c] > -8) { this.has[j * this.nx + i] = 1; break; }
+    let landTiles = 0;
+    for (let j = 0; j < this.ny; j++) for (let i = 0; i < this.nx; i++) for (let r = 0; r <= T && !this.has[j * this.nx + i]; r++) for (let c = 0; c <= T; c++) if (w.z[(j * T + r) * w.w + i * T + c] > -8) { this.has[j * this.nx + i] = 1; landTiles++; break; }
+    const caps = terrainCapacities(landTiles, T * w.dx, T * w.dy);
     this.levels = LODS.map((lod, l) => {
-      const cap = [12, 48, 128, 128][l], n = verts(lod), g = new THREE.BufferGeometry(), batch = new THREE.BatchedMesh(cap, cap * n, cap * INDEX[l].length, mat); batch.frustumCulled = false; /* each tile is culled by itself */ batch.sortObjects = false; this.group.add(batch);
+      const cap = caps[l], n = verts(lod), g = new THREE.BufferGeometry(), batch = new THREE.BatchedMesh(cap, cap * n, cap * INDEX[l].length, mat); batch.frustumCulled = false; /* each tile is culled by itself */ batch.sortObjects = false; this.group.add(batch);
       for (const k of this.tint ? ['position', 'normal', 'color'] : ['position', 'normal']) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setIndex(INDEX[l]); return { batch, free: [], used: 0, cap, scratch: g };
     });
   }
-  theme(t: Theme) { this.lo.set(t.land2); this.hi.set(t.land); for (const k of [...this.live.keys()]) this.drop(k); }
+  theme(t: Theme) { this.lo.set(t.land2); this.hi.set(t.land); for (const k of [...this.live.keys()]) this.drop(k); for (const l of this.levels) l.batch.visible = false; this.pending = true; this.lastX = NaN; }
   private drop(k: number) { const o = this.live.get(k)!, l = this.levels[LODS.indexOf(o.lod)]; l.batch.setVisibleAt(o.slot, false); l.free.push(o.slot); this.live.delete(k); }
 
   update(x: number, y: number, budget = 3, far = 5600) {
-    const w = this.w, ci = (x + w.halfX) / w.dx / T, cj = (w.halfY - y) / w.dy / T, size = T * 10; const todo: [number, number, number, number][] = [];
+    if (!this.pending && far === this.lastFar && Math.hypot(x - this.lastX, y - this.lastY) < 20) return 0;
+    const w = this.w, ci = (x + w.halfX) / w.dx / T, cj = (w.halfY - y) / w.dy / T, sx = T * w.dx, sy = T * w.dy; const todo: [number, number, number, number][] = [];
+    let dropped = false;
     for (let j = 0; j < this.ny; j++) for (let i = 0; i < this.nx; i++) {
-      const k = j * this.nx + i; if (!this.has[k]) continue; const d = Math.hypot(i + 0.5 - ci, j + 0.5 - cj) * size, cur = this.live.get(k);
-      if (d > far * 1.1) { if (cur) this.drop(k); continue; }
+      const k = j * this.nx + i; if (!this.has[k]) continue; const d = Math.hypot((i + 0.5 - ci) * sx, (j + 0.5 - cj) * sy), cur = this.live.get(k);
+      if (d > far * 1.1) { if (cur) { this.drop(k); dropped = true; } continue; }
       const lod = d < 900 ? 1 : d < 2400 ? 2 : d < 6000 ? 4 : 8; if (!cur || (cur.lod !== lod && !(cur.lod < lod && d < (cur.lod === 1 ? 1100 : cur.lod === 2 ? 2700 : 6600)))) todo.push([d, i, j, lod]);
     }
     if (todo.length > 1) todo.sort((a, b) => a[0] - b[0]);
     for (const [, i, j, lod] of todo.slice(0, budget)) { const k = j * this.nx + i; if (this.live.has(k)) this.drop(k); this.live.set(k, { lod, slot: this.build(i, j, lod) }); }
-    if (todo.length) for (const l of this.levels) l.batch.visible = l.used > l.free.length;
+    if (todo.length || dropped) for (const l of this.levels) l.batch.visible = l.used > l.free.length;
+    this.lastX = x; this.lastY = y; this.lastFar = far; this.pending = todo.length > budget;
     return todo.length;
   }
   private build(ti: number, tj: number, lod: number): number {
@@ -83,25 +102,52 @@ export function buildStructures(w: World, mat: THREE.Material, want: (s: Structu
   group.add(batch(parts, mat)); return group;
 }
 
-export function buildBridges(w: World, plain: THREE.Material, bold: THREE.Material): THREE.Group {
-  const G = new THREE.Group(), box = (m: THREE.Material, a: THREE.Vector3, b: THREE.Vector3, wd: number, ht: number) => { const q = new THREE.Mesh(new THREE.BoxGeometry(wd, ht, a.distanceTo(b)), m); q.position.copy(a).add(b).multiplyScalar(0.5); q.lookAt(b); G.add(q); };
+export function buildBridges(
+  w: World,
+  plain: THREE.Material,
+  bold: THREE.Material,
+  plainLine?: THREE.LineBasicMaterial,
+  boldLine?: THREE.LineBasicMaterial,
+): THREE.Group {
+  const G = new THREE.Group();
+  const plainGeos: THREE.BufferGeometry[] = [], boldGeos: THREE.BufferGeometry[] = [];
+  const plainLines: number[] = [], boldLines: number[] = [];
+  const tmp = new THREE.Object3D();
+  const addBox = (geos: THREE.BufferGeometry[], a: THREE.Vector3, b: THREE.Vector3, wd: number, ht: number) => {
+    const len = a.distanceTo(b); if (len < 1e-4) return;
+    const g = new THREE.BoxGeometry(wd, ht, len);
+    tmp.position.copy(a).add(b).multiplyScalar(0.5);
+    tmp.lookAt(b);
+    tmp.updateMatrix();
+    g.applyMatrix4(tmp.matrix);
+    geos.push(g);
+  };
   const V = (x: number, y: number, h: number) => new THREE.Vector3(x, h, -y);
   for (const br of w.meta.bridges) {
-    const m = br.k === 'harp' ? plain : bold, d = br.deck, height = (x: number, y: number) => { let best = 60, bd = 1e9; for (const p of d) { const q = Math.hypot(p[0] - x, p[1] - y); if (q < bd) { bd = q; best = p[2]; } } return best; };
-    for (let i = 1; i < d.length; i++) box(m, V(d[i - 1][0], d[i - 1][1], d[i - 1][2]), V(d[i][0], d[i][1], d[i][2]), br.w, 6);
-    const dir = (i: number) => { const t = br.towers, a = t[Math.max(0, i - 1)], b = t[Math.min(t.length - 1, i + 1)], q = a === b ? [d.at(-1)![0] - d[0][0], d.at(-1)![1] - d[0][1]] : [b[0] - a[0], b[1] - a[1]], L = Math.hypot(q[0], q[1]); return [q[0] / L, q[1] / L]; };
+    const isPlain = br.k === 'harp';
+    const geos = isPlain ? plainGeos : boldGeos;
+    const line = isPlain ? plainLines : boldLines;
+    const d = br.deck, height = (x: number, y: number) => { let best = 60, bd = 1e9; for (const p of d) { const q = Math.hypot(p[0] - x, p[1] - y); if (q < bd) { bd = q; best = p[2]; } } return best; };
+    for (let i = 1; i < d.length; i++) addBox(geos, V(d[i - 1][0], d[i - 1][1], d[i - 1][2]), V(d[i][0], d[i][1], d[i][2]), br.w, 6);
+    const dir = (i: number) => { const t = br.towers, a = t[Math.max(0, i - 1)], b = t[Math.min(t.length - 1, i + 1)], q = a === b ? [d.at(-1)![0] - d[0][0], d.at(-1)![1] - d[0][1]] : [b[0] - a[0], b[1] - a[1]], L = Math.hypot(q[0], q[1]) || 1; return [q[0] / L, q[1] / L]; };
     br.towers.forEach(([x, y, h], i) => {
       const [tx, ty] = dir(i), o = br.w / 2 + 2;
-      for (const s of [1, -1]) box(m, V(x + ty * o * s, y - tx * o * s, 0), V(x + ty * o * s, y - tx * o * s, h), 9, 7);
-      for (const f of [0.55, 0.72, 0.87, 0.985]) box(m, V(x + ty * o, y - tx * o, h * f), V(x - ty * o, y + tx * o, h * f), 6, 8);
+      for (const s of [1, -1]) addBox(geos, V(x + ty * o * s, y - tx * o * s, 0), V(x + ty * o * s, y - tx * o * s, h), 9, 7);
+      for (const f of [0.55, 0.72, 0.87, 0.985]) addBox(geos, V(x + ty * o, y - tx * o, h * f), V(x - ty * o, y + tx * o, h * f), 6, 8);
     });
     // Main cables: a parabola between towers, straight runs to the shore ends.
-    const pts: number[][] = [d[0], ...br.towers, d.at(-1)!], line: number[] = [];
+    const pts: number[][] = [d[0], ...br.towers, d.at(-1)!];
     for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1], b = pts[i], [tx, ty] = [(b[0] - a[0]) / Math.hypot(b[0] - a[0], b[1] - a[1]), (b[1] - a[1]) / Math.hypot(b[0] - a[0], b[1] - a[1])], n = 26, mid = i > 1 && i < pts.length - 1, sag = mid ? (a[2] + b[2]) / 2 - height((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) - 9 : 0, o = br.w / 2 + 1;
-      for (const s of [1, -1]) { let prev: THREE.Vector3 | null = null; for (let k = 0; k <= n; k++) { const u = k / n, x = a[0] + (b[0] - a[0]) * u + ty * o * s, y = a[1] + (b[1] - a[1]) * u - tx * o * s, h = a[2] + (b[2] - a[2]) * u - sag * 4 * u * (1 - u), p = V(x, y, h); if (prev) box(m, prev, p, 1.6, 1.6); prev = p; const dk = height(x, y); if (h > dk + 3 && k % 1 === 0) line.push(p.x, p.y, p.z, p.x, dk, p.z); } }
+      const a = pts[i - 1], b = pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, [tx, ty] = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], n = 26, mid = i > 1 && i < pts.length - 1, sag = mid ? (a[2] + b[2]) / 2 - height((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) - 9 : 0, o = br.w / 2 + 1;
+      for (const s of [1, -1]) { let prev: THREE.Vector3 | null = null; for (let k = 0; k <= n; k++) { const u = k / n, x = a[0] + (b[0] - a[0]) * u + ty * o * s, y = a[1] + (b[1] - a[1]) * u - tx * o * s, h = a[2] + (b[2] - a[2]) * u - sag * 4 * u * (1 - u), p = V(x, y, h); if (prev) addBox(geos, prev, p, 1.6, 1.6); prev = p; const dk = height(x, y); if (h > dk + 3) line.push(p.x, p.y, p.z, p.x, dk, p.z); } }
     }
-    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(line, 3)); G.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: (m as THREE.MeshLambertMaterial).color, transparent: true, opacity: 0.55 })));
   }
+  const pLine = plainLine ?? new THREE.LineBasicMaterial({ color: (plain as THREE.MeshLambertMaterial).color, transparent: true, opacity: 0.55 });
+  const bLine = boldLine ?? new THREE.LineBasicMaterial({ color: (bold as THREE.MeshLambertMaterial).color, transparent: true, opacity: 0.55 });
+  if (plainGeos.length) G.add(batch(plainGeos, plain));
+  if (boldGeos.length) G.add(batch(boldGeos, bold));
+  if (plainLines.length) { const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(plainLines, 3)); G.add(new THREE.LineSegments(lg, pLine)); }
+  if (boldLines.length) { const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(boldLines, 3)); G.add(new THREE.LineSegments(lg, bLine)); }
+  G.userData.hangers = { plain: pLine, bold: bLine };
   return G;
 }

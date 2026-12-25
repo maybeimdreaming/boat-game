@@ -75,7 +75,7 @@ vec3 air(vec3 c, vec3 p) {
 export function air<T extends THREE.Material>(m: T, key = '', patch?: (s: { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> }) => void, lift = 1): T {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 wA = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nwA = instanceMatrix * wA;\n#endif\nvWp = (modelMatrix * wA).xyz;');
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 wA = vec4(transformed, 1.0);\n#ifdef USE_BATCHING\nwA = batchingMatrix * wA;\n#endif\n#ifdef USE_INSTANCING\nwA = instanceMatrix * wA;\n#endif\nvWp = (modelMatrix * wA).xyz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp;\n${SKY_GLSL}`).replace('#include <fog_fragment>', 'gl_FragColor.rgb = air(gl_FragColor.rgb, vWp);');
     s.fragmentShader = shaded(s.fragmentShader, `sunThrough(vWp) * landSun(vWp, inverseTransformDirection(normal, viewMatrix), ${lift.toFixed(1)})`, 'skyOpen(vWp, inverseTransformDirection(normal, viewMatrix))');
     patch?.(s as never);
@@ -83,10 +83,23 @@ export function air<T extends THREE.Material>(m: T, key = '', patch?: (s: { vert
   m.customProgramCacheKey = () => `air-${key}`; return m;
 }
 
+/** PMREM environment map rebuild thresholds; throttled under high time acceleration so 10x/20x speed never hitches. */
+export function pmremPolicy(rate: number): { hourDelta: number; murkDelta: number; minMs: number } {
+  if (rate > 2) {
+    const k = Math.min(rate, 20) / 2;
+    return {
+      hourDelta: 0.018 * Math.min(8, 1.5 + k * 0.65),
+      murkDelta: 0.12,
+      minMs: Math.round(clamp(700 + k * 180, 900, 2500)),
+    };
+  }
+  return { hourDelta: 0.018, murkDelta: 0.05, minMs: 140 };
+}
+
 const POLE = new THREE.Vector3(0, Math.sin(0.6602), -Math.cos(0.6602));
 export class Atmosphere {
   readonly dome: THREE.Mesh; readonly sun = new THREE.DirectionalLight(0xffffff, 1); readonly hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
-  exposure = 1; hour = 18.4; private to = 18.4; private pm: THREE.PMREMGenerator; private envScene = new THREE.Scene(); private env: THREE.WebGLRenderTarget | null = null; private envAt = -99; private envHour = -1; envK = 1; alt = 0; private r: THREE.WebGLRenderer; private clouds: Clouds; private fresh = true; private turn = new THREE.Matrix4();
+  exposure = 1; hour = 18.4; private to = 18.4; private pm: THREE.PMREMGenerator; private envScene = new THREE.Scene(); private env: THREE.WebGLRenderTarget | null = null; private envAt = -99; private envHour = -1; private envAlt = 99; envK = 1; alt = 0; private r: THREE.WebGLRenderer; private clouds: Clouds; private fresh = true; private turn = new THREE.Matrix4();
 
   constructor(r: THREE.WebGLRenderer, low = false) { this.r = r; U.uCloudLod.value = low ? 1.0 : 0.4;
     U.uNoise.value = noiseTexture(); this.clouds = new Clouds(r, U, low);
@@ -107,7 +120,7 @@ export class Atmosphere {
   setHour(h: number, instant = false) { this.to = h; if (instant) this.hour = h; }
   get target() { return this.to; }
 
-  update(dt: number, t: number, scene: THREE.Scene) {
+  update(dt: number, t: number, scene: THREE.Scene, rate = 1) {
     const d = ((this.to - this.hour + 36) % 24) - 12; this.hour = (this.hour + (Math.abs(d) < 0.002 ? d : d * (1 - Math.exp(-dt * 1.6))) + 24) % 24; /* the short way round midnight */ U.uT.value = t;
     const [e, up, n] = sunAt(this.hour), alt = (Math.asin(up) * 180) / Math.PI; this.alt = alt; let i = 0; while (i < KEYS.length - 2 && alt > KEYS[i + 1][0]) i++;
     const [a0, a] = KEYS[i], [b0, b] = KEYS[i + 1]; let k = clamp((alt - a0) / (b0 - a0), 0, 1); k = k * k * (3 - 2 * k); const mix = (x: number, y: number) => x + (y - x) * k, set = (u: { value: THREE.Vector3 }, x: V3, y: V3) => u.value.set(mix(x[0], y[0]), mix(x[1], y[1]), mix(x[2], y[2]));
@@ -117,8 +130,10 @@ export class Atmosphere {
     // The key light is the sun until it sets, then the moon.
     if (alt > -5) U.uKey.value.copy(U.uSun.value).setY(Math.max(0.035, U.uSun.value.y)).normalize(); else U.uKey.value.copy(U.uMoon.value).setY(Math.max(0.12, U.uMoon.value.y)).normalize();
     const s = U.uSunC.value, m = Math.max(s.x, s.y, s.z, 1e-4); this.sun.color.setRGB(s.x / m, s.y / m, s.z / m); this.sun.intensity = m * 0.9; const am = U.uAmb.value; this.hemi.color.setRGB(am.x, am.y, am.z); this.hemi.groundColor.setRGB(mix(a.gnd[0], b.gnd[0]), mix(a.gnd[1], b.gnd[1]), mix(a.gnd[2], b.gnd[2])); this.hemi.intensity = 1.1 + 0.55 * clamp(alt / 25, 0, 1); if (this.bolt > 0.01) { this.exposure *= 1 + this.bolt * (0.5 + 2.2 * U.uNight.value); this.hemi.intensity += this.bolt * 3; this.bolt *= Math.exp(-dt * 7); }
-    const e0 = this.sun.target.position; this.clouds.update(this.r, e0.x, e0.z, this.fresh); this.fresh = false;
-    const now = performance.now(); if ((Math.abs(this.hour - this.envHour) > 0.018 || Math.abs(this.murk - this.envMurk) > 0.05) && now - this.envAt > 140) { const old = this.env; this.env = this.pm.fromScene(this.envScene, 0.01, 0.1, 10); scene.environment = this.env.texture; old?.dispose(); this.envAt = now; this.envHour = this.hour; this.envMurk = this.murk; }
+    const e0 = this.sun.target.position; this.clouds.update(this.r, e0.x, e0.z, this.fresh, rate); this.fresh = false;
+    const now = performance.now(), deepNight = alt < -16 && this.envAlt < -16, pol = pmremPolicy(rate);
+    const dHour = this.envHour < 0 ? 24 : Math.abs(((this.hour - this.envHour + 36) % 24) - 12);
+    if ((!this.env || (!deepNight && dHour > pol.hourDelta) || Math.abs(this.murk - this.envMurk) > pol.murkDelta) && now - this.envAt > pol.minMs) { const old = this.env; this.env = this.pm.fromScene(this.envScene, 0.01, 0.1, 10); scene.environment = this.env.texture; old?.dispose(); this.envAt = now; this.envHour = this.hour; this.envMurk = this.murk; this.envAlt = alt; }
   }
 }
 
@@ -126,7 +141,7 @@ export class Atmosphere {
 export function byWater<T extends THREE.Material>(m: T, k = 1): T {
   m.onBeforeCompile = (q) => { q.uniforms.uT = U.uT; q.uniforms.uKey = U.uKey; q.uniforms.uSunC = U.uSunC; q.uniforms.uNoise = U.uNoise; Object.assign(q.uniforms, uShade);
     q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWat;').replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 wq = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nwq = instanceMatrix * wq;\n#endif\nvWat = (modelMatrix * wq).xyz; }');
-    q.fragmentShader = q.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWat; uniform float uT; uniform vec3 uKey, uSunC; uniform sampler2D uNoise;\n' + SHADE_GLSL).replace('#include <opaque_fragment>', `{ vec3 wn = normalize(cross(dFdx(vWat), dFdy(vWat))); float up = max(vWat.y, 0.0), face = clamp(1.0 - abs(wn.y) * 1.1, 0.0, 1.0); vec2 p = vWat.xz * 0.10 + wn.xz * vWat.y * 0.11 + vec2(0.0, vWat.y * 0.05); float a = texture2D(uNoise, p + uT * vec2(0.011, 0.007)).r, b = texture2D(uNoise, p * 1.27 - uT * vec2(0.008, 0.012) + 0.37).r; float a2 = texture2D(uNoise, p * 2.3 + uT * vec2(-0.017, 0.012)).r, b2 = texture2D(uNoise, p * 2.9 + uT * vec2(0.013, -0.015) + 0.6).r; float c = pow(clamp(1.0 - abs(a - b) * 4.0, 0.0, 1.0), 2.0) * 0.6 + pow(clamp(1.0 - abs(a2 - b2) * 4.5, 0.0, 1.0), 2.0) * 0.6;
+    q.fragmentShader = q.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWat; uniform float uT; uniform vec3 uKey, uSunC; uniform sampler2D uNoise;\n' + SHADE_GLSL).replace('#include <opaque_fragment>', `{ vec3 _wc = cross(dFdx(vWat), dFdy(vWat)); float _wl = length(_wc); vec3 wn = _wl > 1e-6 ? _wc / _wl : vec3(0.0, 1.0, 0.0); float up = max(vWat.y, 0.0), face = clamp(1.0 - abs(wn.y) * 1.1, 0.0, 1.0); vec2 p = vWat.xz * 0.10 + wn.xz * vWat.y * 0.11 + vec2(0.0, vWat.y * 0.05); float a = texture2D(uNoise, p + uT * vec2(0.011, 0.007)).r, b = texture2D(uNoise, p * 1.27 - uT * vec2(0.008, 0.012) + 0.37).r; float a2 = texture2D(uNoise, p * 2.3 + uT * vec2(-0.017, 0.012)).r, b2 = texture2D(uNoise, p * 2.9 + uT * vec2(0.013, -0.015) + 0.6).r; float c = pow(clamp(1.0 - abs(a - b) * 4.0, 0.0, 1.0), 2.0) * 0.6 + pow(clamp(1.0 - abs(a2 - b2) * 4.5, 0.0, 1.0), 2.0) * 0.6;
       outgoingLight *= 1.0 - 0.34 * smoothstep(0.42, 0.10, vWat.y + (a - 0.5) * 0.35); outgoingLight += diffuseColor.rgb * uSunC * smoothstep(0.02, 0.30, uKey.y) * c * face * exp(-up * 0.85) * ${(0.095 * k).toFixed(3)}; }\n#include <opaque_fragment>`); q.fragmentShader = shaded(q.fragmentShader, 'landSun(vWat, vec3(0.0), 1.0)', '1.0'); };
   m.customProgramCacheKey = () => `water${k}`; return m;
 }

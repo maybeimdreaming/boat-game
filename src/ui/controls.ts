@@ -42,9 +42,9 @@ export class Panel extends Rows {
   }
   get tab() { return this.tabs[this.cur].name; }
   get isOpen() { return !this.root.hidden; }
-  open(name?: string) { this.letGo(); if (name) this.cur = Math.max(0, this.tabs.findIndex((t) => t.name === name)); this.root.hidden = false; this.redraw(); this.onToggle(true); }
+  open(name?: string) { this.letGo(); if (name) { const idx = this.tabs.findIndex((t) => t.name === name); if (idx >= 0 && !this.tabs[idx].hidden?.()) this.cur = idx; } if (this.tabs[this.cur]?.hidden?.()) this.cur = Math.max(0, this.tabs.findIndex((t) => !t.hidden?.())); this.root.hidden = false; this.redraw(); this.onToggle(true); }
   /** A box that must not be drawn again while it's being typed in, if there is one. */
-  private get typing() { const a = document.activeElement; return a instanceof HTMLInputElement && a.classList.contains('code') && this.body.contains(a) ? a : null; }
+  private get typing() { const a = document.activeElement; return a instanceof HTMLInputElement && a.type !== 'range' && this.body.contains(a) ? a : null; }
   private letGo() { this.typing?.blur(); }
   close() { if (this.root.hidden) return; this.letGo(); this.root.hidden = true; this.onToggle(false); }
   redraw() { if (this.root.hidden || this.typing) return; const at = this.body.scrollTop, a = document.activeElement, held = a instanceof HTMLInputElement && a.type === 'text' && a.id && this.body.contains(a) ? { id: a.id, at: a.selectionStart ?? a.value.length } : null; [...this.nav.children].forEach((b, i) => { b.classList.toggle('on', i === this.cur); (b as HTMLElement).hidden = !!this.tabs[i].hidden?.(); }); this.nav.children[this.cur].scrollIntoView({ block: 'nearest', inline: 'center' }); this.body.replaceChildren(); this.tabs[this.cur].draw(this); this.body.scrollTop = at; if (held) { const i = document.getElementById(held.id); if (i instanceof HTMLInputElement) { i.focus({ preventScroll: true }); i.setSelectionRange(held.at, held.at); } } /* or the next letter would steer the boat */ }

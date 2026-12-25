@@ -14,15 +14,20 @@ export function tolls(w: World): Uint8Array | undefined {
 
 const penalty = (c: number, comfort: number) => { const t = c >= comfort ? 0 : 1 - c / comfort; return t * t * 7; };
 
+const DC = [1, -1, 0, 0, 1, -1, 1, -1];
+const DR = [0, 0, 1, -1, 1, 1, -1, -1];
+const STEP_L = [1, 1, 1, 1, 1.4142, 1.4142, 1.4142, 1.4142];
+
 export class Planner {
   readonly g: Grid;
-  private cost: Float32Array; private from: Int8Array; private done: Uint8Array;
+  private cost: Float32Array; private from: Int8Array; private mark: Uint32Array; private stamp = 1;
+  private pen = new Float32Array(256);
   private heapI: Int32Array; private heapF: Float32Array; private n = 0;
   expanded = 0;
 
   constructor(g: Grid) {
     const n = g.w * g.h; this.g = g;
-    this.cost = new Float32Array(n); this.from = new Int8Array(n); this.done = new Uint8Array(n);
+    this.cost = new Float32Array(n); this.from = new Int8Array(n); this.mark = new Uint32Array(n);
     this.heapI = new Int32Array(1 << 20); this.heapF = new Float32Array(1 << 20);
   }
   private push(i: number, f: number) {
@@ -66,68 +71,94 @@ export class Planner {
     };
     const S = snap(sx, sy), G = snap(gx, gy);
     if (S < 0 || G < 0) return null;
-    this.cost.fill(Infinity); this.done.fill(0); this.n = 0; this.expanded = 0;
-    const gc = G % w, gr = (G / w) | 0;
-    const heur = (i: number) => { const a = Math.abs((i % w) - gc), b = Math.abs(((i / w) | 0) - gr); return (Math.max(a, b) + 0.4142 * Math.min(a, b)) * W; };
-    const pen = new Float32Array(256); for (let c = 0; c < 256; c++) pen[c] = 1 + penalty(c, comfort);
-    const D = [1, -1, w, -w, w + 1, w - 1, -w + 1, -w - 1], L = [1, 1, 1, 1, 1.4142, 1.4142, 1.4142, 1.4142];
-    this.cost[S] = 0; this.from[S] = -1; this.push(S, heur(S));
+    if (this.stamp >= 0xfffffffc) { this.mark.fill(0); this.stamp = 1; }
+    const open = this.stamp, closed = open + 1; this.stamp += 2;
+    this.n = 0; this.expanded = 0;
+    const gr = (G / w) | 0, gc = G - gr * w;
+    const sr = (S / w) | 0, sc = S - sr * w;
+    const cost = this.cost, mark = this.mark, from = this.from, pen = this.pen;
+    for (let c = 0; c < 256; c++) pen[c] = 1 + penalty(c, comfort);
+    const D = [1, -1, w, -w, w + 1, w - 1, -w + 1, -w - 1];
+    cost[S] = 0; mark[S] = open; from[S] = -1;
+    const sa = sc > gc ? sc - gc : gc - sc, sb = sr > gr ? sr - gr : gr - sr;
+    this.push(S, (sa > sb ? sa + 0.4142 * sb : sb + 0.4142 * sa) * W);
     let found = false;
     while (this.n) {
-      const i = this.pop(); if (this.done[i]) continue;
-      this.done[i] = 1; this.expanded++;
+      const i = this.pop(); if (mark[i] === closed) continue;
+      mark[i] = closed; this.expanded++;
       if (i === G) { found = true; break; }
-      const c0 = this.cost[i];
+      const c0 = cost[i], ir = (i / w) | 0, ic = i - ir * w;
       for (let k = 0; k < 8; k++) {
-        const j = i + D[k]; if (this.done[j] || clear[j] < minC) continue;
-        let c = c0 + L[k] * pen[clear[j]]; if (toll) c += toll[j];
-        if (c < this.cost[j]) { this.cost[j] = c; this.from[j] = k; this.push(j, c + heur(j)); }
+        const jc = ic + DC[k], jr = ir + DR[k];
+        if (jc < 0 || jc >= w || jr < 0 || jr >= h) continue;
+        const j = i + D[k], m = mark[j]; if (m === closed || clear[j] < minC) continue;
+        let c = c0 + STEP_L[k] * pen[clear[j]]; if (toll) c += toll[j];
+        if (m < open || c < cost[j]) {
+          cost[j] = c; mark[j] = open; from[j] = k;
+          const a = jc > gc ? jc - gc : gc - jc, b = jr > gr ? jr - gr : gr - jr;
+          this.push(j, c + (a > b ? a + 0.4142 * b : b + 0.4142 * a) * W);
+        }
       }
     }
     if (!found) return null;
-    const cells: number[] = []; for (let i = G; ; i -= D[this.from[i]]) { cells.push(i); if (i === S) break; }
-    cells.reverse();
-    const pts = cells.map((i) => [((i % w) + 0.5) * dx - hx, hy - (((i / w) | 0) + 0.5) * dy]);
-    if (this.at(sx, sy) >= minC) pts[0] = [sx, sy];
-    if (this.at(gx, gy) >= minC) pts[pts.length - 1] = [gx, gy];
-    return this.smooth(this.shortcut(pts, minC, comfort), minC);
+    const cells: number[] = []; for (let i = G; ; i -= D[from[i]]) { cells.push(i); if (i === S) break; }
+    const count = cells.length, pts = new Float64Array(count * 2);
+    for (let k = 0; k < count; k++) {
+      const idx = cells[count - 1 - k], r = (idx / w) | 0, c = idx - r * w;
+      pts[2 * k] = (c + 0.5) * dx - hx; pts[2 * k + 1] = hy - (r + 0.5) * dy;
+    }
+    if (this.at(sx, sy) >= minC) { pts[0] = sx; pts[1] = sy; }
+    if (this.at(gx, gy) >= minC) { pts[2 * count - 2] = gx; pts[2 * count - 1] = gy; }
+    return this.smooth(this.shortcut(pts, count, minC, comfort), minC);
   }
 
-  private lineCost(a: number[], b: number[], minC: number, comfort: number) {
-    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / 6)); let s = 0;
+  private lineCost(ax: number, ay: number, bx: number, by: number, minC: number, comfort: number) {
+    const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy), n = Math.max(1, Math.ceil(L / 6)); let s = 0;
+    const hasToll = !!this.g.toll;
     for (let k = 1; k <= n; k++) {
-      const x = a[0] + ((b[0] - a[0]) * k) / n, y = a[1] + ((b[1] - a[1]) * k) / n, c = this.at(x, y);
-      if (c < minC) return Infinity; s += 1 + penalty(c, comfort) + (this.g.toll ? this.tollAt(x, y) : 0);
+      const x = ax + (dx * k) / n, y = ay + (dy * k) / n, c = this.at(x, y);
+      if (c < minC) return Infinity; s += 1 + penalty(c, comfort) + (hasToll ? this.tollAt(x, y) : 0);
     }
     return (s * L) / n;
   }
 
-  private shortcut(p: number[][], minC: number, comfort: number): number[][] {
-    const cum = [0]; for (let i = 1; i < p.length; i++) cum.push(cum[i - 1] + this.lineCost(p[i - 1], p[i], 0, comfort));
-    const out = [p[0]]; let i = 0;
-    while (i < p.length - 1) {
+  private shortcut(p: Float64Array, count: number, minC: number, comfort: number): number[] {
+    const cum = new Float64Array(count);
+    for (let i = 1; i < count; i++) cum[i] = cum[i - 1] + this.lineCost(p[2 * i - 2], p[2 * i - 1], p[2 * i], p[2 * i + 1], 0, comfort);
+    const out: number[] = [p[0], p[1]]; let i = 0;
+    while (i < count - 1) {
       let best = i + 1;
-      for (let step = 1, j = i + 1; j < p.length; step = Math.min(step * 2, 64), j = Math.min(p.length - 1, j + step)) {
-        if (this.lineCost(p[i], p[j], minC, comfort) <= (cum[j] - cum[i]) * 1.01 + 1) best = j; else if (j - best > 200) break;
-        if (j === p.length - 1) break;
+      for (let step = 1, j = i + 1; j < count; step = Math.min(step * 2, 64), j = Math.min(count - 1, j + step)) {
+        if (this.lineCost(p[2 * i], p[2 * i + 1], p[2 * j], p[2 * j + 1], minC, comfort) <= (cum[j] - cum[i]) * 1.01 + 1) best = j; else if (j - best > 200) break;
+        if (j === count - 1) break;
       }
-      out.push(p[best]); i = best;
+      out.push(p[2 * best], p[2 * best + 1]); i = best;
     }
     return out;
   }
 
-  private smooth(p: number[][], minC: number): number[] {
-    let q: number[][] = [p[0]];
-    for (let i = 1; i < p.length; i++) {
-      const a = p[i - 1], b = p[i], n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 10));
-      for (let k = 1; k <= n; k++) q.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+  private smooth(p: number[], minC: number): number[] {
+    const out: number[] = [p[0], p[1]];
+    for (let i = 2; i < p.length; i += 2) {
+      const ax = p[i - 2], ay = p[i - 1], dx = p[i] - ax, dy = p[i + 1] - ay;
+      const n = Math.max(1, Math.round(Math.hypot(dx, dy) / 10));
+      for (let k = 1; k <= n; k++) out.push(ax + (dx * k) / n, ay + (dy * k) / n);
     }
-    const floor = q.map(([x, y]) => Math.min(this.at(x, y), 45));
-    for (let it = 0; it < 90; it++) for (let i = 1; i < q.length - 1; i++) {
-      const x = q[i][0] * 0.4 + (q[i - 1][0] + q[i + 1][0]) * 0.3, y = q[i][1] * 0.4 + (q[i - 1][1] + q[i + 1][1]) * 0.3;
-      if (this.at(x, y) >= Math.max(minC, floor[i])) { q[i][0] = x; q[i][1] = y; }
+    const m = out.length >> 1, floor = new Float32Array(m);
+    for (let i = 0; i < m; i++) floor[i] = Math.max(minC, Math.min(this.at(out[2 * i], out[2 * i + 1]), 45));
+    const { w, h, dx, dy, clear } = this.g, hx = (w * dx) / 2, hy = (h * dy) / 2;
+    for (let it = 0; it < 90; it++) {
+      for (let i = 1; i < m - 1; i++) {
+        const idx = 2 * i;
+        const x = out[idx] * 0.4 + (out[idx - 2] + out[idx + 2]) * 0.3;
+        const y = out[idx + 1] * 0.4 + (out[idx - 1] + out[idx + 3]) * 0.3;
+        const c = Math.floor((x + hx) / dx), r = Math.floor((hy - y) / dy);
+        if (c >= 0 && r >= 0 && c < w && r < h && clear[r * w + c] >= floor[i]) {
+          out[idx] = x; out[idx + 1] = y;
+        }
+      }
     }
-    return q.flat();
+    return out;
   }
 }
 

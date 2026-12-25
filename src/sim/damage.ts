@@ -26,8 +26,8 @@ export function strike(b: Body, joules: number, zone: Zone, hardness: number, be
   return cost;
 }
 /** Water coming in through open sides, and the pumps throwing it out again while there is power. Per second. */
-export function leak(b: Body, power: boolean): number {
-  let q = 0; for (const z of ['bow', 'port', 'starboard', 'stern'] as const) q += Math.max(0, b[z] - BREACH) * 0.024; if (b.hull <= 0) q += 0.07; return q - (power && b.hull > 0 ? 0.0045 : 0);
+export function leak(b: Body, power: boolean, pumpMult = 1): number {
+  let q = 0; for (const z of ['bow', 'port', 'starboard', 'stern'] as const) q += Math.max(0, b[z] - BREACH) * 0.024; if (b.hull <= 0) q += 0.07; return q - (power && b.hull > 0 ? 0.0045 * pumpMult : 0);
 }
 /** What the damage leaves: the share of thrust and of rudder, and the speed the self-driving will not exceed, in knots. */
 export const thrustLeft = (b: Body) => (b.motors <= 0 ? 0 : 0.25 + 0.75 * b.motors) * (1 - 0.55 * Math.min(1, b.water));
@@ -37,7 +37,7 @@ export const safeKn = (b: Body) => (b.water > 0.12 || b.hull < 0.35 || b.motors 
 export const crippled = (b: Body) => b.water > 0.12 || b.hull < 0.4 || b.motors < 0.35 || b.steering < 0.3;
 /** Mends her a little while she is tied up, up to `cap`. A full repair takes four minutes. */
 export function mend(b: Body, dt: number, cap = 1) {
-  const k = dt / 240, up = (v: number) => (v < cap ? Math.min(cap, v + k) : v), left = (1 - cap) * 0.9, down = (v: number) => (v > left ? Math.max(left, v - k) : v); b.hull = up(b.hull); b.motors = up(b.motors); b.steering = up(b.steering); b.bow = down(b.bow); b.port = down(b.port); b.starboard = down(b.starboard); b.stern = down(b.stern); b.water = Math.max(0, b.water - dt / 25);
+  const k = dt / 240, up = (v: number) => (v < cap ? Math.min(cap, v + k) : v), left = (1 - cap) * 0.9, down = (v: number) => (v > left ? Math.max(left, v - k * 2) : v); b.hull = up(b.hull); b.motors = up(b.motors); b.steering = up(b.steering); b.bow = down(b.bow); b.port = down(b.port); b.starboard = down(b.starboard); b.stern = down(b.stern); b.water = Math.max(0, b.water - dt / 25);
 }
 /** Which way she leans and trims with water in her, from the sides that let it in: [to starboard, bow down], each -1..1. */
 export const list = (b: Body): [number, number] => { const h = (v: number) => Math.max(0, v - BREACH * 0.8); return [clamp((h(b.starboard) - h(b.port)) * 2, -1, 1), clamp((h(b.bow) - h(b.stern)) * 2, -1, 1)]; };
