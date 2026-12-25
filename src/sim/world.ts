@@ -18,9 +18,10 @@ export interface Drawbridge {
 }
 export interface Place { n: string; x: number; y: number; mode: 'dock' | 'anchor'; sub: string; /** Boats lying at moorings around it. */ moored?: number; /** Charges city prices. */ dear?: boolean }
 /** A fixed road bridge on columns: x, y and height of the deck, repeated. The columns are in `structures`. */
-export interface Span { n: string; w: number; p: number[] }
-/** A main road with traffic: x, y repeated, and the height at each point where it is not simply the ground. */
-export interface Road { n: string; half: number; lanes: number[]; p: number[]; h?: number[] }
+export interface Span { n: string; w: number; p: number[]; /** Where another bridge forks off: x, y, the way it goes, and half the opening in the railing, repeated. */ cut?: number[] }
+/** One stretch of a main road, from one junction to the next: x, y repeated, the height of the tarmac at each point, and the number of the junction at either end. Stretches with an end in common meet there.
+ *  `lanes` are metres right of the middle, seen along the stretch: traffic in those above 0 runs from the first point to the last, the rest the other way. */
+export interface Road { n: string; half: number; lanes: number[]; p: number[]; h?: number[]; e?: [number, number]; /** The opening span it crosses, by its place in `drawbridges`. */ gate?: number; /** Drawn by something else, as the deck of a great bridge is. */ own?: boolean }
 export interface Label { n: string; x: number; y: number; k: 'land' | 'water' }
 export interface TrafficRoute { k: 'ferry' | 'ship'; n: string; p: number[] }
 /** So many boats of a kind, all over the place or within `at[2]` metres of a spot. */

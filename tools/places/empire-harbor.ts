@@ -249,7 +249,7 @@ export default {
     for (const [n, p, wide] of [
       ['West Side Highway', P(420, 1500, 360, 4200, 340, 7400, 520, 9600), true],
       ['East River Drive', P(1950, 1500, 2080, 4400, 2100, 7600, 1950, 9500), true],
-      ['Borough Parkway', P(4250, 9200, 4350, 5600, 4200, 2000, 3700, -1400, 2400, -4800), true],
+      ['Borough Parkway', P(4250, 9200, 4350, 5600, 4240, 2400, 4454, 540), true], ['Borough Parkway', P(4445, 140, 3700, -1400, 2400, -4800), true], // either side of the Foundry Canal Bridge
       ['Boardwalk Boulevard', P(2400, -6300, 4400, -7000, 6800, -7150, 9600, -7500), false],
       ['Palisade Drive', P(-2250, 11800, -2350, 7500, -2300, 3200, -2800, 200), true],
       ['Beacon Parkway', P(-1900, -5200, -3400, -6800, -6400, -7800, -8800, -6800), false],
