@@ -104,7 +104,7 @@ if (isNewGame) {
 
 // The knitted name greets you while the place loads and stays for the title screen. Links that already say where to go skip it.
 const titled = q.get('title') !== '0' && !q.has('to') && !isNewGame, wordmark = () => { const wide = innerWidth > innerHeight; knit($<HTMLCanvasElement>('knit'), wide ? [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT ADVENTURE', rows: 10 }] : [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT', rows: 13 }, { text: 'ADVENTURE', rows: 13 }], Math.min(innerWidth - 32, wide ? Math.min(620, innerWidth * 0.46, innerHeight * 0.95) : 460)); };
-if (!titled) $('lmsg').textContent = `Loading ${here.name}`; // the title belongs to the whole game, so it names no place
+if (!titled) { $('lmsg').textContent = `Loading ${here.name}`; } // the title belongs to the whole game, so it names no place
 wordmark(); void document.fonts.load("850 40px 'Inter Variable'").then(wordmark); addEventListener('resize', () => { if (!$('load').classList.contains('done')) wordmark(); });
 
 // How much to draw, settled before anything is: a weak machine starts light instead of stuttering first.
