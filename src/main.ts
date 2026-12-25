@@ -31,6 +31,9 @@ import { drawMarina, ownedBoatChoices } from './ui/marina.ts';
 import { drawCharacter, fresh } from './ui/character.ts';
 import { OFFER, Rides, heads, listed, partyName, waiting, worth } from './sim/rides.ts';
 import { Deckster } from './sim/deckster.ts';
+import { LocationEggs, hornReply } from './sim/eggs.ts';
+import { CLEAN_DOCK_BONUS, Logbook, encodeTransfer } from './sim/progress.ts';
+import { PhotoMode, drawLogbook } from './ui/logbook.ts';
 import { readLook } from './sim/look.ts';
 import { Lens, tellStory } from './ui/story.ts';
 import { CAMERAS } from './sim/cameras.ts';
@@ -233,8 +236,45 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   for (const b of $('wfilt').querySelectorAll<HTMLButtonElement>('button')) b.onclick = () => { searchKind = (b.dataset.f as PlaceFilter) ?? 'all'; for (const q of $('wfilt').querySelectorAll<HTMLButtonElement>('button')) q.classList.toggle('on', q === b); drawSearch(); };
   const recent = (): string[] => { const l = (store.get('recent') ?? '').split('|').filter((n) => world.meta.places.some((p) => p.n === n)); for (const n of here.favourites) if (!l.includes(n)) l.push(n); return l; }, remember = (n: string) => { if (world.meta.places.some((p) => p.n === n)) store.set('recent', [n, ...recent().filter((k) => k !== n)].slice(0, 5).join('|')); };
   let favKey = ''; const drawFavs = () => { const l = recent().filter((n) => { const p = world.meta.places.find((v) => v.n === n)!; return !(sim.moored && far(p.x, p.y) < 450); }).slice(0, 2), k = l.join('|'); if (k === favKey) return; favKey = k; $('tfav').replaceChildren(...l.map((n) => { const p = world.meta.places.find((v) => v.n === n)!, b = document.createElement('button'), s = document.createElement('span'); s.textContent = n; b.append(icon(p.mode), s); b.onclick = () => go(p.x, p.y, p.n, p.mode); return b; })); };
+  const logbook = new Logbook(store.get('logbook'));
+  const saveLogbook = () => store.set('logbook', logbook.save());
+  let lastContactT = -999;
+  const photo = new PhotoMode({
+    canvas: vizC,
+    onChange: (on) => { if (on) { panel.close(); schloop.close(); closeSearch(); hidePick(); } },
+  });
   /** By hand: lines ashore if there is a berth beside her, or else the anchor. */
-  const tieUp = () => { if (sim.tieSpot()) { if (sim.tieUp()) chime.tieUp(); } else if (sim.anchorHere()) chime.anchorDrop(); };
+  const tieUp = () => {
+    if (sim.tieSpot()) {
+      if (sim.tieUp()) {
+        chime.tieUp();
+        const nearest = world.meta.places.find((p) => far(p.x, p.y) < 350);
+        const disc = nearest ? logbook.visit(world.meta.id, nearest.n) : null;
+        const clean = sim.t - lastContactT > 30;
+        if (clean) { logbook.recordCleanDock(); if (purse.on) { purse.earn(CLEAN_DOCK_BONUS); bank(); } }
+        if (disc?.fresh && purse.on) { purse.earn(disc.bonus); bank(); }
+        if (clean || disc?.fresh) {
+          saveLogbook();
+          const parts = [
+            disc?.fresh ? `Discovered ${nearest!.n}${purse.on ? ` (+${usd(disc.bonus)})` : ''}` : '',
+            clean ? `Clean manual docking${purse.on ? ` (+${usd(CLEAN_DOCK_BONUS)})` : ''}` : '',
+          ].filter(Boolean);
+          alerts.show(parts[0], parts[1] ?? '', 'plain', 4200);
+          redrawTab('Trips');
+        }
+      }
+    } else if (sim.anchorHere()) {
+      chime.anchorDrop();
+      const nearest = world.meta.places.find((p) => far(p.x, p.y) < 350);
+      const disc = nearest ? logbook.visit(world.meta.id, nearest.n) : null;
+      if (disc?.fresh) {
+        if (purse.on) { purse.earn(disc.bonus); bank(); }
+        saveLogbook();
+        alerts.show(`Discovered ${nearest!.n}`, purse.on ? `+${usd(disc.bonus)} discovery bonus` : 'Logged in Harbor Passport', 'plain', 4200);
+        redrawTab('Trips');
+      }
+    }
+  };
   const engage = () => { if (law.holding) { lockdown.refuse(); return; } legLen = 0; trips.start(); if (sim.engage()) setPause(false); };
   const toggle = () => { if (sim.over) return; if (law.holding) { lockdown.refuse(); return; } if (ap.engaged) sim.disengage(); else if (!ap.goal) openSearch(); else engage(); };
   const endTrip = () => { if (!ap.goal) return; if (ap.engaged) sim.disengage('Trip ended'); sim.setDestination(null); };
@@ -267,7 +307,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   let wail = 0;
   const purse = new Purse(); { const c = Number(store.get('cash') ?? START_CASH); purse.cash = Number.isFinite(c) ? c : START_CASH; } purse.auto = store.get('plug') !== '0'; purse.limit = clamp(Number(store.get('limit')) || 1, 0.4, 1); purse.level = Math.max(0, Math.floor(Number(store.get('debts')) || 0)); let cashKept = purse.cash;
   const sub = new Subscription(); { const l = store.get('plan'); if (l !== null && Number.isFinite(Number(l))) sub.left = clamp(Number(l), 0, FREE_DAYS * DAY); } sub.renew = store.get('renew') !== '0';
-  const rides = new Rides(), guest = (rides.guest = new Deckster(Math.random, store.get('deckster'), q.get('deckster'))); rides.seats = sim.spec.seats;
+  const rides = new Rides(), guest = (rides.guest = new Deckster(Math.random, store.get('deckster'), q.get('deckster'))), eggs = (rides.eggs = new LocationEggs(Math.random, store.get('eggs'), q.get('egg'))); rides.seats = sim.spec.seats;
   // ---- the hidden page ----
   // Damage, money and the patrol were once ordinary settings, so the first time round the old choices are put away with the page.
   const cheats = new Cheats(store.get('cheats')), backOn = store.get('cheats') === null ? cheats.carry({ harm: store.get('harm'), money: store.get('money'), police: store.get('police') }) : []; if (backOn.length && store.get('harm') === '0') sim.harm = 0;
@@ -285,13 +325,13 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const usd = (v: number) => { const n = Math.abs(v); return `${v < -0.004 ? '\u2212' : ''}$${n < 100 && n % 1 > 0.004 ? n.toFixed(2) : Math.round(n).toLocaleString('en-US')}`; }, dock = () => (sim.moored ? stationAt(world, sim.moored.x, sim.moored.y) : null), bank = (force = false) => { if (force || purse.cash !== cashKept) { cashKept = purse.cash; store.set('cash', cashKept.toFixed(2)); store.set('debts', String(purse.level)); } sim.tough = law.strict = purse.on ? purse.hard : 1; };
   const redrawTab = (...tabs: string[]) => { if (panel.isOpen && tabs.includes(panel.tab)) panel.redraw(); };
   /** Writes the trip down, with any bill still waiting for an answer. Not before a saved trip has been picked up again, or its route would be lost. */
-  let keptT = 0; const keepTrip = () => { store.set('plan', sub.left.toFixed(0)); if (!keep || resume || asleep) return; keptT = performance.now(); store.set('trip', JSON.stringify(save(sim, law))); store.set('ride', rides.save()); store.set('reviews', rides.log()); store.set('deckster', guest.save()); store.set('owed', purse.ask && !sim.over ? `${purse.ask.n}|${purse.ask.what}` : ''); };
+  let keptT = 0; const keepTrip = () => { store.set('plan', sub.left.toFixed(0)); if (!keep || resume || asleep) return; keptT = performance.now(); store.set('trip', JSON.stringify(save(sim, law))); store.set('ride', rides.save()); store.set('reviews', rides.log()); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('owed', purse.ask && !sim.over ? `${purse.ask.n}|${purse.ask.what}` : ''); };
   const carryOn = () => { asleep = false; if (backOn.length) setTimeout(() => alerts.show('A change to the game', `${backOn.join(', ').replace(/^./, (s) => s.toUpperCase()).replace(/, ([^,]*)$/, ' and $1')} ${backOn.length > 1 ? 'are' : 'is'} back on for everyone`, 'plain', 8000), 2500); if (sim.over) overAt = performance.now() + 900; else if (resume) { resume = false; engage(); } const rawOwed = keep ? store.get('owed') : null; if (rawOwed && !purse.ask) { const [nStr, what] = rawOwed.split('|'), n = Number(nStr); store.set('owed', ''); if (Number.isFinite(n) && what) { if (n > 0) charge(n, what, () => {}); else if (purse.on && purse.cash <= 0) { purse.ask = { n: 0, fee: purse.fee, what, then: () => { purse.lend = true; } }; borrow(); } } } };
   /** Everything stops while the page is out of sight, the sound with it. */
   document.addEventListener('visibilitychange', () => { hush(document.hidden); if (document.hidden) keepTrip(); }); addEventListener('pagehide', keepTrip);
   // ---- Schlooper, the ride app ----
   if (saved) rides.load(store.get('ride'), sim); { const s = (store.get('ridden') ?? '').split('|').map(Number); if (s.length === 3 && s.every(Number.isFinite)) [rides.count, rides.total, rides.rating] = s; } rides.readLog(store.get('reviews')); let thanksAt = 0, ridH = 0, tripH = 128, ridT = 0, ridW = performance.now(); const stars = (n: number) => `${n.toFixed(1)} \u2605`;
-  const keepRides = () => { store.set('ridden', [rides.count, rides.total, rides.rating.toFixed(3)].join('|')); store.set('reviews', rides.log()); store.set('deckster', guest.save()); };
+  const keepRides = () => { store.set('ridden', [rides.count, rides.total, rides.rating.toFixed(3)].join('|')); store.set('reviews', rides.log()); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); };
   const chats = new Chats($('cards').appendChild(document.createElement('div')), { usd: () => (purse.on ? usd : null), open: (review) => { chime.tap(); panel.close(); closeSearch(); schloop.open(review ? 'Reviews' : 'Rides'); }, ping: () => chime.text() }), quiet = new Quiet();
   const ferry = () => {
     rides.sock = me.head === 'sock'; if (simple) simple.rides = rides; if (real) real.rides = rides; const now = performance.now(), wall = Math.min(0.5, (now - ridW) / 1000), d = sim.t - ridT; ridW = now; ridT = sim.t; if (paused || asleep || resume || document.body.classList.contains('titled') || d < 0 || d > 60) return; const r = rides.step(sim, d, wall); if (!r) return;
@@ -464,7 +504,26 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       p.head('Performance'); p.toggle('Frame rate', 'How many pictures a second, and how sharp they are drawn', () => flag('fps', false), (v) => { setFlag('fps', v); meter.on(v); });
     } },
     { icon: 'vol', name: 'Sound', draw: (p: Panel) => { const set = p.head('Volume', `${Math.round(volume * 100)}%`); p.slider('Volume', 0, 1, 0.1, volume, (v) => { setVol(v); set(`${Math.round(volume * 100)}%`); }); p.toggle('Sound', '', () => sound, setSnd); p.toggle('Water and electric motor', 'A quiet background that follows your speed', () => flag('ambient'), (v) => { setFlag('ambient', v); setAmbient(v); }); } },
-    { icon: 'trip', name: 'Trips', draw: (p: Panel) => { const s = sim.stats, n = (m: number) => `${(m / 1852).toFixed(1)} nmi`; p.head('This session'); p.stats([['Odometer', n(trips.odo)], ['Self-driven', `${s.distance > 1 ? Math.floor((s.selfDriven / s.distance) * 100 + 0.01) : 0}%`], ['Current streak', n(sim.streak)], ['Best streak', n(trips.best)], ['Interventions', String(s.interventions)], ['Contacts', String(s.collisions + s.groundings)], ['Trips cut short', String(s.failures)], ['Closest pass', Number.isFinite(s.minSep) ? `${Math.max(0, Math.round(s.minSep))} m` : 'None yet']]); if ($('tplace').dataset.many) p.button('Sail somewhere else', () => { panel.close(); keepTrip(); $('tplace').click(); }); } },
+    { icon: 'trip', name: 'Trips', draw: (p: Panel) => {
+      const s = sim.stats, n = (m: number) => `${(m / 1852).toFixed(1)} nmi`;
+      drawLogbook(p, {
+        logbook,
+        placeId: world.meta.id,
+        placeName: here.name,
+        places: world.meta.places,
+        stats: { odo: trips.odo, rides: rides.count, harbors: logbook.totalFound(), ownedBoats: garage.owned.size, cleanDocks: logbook.cleanDocks },
+        sailTo: (spot) => { panel.close(); if (go(spot.x, spot.y, spot.n, spot.mode) && !ap.engaged && sim.selfDriving) engage(); },
+        enterPhotoMode: () => photo.enter(),
+        exportSave: () => encodeTransfer((k) => { try { return localStorage.getItem(k); } catch { return null; } }),
+        importSave: (data) => {
+          try { for (const [k, v] of Object.entries(data)) localStorage.setItem(k, v); } catch { /* private mode */ }
+          location.reload();
+        },
+      });
+      p.head('This session');
+      p.stats([['Odometer', n(trips.odo)], ['Self-driven', `${s.distance > 1 ? Math.floor((s.selfDriven / s.distance) * 100 + 0.01) : 0}%`], ['Current streak', n(sim.streak)], ['Best streak', n(trips.best)], ['Interventions', String(s.interventions)], ['Contacts', String(s.collisions + s.groundings)], ['Trips cut short', String(s.failures)], ['Closest pass', Number.isFinite(s.minSep) ? `${Math.max(0, Math.round(s.minSep))} m` : 'None yet']]);
+      if ($('tplace').dataset.many) p.button('Sail somewhere else', () => { panel.close(); keepTrip(); $('tplace').click(); });
+    } },
     { icon: 'info', name: 'About', draw: (p: Panel) => {
       p.head('Sock Boy\u2019s Boat Adventure'); p.note(`A boat that drives itself. You are sailing ${here.name}. This is a game and must not be used for navigation.`); if (prompt) p.button('Install app', () => void install());
       p.head('Keyboard'); p.stats([['Start self-driving or take over', 'Space'], ['Throttle and rudder', 'W A S D'], ['Side thrusters', 'Q E'], ['Tie up or drop anchor', 'T'], ['Map, Calm Mode', 'M, K'], ['Camera, view', 'C, V'], ['Horn, and ask a drawbridge to open', 'H'], ['Pause, slower, faster', 'P , .']]); p.head('Controller'); p.stats(LAYOUT);
@@ -545,7 +604,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     dl.replaceChildren(...([['Distance', `${(t.d / 1852).toFixed(1)} nmi`], ['Time', mins(t.t)], ['Self-driven', `${t.d > 1 ? Math.floor((t.self / t.d) * 100 + 0.01) : 0}%`], ['Battery', pc(sim.charge)]] as const).map(([k, v]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; d.append(a, b); return d; }));
     $('otow').hidden = !towTo; const fee = (n: number) => (purse.on ? `, ${usd(n)}` : ''); $('otow').textContent = `Tow to ${towTo}${fee(TOW)}`; $('onew').textContent = o.kind === 'broke' ? `Start over with ${usd(START_CASH)}` : `${o.kind === 'police' ? 'Pay up and start again' : 'Start again from the last dock'}${fee(o.kind === 'police' ? law.fine * 2 : purse.excess(sim))}`; $('otow').className = 'main'; $('onew').className = towTo ? '' : 'main'; panel.close(); schloop.close(); closeSearch(); hidePick(); $('over').hidden = false; $(towTo ? 'otow' : 'onew').focus({ preventScroll: true });
   };
-  const towIn = (c: number) => { const n = sim.tow(); if (n) closeOver(`Towed to ${n}`, c ? `The tow cost ${usd(c)}` : 'Charging is under way'); }; $('otow').onclick = () => { if (sim.over) charge(TOW, 'tow', towIn); }; $('onew').onclick = () => { if (!sim.over) return; if (sim.over.kind === 'broke') { purse.reset(); sub.reset(); rides.reset(); garage.reset(); saveGarage(); chosenBoat = 'yacht'; store.set('boat', 'yacht'); onBoatPick?.('yacht'); sub.free = cheats.now.freeDriving; store.set('ridden', ''); store.set('reviews', ''); store.set('deckster', guest.save()); store.set('plan', sub.left.toFixed(0)); bank(true); sim.restart(); closeOver('A fresh start', `${usd(purse.cash)} and a full battery`); return; } const nicked = sim.over.kind === 'police'; charge(nicked ? law.fine * 2 : purse.excess(sim), nicked ? 'fine' : 'insurance excess', (c) => { const n = sim.restart(); closeOver('Ready to go', `Repaired and charged${n ? ` at ${n}` : ''}${c ? `. ${nicked ? 'The fine was' : 'Insurance excess'} ${usd(c)}` : ''}`); }); };
+  const towIn = (c: number) => { const n = sim.tow(); if (n) closeOver(`Towed to ${n}`, c ? `The tow cost ${usd(c)}` : 'Charging is under way'); }; $('otow').onclick = () => { if (sim.over) charge(TOW, 'tow', towIn); }; $('onew').onclick = () => { if (!sim.over) return; if (sim.over.kind === 'broke') { purse.reset(); sub.reset(); rides.reset(); garage.reset(); saveGarage(); chosenBoat = 'yacht'; store.set('boat', 'yacht'); onBoatPick?.('yacht'); sub.free = cheats.now.freeDriving; store.set('ridden', ''); store.set('reviews', ''); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('plan', sub.left.toFixed(0)); bank(true); sim.restart(); closeOver('A fresh start', `${usd(purse.cash)} and a full battery`); return; } const nicked = sim.over.kind === 'police'; charge(nicked ? law.fine * 2 : purse.excess(sim), nicked ? 'fine' : 'insurance excess', (c) => { const n = sim.restart(); closeOver('Ready to go', `Repaired and charged${n ? ` at ${n}` : ''}${c ? `. ${nicked ? 'The fine was' : 'Insurance excess'} ${usd(c)}` : ''}`); }); };
 
   // ---- readouts ----
   const text = (id: string, v: string) => { const e = $(id); if (e.textContent !== v) e.textContent = v; }, mins = (s: number) => (s < 90 ? `${Math.max(10, Math.round(s / 10) * 10)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} hr ${Math.round((s % 3600) / 60)} min`);
@@ -605,11 +664,12 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       else if (type === 'takeover') { chime.alert(); alerts.show('Take over immediately', msg, 'red', 6000); }
       else if (type === 'over') { chime.alert(); setRate(1); const wait = sim.over?.kind === 'sunk' ? 7500 : 2200; overAt = performance.now() + wait; if (camMode === 'helm' || camMode === 'top') viz.setCam('chase'); }
       else if (type === 'ground' || type === 'collision') {
+        lastContactT = sim.t;
         const k = clamp(((hit?.cost ?? 0) * 2.2 + (hit?.kn ?? 0) / 40), 0.04, 1), hard = (hit?.cost ?? 0) > 0.004; const pan = hit ? clamp(((hit.x - sim.boat.x) * Math.cos(sim.boat.h) - (hit.y - sim.boat.y) * Math.sin(sim.boat.h)) / 10, -1, 1) : 0; chime.crash(k, pan); if (hit) viz.jolt(hit.x, hit.y, k); if (hard) { chime.alert(); setRate(1); }
         if (type === 'ground') alerts.show('Aground', hard ? msg : 'Back off slowly into deeper water', 'red', 4500); else alerts.show(hard ? 'Collision' : 'Contact', hard ? `${msg}. Hull ${pc(sim.body.hull)}` : msg, hard ? 'red' : 'plain', hard ? 5000 : 2600);
       }
       else if (type === 'unpaid') { chime.notice(); alerts.show('Self-driving is off', sub.renew ? `It costs ${usd(DAY_PRICE)} a day, and you have ${usd(purse.cash)}` : 'Turn on Renew each day to use it again', 'blue', 5500); if (!sub.renew) panel.open('Self-Driving'); }
-      else if (type === 'horn') { chime.horn(); if (msg && show) alerts.show(msg.endsWith('timetable') ? msg : `Calling ${msg}`, '', 'plain', 2600); } else if (type === 'bridge') { if (show) { chime.bridgeBell(); alerts.show(msg, '', 'plain', 3200); } }
+      else if (type === 'horn') { chime.horn(); const reply = hornReply(sim); if (reply) { rides.text(reply); chats.take(rides.texts); } if (msg && show) alerts.show(msg.endsWith('timetable') ? msg : `Calling ${msg}`, '', 'plain', 2600); } else if (type === 'bridge') { if (show) { chime.bridgeBell(); alerts.show(msg, '', 'plain', 3200); } }
       else if (type === 'ais') { if (show) { chime.notice(); alerts.show('Patrol AIS', msg, 'blue', 3600); } }
       else if (type === 'weather') { if (show) { if (/^(Squall|In the)/.test(msg)) chime.notice(); alerts.show(msg, '', 'plain', 4200); } }
       else if (type === 'fouled') { chime.notice(); alerts.show('Low power', msg, 'blue', 5000); }
@@ -622,7 +682,18 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       else if (type === 'charge') { chime.notice(); alerts.show(sim.charge < 0.06 ? 'Charge critical' : 'Low charge', msg, sim.charge < 0.11 ? 'red' : 'blue', 5000); }
       else if (type === 'slow') { if (show) { chime.notice(); alerts.show('Slowing down', msg, 'blue', 4500); } } else if (type === 'divert') { chime.notice(); alerts.show('Changing course', msg, 'blue', 6000); }
       else if (type === 'wait') { chime.notice(); alerts.show('Not ready to leave', msg, 'blue', 5000); } else if (type === 'edge') alerts.show('Edge of the chart', msg);
-      else if (type === 'arrived') { chime.arrive(); if (msg.startsWith('Docked')) chime.tieUp(); setRate(1); const p = world.meta.places.find((v) => msg.endsWith(v.n)), name = msg.replace(/^(Docked|Anchored) at /, ''); if (p?.mode === 'dock') store.set('last', p.n); remember(name); arrivedAt = { name, t: sim.t }; if (show) alerts.show('You have arrived', name === msg ? msg : name, 'plain', 5000); }
+      else if (type === 'arrived') {
+        chime.arrive(); if (msg.startsWith('Docked')) chime.tieUp(); setRate(1);
+        const p = world.meta.places.find((v) => msg.endsWith(v.n)), name = msg.replace(/^(Docked|Anchored) at /, '');
+        if (p?.mode === 'dock') store.set('last', p.n);
+        remember(name); arrivedAt = { name, t: sim.t };
+        const disc = p ? logbook.visit(world.meta.id, p.n) : null;
+        if (disc?.fresh) {
+          if (purse.on) { purse.earn(disc.bonus); bank(); }
+          saveLogbook(); redrawTab('Trips');
+          if (show) alerts.show(`Discovered ${p!.n}`, purse.on ? `+${usd(disc.bonus)} first-visit bonus` : 'Logged in Harbor Passport', 'plain', 5000);
+        } else if (show) alerts.show('You have arrived', name === msg ? msg : name, 'plain', 5000);
+      }
       else if (msg === 'Rerouting') { if (show) alerts.show('Rerouting', 'Finding another way through'); } else if (msg.startsWith('Anchor down')) { chime.anchorDrop(); alerts.show('Anchor down', msg.replace('Anchor down in ', 'In ') + ' of water'); } }
   };
 

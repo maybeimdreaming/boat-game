@@ -7,6 +7,7 @@ import { readLook, stranger, type Look } from './look.ts';
 import { KN, PROFILES, paceLimit, type ProfileName } from './autopilot.ts';
 import { crippled } from './damage.ts';
 import type { Deckster, Errand } from './deckster.ts';
+import type { EggRun, LocationEggs } from './eggs.ts';
 import { boarding, joining, type GreetCue, type Text } from './texts.ts';
 import { KEPT, grace, readReviews, reasons, speedTip, tipFor, waitCost, words, type Fault, type Review, type Trip } from './reviews.ts';
 
@@ -14,7 +15,7 @@ import { KEPT, grace, readReviews, reasons, speedTip, tipFor, waitCost, words, t
 export type Leg = 'offer' | 'pickup' | 'board' | 'ride' | 'leave';
 /** Somebody on their own, or a group, who pay together and get off together. */
 export interface Party extends Trip { name: string; people: Look[]; /** Where they are waiting, or were. */ from: Place; to: Place; nmi: number; /** What they pay, before any tip. */ fare: number; /** They have got on. */ on: boolean; /** They have got off. */ out: boolean }
-export interface Ride { /** Where people are getting on, or last did. */ from: Place; /** The next stop. */ to: Place; /** Every stop still to come, that one first, in the order that makes the shortest trip. */ way: Place[]; /** In the order they are dropped off. */ parties: Party[]; /** How far away they were waiting when they asked. */ away: number; busy: number; leg: Leg; /** Seconds in this leg. */ t: number; clock: number; /** The boat was driving itself when the leg began, so it carries on by itself. */ drive: boolean; /** Set when they get off without paying. */ void: boolean; /** How many times somebody has joined along the way. */ joins: number; /** Set when they want more than a lift from dock to dock. */ odd?: Errand; /** What to do just now, in place of the next stop. */ say?: string }
+export interface Ride { /** Where people are getting on, or last did. */ from: Place; /** The next stop. */ to: Place; /** Every stop still to come, that one first, in the order that makes the shortest trip. */ way: Place[]; /** In the order they are dropped off. */ parties: Party[]; /** How far away they were waiting when they asked. */ away: number; busy: number; leg: Leg; /** Seconds in this leg. */ t: number; clock: number; /** The boat was driving itself when the leg began, so it carries on by itself. */ drive: boolean; /** Set when they get off without paying. */ void: boolean; /** How many times somebody has joined along the way. */ joins: number; /** Set when they want more than a lift from dock to dock. */ odd?: Errand; /** Set for a location-exclusive special passenger. */ egg?: EggRun; /** What to do just now, in place of the next stop. */ say?: string }
 /** Somebody at another dock who asks to be picked up while the boat is out with others aboard. */
 export interface Call { party: Party; /** Metres to where they are waiting when they asked, and what picking them up adds to the trip. */ away: number; extra: number; t: number }
 export interface Receipt { name: string; to: string; fare: number; tip: number; /** How much of the tip was for speed. */ fast: number; stars: number; said: string; /** What decided the stars, in a few words. */ why: string }
@@ -112,19 +113,53 @@ const CHAT = [
   'Hands-free boating still feels like a sci-fi movie.',
   'Every time I ride one of these, I forget where I parked my car.',
 ];
-const CHAT_BAY = [
+export const CHAT_BAY = [
   'Can we wave at the sea lions?',
   'Nothing smells like home quite like salt air and pines.',
   'You can hear that foghorn from my kitchen.',
   'The water in the bay looks extra deep today.',
   'I love how the hills wrap right around the harbor.',
 ];
-const CHAT_FLAMINGO = [
+export const CHAT_FLAMINGO = [
   'Look at that pelican—zero respect for right of way.',
   'Palms on the shore, breeze on the water. Not bad at all.',
   'You can practically see the bottom over those flats.',
   'I swear the water here is a different shade of blue every hour.',
   'Still haven\u2019t spotted an actual flamingo, just saying.',
+];
+export const CHAT_LEAKS = [
+  'Zero salt spray out here—my sunglasses are actually staying clean.',
+  'Look at the size of that ore boat! You could park a town on that deck.',
+  'Freshwater breeze and pine islands. Beats any highway.',
+  'Five lakes in one chain and I still forget which strait this is.',
+  'Love how clear the lake water gets around the granite shoals.',
+  'Do the lakers ever honk back if you wave at the pilothouse?',
+];
+export const CHAT_EMPIRE = [
+  'Twin rivers, giant skyline, and we\u2019re gliding right past gridlock.',
+  'Best view of the bridges is always from down here on the water.',
+  'Harbor traffic is wild today—ferries, tugs, and water taxis everywhere.',
+  'I swear I can smell hot pizza drifting off the waterfront.',
+  'Every bridge span out here looks straight out of a postcard.',
+  'Skipping two subway transfers and a bridge toll. Worth every penny.',
+];
+export const CHAT_RUNABOUT = [
+  'This Skipjack turns on a dime—feels like a sports car on water.',
+  'Love the open deck on a Skipjack 30. Proper breeze in your hair.',
+  'Zippy little runabout! We practically skim right over the shallows.',
+  'Low profile, fast getaway—best commuter hull in the marina.',
+];
+export const CHAT_CATAMARAN = [
+  'Twin hulls really smooth out the chop—my coffee didn\u2019t even ripple.',
+  'So much deck space on this Twinfin 44. Feels like a floating lounge.',
+  'Wide stance, zero roll. Catamarans spoil you for ordinary boats.',
+  'Plenty of room for the whole pier on this twin-hull beauty.',
+];
+export const CHAT_LAUNCH = [
+  'This Ironclad feels built to shrug off a gale and a half.',
+  'Cozy pilothouse on an Ironclad 38—I could ride out a squall in here.',
+  'Steady, heavy, and quiet. Feels like a miniature tugboat.',
+  'Built like a tank and still runs electric. Love this launch.',
 ];
 const CHAT_RAIN = [
   'Good thing this deck drains well.',
@@ -267,6 +302,7 @@ const fresh = (): Trip => ({ eta: STOP, wait: 0, at: 0, due: 0, held: 0, lost: {
 
 export class Rides {
   /** Somebody with plans of their own, who may ask instead of the usual people. */ guest: Deckster | null = null;
+  /** Location-exclusive special passengers for non-Flamingo worlds. */ eggs: LocationEggs | null = null;
   on = false; ride: Ride | null = null; /** A request that has come in while others are aboard. */ call: Call | null = null; last: Receipt | null = null;
   /** Charging for the next stop, up to this much, or 0. */ topUp = 0; /** The stop the estimates already have a course for. */ private charted: Place | null = null; private quoted: Pace | null = null;
   /** Whether the skipper is a sock, for those who remark on it. */ sock = true;
@@ -302,7 +338,12 @@ export class Rides {
     if (!r.drive) sit.push(...CHAT_MANUAL);
     if (w && w.rain < 0.05 && w.fog < 0.1 && w.cloud < 0.35) sit.push(...CHAT_FAIR);
     if (sim.world.meta.id === 'flamingo') sit.push(...CHAT_FLAMINGO);
-    else if (sim.world.meta.id === 'bay') sit.push(...CHAT_BAY);
+    else if (sim.world.meta.id === 'foghorn') sit.push(...CHAT_BAY);
+    else if (sim.world.meta.id === 'great-leaks') sit.push(...CHAT_LEAKS);
+    else if (sim.world.meta.id === 'empire-harbor') sit.push(...CHAT_EMPIRE);
+    if (sim.spec.id === 'runabout') sit.push(...CHAT_RUNABOUT);
+    else if (sim.spec.id === 'catamaran') sit.push(...CHAT_CATAMARAN);
+    else if (sim.spec.id === 'launch') sit.push(...CHAT_LAUNCH);
     const fits = this.apt(r.drive), unseen = sit.filter((s) => fits(s) && !this.told.includes(s));
     if (unseen.length && this.R() < 0.62) return this.pick(unseen);
     return this.remark(CHAT, r.drive);
@@ -314,7 +355,7 @@ export class Rides {
   /** Moves things along by `dt` seconds of the sim and `wall` seconds of the player's own time. Returns what has just happened. */
   step(sim: Sim, dt: number, wall = dt): 'offer' | 'call' | 'gone' | 'boarding' | 'aboard' | 'paid' | 'next' | 'joined' | 'left' | 'chat' | 'said' | 'dump' | 'bag' | 'bust' | 'taken' | null {
     const r = this.ride; if (sim.over) { if (this.aboard && !r!.void && r!.leg === 'ride') this.pan(r!, 'We never got there', 'The trip ended early. So did my good mood.'); this.clear(); return null; }
-    if (!r) { if (!this.on) return null; this.rest -= wall; if (this.rest > 0 || (sim.ap.engaged && sim.ap.phase !== 'cruise') || sim.pulledOver || sim.tying || crippled(sim.body)) return null; this.ride = this.guest?.find(sim, this) ?? this.find(sim); this.rest = this.ride ? (12 + this.R() * 14) * (1 + (5 - this.rating) * 0.3) : 6; return this.ride ? 'offer' : null; }
+    if (!r) { if (!this.on) return null; this.rest -= wall; if (this.rest > 0 || (sim.ap.engaged && sim.ap.phase !== 'cruise') || sim.pulledOver || sim.tying || crippled(sim.body)) return null; this.ride = this.guest?.find(sim, this) ?? this.eggs?.find(sim, this) ?? this.find(sim); this.rest = this.ride ? (12 + this.R() * 14) * (1 + (5 - this.rating) * 0.3) : 6; return this.ride ? 'offer' : null; }
     if (r.leg === 'offer') { r.t += wall; if (r.t > OFFER || !this.on) { this.snub(); return 'gone'; } return null; }
     if (!sim.moored && (r.leg === 'board' || r.leg === 'leave') && waiting(r).some((p) => p.on)) { this.shut(r, r.from); this.to(r, 'ride'); return 'next'; } // cast off early, with some of them still aboard
     r.t += dt; if (waiting(r).some((p) => p.on)) r.clock += dt; if (!r.void) for (const p of waiting(r)) if (!p.on) p.wait += dt; this.chart(sim, r); const m = sim.moored; if (!m) r.drive = sim.ap.engaged; // whoever brings her in decides who takes her out again
@@ -325,6 +366,7 @@ export class Rides {
       this.to(r, 'ride'); r.clock = 0; this.hurt = this.damage(sim); this.hits = sim.stats.collisions + sim.stats.groundings; this.tickets = sim.police?.tickets ?? 0; this.chats = 0; this.sail(sim, r.to); return 'aboard';
     }
     if (r.leg === 'ride' && r.odd && !r.void && this.guest) return this.guest.step(sim, r, this, dt);
+    if (r.leg === 'ride' && r.egg && !r.void && this.eggs) return this.eggs.step(sim, r, this, dt);
     if (r.leg === 'ride') {
       if (m && this.topUp) for (const p of waiting(r)) if (p.on) p.held += dt; this.judge(sim, r, dt); const here = r.void ? [] : waiting(r).filter((p) => p.on && at(p.to)); if (here.length) return this.settle(sim, r, here); if (r.void && m) { this.off = heads(waiting(r)); for (const p of r.parties) p.out = true; this.to(r, 'leave'); const v = this.reviews[0]; if (v) this.text({ who: v.name, text: v.text, stars: v.stars }); return 'left'; }
       const pick = r.void ? [] : waiting(r).filter((p) => !p.on && at(p.from)); if (pick.length) { r.from = pick[0].from; this.to(r, 'board'); this.greet(r, sim); return 'joined'; }
@@ -341,7 +383,7 @@ export class Rides {
   private greet(r: Ride, sim: Sim) {
     const l = waiting(r).filter((p) => !p.on && p.from === r.from), p = l[0]; if (!p) return;
     const i = this.greeted++, w = sim.weather?.here, cue: GreetCue = { sock: this.sock, drive: r.drive, rain: !!w && (w.rain > 0.3 || w.squall > 0.15), fog: !!w && (w.fog > 0.3 || w.sight < 550), night: sim.eyes.light < 0.35, dusk: sim.eyes.light >= 0.35 && sim.eyes.light < 0.78 };
-    this.text({ who: partyName(p), text: r.odd && this.guest ? this.guest.hello(r.odd) : r.joins ? joining(p.people.length, p.to.n, i) : boarding(p.people.length, i, cue) });
+    this.text({ who: partyName(p), text: r.odd && this.guest ? this.guest.hello(r.odd) : r.egg && this.eggs ? this.eggs.hello(r.egg) : r.joins ? joining(p.people.length, p.to.n, i) : boarding(p.people.length, i, cue) });
   }
 
   /** Takes the job. Unless the player is steering, the boat sets off for them by itself. */
@@ -353,7 +395,7 @@ export class Rides {
   get pins(): { at: Place; ask: boolean }[] { const r = this.ride; if (!r || r.void) return []; const l = r.leg === 'offer' || r.leg === 'pickup' ? [{ at: r.from, ask: r.leg === 'offer' }] : [...new Set(waiting(r).filter((p) => !p.on).map((p) => p.from))].map((at) => ({ at, ask: false })); return this.call ? [...l, { at: this.call.party.from, ask: true }] : l; }
   /** Where the boat is wanted next, if she isn't heading there already. */
   astray(sim: Sim): Place | null {
-    const r = this.ride, want = !r || r.void || r.odd?.stage === 'dump' || r.odd?.stage === 'bust' ? [] : r.leg === 'pickup' ? [r.from] : r.leg === 'ride' ? r.way : [], g = sim.ap.goal, near = (q: { x: number; y: number } | null) => !!q && want.some((p) => Math.hypot(q.x - p.x, q.y - p.y) < 600);
+    const r = this.ride, want = !r || r.void || r.odd?.stage === 'dump' || r.odd?.stage === 'bust' || r.egg?.stage === 'wait' ? [] : r.leg === 'pickup' ? [r.from] : r.leg === 'ride' ? r.way : [], g = sim.ap.goal, near = (q: { x: number; y: number } | null) => !!q && want.some((p) => Math.hypot(q.x - p.x, q.y - p.y) < 600);
     return !want.length || near(g) || near(sim.moored) || (sim.moored && r!.drive) ? null : want[0]; // any of their docks will do, in any order
   }
   /** Sets course for them again after going somewhere else, and lets the boat drive if it may. */
@@ -372,17 +414,17 @@ export class Rides {
   private route(r: Ride, from: Spot) { const { way } = plan(from, waiting(r)); if (!way.length) return; r.way = way; r.to = way[0]; const turn = (p: Party) => (p.out ? -1 : way.indexOf(p.to)); r.parties.sort((p, q) => turn(p) - turn(q)); }
   clear() { this.ride = this.call = null; this.texts = []; this.topUp = 0; this.charted = null; this.rest = 10; }
   /** A new game: nobody has heard of you. */
-  reset() { this.clear(); this.snubs = 0; this.last = null; this.count = this.total = this.people = this.tips = 0; this.rating = 5; this.reviews = []; this.guest?.reset(); }
+  reset() { this.clear(); this.snubs = 0; this.last = null; this.count = this.total = this.people = this.tips = 0; this.rating = 5; this.reviews = []; this.guest?.reset(); this.eggs?.reset(); }
 
   /** The ride under way, written down so a reload does not leave anybody standing on a dock. */
   save(): string { const r = this.ride; return r && r.leg !== 'offer' ? JSON.stringify({ ...r, from: r.from.n, to: r.to.n, way: r.way.map((p) => p.n), parties: r.parties.map((p) => ({ ...p, from: p.from.n, to: p.to.n })) }) : ''; }
   /** Picks up what `save` wrote, if it makes sense on this map. */
   load(text: string | null, sim: Sim) {
     try {
-      type Flat<T> = Omit<T, 'to' | 'from' | 'parties' | 'way'> & { to: string; from: string }; const j = JSON.parse(text || 'null') as (Flat<Ride> & { way: string[]; parties: Flat<Party>[] }) | null, w: World = sim.world, odd = (j?.odd && this.guest?.revive(j.odd, w)) || undefined, dock = (n: string) => w.meta.places.find((p) => p.mode === 'dock' && p.n === n) ?? (odd?.spot.n === n ? odd.spot : undefined), fine = (...a: number[]) => a.every((v) => Number.isFinite(v)), num = (v: unknown, or: number) => (typeof v === 'number' && Number.isFinite(v) ? v : or); if (!j) return;
+      type Flat<T> = Omit<T, 'to' | 'from' | 'parties' | 'way'> & { to: string; from: string }; const j = JSON.parse(text || 'null') as (Flat<Ride> & { way: string[]; parties: Flat<Party>[] }) | null, w: World = sim.world, odd = (j?.odd && this.guest?.revive(j.odd, w)) || undefined, egg = (j?.egg && this.eggs?.revive(j.egg, w)) || undefined, dock = (n: string) => w.meta.places.find((p) => p.mode === 'dock' && p.n === n) ?? (odd?.spot.n === n ? odd.spot : egg?.spot.n === n ? egg.spot : undefined), fine = (...a: number[]) => a.every((v) => Number.isFinite(v)), num = (v: unknown, or: number) => (typeof v === 'number' && Number.isFinite(v) ? v : or); if (!j || (j.odd && !odd) || (j.egg && !egg)) return;
       const from = dock(j.from), to = dock(j.to); if (!from || !to || !['pickup', 'board', 'ride', 'leave'].includes(j.leg) || !fine(j.away, j.busy, j.t, j.clock, j.joins) || !Array.isArray(j.parties) || !j.parties.length || !Array.isArray(j.way)) return; const way = j.way.map(dock).filter((p) => p !== undefined); if (way.length !== j.way.length || way[0] !== to) return;
       const parties = j.parties.map((p): Party | null => { const to = dock(p.to), from = dock(p.from); return to && from && typeof p.name === 'string' && Array.isArray(p.people) && p.people.length && fine(p.nmi, p.fare, p.stars, p.due) ? { name: p.name, people: p.people.map((l) => readLook(JSON.stringify(l))), from, to, nmi: p.nmi, fare: p.fare, stars: p.stars, due: p.due, eta: num(p.eta, STOP), wait: num(p.wait, 0), at: num(p.at, 0), held: num(p.held, 0), lost: Object.fromEntries(Object.entries(p.lost ?? {}).filter(([k, v]) => ['bump', 'ticket', 'rough', 'late', 'wait'].includes(k) && Number.isFinite(v))), on: p.on === true, out: p.out === true } : null; }).filter((p) => p !== null); if (parties.length !== j.parties.length || heads(parties.filter((p) => !p.out)) > this.seats) return;
-      this.ride = { from, to, way, parties, away: j.away, busy: j.busy, leg: j.leg, t: j.t, clock: j.clock, drive: j.drive === true, void: j.void === true, joins: j.joins, ...(odd && { odd }) }; this.off = 0; this.charted = this.ride.leg === 'pickup' ? from : to; this.quoted = this.pace(sim); this.hurt = this.damage(sim); this.hits = sim.stats.collisions + sim.stats.groundings; this.tickets = sim.police?.tickets ?? 0; this.chats = 1;
+      this.ride = { from, to, way, parties, away: j.away, busy: j.busy, leg: j.leg, t: j.t, clock: j.clock, drive: j.drive === true, void: j.void === true, joins: j.joins, ...(odd && { odd }), ...(egg && { egg }) }; this.off = 0; this.charted = this.ride.leg === 'pickup' ? from : to; this.quoted = this.pace(sim); this.hurt = this.damage(sim); this.hits = sim.stats.collisions + sim.stats.groundings; this.tickets = sim.police?.tickets ?? 0; this.chats = 1;
     } catch { /* nobody aboard, then */ }
   }
 

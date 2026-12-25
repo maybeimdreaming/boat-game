@@ -118,9 +118,9 @@ export class Deckster {
   hello(o: Errand) { return this.pick(HELLO)(COUNT[o.bags] ?? String(o.bags)); }
   private send(rides: Rides, text: string, note?: string): 'said' { rides.text({ who: NAME, text, note }); return 'said'; }
 
-  /** Whether he is the next to ask for a ride. */
+  /** Whether he is the next to ask for a ride. Exclusive to Flamingo Coast. */
   find(sim: Sim, rides: Rides): Ride | null {
-    if (this.caught) return null; if (this.last > rides.count) this.last = rides.count; const b = sim.boat, at = watched(sim.world).filter((p) => gap(p, b) < 7500).sort((p, q) => gap(p, b) - gap(q, b)); if (!at.length || (!this.drill && (rides.count < FIRST || rides.count - this.last < REST || this.R() > CHANCE))) return null;
+    if (this.caught || sim.world.meta.id !== 'flamingo') return null; if (this.last > rides.count) this.last = rides.count; const b = sim.boat, at = watched(sim.world).filter((p) => gap(p, b) < 7500).sort((p, q) => gap(p, b) - gap(q, b)); if (!at.length || (!this.drill && (rides.count < FIRST || rides.count - this.last < REST || this.R() > CHANCE))) return null;
     const kn = Math.min(24, sim.ap.cruiseKn), left = Math.max(sim.charge, sim.moored ? sim.shore.charge : 0) - 0.15, need = (m: number) => sim.chargeFor(m * 1.4, kn);
     for (const home of at) {
       const far = gap(home, b) < 560 ? 0 : gap(home, b); let reach = 24_000; while (reach > 2500 && need(far + reach * 2) > left) reach -= 500; const spot = reach > 2500 ? nowhere(sim.world, home, reach, this.R) : null; if (!spot) continue;
@@ -163,6 +163,7 @@ export class Deckster {
 
   /** Reads back an errand from a saved ride, if it makes sense on this map. */
   revive(j: unknown, w: World): Errand | null {
+    if (w.meta.id !== 'flamingo') return null;
     const o = j as Partial<Errand> | null | undefined, n = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v), home = w.meta.places.find((p) => p.mode === 'dock' && p.n === o?.home?.n); if (!o || !home || !o.spot || !n(o.spot.x) || !n(o.spot.y) || !w.reachable(o.spot.x, o.spot.y) || !['out', 'dump', 'bust', 'back'].includes(o.stage as string) || ![o.t, o.bags, o.gone, o.tip, o.said].every(n)) return null;
     const spot: Place = { n: SPOT, x: o.spot.x, y: o.spot.y, mode: 'anchor', sub: '' }, bust = o.stage === 'bust'; return { stage: bust ? 'dump' : o.stage!, t: bust ? 1e3 : o.t!, spot, home, bags: o.bags!, gone: o.gone!, tip: Math.min(500, o.tip!), said: o.said! }; // going away in the middle of it does not shake them off
   }

@@ -61,3 +61,17 @@ test('steering by hand works too', async () => {
   const g = game(0); await offered(g); g.sim.selfDriving = false; g.rides.accept(g.sim); assert.ok(await play(g, 60, 'aboard'), where(g)); const o = g.rides.ride!.odd!, b = g.sim.boat; assert.equal(g.sim.ap.goal?.name, SPOT); g.sim.moored = null; Object.assign(b, { x: o.spot.x + 60, y: o.spot.y, vx: 6, vy: 0 }); await play(g, 0.2, () => false); assert.equal(g.rides.ride!.say, 'Stop the boat here'); Object.assign(b, { vx: 0, vy: 0 });
   assert.ok(await play(g, 5, 'dump')); assert.ok(await play(g, 60, () => o.stage === 'back')); assert.equal(g.sim.ap.goal?.name, HOME); assert.equal(g.sim.ap.engaged, false); const q = stations(world).find((s) => s.name === HOME)!.berths[0]; g.sim.startAtBerth(q); assert.ok(await play(g, 5, 'paid')); assert.equal(g.guest.done, 1);
 });
+test('Deckster is exclusive to Flamingo Coast and never spawns on foghorn or great-leaks, even in drill mode', () => {
+  for (const [id, dock] of [['foghorn', 'Argyle Pier'], ['great-leaks', 'Beacon Quay']] as const) {
+    const w = loadWorld(id), sim = makeSim(w, { density: 0, seed: 2 }), rides = new Rides(rng(3));
+    sim.startAtBerth(stations(w).find((s) => s.name === dock)!.berths[0]);
+    rides.on = true; rides.count = 10;
+    assert.ok(watched(w).length > 0, `${id} has watched police docks`);
+    const normal = new Deckster(rng(4)), drill = new Deckster(rng(5), null, '0');
+    for (let i = 0; i < 40; i++) {
+      assert.equal(normal.find(sim, rides), null, `normal mode must not spawn on ${id}`);
+      assert.equal(drill.find(sim, rides), null, `drill mode must not spawn on ${id}`);
+    }
+    assert.equal(normal.revive({ stage: 'out', t: 0, spot: { n: SPOT, x: 0, y: 0, mode: 'anchor', sub: '' }, home: w.meta.places[0], bags: 3, gone: 0, tip: 200, said: 0 }, w), null);
+  }
+});
