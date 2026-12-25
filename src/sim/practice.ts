@@ -147,16 +147,16 @@ export function nudge(seed: number, heads: readonly (keyof typeof HEADS)[], sigm
 const SCALE = stepSizes();
 export const headsOf = (g: Group): readonly (keyof typeof HEADS)[] => (g === 'sail' ? ['judge', 'pace'] : ['dock']);
 /** Plays the same runs with weights nudged one way and the other: returns cost(+) - cost(-), clipped so one disaster can't drown out everything else. */
-export function tryPair(gym: Gym, w: Float32Array, group: Group, seed: number, sigma: number, runs: readonly number[]): number {
-  const e = nudge(seed, headsOf(group), sigma), a = awaken(w.map((v, i) => v + e[i])), b = awaken(w.map((v, i) => v - e[i])); let d = 0;
+export function tryPair(gym: Gym, w: Float32Array, group: Group, seed: number, sigma: number, runs: readonly number[], heads = headsOf(group)): number {
+  const e = nudge(seed, heads, sigma), a = awaken(w.map((v, i) => v + e[i])), b = awaken(w.map((v, i) => v - e[i])); let d = 0;
   for (const n of runs) d += clamp(gym.play(group, n, a).cost - gym.play(group, n, b).cost, -12, 12); return d / runs.length;
 }
 /** Evolution strategies with Adam: gathers paired tries and steps the weights downhill. */
 export class Learner {
   w: Float32Array; t = 0; private m = new Float32Array(SIZE); private v = new Float32Array(SIZE);
   constructor(w: Float32Array) { this.w = w.slice(); }
-  step(group: Group, tries: readonly { seed: number; d: number }[], sigma: number, rate: number) {
-    const g = new Float32Array(SIZE), e = new Float32Array(SIZE), heads = headsOf(group), sd = Math.sqrt(tries.reduce((s, q) => s + q.d * q.d, 0) / tries.length) || 1; this.t++;
+  step(group: Group, tries: readonly { seed: number; d: number }[], sigma: number, rate: number, heads = headsOf(group)) {
+    const g = new Float32Array(SIZE), e = new Float32Array(SIZE), sd = Math.sqrt(tries.reduce((s, q) => s + q.d * q.d, 0) / tries.length) || 1; this.t++;
     for (const q of tries) { nudge(q.seed, heads, 1, e); for (let i = 0; i < SIZE; i++) if (e[i]) g[i] += ((q.d / sd) * e[i]) / SCALE[i] / tries.length; }
     for (const h of heads) for (let i = HEADS[h][0]; i < HEADS[h][1]; i++) { this.m[i] = 0.9 * this.m[i] + 0.1 * g[i]; this.v[i] = 0.98 * this.v[i] + 0.02 * g[i] * g[i]; const mh = this.m[i] / (1 - 0.9 ** this.t), vh = this.v[i] / (1 - 0.98 ** this.t); this.w[i] -= (rate * sigma * SCALE[i] * mh) / (Math.sqrt(vh) + 0.02); }
   }

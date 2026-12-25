@@ -1,6 +1,7 @@
 // Trains the driver by practice and writes src/sim/weights.ts. See src/sim/practice.ts for what it practises.
 //   nice node tools/train.ts --group sail --minutes 15 --workers 5 --out .train/sail       practise one group
 //   nice node tools/train.ts --lessons --rounds 3 --from .train/sail.best.json --out .train/judge   teach the judge by playing out the alternatives
+//   Add --heads pace to practise only corner speed, braking, look-ahead and steering.
 //   Add --pictures 0.5 to have her find everyone in the camera pictures in half of the runs.
 //   node tools/train.ts --ship .train/sail.best.json .train/berth.best.json --version 1    merge heads and write the weights file
 import { JUDGE } from '../src/sim/brain.ts';
@@ -12,7 +13,7 @@ import { HEADS, SIZE, awaken, newborn, pack, usable } from '../src/sim/brain.ts'
 import { Gym, Learner, headsOf, ponder, regret, study, tryPair } from '../src/sim/practice.ts';
 import type { Group, Lesson } from '../src/sim/practice.ts';
 
-type Job = { id: number; w: Float32Array | null; group: Group } & ({ seed: number; sigma: number; runs: number[] } | { play: number[] } | { ponder: number });
+type Job = { id: number; w: Float32Array | null; group: Group } & ({ seed: number; sigma: number; runs: number[]; heads?: (keyof typeof HEADS)[] } | { play: number[] } | { ponder: number });
 const arg = (k: string, d: string) => { const i = process.argv.indexOf(`--${k}`); return i < 0 ? d : process.argv[i + 1]; };
 
 if (!isMainThread) {
@@ -20,7 +21,7 @@ if (!isMainThread) {
   parentPort!.on('message', (j: Job) => {
     if ('play' in j) { const b = awaken(j.w); parentPort!.postMessage({ id: j.id, out: j.play.map((n) => gym.play(j.group, n, b)) }); }
     else if ('ponder' in j) parentPort!.postMessage({ id: j.id, ...ponder(gym, awaken(j.w)!, j.ponder) });
-    else parentPort!.postMessage({ id: j.id, d: tryPair(gym, j.w!, j.group, j.seed, j.sigma, j.runs) });
+    else parentPort!.postMessage({ id: j.id, d: tryPair(gym, j.w!, j.group, j.seed, j.sigma, j.runs, j.heads) });
   });
 } else if (process.argv.includes('--ship')) {
   const at = process.argv.indexOf('--ship'), w = newborn(); let trips = 0;
@@ -38,6 +39,7 @@ if (!isMainThread) {
   console.log(`shipped ${SIZE} weights, ${trips} practice runs`);
 } else {
   const group = arg('group', 'sail') as Group, out = arg('out', `.train/${group}`), n = Number(arg('workers', '4')), pairs = Number(arg('pairs', '40')), runs = Number(arg('runs', '2')), sigma0 = Number(arg('sigma', '0.3')), rate = Number(arg('rate', '0.35')), stop = Date.now() + Number(arg('minutes', '10')) * 60_000, VAL = Number(arg('val', '240'));
+  const heads = arg('heads', '') ? (arg('heads', '').split(',') as (keyof typeof HEADS)[]) : undefined; // practise only part of the driver, which takes far fewer runs
   const from = arg('from', ''), prev = from ? (JSON.parse(fs.readFileSync(from, 'utf8')) as { w: number[]; trips: number; next: number }) : null;
   if (prev && prev.w.length !== SIZE) throw Error('Incompatible checkpoint. Start a fresh run.');
   const learner = new Learner(prev ? Float32Array.from(prev.w) : newborn()), log = fs.createWriteStream(`${out}.log`, { flags: 'a' }); let trips = prev?.trips ?? 0, next = prev?.next ?? 10_000, id = 0;
@@ -70,8 +72,8 @@ if (!isMainThread) {
     }
     fs.writeFileSync(`${out}.lessons.json`, JSON.stringify(all.map((l) => ({ x: Array.from(l.x, (v) => +v.toFixed(4)), q: Array.from(l.q, (v) => +v.toFixed(3)) }))));
   } else for (let gen = 1; Date.now() < stop; gen++) {
-    const sigma = Math.max(sigma0 * 0.4, sigma0 * 0.995 ** gen), tries = await Promise.all(Array.from({ length: pairs }, () => { const seed = next, rs = Array.from({ length: runs }, () => next++); return ask<{ d: number }>({ w: learner.w, group, seed, sigma, runs: rs }).then((r) => ({ seed, d: r.d })); }));
-    trips += pairs * runs * 2; learner.step(group, tries, sigma, rate); for (let i = 0; i < SIZE; i++) avg[i] += (learner.w[i] - avg[i]) * 0.12;
+    const sigma = Math.max(sigma0 * 0.4, sigma0 * 0.995 ** gen), tries = await Promise.all(Array.from({ length: pairs }, () => { const seed = next, rs = Array.from({ length: runs }, () => next++); return ask<{ d: number }>({ w: learner.w, group, seed, sigma, runs: rs, ...(heads && { heads }) }).then((r) => ({ seed, d: r.d })); }));
+    trips += pairs * runs * 2; learner.step(group, tries, sigma, rate, heads); for (let i = 0; i < SIZE; i++) avg[i] += (learner.w[i] - avg[i]) * 0.12;
     if (gen % 12 === 0) { const c = await check(avg), m = mean(c), d = c.map((v, i) => v - old[i]), dm = mean(d), se = Math.sqrt(mean(d.map((v) => (v - dm) ** 2)) / d.length); if (m < best) { best = m; save(`${out}.best.json`, avg); } save(`${out}.last.json`, avg); say(`gen ${gen} trips ${trips} val ${m.toFixed(3)} best ${best.toFixed(3)} vs hand ${dm.toFixed(3)} ± ${(1.96 * se).toFixed(3)} sigma ${sigma.toFixed(3)} ${new Date().toISOString().slice(11, 19)}`); }
   }
   save(`${out}.last.json`, avg); log.end(); await Promise.all(pool.map((w) => w.terminate()));
