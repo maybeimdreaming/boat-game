@@ -18,7 +18,7 @@ const planners = new WeakMap<World, Planner>();
 export function makeSim(world: World, o: Omit<SimOpts, 'plan'> = {}, start = placeInfo(world.meta.id).start): Sim {
   let p = planners.get(world)!; if (!p) planners.set(world, (p = new Planner({ w: world.w, h: world.h, dx: world.dx, dy: world.dy, clear: world.clear, toll: tolls(world) })));
   const sim = new Sim(world, { ...o, plan: (a, b, c, d) => p.plan(a, b, c, d) });
-  const s = world.meta.places.find((q) => q.n === start)!; sim.startAtBerth(findBerths(world, s.x, s.y, 450, 1)[0]); return sim;
+  const s = world.meta.places.find((q) => q.n === start)!; sim.startAtBerth(findBerths(world, s.x, s.y, 450, 1, sim.spec)[0]); return sim;
 }
 
 export interface Leg { from: string; to: string; ok: boolean; sec: number; km: number; topKn: number; collisions: number; groundings: number; minSep: number; sepKind: string; note: string; end: string }

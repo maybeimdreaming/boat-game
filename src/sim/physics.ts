@@ -49,14 +49,28 @@ const slew = (v: number, to: number, rate: number) => v + clamp(to - v, -rate, r
 export interface Extra { fx: number; fy: number; n: number; water?: number; lean?: number; dip?: number; /** Depth of the bottom, where a sunken boat comes to rest. */ bed?: number }
 const NO_EXTRA: Readonly<Extra> = Object.freeze({ fx: 0, fy: 0, n: 0 });
 
+/** Per-boat scaling factors relative to the default Solstice 41 yacht. Returns exact legacy constants for yacht. */
+export function boatScales(spec?: BoatSpec) {
+  const custom = !!spec && spec.id !== 'yacht';
+  if (!custom) {
+    return {
+      mass: MASS, inertia: INERTIA, fMax: F_MAX, swayMax: SWAY_MAX, yawMax: YAW_MAX, rudderK: RUDDER_K,
+      lenScale: 1, beamScale: 1, inertiaScale: 1, surgeScale: 1, windScale: 1,
+    };
+  }
+  const lenScale = spec.length / 12.5, beamScale = spec.beam / 4.0, inertiaScale = spec.inertia / INERTIA;
+  return {
+    mass: spec.mass, inertia: spec.inertia, fMax: spec.fMax, swayMax: spec.swayMax, yawMax: spec.yawMax, rudderK: spec.rudderK,
+    lenScale, beamScale, inertiaScale,
+    surgeScale: (spec.fMax / F_MAX) * ((27 / spec.topKn) ** 2),
+    windScale: lenScale * (spec.airDraft / 5.0),
+  };
+}
+
 export function stepBoat(b: Boat, c: Controls, e: Env, dt: number, extra: Extra = NO_EXTRA, spec?: BoatSpec) {
   b.throttle = slew(b.throttle, clamp(c.throttle, -0.6, 1), 0.9 * dt); b.rudder = slew(b.rudder, clamp(c.rudder, -1, 1), 2.2 * dt);
   b.sway = slew(b.sway, clamp(c.sway, -1, 1), 2 * dt); b.yaw = slew(b.yaw, clamp(c.yaw, -1, 1), 2.5 * dt);
-  const custom = !!spec && spec.id !== 'yacht';
-  const mass = custom ? spec.mass : MASS, inertia = custom ? spec.inertia : INERTIA;
-  const fMax = custom ? spec.fMax : F_MAX, swayMax = custom ? spec.swayMax : SWAY_MAX, yawMax = custom ? spec.yawMax : YAW_MAX, rudderK = custom ? spec.rudderK : RUDDER_K;
-  const lenScale = custom ? spec.length / 12.5 : 1, inertiaScale = custom ? inertia / INERTIA : 1;
-  const surgeScale = custom ? (fMax / F_MAX) * ((27 / spec.topKn) ** 2) : 1, windScale = custom ? lenScale * (spec.airDraft / 5.0) : 1;
+  const { mass, inertia, fMax, swayMax, yawMax, rudderK, lenScale, inertiaScale, surgeScale, windScale } = boatScales(spec);
   const sh = Math.sin(b.h), ch = Math.cos(b.h);
   const rx = b.vx - e.cx, ry = b.vy - e.cy, u = rx * sh + ry * ch, v = rx * ch - ry * sh;
   const ax = e.wx - b.vx, ay = e.wy - b.vy, wu = ax * sh + ay * ch, wv = ax * ch - ay * sh;

@@ -2,6 +2,7 @@
 // discs. Each test gives the gap, the point of contact and the direction that pushes the boat clear.
 import { BOAT } from './world.ts';
 import type { World } from './world.ts';
+import type { BoatSpec } from './boats.ts';
 import type { Kind, Vessel } from './traffic.ts';
 
 /** A convex outline, clockwise from above: x, y, x, y ... */
@@ -22,7 +23,16 @@ const OWN: [number, number][] = [[0.1, 6.15], [0.85, 5.35], [1.4, 4.3], [1.8, 2.
 const mirror = (s: [number, number][]): [number, number][] => [...s, ...[...s].reverse().map(([a, f]): [number, number] => [-a, f])];
 const FULL = Object.fromEntries(Object.entries(SIDES).map(([k, s]) => [k, mirror(s)])) as Record<Kind, [number, number][]>, MINE = mirror(OWN);
 
-export function outline(b: { x: number; y: number; h: number }): Shape { const s = Math.sin(b.h), c = Math.cos(b.h), o: Shape = []; for (const [a, f] of MINE) o.push(b.x + s * f + c * a, b.y + c * f - s * a); return o; }
+export function outline(b: { x: number; y: number; h: number }, spec?: BoatSpec): Shape {
+  const s = Math.sin(b.h), c = Math.cos(b.h), o: Shape = [];
+  if (!spec || spec.id === 'yacht') {
+    for (const [a, f] of MINE) o.push(b.x + s * f + c * a, b.y + c * f - s * a);
+    return o;
+  }
+  const sb = spec.beam / 4.0, sl = spec.length / 12.5;
+  for (const [a0, f0] of MINE) { const a = a0 * sb, f = f0 * sl; o.push(b.x + s * f + c * a, b.y + c * f - s * a); }
+  return o;
+}
 export function hullOf(v: Vessel): Shape { const s = Math.sin(v.h), c = Math.cos(v.h), o: Shape = []; for (const [p, q] of FULL[v.kind]) { const a = (p * v.beam) / 2, f = (q * v.len) / 2; o.push(v.x + s * f + c * a, v.y + c * f - s * a); } return o; }
 
 const insideOf = (p: Shape, x: number, y: number) => { for (let i = 0, n = p.length; i < n; i += 2) { const j = (i + 2) % n; if ((p[j] - p[i]) * (y - p[i + 1]) - (p[j + 1] - p[i + 1]) * (x - p[i]) > 0) return false; } return true; };
@@ -145,3 +155,7 @@ export function solidsNear(w: World, x: number, y: number, rad: number): Solid[]
 }
 /** How far from the middle of the boat any part of her reaches. */
 export const REACH = Math.hypot(BOAT.beam / 2, AFT) + 0.1;
+export function reachOf(spec?: BoatSpec): number {
+  if (!spec || spec.id === 'yacht') return REACH;
+  return Math.hypot(spec.beam / 2, AFT * (spec.length / 12.5)) + 0.1;
+}

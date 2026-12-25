@@ -117,7 +117,7 @@ export const BOATS: readonly BoatSpec[] = [
     yawMax: 58_000,
     rudderK: 540,
     packKwh: 360,
-    useRate: 1 / 3800,
+    useRate: 1 / 6000,
     seats: 4,
     topKn: 19,
     toughness: 1.75,

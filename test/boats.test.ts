@@ -9,8 +9,12 @@ import { BOAT } from '../src/sim/world.ts';
 import { PACK } from '../src/sim/stations.ts';
 import { Planner } from '../src/sim/planner.ts';
 import { Eyes } from '../src/sim/cameras.ts';
+import { findBerths } from '../src/sim/berths.ts';
+import { outline, reachOf } from '../src/sim/contact.ts';
+import { Draw, headroom } from '../src/sim/bridges.ts';
+import { KN } from '../src/sim/autopilot.ts';
 import type { Kind, Vessel } from '../src/sim/traffic.ts';
-import { loadWorld, makeSim } from './load.ts';
+import { loadWorld, makeSim, runLeg } from './load.ts';
 
 const world = loadWorld();
 const CALM: Env = { cx: 0, cy: 0, wx: 0, wy: 0, t: 0, sea: 0 };
@@ -144,4 +148,72 @@ test('Cameras detect close shore/piers visually and classify different vessel si
   }
   assert.ok(e2.list.length >= 2, `expected both vessels tracked from pictures, got ${e2.list.length}`);
   assert.ok(e2.list.some((v) => v.kind === 'sailboat'), `expected sailboat classification, got ${e2.list.map((v) => v.kind).join(',')}`);
+});
+
+test('chargeFor matches actual steady-state battery burn across all four boats', () => {
+  for (const spec of BOATS) {
+    const sim = makeSim(world, { seed: 3, density: 0, boat: spec.id });
+    const cruiseKn = Math.min(15, spec.topKn - 2), u = cruiseKn * KN;
+    const b = newBoat(0, 0, 0);
+    // Run steady-state cruise with proportional throttle control to measure true battery draw per metre.
+    let burned = 0, dist = 0;
+    for (let i = 0; i < 600; i++) {
+      const spd = Math.hypot(b.vx, b.vy);
+      const thr = Math.max(-0.6, Math.min(1, (u - spd) * 0.5 + 0.35));
+      stepBoat(b, { throttle: thr, rudder: 0, sway: 0, yaw: 0 }, CALM, 1 / 30, undefined, spec);
+      if (i >= 300) {
+        burned += (Math.abs(b.throttle) + 0.02) * (1 / 30) * spec.useRate;
+        dist += Math.hypot(b.vx, b.vy) * (1 / 30);
+      }
+    }
+    const pred = sim.chargeFor(dist, (dist / 10) / KN);
+    const ratio = pred / burned;
+    assert.ok(ratio >= 1.05 && ratio <= 1.30, `${spec.id}: chargeFor ratio=${ratio.toFixed(3)} (pred=${pred.toFixed(4)}, actual=${burned.toFixed(4)})`);
+  }
+});
+
+test('contact outlines, berth standoffs, and bridge headroom scale with BoatSpec', () => {
+  const cat = boatById('catamaran'), run = boatById('runabout'), y = boatById('yacht');
+  const widthOf = (shape: number[]) => {
+    let minX = Infinity, maxX = -Infinity;
+    for (let i = 0; i < shape.length; i += 2) { minX = Math.min(minX, shape[i]); maxX = Math.max(maxX, shape[i]); }
+    return maxX - minX;
+  };
+  assert.ok(Math.abs(widthOf(outline({ x: 0, y: 0, h: 0 }, cat)) - cat.beam) < 0.05);
+  assert.ok(Math.abs(widthOf(outline({ x: 0, y: 0, h: 0 }, run)) - run.beam) < 0.05);
+  assert.ok(reachOf(cat) > reachOf(y) && reachOf(y) > reachOf(run));
+
+  // Catamaran berth sits further off the pier than runabout so its wider beam stays clear of the pier.
+  const pier = world.meta.places.find((p) => p.mode === 'dock')!;
+  const bRun = findBerths(world, pier.x, pier.y, 450, 1, run)[0];
+  const bCat = findBerths(world, pier.x, pier.y, 450, 1, cat)[0];
+  assert.ok(bRun && bCat);
+  assert.ok(world.structDist(bCat.x, bCat.y, 12) >= cat.beam / 2 + 0.4, 'catamaran berth keeps wider beam clear of pier');
+  assert.ok(world.structDist(bCat.x, bCat.y, 12) > world.structDist(bRun.x, bRun.y, 12) + 0.6);
+
+  // Low drawbridge (4.5 m closed): runabout (3.9 m headroom) passes under shut, yacht (5.5 m) and catamaran (5.7 m) cannot.
+  assert.equal(headroom(run), 3.9);
+  assert.equal(headroom(y), 5.5);
+  assert.equal(headroom(cat), 5.7);
+  const fakeDraw = new Draw({
+    d: { n: 'Test Span', k: 'lift', a: [-20, 0], b: [20, 0], w: 8, clear: 4.5 },
+    g: { ax: -20, ay: 0, bx: 20, by: 0, r: 4, s: { k: 'lowbridge', r: 4, h: 4.5, c: 0, p: [-20, 0, 20, 0] } },
+    shut: true,
+  });
+  assert.equal(fakeDraw.fits(headroom(run)), true);
+  assert.equal(fakeDraw.mattersFor(headroom(run)), false);
+  assert.equal(fakeDraw.fits(headroom(y)), false);
+  assert.equal(fakeDraw.mattersFor(headroom(y)), true);
+  assert.equal(fakeDraw.fits(headroom(cat)), false);
+  assert.equal(fakeDraw.mattersFor(headroom(cat)), true);
+});
+
+test('all four boats autonomously undock, cruise, and dock cleanly with zero contacts', () => {
+  for (const spec of BOATS) {
+    const sim = makeSim(world, { seed: 7, density: 0, boat: spec.id }, 'Quill Marina');
+    const leg = runLeg(sim, 'Argyle Pier', 2400);
+    assert.ok(leg.ok, `${spec.id} failed leg: ${leg.note} (${leg.end})`);
+    assert.equal(leg.collisions, 0, `${spec.id} had ${leg.collisions} collisions: ${leg.note}`);
+    assert.equal(leg.groundings, 0, `${spec.id} had ${leg.groundings} groundings: ${leg.note}`);
+  }
 });

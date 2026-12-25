@@ -69,7 +69,7 @@ export class Purse {
     }
     const sides = Math.max(sim.body.bow, sim.body.port, sim.body.starboard, sim.body.stern);
     if (S.fast && sim.charge >= this.limit - 1e-6 && dc > 0) said = 'charged'; if (this.repairing && cost <= 0 && sides <= 0.001) { this.repairing = false; said = 'repaired'; }
-    const pay = !!st && this.auto && !this.ask && (this.freePower || this.cash > 0 || this.credit || this.lend); S.fast = pay && sim.charge < this.limit; S.charge = pay ? Math.max(FREE_CHARGE, this.limit) : FREE_CHARGE; S.quick = (this.repairing || this.freeWork) && !this.ask; S.mend = S.quick ? 1 : FREE_MEND; return said;
+    const pay = !!st && this.auto && !this.ask && (this.freePower || this.cash > 0 || this.credit || this.lend); S.fast = pay && sim.charge < this.limit; S.charge = st ? (pay ? Math.max(FREE_CHARGE, this.limit) : FREE_CHARGE) : 0; S.quick = (this.repairing || this.freeWork) && !this.ask; S.mend = S.quick ? 1 : FREE_MEND; return said;
   }
   earn(n: number) { if (this.on) this.cash += n; }
   /** The excess on the insurance after losing the boat: always less than doing the work yourself, never nothing. */

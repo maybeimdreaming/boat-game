@@ -2,6 +2,7 @@
 // the span goes up, boats go through, and it comes down only when nobody is under it or about to be. While it is down it is as solid as a pier.
 import { BOAT, clamp, segDist } from './world.ts';
 import type { Drawbridge, Gate, World } from './world.ts';
+import type { BoatSpec } from './boats.ts';
 import type { Path } from './planner.ts';
 import type { Sim } from './sim.ts';
 
@@ -10,8 +11,10 @@ export type BridgeState = 'shut' | 'warning' | 'opening' | 'open' | 'closing';
 const BELLS = 9, RISE = 20, FALL = 20, ROAD = 25, LEAST = 25, MOST = 100;
 /** How far off a horn is heard, how far short of the span to wait, and the gap between seconds of warning and metres of room. */
 export const HEARD = 650, SHORT = 48;
-/** What the boat needs over her, with something in hand for the waves. */
+/** What the default yacht needs over her, with something in hand for the waves. */
 export const HEADROOM = BOAT.airDraft + 0.5;
+/** What a given boat needs over her, with wave margin. */
+export const headroom = (spec?: BoatSpec): number => (spec && spec.id !== 'yacht' ? spec.airDraft + 0.5 : HEADROOM);
 
 export class Draw {
   readonly d: Drawbridge; readonly gate: Gate; readonly x: number; readonly y: number; /** Unit vector along the channel, and half the length of the span. */ readonly nx: number; readonly ny: number; readonly half: number;
@@ -23,6 +26,8 @@ export class Draw {
   get room() { return this.up >= 0.97 ? 99 : this.d.clear + this.up * (this.d.k === 'lift' ? 26 : this.d.k === 'swing' ? 0 : 14); }
   /** Whether a boat `tall` metres high can go under as it stands. */
   fits(tall: number) { return this.room >= tall; }
+  /** Somewhere a boat `tall` metres high has to wait for, whatever it is doing now. */
+  mattersFor(tall = HEADROOM) { return this.d.clear < tall; }
   /** Somewhere a tall boat has to wait for, whatever it is doing now. */
   get matters() { return this.d.clear < HEADROOM; }
   /** Seconds until it is up, if it is on its way or keeps a timetable; null when it waits to be asked. */
@@ -38,11 +43,14 @@ export class Draw {
 export class Bridges {
   readonly list: Draw[]; private look = 0; private busy = new Map<Draw, boolean>();
   constructor(w: World) { this.list = w.gates.map((g) => new Draw(g)); this.solid(); }
-  /** Tells the map which spans are down. Several sims can share one map, so this is said again at every step. */
-  private solid() { for (const b of this.list) b.gate.shut = !b.fits(HEADROOM); }
+  /** Tells the map which spans are down for a given boat. Several sims can share one map, so this is said again at every step. */
+  private solid(tall = HEADROOM) { for (const b of this.list) b.gate.shut = !b.fits(tall); }
+  sync(spec?: BoatSpec) { this.solid(headroom(spec)); }
 
   step(sim: Sim, dt: number) {
-    if (!this.list.length) return; if ((this.look -= dt) <= 0) { this.look = 0.25; for (const b of this.list) this.busy.set(b, this.wanted(sim, b)); }
+    if (!this.list.length) return;
+    const tall = headroom(sim.spec);
+    if ((this.look -= dt) <= 0) { this.look = 0.25; for (const b of this.list) this.busy.set(b, this.wanted(sim, b, tall)); }
     for (const b of this.list) {
       b.t += dt; const near = Math.hypot(sim.boat.x - b.x, sim.boat.y - b.y) < 900, say = (m: string) => { if (near) sim.emit('bridge', m); }, to = (s: BridgeState) => { b.state = s; b.t = 0; };
       if (b.d.every && (b.clock += dt) >= b.d.every) { b.clock -= b.d.every; b.asked = true; }
@@ -50,20 +58,20 @@ export class Bridges {
       if (b.state === 'shut') { if (b.asked && b.t > ROAD) { b.asked = false; to('warning'); say(`${b.d.n} is about to open`); } }
       else if (b.state === 'warning') { if (b.t > BELLS) to('opening'); }
       else if (b.state === 'opening') { b.up = Math.min(1, b.up + dt / RISE); if (b.up >= 1) { to('open'); say(`${b.d.n} is open`); } }
-      else if (b.state === 'open') { b.asked = false; if (b.t > LEAST && !busy) to('closing'); else if (b.t > MOST && !this.under(sim, b, 26)) { to('closing'); say(`${b.d.n} is closing`); } }
-      else if (this.under(sim, b, 30)) { to('opening'); say(`${b.d.n} stopped for a boat`); } else { b.up = Math.max(0, b.up - dt / FALL); if (b.up <= 0) to('shut'); }
+      else if (b.state === 'open') { b.asked = false; if (b.t > LEAST && !busy) to('closing'); else if (b.t > MOST && !this.under(sim, b, 26, tall)) { to('closing'); say(`${b.d.n} is closing`); } }
+      else if (this.under(sim, b, 30, tall)) { to('opening'); say(`${b.d.n} stopped for a boat`); } else { b.up = Math.max(0, b.up - dt / FALL); if (b.up <= 0) to('shut'); }
     }
-    this.solid();
+    this.solid(tall);
   }
   /** A tall boat beneath the span, or within `m` metres of it. */
-  private under(sim: Sim, b: Draw, m: number): boolean {
+  private under(sim: Sim, b: Draw, m: number, tall = headroom(sim.spec)): boolean {
     const is = (x: number, y: number, len: number) => { const [a, c] = b.from(x, y); return Math.abs(a) < b.d.w / 2 + len / 2 + m && Math.abs(c) < b.half + 2; };
-    return is(sim.boat.x, sim.boat.y, BOAT.length) || sim.traffic.list.some((v) => TALL_KINDS.has(v.kind) && is(v.x, v.y, v.len));
+    return (b.mattersFor(tall) && is(sim.boat.x, sim.boat.y, sim.spec.length)) || sim.traffic.list.some((v) => TALL_KINDS.has(v.kind) && is(v.x, v.y, v.len));
   }
   /** Whether somebody is under it or on the way through. Boats that need it open also ask for it, and lie off until it is. */
-  private wanted(sim: Sim, b: Draw): boolean {
-    let any = this.under(sim, b, 14); const coming = (x: number, y: number, vx: number, vy: number, len: number) => { const [a, c] = b.from(x, y), v = -(vx * b.nx + vy * b.ny) * Math.sign(a), t = v > 0.4 ? (Math.abs(a) - len / 2) / v : 1e9; return Math.abs(a) < 420 && t < 40 && Math.abs(c + (vx * b.ny - vy * b.nx) * t) < b.half + 6; };
-    const o = sim.boat; if (!sim.moored && coming(o.x, o.y, o.vx, o.vy, BOAT.length)) any = true;
+  private wanted(sim: Sim, b: Draw, tall = headroom(sim.spec)): boolean {
+    let any = this.under(sim, b, 14, tall); const coming = (x: number, y: number, vx: number, vy: number, len: number) => { const [a, c] = b.from(x, y), v = -(vx * b.nx + vy * b.ny) * Math.sign(a), t = v > 0.4 ? (Math.abs(a) - len / 2) / v : 1e9; return Math.abs(a) < 420 && t < 40 && Math.abs(c + (vx * b.ny - vy * b.nx) * t) < b.half + 6; };
+    const o = sim.boat; if (b.mattersFor(tall) && !sim.moored && coming(o.x, o.y, o.vx, o.vy, sim.spec.length)) any = true;
     for (const v of sim.traffic.list) {
       if (!TALL_KINDS.has(v.kind)) continue;
       if (Math.abs(v.x - b.x) > 420 || Math.abs(v.y - b.y) > 420) { if (v.held === b) v.held = undefined; continue; }
@@ -72,18 +80,20 @@ export class Bridges {
     } return any;
   }
   /** One long blast. Returns the bridge that hears it, if there is one that answers to a horn. */
-  horn(x: number, y: number): Draw | null {
-    let best: Draw | null = null, d = HEARD; for (const b of this.list) { const q = segDist(x, y, ...b.d.a, ...b.d.b); if (b.matters && q < d) { d = q; best = b; } }
+  horn(x: number, y: number, spec?: BoatSpec): Draw | null {
+    const tall = headroom(spec);
+    let best: Draw | null = null, d = HEARD; for (const b of this.list) { const q = segDist(x, y, ...b.d.a, ...b.d.b); if (b.mattersFor(tall) && q < d) { d = q; best = b; } }
     if (best && !best.d.every && best.state !== 'open' && best.state !== 'opening') best.asked = true; return best;
   }
   /** Every bridge that a route goes through and may have to wait for, with how far along it that is. */
-  along(p: Path): { b: Draw; s: number }[] {
-    const out: { b: Draw; s: number }[] = []; for (const b of this.list) if (b.matters) for (let i = 0; i + 1 < p.n; i++) { const [a0, c0] = b.from(p.p[2 * i], p.p[2 * i + 1]), [a1, c1] = b.from(p.p[2 * i + 2], p.p[2 * i + 3]); if ((a0 > 0 && a1 > 0) || (a0 < 0 && a1 < 0) || (a0 === 0 && i > 0) || a0 === a1) continue; const k = a0 / (a0 - a1); if (Math.abs(c0 + (c1 - c0) * k) < b.half + 3) { out.push({ b, s: p.s[i] + (p.s[i + 1] - p.s[i]) * k }); } }
+  along(p: Path, spec?: BoatSpec): { b: Draw; s: number }[] {
+    const tall = headroom(spec);
+    const out: { b: Draw; s: number }[] = []; for (const b of this.list) if (b.mattersFor(tall)) for (let i = 0; i + 1 < p.n; i++) { const [a0, c0] = b.from(p.p[2 * i], p.p[2 * i + 1]), [a1, c1] = b.from(p.p[2 * i + 2], p.p[2 * i + 3]); if ((a0 > 0 && a1 > 0) || (a0 < 0 && a1 < 0) || (a0 === 0 && i > 0) || a0 === a1) continue; const k = a0 / (a0 - a1); if (Math.abs(c0 + (c1 - c0) * k) < b.half + 3) { out.push({ b, s: p.s[i] + (p.s[i + 1] - p.s[i]) * k }); } }
     return out.sort((m, n) => m.s - n.s);
   }
   save(): number[][] { return this.list.map((b) => [STATES.indexOf(b.state), Math.min(999, Math.round(b.t * 10) / 10), Math.round(b.up * 1000) / 1000, b.asked ? 1 : 0, Math.round(b.clock)]); }
-  restore(s: unknown) {
-    if (!Array.isArray(s) || s.length !== this.list.length) return; this.list.forEach((b, i) => { const q = s[i] as number[]; if (!Array.isArray(q) || q.length !== 5 || !q.every(Number.isFinite) || !STATES[q[0]]) return; b.state = STATES[q[0]]; b.t = Math.max(0, q[1]); b.up = b.state === 'open' ? 1 : b.state === 'shut' || b.state === 'warning' ? 0 : clamp(q[2], 0, 1); b.asked = q[3] === 1; b.clock = b.d.every ? clamp(q[4], 0, b.d.every - 1) : 0; }); this.solid();
+  restore(s: unknown, spec?: BoatSpec) {
+    if (!Array.isArray(s) || s.length !== this.list.length) return; this.list.forEach((b, i) => { const q = s[i] as number[]; if (!Array.isArray(q) || q.length !== 5 || !q.every(Number.isFinite) || !STATES[q[0]]) return; b.state = STATES[q[0]]; b.t = Math.max(0, q[1]); b.up = b.state === 'open' ? 1 : b.state === 'shut' || b.state === 'warning' ? 0 : clamp(q[2], 0, 1); b.asked = q[3] === 1; b.clock = b.d.every ? clamp(q[4], 0, b.d.every - 1) : 0; }); this.solid(headroom(spec));
   }
 }
 const STATES: BridgeState[] = ['shut', 'warning', 'opening', 'open', 'closing'];

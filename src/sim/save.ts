@@ -1,5 +1,7 @@
 // A trip, written down so a reload carries on where the skipper was.
 import type { Berth } from './berths.ts';
+import { boatById } from './boats.ts';
+import type { BoatId } from './boats.ts';
 import { sound } from './damage.ts';
 import type { Body, Failure } from './damage.ts';
 import type { Police } from './police.ts';
@@ -9,7 +11,8 @@ import type { World } from './world.ts';
 
 type Spot = [x: number, y: number, h: number, ox: number, oy: number, off: number];
 export interface Saved {
-  v: 1; map: string; at: [x: number, y: number, h: number]; charge: number; body: Body; tide: number; wind: number;
+  v: 1; map: string; boat?: BoatId; at: [x: number, y: number, h: number]; charge: number; body: Body; tide: number; wind: number;
+  fouled?: number;
   moored?: Spot; home?: Spot; anchor?: [x: number, y: number, horiz: number, depth: number]; over?: Failure;
   /** Where she was going, and whether she was driving herself there. */
   goal?: { x: number; y: number; n: string; m: 'dock' | 'anchor' | 'hold'; self: boolean };
@@ -25,7 +28,8 @@ const phase = (sim: Sim) => fine((sim.tide + sim.t / 44_712) % 1);
 export function save(sim: Sim, law?: Police): Saved {
   const b = sim.boat, g = sim.ap.goal, running = law && (law.state === 'chase' || law.state === 'ticket');
   return {
-    v: 1, map: sim.world.meta.name, at: [cm(b.x), cm(b.y), fine(b.h)], charge: fine(sim.charge), body: { ...sim.body }, tide: phase(sim), wind: cm(sim.wind),
+    v: 1, map: sim.world.meta.name, boat: sim.spec.id, at: [cm(b.x), cm(b.y), fine(b.h)], charge: fine(sim.charge), body: { ...sim.body }, tide: phase(sim), wind: cm(sim.wind),
+    ...(sim.fouled > 0.1 && { fouled: cm(sim.fouled) }),
     ...(sim.moored && { moored: pack(sim.moored) }), ...(sim.home && { home: pack(sim.home) }), ...(sim.anchor && { anchor: [cm(sim.anchor.x), cm(sim.anchor.y), cm(sim.anchor.horiz), cm(sim.anchor.depth)] as [number, number, number, number] }), ...(sim.over && { over: { ...sim.over } }),
     ...(sim.bridges.list.length && { bridges: sim.bridges.save() }),
     ...(sim.weather && { sky: sim.weather.save() }),
@@ -38,6 +42,8 @@ export function save(sim: Sim, law?: Police): Saved {
 export function read(text: string | null, w: World): Saved | null {
   try {
     const s = JSON.parse(text ?? '') as Saved; if (s?.v !== 1 || s.map !== w.meta.name || !nums(s.at, 3) || !Number.isFinite(s.charge) || !Number.isFinite(s.tide) || !Number.isFinite(s.wind)) return null;
+    if (s.boat !== undefined && typeof s.boat !== 'string') return null;
+    if (s.fouled !== undefined && (!Number.isFinite(s.fouled) || s.fouled < 0)) return null;
     if (Math.abs(s.at[0]) > w.halfX || Math.abs(s.at[1]) > w.halfY || w.depth(s.at[0], s.at[1]) < -4) return null; if (Object.keys(sound()).some((k) => !Number.isFinite(s.body?.[k as keyof Body]))) return null;
     if ((s.moored && !nums(s.moored, 6)) || (s.home && !nums(s.home, 6)) || (s.anchor && !nums(s.anchor, 4)) || (s.goal && !nums([s.goal.x, s.goal.y], 2)) || (s.over && typeof s.over.title !== 'string') || (s.law && !nums([s.law.tickets, s.law.heat, s.law.worst], 3))) return null; return s;
   } catch { return null; }
@@ -48,6 +54,7 @@ export function read(text: string | null, w: World): Saved | null {
 export function carry(sim: Sim, text: string | null, maps: readonly string[], law?: Police): boolean {
   try {
     const s = JSON.parse(text ?? '') as Saved, fit = (v: number, lo: number, hi: number) => (Number.isFinite(v) ? clamp(v, lo, hi) : hi); if (s?.v !== 1 || typeof s.map !== 'string' || maps.includes(s.map) || !Number.isFinite(s.charge) || !s.body) return false; const body = sound(), was: Body = s.over ? body : s.body;
+    if (typeof s.boat === 'string') sim.setBoat(boatById(s.boat).id);
     for (const k of Object.keys(body) as (keyof Body)[]) body[k] = k === 'hull' || k === 'motors' || k === 'steering' ? fit(was[k], 0.5, 1) : Number.isFinite(was[k]) ? clamp(was[k], 0, 1) : body[k]; body.water = 0; sim.body = body; sim.charge = fit(s.charge, 0.3, 1); if (Number.isFinite(s.tide)) sim.tide = s.tide - sim.t / 44_712;
     if (law && s.law && nums([s.law.tickets, s.law.worst], 2)) law.tickets = Math.max(0, s.law.tickets); return true;
   } catch { return false; }
@@ -55,9 +62,10 @@ export function carry(sim: Sim, text: string | null, maps: readonly string[], la
 
 /** Puts a fresh sim where the save left off. Returns true if she was driving herself, and should be set going again. */
 export function restore(sim: Sim, s: Saved, law?: Police): boolean {
+  if (s.boat) sim.setBoat(boatById(s.boat).id);
   const berth = ([x, y, h, ox, oy, off]: Spot): Berth => ({ x, y, h, ox, oy, off }), b = sim.boat, body = sound(); for (const k of Object.keys(body) as (keyof Body)[]) body[k] = clamp(s.body[k], 0, k === 'water' ? 2.4 : 1);
-  sim.tide = s.tide - sim.t / 44_712; sim.wind = clamp(s.wind, 0, 40); sim.charge = clamp(s.charge, 0, 1); sim.body = body;
-  sim.bridges.restore(s.bridges); sim.weather?.restore(s.sky);
+  sim.tide = s.tide - sim.t / 44_712; sim.wind = clamp(s.wind, 0, 40); sim.charge = clamp(s.charge, 0, 1); sim.body = body; sim.fouled = s.fouled ? clamp(s.fouled, 0, 60) : 0;
+  sim.bridges.restore(s.bridges, sim.spec); sim.weather?.restore(s.sky);
   // Other boats are not saved, and have started somewhere new. Any that landed on top of her are left out.
   const list = sim.traffic.list, clear = list.filter((v) => v.own || Math.hypot(v.x - s.at[0], v.y - s.at[1]) > v.len / 2 + (s.moored ? 15 : 60)); list.splice(0, list.length, ...clear);
   if (s.moored) sim.startAtBerth(berth(s.moored)); else { sim.moored = null; Object.assign(b, { x: s.at[0], y: s.at[1], h: ((s.at[2] % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI), vx: 0, vy: 0, r: 0 }); if (s.anchor) sim.anchor = { x: s.anchor[0], y: s.anchor[1], horiz: Math.max(5, s.anchor[2]), depth: Math.max(1, s.anchor[3]) }; }
