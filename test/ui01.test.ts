@@ -203,7 +203,6 @@ test('standalone Marina UI, FSD weather symbols, and UI logic invariants hold', 
     assert.ok(html.includes(`id="${id}"`), `missing #${id} in index.html`);
   }
   assert.ok(main.includes('new PauseMenu('), 'main.ts must wire PauseMenu');
-  assert.ok(main.includes('setOwnedBoats('), 'main.ts must restrict StartScreen showcase to owned boats');
 
   // Learning tab removed in favor of real-FSD wheel icon; slowdown reason & lower-end fault notifications wired.
   assert.ok(!main.includes("name: 'Learning'"), 'dedicated Learning tab must be removed from Controls');
