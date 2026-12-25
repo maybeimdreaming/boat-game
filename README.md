@@ -4,6 +4,8 @@ Start in Foghorn Bay or choose Flamingo Coast or The Great Leaks from Places. Pi
 
 **Not for navigation.** This is a game.
 
+Contributors can find current tasks, decisions and handoffs on the [shared team board](AGENTS.md).
+
 ## Run it
 
     npm install
