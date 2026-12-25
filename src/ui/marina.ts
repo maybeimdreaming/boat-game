@@ -1,4 +1,5 @@
 // Standalone Full-Service Marina & Boatyard modal — completely separate from the boat's Controls UI.
+import { holdFocus, mark, rove } from './a11y.ts';
 import { BOATS } from '../sim/boats.ts';
 import type { BoatId } from '../sim/boats.ts';
 import type { Sim } from '../sim/sim.ts';
@@ -93,6 +94,7 @@ export class MarinaModal {
     const nav = el('nav', 'mtabs');
     nav.setAttribute('role', 'tablist');
     nav.setAttribute('aria-label', 'Marina services');
+    rove(nav, 'tab');
     for (const t of TABS) {
       const btn = el('button', '');
       btn.type = 'button';
@@ -213,8 +215,10 @@ export class MarinaModal {
       const on = id === this.tab;
       btn.classList.toggle('on', on);
       btn.setAttribute('aria-selected', String(on));
+      btn.tabIndex = on ? 0 : -1;
     }
 
+    holdFocus(this.body);
     const scroll = this.body.scrollTop;
     this.body.replaceChildren();
     if (this.tab === 'Upgrades') this.drawUpgrades();
@@ -394,12 +398,13 @@ export class MarinaModal {
       b.type = 'button';
       b.style.setProperty('--c', hexCss(item.hex));
       b.setAttribute('role', 'radio');
-      b.setAttribute('aria-checked', String(on));
       b.setAttribute('aria-label', `${label}: ${item.name}`);
       b.title = item.name;
       b.onclick = () => onPick(item.hex);
       wrap.append(b);
     }
+    mark(wrap, 'radio', (_, i) => list[i].hex === active);
+    rove(wrap, 'radio');
     return wrap;
   }
 

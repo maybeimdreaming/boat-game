@@ -1,4 +1,5 @@
 // Schlooper, the ride app on the boat's own screen: requests, the trip under way and its stops, what riders wrote, and the money.
+import { holdFocus } from './a11y.ts';
 import './schlooper.css';
 import type { Sim } from '../sim/sim.ts';
 import { OFFER, heads, listed, partyName, reachOf, waiting, worth, type Party, type Rides } from '../sim/rides.ts';
@@ -30,7 +31,7 @@ export class Schlooper {
   /** Called with the readouts. Builds the page again only when something on it has changed, so a button never goes from under a finger. */
   draw(force = false) {
     if (this.root.hidden) return; const { rides } = this.o, now = this.key(); if (force || now !== this.seen) {
-      this.seen = now; this.tabs.forEach((b) => { const on = b.textContent === this.page; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); this.fuse = null; const at = this.body.scrollTop; this.body.replaceChildren(...(this.page === 'Rides' ? this.now() : this.page === 'Reviews' ? this.said() : this.money())); this.body.scrollTop = at;
+      this.seen = now; this.tabs.forEach((b) => { const on = b.textContent === this.page; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); this.fuse = null; holdFocus(this.body); const at = this.body.scrollTop; this.body.replaceChildren(...(this.page === 'Rides' ? this.now() : this.page === 'Reviews' ? this.said() : this.money())); this.body.scrollTop = at;
     }
     if (this.fuse) this.fuse.style.transform = `scaleX(${Math.max(0, 1 - (rides.call?.t ?? rides.ride?.t ?? 0) / OFFER)})`;
   }

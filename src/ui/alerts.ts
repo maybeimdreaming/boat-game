@@ -3,7 +3,7 @@ export type Level = 'plain' | 'blue' | 'red';
 const RANK: Record<Level, number> = { plain: 0, blue: 1, red: 2 };
 
 export class Alerts {
-  private box: HTMLElement; private glow: HTMLElement; private until = 0; private level: Level = 'plain'; private held = '';
+  private box: HTMLElement; private glow: HTMLElement; private until = 0; private level: Level = 'plain'; private held = ''; private wipe: ReturnType<typeof setTimeout> | undefined;
   constructor(box: HTMLElement, glow: HTMLElement) { this.box = box; this.glow = glow; }
 
   /** A more urgent alert is never covered by a lesser one while it is showing. */
@@ -20,7 +20,7 @@ export class Alerts {
   sweep() { if (performance.now() < this.until && this.level !== 'plain') return; this.glow.className = ''; void this.glow.offsetWidth; this.glow.className = 'sweep'; }
   /** A short, faint wash that says something was heard. */
   blink() { if (performance.now() < this.until && this.level !== 'plain') return; this.glow.className = ''; void this.glow.offsetWidth; this.glow.className = 'blink'; }
-  clear() { this.until = 0; this.held = ''; this.level = 'plain'; this.box.classList.remove('show'); this.glow.className = ''; }
+  clear() { this.until = 0; this.held = ''; this.level = 'plain'; this.box.classList.remove('show'); this.glow.className = ''; clearTimeout(this.wipe); this.wipe = setTimeout(() => { if (this.until) return; this.box.querySelector('b')!.textContent = this.box.querySelector('span')!.textContent = ''; }, 320); /* once it has faded, so nobody hears an old one read out */ }
   /** Extends an active alert deadline while the game is paused so alerts freeze instead of expiring silently. */
   freeze(ms: number) { if (this.until > 0 && ms > 0) this.until += ms; }
   tick(paused = false) { if (paused) return; if (this.until && performance.now() > this.until) this.clear(); }
