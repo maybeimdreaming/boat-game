@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { World } from '../sim/world.ts';
 import { CREST, WAVES } from '../sim/physics.ts';
+import { MAX_WORLD_TEX, downsampleU8, downsampleZHalf, fitStep } from './texfit.ts';
 import type { Theme } from './theme.ts';
 
 const f = (v: number) => v.toFixed(6);
@@ -29,16 +30,15 @@ export class Water {
   readonly waveU: WaveUniforms;
   private mat: THREE.ShaderMaterial;
 
-  constructor(w: World) {
-    // Half-resolution height texture: tints shallows and draws depth contours.
-    const tw = w.w >> 1, th = w.h >> 1, d = new Uint16Array(tw * th);
-    for (let r = 0; r < th; r++) for (let c = 0; c < tw; c++) {
-      const i = r * 2 * w.w + c * 2; d[r * tw + c] = THREE.DataUtils.toHalfFloat((w.z[i] + w.z[i + 1] + w.z[i + w.w] + w.z[i + w.w + 1]) / 40);
-    }
-    const tex = new THREE.DataTexture(d, tw, th, THREE.RedFormat, THREE.HalfFloatType);
+  constructor(w: World, maxTex = MAX_WORLD_TEX) {
+    const cap = Math.min(MAX_WORLD_TEX, maxTex);
+    // Downsampled height texture (at most half-res and <= 4096): tints shallows and draws depth contours.
+    const stZ = fitStep(w.w, w.h, cap, 2), zFit = downsampleZHalf(w.z, w.w, w.h, stZ, THREE.DataUtils.toHalfFloat);
+    const tex = new THREE.DataTexture(zFit.data, zFit.tw, zFit.th, THREE.RedFormat, THREE.HalfFloatType);
     tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
 
-    const clearTex = new THREE.DataTexture(w.clear, w.w, w.h, THREE.RedFormat, THREE.UnsignedByteType);
+    const stC = fitStep(w.w, w.h, cap, 1), cFit = downsampleU8(w.clear, w.w, w.h, stC);
+    const clearTex = new THREE.DataTexture(cFit.data, cFit.tw, cFit.th, THREE.RedFormat, THREE.UnsignedByteType);
     clearTex.minFilter = clearTex.magFilter = THREE.LinearFilter; clearTex.needsUpdate = true;
     const { openW: ow = 1, openH: oh = 1 } = w.meta;
     const openTex = new THREE.DataTexture(w.open, ow, oh, THREE.RedFormat, THREE.UnsignedByteType);

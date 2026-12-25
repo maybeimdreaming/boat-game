@@ -80,6 +80,7 @@ interface BuildOut {
   fendDrop: number;
   cleats: P3[];
   bow: P3;
+  socket: P3;
   cabinPos: P3;
   lamps: Lamp[];
   helmEye: P3;
@@ -108,7 +109,7 @@ export class Yacht {
   readonly platform: P3;
   readonly group = new THREE.Group(); /** The locked compartment in the port end of the dash. */ readonly artifact: Artifact; /** The player's own character. */ readonly skipper = new Person(SOCK_BOY); readonly accent: THREE.Color; readonly outside = new THREE.Group(); readonly pane: THREE.MeshPhysicalMaterial;
   private glow = glowSet(); private screen: THREE.MeshBasicMaterial; private radar: THREE.Mesh; private cabin: THREE.PointLight; private wheel: THREE.Mesh; private flag: THREE.Group; private wind = { value: new THREE.Vector2(5, 0) };
-  private fend: { x: number; z: number; s: number; k: number }[] = []; private fendY = 1.55; private fendDrop = 0.93; private fenders: THREE.InstancedMesh; /** Deck cleats on the starboard side, and the tip of the bow roller. */ readonly cleats: P3[] = []; bow: P3 = [0, 0, 0]; private helm = document.createElement('canvas'); private helmTex: THREE.CanvasTexture;
+  private fend: { x: number; z: number; s: number; k: number }[] = []; private fendY = 1.55; private fendDrop = 0.93; private fenders: THREE.InstancedMesh; /** Deck cleats on the starboard side, tip of the bow roller, and starboard shore-power inlet. */ readonly cleats: P3[] = []; bow: P3 = [0, 0, 0]; socket: P3 = [1.86, 1.12, 3.0]; private helm = document.createElement('canvas'); private helmTex: THREE.CanvasTexture;
   private teakTex: THREE.CanvasTexture; private nameTex: THREE.CanvasTexture; private flagTex: THREE.CanvasTexture; private uber: THREE.MeshPhysicalMaterial; private disposed = false;
 
   constructor(boatId: BoatId = 'yacht') {
@@ -157,6 +158,7 @@ export class Yacht {
     this.helmEye = out.helmEye;
     this.platform = out.platform;
     this.bow = out.bow;
+    this.socket = out.socket;
     this.fendY = out.fendY;
     this.fendDrop = out.fendDrop;
     for (const c of out.cleats) this.cleats.push(c);
@@ -381,7 +383,7 @@ export class Yacht {
       flagBase: [1.52, D(0), H.z(0)],
       flagTop: [1.52, D(0) + 0.98, H.z(0) + 0.17],
       fendPts, fendY: 1.55, fendDrop: 0.93,
-      cleats, bow: [0, by, bz],
+      cleats, bow: [0, by, bz], socket: [1.86, 1.12, 3.0],
       cabinPos: [0, topY - 0.25, 2.7],
       lamps: running(H.half(0.8) + 0.06, D(0.8) - 0.115, H.z(0.8), [0, ay + 0.51, az + 0.15], [0, D(0) - 0.055, H.z(0) + R + 0.06], 0.75),
       helmEye: [-0.1, 2.36, 0.5],
@@ -511,7 +513,7 @@ export class Yacht {
       flagBase: [1.14, D(0), H.z(0)],
       flagTop: [1.14, D(0) + 0.98, H.z(0) + 0.17],
       fendPts, fendY: 1.24, fendDrop: 0.72,
-      cleats, bow: [0, by, bz],
+      cleats, bow: [0, by, bz], socket: [1.42, 0.96, 2.2],
       cabinPos: [0, 1.95, 1.65],
       lamps: running(H.half(0.78) + 0.06, D(0.78) - 0.095, H.z(0.78), [0, archY + 0.65, archZ + 0.12], [0, D(0) - 0.05, H.z(0) + 0.15], 0.72),
       helmEye: [-0.08, 2.02, 0.72],
@@ -663,7 +665,7 @@ export class Yacht {
       flagBase: [2.26, 1.98, 5.52],
       flagTop: [2.26, 2.96, 5.69],
       fendPts, fendY: 1.56, fendDrop: 0.90,
-      cleats, bow,
+      cleats, bow, socket: [2.54, 1.48, 2.6],
       cabinPos: [0, topY - 0.24, 2.25],
       lamps: running(sep + H.half(0.78) + 0.08, D(0.78) - 0.10, H.z(0.78), [0, topY + 0.94, -1.96], [0, 1.92, 5.70], 0.78),
       helmEye: [0.0, 2.86, -1.25],
@@ -799,7 +801,7 @@ export class Yacht {
       flagBase: [1.62, D(0), H.z(0)],
       flagTop: [1.62, D(0) + 0.98, H.z(0) + 0.17],
       fendPts, fendY: 1.66, fendDrop: 0.96,
-      cleats, bow: [0, by, bz],
+      cleats, bow: [0, by, bz], socket: [2.04, 1.36, 2.8],
       cabinPos: [0, roofY - 0.24, -1.0],
       lamps: running(1.62, roofY - 0.04, -2.45, [0, mastTop + 0.72, mastZ + 0.12], [0, D(0) - 0.05, H.z(0) + 0.14], 0.78),
       helmEye: [0.0, 2.52, -0.88],
@@ -858,7 +860,27 @@ export class Yacht {
     const pts: [number, number][] = [[0, 6]]; for (let i = 0; i < path.length; i += 2) { const q = rel(path[i], path[i + 1]); if (q[1] > 9) pts.push(q); }
     if (pts.length > 2 && path.length > 6) { const lp = new Path2D(), rp = new Path2D(), L: [number, number][] = [], Q: [number, number][] = []; pts.forEach((q, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = ((b[1] - a[1]) / n) * 1.9, ny = (-(b[0] - a[0]) / n) * 1.9, u = pr(q[0] - nx, q[1] - ny), v = pr(q[0] + nx, q[1] + ny); L.push([u[0], u[1]]); Q.push([v[0], v[1]]); }); L.forEach((q, i) => (i ? lp.lineTo(...q) : lp.moveTo(...q))); Q.forEach((q, i) => (i ? rp.lineTo(...q) : rp.moveTo(...q))); const band = new Path2D(lp); for (const q of [...Q].reverse()) band.lineTo(...q); band.closePath(); const f = c.createLinearGradient(0, H, 0, hz + 6); f.addColorStop(0, 'rgba(38,112,255,.95)'); f.addColorStop(0.75, 'rgba(38,112,255,.75)'); f.addColorStop(1, 'rgba(38,112,255,0)'); c.fillStyle = f; c.fill(band); c.strokeStyle = 'rgba(130,190,255,.55)'; c.lineWidth = 2.5; c.stroke(lp); c.stroke(rp); }
     const seen = near.map((o) => ({ o, q: rel(o.x, o.y) })).filter((v) => v.q[1] > 4 && v.q[1] < 700 && Math.abs(v.q[0]) < v.q[1] * 1.3 + 25).sort((a, b) => b.q[1] - a.q[1]); for (const { o, q } of seen) { const [x, y, k] = pr(...q), len = o.len ?? 9, bm = o.beam ?? 3, d = (o.h ?? 0) - p.h, w = Math.max(4, k * (Math.abs(Math.sin(d)) * len + Math.abs(Math.cos(d)) * bm)), hh = Math.max(3, k * Math.min(24, bm * 0.9)); c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); c.ellipse(x, y, w * 0.6, Math.max(1.5, hh * 0.16), 0, 0, 7); c.fill(); const t = c.createLinearGradient(0, y - hh, 0, y); t.addColorStop(0, '#c3cad6'); t.addColorStop(1, '#727c8e'); c.fillStyle = t; c.beginPath(); c.moveTo(x - w * 0.46, y); c.lineTo(x - w * 0.5, y - hh * 0.45); c.lineTo(x - w * 0.24, y - hh * 0.5); c.lineTo(x - w * 0.18, y - hh); c.lineTo(x + w * 0.2, y - hh); c.lineTo(x + w * 0.26, y - hh * 0.5); c.lineTo(x + w * 0.5, y - hh * 0.45); c.lineTo(x + w * 0.46, y); c.fill(); }
-    const by = H - 26, body = c.createLinearGradient(ox - 44, 0, ox + 44, 0); body.addColorStop(0, '#aeb6c2'); body.addColorStop(0.5, '#ffffff'); body.addColorStop(1, '#aeb6c2'); c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); c.ellipse(ox, by, 62, 14, 0, 0, 7); c.fill(); c.fillStyle = body; c.beginPath(); c.moveTo(ox - 42, by); c.quadraticCurveTo(ox - 44, by - 62, ox, by - 98); c.quadraticCurveTo(ox + 44, by - 62, ox + 42, by); c.closePath(); c.fill(); c.fillStyle = '#161c26'; c.beginPath(); c.roundRect(ox - 24, by - 60, 48, 34, 9); c.fill();
+    const by = H - 26, body = c.createLinearGradient(ox - 54, 0, ox + 54, 0); body.addColorStop(0, '#aeb6c2'); body.addColorStop(0.5, '#ffffff'); body.addColorStop(1, '#aeb6c2');
+    c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); c.ellipse(ox, by, this.spec.id === 'catamaran' ? 76 : this.spec.id === 'runabout' ? 50 : 62, 14, 0, 0, 7); c.fill();
+    c.fillStyle = body;
+    if (this.spec.id === 'catamaran') {
+      for (const s of [-1, 1]) {
+        const px = ox + s * 36;
+        c.beginPath(); c.moveTo(px - 18, by); c.quadraticCurveTo(px - 20, by - 66, px, by - 102); c.quadraticCurveTo(px + 20, by - 66, px + 18, by); c.closePath(); c.fill();
+      }
+      c.fillRect(ox - 36, by - 78, 72, 66);
+      c.fillStyle = '#161c26'; c.beginPath(); c.roundRect(ox - 34, by - 68, 68, 42, 9); c.fill();
+    } else if (this.spec.id === 'runabout') {
+      c.beginPath(); c.moveTo(ox - 32, by); c.quadraticCurveTo(ox - 34, by - 58, ox, by - 92); c.quadraticCurveTo(ox + 34, by - 58, ox + 32, by); c.closePath(); c.fill();
+      c.fillStyle = '#161c26'; c.beginPath(); c.moveTo(ox - 20, by - 36); c.quadraticCurveTo(ox, by - 62, ox + 20, by - 36); c.lineTo(ox + 16, by - 22); c.lineTo(ox - 16, by - 22); c.closePath(); c.fill();
+    } else if (this.spec.id === 'launch') {
+      c.strokeStyle = '#161c26'; c.lineWidth = 6;
+      c.beginPath(); c.moveTo(ox - 46, by); c.quadraticCurveTo(ox - 48, by - 62, ox, by - 94); c.quadraticCurveTo(ox + 48, by - 62, ox + 46, by); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = '#161c26'; c.beginPath(); c.roundRect(ox - 26, by - 72, 52, 34, 6); c.fill();
+    } else {
+      c.beginPath(); c.moveTo(ox - 42, by); c.quadraticCurveTo(ox - 44, by - 62, ox, by - 98); c.quadraticCurveTo(ox + 44, by - 62, ox + 42, by); c.closePath(); c.fill();
+      c.fillStyle = '#161c26'; c.beginPath(); c.roundRect(ox - 24, by - 60, 48, 34, 9); c.fill();
+    }
     c.fillStyle = '#ffffff'; font(300, 128); c.fillText(String(Math.round(kn)), 26, 118); font(500, 24); c.fillStyle = '#93a1b3'; c.fillText('knots', 34, 154); c.fillStyle = engaged ? '#2f7bff' : '#2a3446'; c.beginPath(); c.roundRect(30, 184, engaged ? 158 : 104, 40, 20); c.fill(); c.fillStyle = '#ffffff'; font(600, 21); c.fillText(engaged ? 'Self-Driving' : 'Manual', 47, 211); font(500, 23); c.fillStyle = '#d5dbe4'; const w = status.split(' '); let line = '', y = 350; for (const q of w) { if (c.measureText(line + q).width > 220) { c.fillText(line, 32, y); y += 29; line = ''; } line += `${q} `; } c.fillText(line, 32, y); this.helmTex.needsUpdate = true;
   }
   /** night 0..1, engaged turns the light line blue, helm is the rudder. */

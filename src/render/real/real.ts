@@ -63,7 +63,7 @@ export class Prep {
   }
   ocean: Ocean | null = null;
   /** Builds the sea as soon as the map is in, so its shader, the largest, is ready before the land is. */
-  sea(w: World): Ocean { if (!this.ocean) { const low = this.wn === 384; this.ocean = new Ocean(w, { reflect: low ? 4 : 6, rings: low ? 110 : 190, seg: low ? 140 : 260, full: !low }); this.ocean.setHullScale(this.yacht.spec.length, this.yacht.spec.beam); this.scene.add(this.ocean.mesh); void this.compile(); } return this.ocean; }
+  sea(w: World): Ocean { if (!this.ocean) { const low = this.wn === 384; this.ocean = new Ocean(w, { reflect: low ? 4 : 6, rings: low ? 110 : 190, seg: low ? 140 : 260, full: !low, maxTex: this.r.capabilities.maxTextureSize }); this.ocean.setHull(this.yacht.spec); this.scene.add(this.ocean.mesh); void this.compile(); } return this.ocean; }
   /** Makes the first draw with every shader so far, small and out of sight. Call it when the page is about to wait or work for a while: the graphics process needs that long. */
   async warm() {
     if (this.warmed) return;
@@ -136,11 +136,11 @@ export class RealView implements View {
 
   constructor(r: THREE.WebGLRenderer, sim: Sim, city: CityData, photo: THREE.Texture, low: boolean, prep: Prep) {
     this.r = r; this.prep = prep; this.scene = prep.scene; this.atmo = prep.atmo; this.yacht = prep.yacht; this.sim = sim; const w = sim.world; this.low = low; this.scale = Math.min(devicePixelRatio, low ? 1.6 : 1.75); this.sharp = new Sharpness(low ? Math.min(devicePixelRatio, 2) : Math.max(1.4, Math.min(devicePixelRatio * 1.4, 2)), this.scale, low ? 1.25 : 0.75); if (low) this.sharp.relief = (last) => this.lighten(last); /* a fast machine draws more finely than the screen can show, which steadies edges and far windows */ this.cam.layers.enable(FAR); this.scene.matrixWorldAutoUpdate = false; /* done once a frame, below */
-    this.wn = prep.wn; this.wakes = prep.wakes; this.post = prep.post; this.ocean = prep.sea(w); this.ocean.setHullScale(this.yacht.spec.length, this.yacht.spec.beam); setLook(w); this.land = new Land(w, city, photo, low); this.land.update(sim.boat.x, sim.boat.y, 5000, 900); this.shade = new Shade(low);
+    this.wn = prep.wn; this.wakes = prep.wakes; this.post = prep.post; this.ocean = prep.sea(w); this.ocean.setHull(this.yacht.spec); this.splash.setBoat(this.yacht.spec); setLook(w); this.land = new Land(w, city, photo, low); this.land.update(sim.boat.x, sim.boat.y, 5000, 900); this.shade = new Shade(low);
     this.dockLife = new DockLife(w);
     this.flash = new Dots(200, true); const fm = this.flash.pts.material as THREE.ShaderMaterial; fm.uniforms.uEx = uOver.uEx; fm.uniforms.uPx = this.flash.px; fm.blending = THREE.AdditiveBlending; fm.fragmentShader = 'varying vec4 vC; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vC.rgb * 3.0, vC.a * exp(-r * r * 6.0)); }';
     this.bagMat = air(new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.32 }), 'plain');
-    this.moor = new Moorings(this.yacht.cleats, this.yacht.bow, w); this.yacht.group.add(this.moor.anchor); this.riders = new Riders(this.yacht, (q, b) => this.moor.deck(q, b)); this.scene.add(this.riders.group); this.bags = new Bags(this.bagMat, this.yacht.group); this.scene.add(this.bags.group);
+    this.moor = new Moorings(this.yacht.cleats, this.yacht.bow, w, this.yacht.socket); this.yacht.group.add(this.moor.anchor); this.riders = new Riders(this.yacht, (q, b) => this.moor.deck(q, b)); this.scene.add(this.riders.group); this.bags = new Bags(this.bagMat, this.yacht.group, this.yacht.spec.id); this.scene.add(this.bags.group);
     { const m = (color: number, roughness: number, metalness = 0) => air(new THREE.MeshStandardMaterial({ color, roughness, metalness }), 'plain'); if (sim.bridges.list.length) { const skin = { steel: m(0x5f7f8c, 0.5, 0.35), road: m(0x3a3d40, 0.95), stone: m(0x9b9a92, 0.9), glass: m(0x0d141a, 0.1, 0.3), stripe: m(0xe9e6da, 0.7) }; this.spans = sim.bridges.list.map((b) => new BridgeModel(b, skin)); for (const s of this.spans) this.scene.add(s.group); } }
     // Gulls: two bent wings, flapped in the vertex shader.
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.32, 0.62, 0.1, 0, 0, 0, 0.22, 0.62, 0.1, 0, 1.15, 0, 0.18, 0, 0, 0.22, 0, 0, -0.32, 0, 0, 0.22, -0.62, 0.1, 0, -0.62, 0.1, 0, 0, 0, 0.22, -1.15, 0, 0.18], 3)); gg.computeVertexNormals(); const gm = new THREE.MeshLambertMaterial({ color: 0xf2f2f0, side: THREE.DoubleSide }); gm.onBeforeCompile = (q) => { q.uniforms.uT = U.uT; q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;').replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat ph = float(gl_InstanceID); transformed.y += abs(position.x) * 0.5 * sin(uT * (6.0 + mod(ph, 3.0)) + ph) * smoothstep(-0.3, 0.5, sin(uT * 0.4 + ph * 2.0));'); }; this.gulls = new THREE.InstancedMesh(gg, gm, 16); this.gulls.frustumCulled = false;
@@ -157,18 +157,21 @@ export class RealView implements View {
     const prev = this.yacht;
     prev.group.remove(this.splash.mesh, this.moor.anchor);
     this.scene.remove(prev.group, this.moor.group, this.riders.group, this.bags.group);
+    this.moor.dispose();
     this.riders.dispose();
+    this.bags.dispose();
     prev.dispose();
 
     const next = new Yacht(id);
     this.yacht = next;
     this.dress(look);
-    this.moor = new Moorings(next.cleats, next.bow, this.sim.world);
+    this.moor = new Moorings(next.cleats, next.bow, this.sim.world, next.socket);
     this.riders = new Riders(next, (q, b) => this.moor.deck(q, b));
-    this.bags = new Bags(this.bagMat, next.group);
+    this.bags = new Bags(this.bagMat, next.group, next.spec.id);
     next.group.add(this.moor.anchor, this.splash.mesh);
     this.scene.add(next.group, this.moor.group, this.riders.group, this.bags.group);
-    this.ocean.setHullScale(next.spec.length, next.spec.beam);
+    this.ocean.setHull(next.spec);
+    this.splash.setBoat(next.spec);
     if (this.posing) next.skipper.mesh.position.set(...next.platform);
   }
   /** Draws one hidden frame and resolves when it, and every shader it needs, is finished; or after a while regardless, so a slow driver can't hold up the start. */
@@ -263,8 +266,8 @@ export class RealView implements View {
     // Open berths, the tapped point, light ahead when you have the helm, red astern while slowing, and the next turn.
     for (const s of this.spots) { const d = Math.hypot(s.x - p.x, s.y - p.y); dc.put(D.Arrow, s.x + s.ox * 1.2, s.y + s.oy * 1.2, Math.atan2(-s.ox, -s.oy), 4.6, 4.6, WHITE, clamp(2 - d / 230, 0, 0.95)); if (d < 420 && this.mode !== 'helm') this.tag(`s${Math.round(s.x)},${Math.round(s.y)}`, s.x, 2.2, s.y, '', '', 'spot'); }
     if (this.pin) dc.put(D.Pin, this.pin[0], this.pin[1], 0, 9, 9, BLUE, 0.95);
-    if (!ap.engaged && !sim.moored && !sim.anchor && (sp > 0.4 || Math.abs(b.throttle) > 0.03)) { const L = 13 + sp * 2.6; dc.put(D.Ahead, p.x + sh * (6.6 + L / 2), p.y + ch * (6.6 + L / 2), p.h, 6.4, L, ICE, 0.75); }
-    const slowing = rate > 0 && dt > 0 ? clamp((this.wasSp - sp) / (dt * rate) / 0.5, 0, 1) : 0; this.wasSp = sp; this.glow += ((sp > 0.6 || ap.phase === 'dock' ? Math.max(slowing, clamp(-b.throttle * 2.4, 0, 1)) : 0) - this.glow) * (1 - Math.exp(-dt * 3)); if (this.glow > 0.02) dc.put(D.Glow, p.x - sh * 11.5, p.y - ch * 11.5, p.h, 15, 13, RED, this.glow * (0.45 + 0.4 * night));
+    if (!ap.engaged && !sim.moored && !sim.anchor && (sp > 0.4 || Math.abs(b.throttle) > 0.03)) { const L = 13 + sp * 2.6, bowOff = spec.length * 0.5 + 0.35; dc.put(D.Ahead, p.x + sh * (bowOff + L / 2), p.y + ch * (bowOff + L / 2), p.h, spec.beam * 1.6, L, ICE, 0.75); }
+    const slowing = rate > 0 && dt > 0 ? clamp((this.wasSp - sp) / (dt * rate) / 0.5, 0, 1) : 0; this.wasSp = sp; this.glow += ((sp > 0.6 || ap.phase === 'dock' ? Math.max(slowing, clamp(-b.throttle * 2.4, 0, 1)) : 0) - this.glow) * (1 - Math.exp(-dt * 3)); if (this.glow > 0.02) { const sternOff = spec.length * 0.92; dc.put(D.Glow, p.x - sh * sternOff, p.y - ch * sternOff, p.h, spec.beam * 3.75, 13, RED, this.glow * (0.45 + 0.4 * night)); }
     const tn = this.turn; this.sign.visible = !!tn && tn.d < 1100 && tn.d > 25; if (tn && this.sign.visible) { const k = clamp(tn.d / 9, 13, 62), dx = this.pos.x - tn.x, dz = this.pos.z + tn.y, u = (this.sign.material as THREE.ShaderMaterial).uniforms; this.sign.position.set(tn.x, k * 0.30 + 2.5, -tn.y); this.sign.rotation.y = Math.atan2(dx, dz); this.sign.scale.set(k, k, k); u.uA.value = clamp((1100 - tn.d) / 200, 0, 1) * clamp((tn.d - 25) / 40, 0, 1) * 0.95; u.uDir.value = Math.sign(wrap(tn.h - p.h)) || 1; }
     this.yacht.dress(sim, p, dt); { const k = this.yacht.skipper; k.stance = this.posing ? 'stand' : ap.engaged || sim.moored || sim.anchor || sim.over ? 'sit' : 'steer'; k.update(dt, 0, b.rudder, this.posing ? 0 : p.roll); } this.riders.update(this.rides, sim, p, w); this.bags.update(this.rides, t, H, (x, y) => this.spatter(x, y, 0.12)); this.custody(rate > 0 ? dt : 0); this.moor.update(sim, p, this.yacht.group, rate > 0 ? dt * Math.min(rate, 4) : 0, w, sim.charge < sim.shore.charge - 1e-4 || sim.shore.fast); this.dockLife.update(this.clock, rate > 0 ? dt : 0, p.x, p.y, night); if (this.mode === 'helm' && (this.helmT -= dt) < 0) { this.helmT = 0.2; this.yacht.drawHelm(sp / KN, ap.engaged, ap.status, ap.ribbon, p, sim.traffic.list, Math.max(0, w.depth(p.x, p.y)), sim.police?.holding ? words(sim.police.raid?.phase === 'aboard', sim.police.gap)[1] : ''); }
     const an = sim.anchor; if (an) dc.put(D.Circle, an.x, an.y, 0, (an.horiz + spec.length) * 2, (an.horiz + spec.length) * 2, BLUE, 0.6);
@@ -280,7 +283,7 @@ export class RealView implements View {
           const l = Math.hypot(g.bx - g.ax, g.by - g.ay), nx = (g.by - g.ay) / (l || 1), ny = -(g.bx - g.ax) / (l || 1);
           for (let s = 0; s <= l; s += 0.85) {
             const x0 = g.ax + ((g.bx - g.ax) * s) / (l || 1), y0 = g.ay + ((g.by - g.ay) * s) / (l || 1), sd = Math.sign((p.x - x0) * nx + (p.y - y0) * ny) || 1, x = x0 + nx * sd * (g.r + 0.12), y = y0 + ny * sd * (g.r + 0.12), d = Math.hypot(x - p.x, y - p.y); if (d > 42) continue;
-            const hx = (x - p.x) * ch - (y - p.y) * sh, hy = (x - p.x) * sh + (y - p.y) * ch, gap = Math.hypot(Math.max(0, Math.abs(hx) - 2), Math.max(0, Math.abs(hy) - 6.2));
+            const hx = (x - p.x) * ch - (y - p.y) * sh, hy = (x - p.x) * sh + (y - p.y) * ch, gap = Math.hypot(Math.max(0, Math.abs(hx) - spec.beam * 0.5), Math.max(0, Math.abs(hy) - spec.length * 0.5));
             c.copy(RED).lerp(AMBER, clamp(gap / 1.6, 0, 1)).lerp(BLUE, clamp((gap - 2) / 9, 0, 1));
             for (const z of [0.55, 1.15, 1.75, g.s.h + 0.06]) L.put(x, Math.min(z, g.s.h + 0.06), -y, 0.11, c.r, c.g, c.b, clamp(1.3 - d / 34, 0, 1) * 0.95);
           }
@@ -292,14 +295,15 @@ export class RealView implements View {
     // ---- spray and gulls ----
     // Droplets leave the torn edge of the bow sheets; a hard landing throws a burst, and the wind carries it off.
     const S = this.spray, dr = this.drops, real = rate > 0 ? dt : 0, bow = (b.wet[0] + b.wet[1] + b.wet[2] + b.wet[3]) / 4, k = clamp((sp - 3) / 8, 0, 1); this.splash.update(real, this.clock, sp, bow, b.slam);
-    const entry = 5.2 - clamp((sp - 4) / 7, 0, 1) * 2.2, want = k * 5.5 * clamp(bow / 0.3, 0.75, 2.2) * 2.4 + b.slam * 20; if (real) for (let n = Math.floor(want * dt * 60 + Math.random()); n > 0 && dr.length < 2350; n--) for (const s of [1, -1]) {
-      const u = entry - Math.random() * Math.random() * 6, wd = 1.95 * (u > 0 ? 1 - Math.pow(u / 6.2, 2.5) : 1), e = Math.exp(-(entry - u) * 0.4), q = Math.random(), hard = 1 + b.slam * 0.8, vx = s * (0.6 + (1.2 + 2.6 * q) * e * hard), vf = sp * (0.4 + Math.random() * 0.25), fine = Math.random() < 0.84;
+    const lenS = spec.length / 12.5, beamS = spec.beam / 4.0, isCat = spec.id === 'catamaran', halfL = isCat ? 6.6 : 6.2 * lenS;
+    const entry = (5.2 - clamp((sp - 4) / 7, 0, 1) * 2.2) * lenS, want = k * 5.5 * clamp(bow / 0.3, 0.75, 2.2) * 2.4 + b.slam * 20; if (real) for (let n = Math.floor(want * dt * 60 + Math.random()); n > 0 && dr.length < 2350; n--) for (const s of [1, -1]) {
+      const u = entry - Math.random() * Math.random() * 6 * lenS, taper = u > 0 ? 1 - Math.pow(Math.min(u / halfL, 1), 2.5) : 1, wd = isCat ? 1.96 + 0.64 * taper : 1.95 * beamS * taper, e = Math.exp(-(entry - u) * 0.4), q = Math.random(), hard = 1 + b.slam * 0.8, vx = s * (0.6 + (1.2 + 2.6 * q) * e * hard), vf = sp * (0.4 + Math.random() * 0.25), fine = Math.random() < 0.84;
       dr.push([p.x + sh * u + ch * wd * s, p.z * 0.6 + 0.1 + Math.random() * 0.3, p.y + ch * u - sh * wd * s, sh * vf + ch * vx, (0.6 + 3.1 * e * (0.4 + Math.random() * 0.7)) * (0.4 + 0.6 * k) * hard, ch * vf - sh * vx, 0, 0.45 + Math.random() * 0.75, Math.random(), Math.random(), fine ? 0.04 + Math.random() * 0.07 : 0.35 + Math.random() * 0.6]); }
-    if (real && k > 0.45) for (let n = Math.floor(k * 1.6 * dt * 60 + Math.random()); n > 0 && dr.length < 2350; n--) { const o = (Math.random() - 0.5) * 2.6, vf = sp * 0.35; dr.push([p.x - sh * 7.6 + ch * o, 0.05, p.y - ch * 7.6 - sh * o, sh * vf + (Math.random() - 0.5), 0.9 + Math.random() * 1.9 * k, ch * vf + (Math.random() - 0.5), 0, 0.5 + Math.random() * 0.4, Math.random(), Math.random(), Math.random() < 0.25 ? 0.06 + Math.random() * 0.1 : 0.35 + Math.random() * 0.35]); }
+    if (real && k > 0.45) for (let n = Math.floor(k * 1.6 * dt * 60 + Math.random()); n > 0 && dr.length < 2350; n--) { const o = isCat ? (Math.random() < 0.5 ? -1.96 : 1.96) + (Math.random() - 0.5) * 0.9 : (Math.random() - 0.5) * 2.6 * beamS, stern = 7.6 * lenS, vf = sp * 0.35; dr.push([p.x - sh * stern + ch * o, 0.05, p.y - ch * stern - sh * o, sh * vf + (Math.random() - 0.5), 0.9 + Math.random() * 1.9 * k, ch * vf + (Math.random() - 0.5), 0, 0.5 + Math.random() * 0.4, Math.random(), Math.random(), Math.random() < 0.25 ? 0.06 + Math.random() * 0.1 : 0.35 + Math.random() * 0.35]); }
     // Steam off failing motors, and air boiling up where she went down.
     const hurt = sim.body, puff = (o: number, a: number, up: number, size: number, life: number) => dr.push([p.x + sh * a + ch * o, Math.max(0.1, 0.7 + p.z), p.y + ch * a - sh * o, b.vx * 0.5 + (Math.random() - 0.5) * 0.6, up, b.vy * 0.5 + (Math.random() - 0.5) * 0.6, 0, life, Math.random(), Math.random(), size]);
-    if (real && hurt.motors < 0.45 && p.z > -1) for (let n = Math.floor((1 - hurt.motors) * 0.5 * dt * 60 + Math.random()); n > 0 && dr.length < 2350; n--) puff((Math.random() - 0.5) * 2, -5.6, 6.5 + Math.random() * 3, 0.5 + Math.random() * 0.6, 1.3 + Math.random());
-    if (real && hurt.water > 1 && hurt.water < 2.35) for (let n = Math.floor(3 * dt * 60 + Math.random()); n > 0 && dr.length < 2350; n--) puff((Math.random() - 0.5) * 3.6, (Math.random() - 0.5) * 11, 0.8 + Math.random() * 2.2, Math.random() < 0.6 ? 0.08 + Math.random() * 0.1 : 0.4 + Math.random() * 0.5, 0.5 + Math.random() * 0.5);
+    if (real && hurt.motors < 0.45 && p.z > -1) for (let n = Math.floor((1 - hurt.motors) * 0.5 * dt * 60 + Math.random()); n > 0 && dr.length < 2350; n--) puff((Math.random() - 0.5) * 2 * beamS, -5.6 * lenS, 6.5 + Math.random() * 3, 0.5 + Math.random() * 0.6, 1.3 + Math.random());
+    if (real && hurt.water > 1 && hurt.water < 2.35) for (let n = Math.floor(3 * dt * 60 + Math.random()); n > 0 && dr.length < 2350; n--) puff((Math.random() - 0.5) * spec.beam * 0.9, (Math.random() - 0.5) * spec.length * 0.88, 0.8 + Math.random() * 2.2, Math.random() < 0.6 ? 0.08 + Math.random() * 0.1 : 0.4 + Math.random() * 0.5, 0.5 + Math.random() * 0.5);
     const wx = env.wx, wy = env.wy;
     S.begin(b.vx, 0, -b.vy); for (let i = dr.length - 1; i >= 0; i--) { const q = dr[i]; q[6] += real; if (q[6] > q[7] || q[1] < -0.2) { const last = dr.length - 1; if (i !== last) dr[i] = dr[last]; dr.pop(); continue; } q[0] += q[3] * real; q[1] += q[4] * real; q[2] += q[5] * real; const drag = real * (q[10] < 0.3 ? 0.7 : 1.9); q[4] -= (q[10] < 0.3 ? 9.2 : 6) * real; q[3] += (wx - q[3]) * drag; q[5] += (wy - q[5]) * drag; const a = q[6] / q[7]; S.put(q[0], q[1], -q[2], q[10] * (q[10] < 0.3 ? 1 : 0.7 + a * 2.2), q[3], q[4], -q[5], q[8], q[9], (q[10] < 0.3 ? 0.9 : 0.24) * (1 - a) * Math.min(1, a * 6 + 0.3)); } S.end();
     const showGulls = night < 0.6; this.gulls.visible = showGulls;

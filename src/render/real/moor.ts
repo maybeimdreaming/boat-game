@@ -31,10 +31,11 @@ const twist = (a: string, b: string, n = 5) => { const c = document.createElemen
 const POSTS = 60, LINKS = 90;
 export class Moorings {
   readonly group = new THREE.Group(); /** The anchor itself, in the boat's own frame. */ readonly anchor: THREE.Mesh;
-  private lines: { rope: Rope; k: number }[] = []; private cable: Rope; private cableK = 0; private pads: THREE.InstancedMesh; private coils: THREE.InstancedMesh; private posts: THREE.InstancedMesh; private chain: THREE.InstancedMesh; private out = 0; private hook = { x: 0, y: 0, depth: 5, horiz: 20 }; private berth: Berth | null = null; private cleats: P3[]; private bow: P3; private side = 1; private posted: Berth[] = []; private seen = 0; private checked: Berth | null = null;
-  constructor(cleats: P3[], bow: P3, w: World) {
-    this.cleats = cleats; this.bow = bow; const wool = new THREE.MeshStandardMaterial({ map: twist('#efeadb', '#c3b695'), roughness: 0.92 }), steel = { c: 0xc9d0d4, r: 0.28, m: 1 }, zinc = { c: 0xa8b0b5, r: 0.42, m: 0.9 }, fin = vesselFinish();
-    for (let i = 0; i < 4; i++) { const rope = new Rope(0.021, wool); this.lines.push({ rope, k: 0 }); this.group.add(rope.mesh); } this.cable = new Rope(0.032, new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.55 }), 26); this.group.add(this.cable.mesh);
+  private lines: { rope: Rope; k: number }[] = []; private cable: Rope; private cableK = 0; private pads: THREE.InstancedMesh; private coils: THREE.InstancedMesh; private posts: THREE.InstancedMesh; private chain: THREE.InstancedMesh; private out = 0; private hook = { x: 0, y: 0, depth: 5, horiz: 20 }; private berth: Berth | null = null; private cleats: P3[]; private bow: P3; private socket: P3; private side = 1; private posted: Berth[] = []; private seen = 0; private checked: Berth | null = null;
+  private woolMat: THREE.MeshStandardMaterial; private woolTex: THREE.CanvasTexture; private cableMat: THREE.MeshStandardMaterial;
+  constructor(cleats: P3[], bow: P3, w: World, socket: P3 = [1.86, 1.12, 3.0]) {
+    this.cleats = cleats; this.bow = bow; this.socket = socket; this.woolTex = twist('#efeadb', '#c3b695'); const wool = (this.woolMat = new THREE.MeshStandardMaterial({ map: this.woolTex, roughness: 0.92 })), steel = { c: 0xc9d0d4, r: 0.28, m: 1 }, zinc = { c: 0xa8b0b5, r: 0.42, m: 0.9 }, fin = vesselFinish();
+    for (let i = 0; i < 4; i++) { const rope = new Rope(0.021, wool); this.lines.push({ rope, k: 0 }); this.group.add(rope.mesh); } this.cableMat = new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.55 }); this.cable = new Rope(0.032, this.cableMat, 26); this.group.add(this.cable.mesh);
     // A horn cleat bolted to the pier, the turns of rope around one, and the charging post.
     const horn = new Fused().add(zinc, limb([[0, 0.17, -0.24], [0, 0.135, 0], [0, 0.17, 0.24]], [0.016, 0.034, 0.016], 0.9, 12, 8), at(cyl(0.024, 0.032, 0.13, 10), 0, 0.065, -0.07), at(cyl(0.024, 0.032, 0.13, 10), 0, 0.065, 0.07), at(box(0.12, 0.016, 0.34, 0.006), 0, 0.01, 0)).geometry(); this.pads = this.many(horn, fin, 4);
     const tor = (rx: number, rz: number, y: number, tilt: number) => at(new THREE.TorusGeometry(1, 0.021 / rx, 7, 24).rotateX(Math.PI / 2).scale(rx, rx * 0.95, rz), 0, y, 0, 0, tilt); const coil = new Fused().add({ c: 0xece6d4, r: 0.95 }, tor(0.052, 0.12, 0.045, 0), tor(0.055, 0.125, 0.085, 0.1), limb([[0.045, 0.10, -0.15], [0, 0.185, 0], [-0.045, 0.10, 0.15]], [0.02, 0.02, 0.02], 1, 12, 7), limb([[-0.045, 0.10, -0.15], [0, 0.20, 0], [0.045, 0.10, 0.15]], [0.02, 0.02, 0.02], 1, 12, 7), tor(0.17, 0.17, 0.025, 0), tor(0.13, 0.13, 0.03, 0.4)).geometry(); this.coils = this.many(coil, fin, 8);
@@ -46,6 +47,20 @@ export class Moorings {
     this.anchor = new Fused().add(steel, at(box(0.035, 0.055, 0.72, 0.012), 0, by + 0.115, bz - 0.06, 0.06), limb([[0, by + 0.11, bz - 0.38], [0, by + 0.02, bz - 0.47], [0, by - 0.10, bz - 0.38]], [0.026, 0.03, 0.022], 1, 10, 8), limb([[-0.15, by + 0.02, bz - 0.33], [-0.13, by + 0.10, bz - 0.50], [0, by + 0.14, bz - 0.56], [0.13, by + 0.10, bz - 0.50], [0.15, by + 0.02, bz - 0.33]], [0.011, 0.011, 0.011, 0.011, 0.011], 1, 20, 7)).add(steel, fl).build(fin); this.anchor.frustumCulled = false;
     // Posts stand on the pier just aft of the middle of each berth that has power.
     for (const s of stations(w)) for (const b of s.berths) this.post(w, b);
+  }
+  dispose() {
+    for (const l of this.lines) l.rope.mesh.geometry.dispose();
+    this.cable.mesh.geometry.dispose();
+    this.woolMat.dispose();
+    this.woolTex.dispose();
+    this.cableMat.dispose();
+    for (const im of [this.pads, this.coils, this.posts, this.chain]) {
+      im.geometry.dispose();
+      im.dispose();
+    }
+    this.anchor.geometry.dispose();
+    this.anchor.removeFromParent();
+    this.group.clear();
   }
   private many(g: THREE.BufferGeometry, m: THREE.Material, n: number) { const q = new THREE.InstancedMesh(g, m, n); q.castShadow = q.receiveShadow = true; q.frustumCulled = false; q.count = 0; this.group.add(q); return q; }
   /** Height of the pier beside a berth. */
@@ -77,7 +92,7 @@ export class Moorings {
         M.compose(P2.copy(P1).setY(z), Q.setFromAxisAngle(UP, -b.h), ONE); this.pads.setMatrixAt(i, M); if (l.k > 0.9) { this.coils.setMatrixAt(nc++, M); M2.makeTranslation(this.side * c[0], c[1] - 0.10, c[2]).scale(S62); M.copy(boat.matrixWorld).multiply(M2); this.coils.setMatrixAt(nc++, M); }
       });
       // Power: from the post to the socket on her quarter.
-      const near = this.posted.find((q) => Math.hypot(q.x - b.x, q.y - b.y) < 7), on = m && plugged && near && this.lines.every((l) => l.k > 0.9) ? 1 : 0; this.cableK += Math.sign(on - this.cableK) * Math.min(Math.abs(on - this.cableK), dt * 0.7); if (this.cableK > 0.01 && !away) { P1.set((near ?? b).x - b.ox * 3.55 - Math.sin((near ?? b).h) * 1.2, z + 0.86, -((near ?? b).y - b.oy * 3.55 - Math.cos((near ?? b).h) * 1.2)); P0.set(this.side * 1.86, 1.12, 3.0).applyMatrix4(boat.matrixWorld); this.cable.set(P1, P0, 0.42, this.cableK, -0.05); } else { this.cable.mesh.visible = false; if (away) this.cableK = 0; }
+      const near = this.posted.find((q) => Math.hypot(q.x - b.x, q.y - b.y) < 7), on = m && plugged && near && this.lines.every((l) => l.k > 0.9) ? 1 : 0; this.cableK += Math.sign(on - this.cableK) * Math.min(Math.abs(on - this.cableK), dt * 0.7); if (this.cableK > 0.01 && !away) { P1.set((near ?? b).x - b.ox * 3.55 - Math.sin((near ?? b).h) * 1.2, z + 0.86, -((near ?? b).y - b.oy * 3.55 - Math.cos((near ?? b).h) * 1.2)); P0.set(this.side * this.socket[0], this.socket[1], this.socket[2]).applyMatrix4(boat.matrixWorld); this.cable.set(P1, P0, 0.42, this.cableK, -0.05); } else { this.cable.mesh.visible = false; if (away) this.cableK = 0; }
       if (!m && !live && this.cableK <= 0.01) this.berth = null;
     } else for (const l of this.lines) { l.k = 0; l.rope.mesh.visible = false; }
     this.pads.count = live ? 4 : 0; this.coils.count = nc;

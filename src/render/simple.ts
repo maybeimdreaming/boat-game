@@ -511,7 +511,7 @@ export class SimpleView implements View {
     this.sim = sim; this.renderer = renderer; this.pr = Math.min(devicePixelRatio, low ? 1.5 : 2);
     this.boatId = boatId; this.spec = boatById(boatId);
     const w = sim.world;
-    this.water = new Water(w);
+    this.water = new Water(w, renderer.capabilities.maxTextureSize);
     this.terrain = new Terrain(w);
     this.pathNear = new Strip(150, 3, 'solid', this.water.waveU, 0.42);
     this.pathFar = new Strip(150, 2, 'dashed', this.water.waveU, 0.34);
@@ -559,7 +559,7 @@ export class SimpleView implements View {
       this.rain.mesh,
     );
 
-    this.bags = new Bags(this.m.glass, this.own);
+    this.bags = new Bags(this.m.glass, this.own, boatId);
     this.scene.add(this.bags.group);
     this.spans = sim.bridges.list.map((b) => new BridgeModel(b, { steel: this.m.bridge, road: this.m.focus, stone: this.m.pier, glass: this.m.glass, stripe: this.m.white }));
     for (const s of this.spans) this.scene.add(s.group);
@@ -595,6 +595,11 @@ export class SimpleView implements View {
     this.ghost = ownBoat(this.blueMat, this.blueMat, this.blueMat, false, id);
     this.ghost.visible = wasGhost;
     this.scene.add(this.ghost);
+
+    this.scene.remove(this.bags.group);
+    this.bags.dispose();
+    this.bags = new Bags(this.m.glass, this.own, id);
+    this.scene.add(this.bags.group);
   }
 
   theme(t: Theme) {
