@@ -5,7 +5,7 @@ import { Person } from '../src/render/real/people.ts';
 import { Riders } from '../src/render/real/riders.ts';
 import { SimplePeople } from '../src/render/simple-extras.ts';
 import { BOAT_SEATS } from '../src/render/real/yacht.ts';
-import { findBerths } from '../src/sim/berths.ts';
+import { findBerths, type Berth } from '../src/sim/berths.ts';
 import { BOATS, type BoatSpec } from '../src/sim/boats.ts';
 import { SOCK_BOY } from '../src/sim/look.ts';
 import { stepping, type Party, type Ride, type Rides } from '../src/sim/rides.ts';
@@ -13,11 +13,16 @@ import type { Sim } from '../src/sim/sim.ts';
 import type { World } from '../src/sim/world.ts';
 import { loadWorld } from './load.ts';
 
-function trip(spec: BoatSpec, side: number) {
+function trip(spec: BoatSpec, direction: number | { world: World; berth: Berth }) {
+  const dock = typeof direction === 'number' ? undefined : direction;
   const group = new THREE.Group(), seats = BOAT_SEATS[spec.id];
   const riders = new Riders({ group, seats, spec }, () => 1);
   const pose = { x: 0, y: 0, h: 0, z: 0, roll: 0, pitch: 0 };
-  const berth = { ...pose, ox: -side, oy: 0 };
+  const berth = typeof direction === 'number' ? { ...pose, ox: -direction, oy: 0 } : direction.berth;
+  Object.assign(pose, { x: berth.x, y: berth.y, h: berth.h });
+  group.position.set(pose.x, 0, -pose.y);
+  group.rotation.y = -pose.h;
+  group.updateMatrixWorld(true);
   const sim = { t: 0, boat: pose, moored: berth, ap: {} } as unknown as Sim;
   const parties = Array.from({ length: spec.seats }, (_, i) => ({
     people: [{ ...SOCK_BOY, height: i % 2 ? 0.93 : 1.05 }], from: berth, on: false, out: false,
@@ -27,7 +32,7 @@ function trip(spec: BoatSpec, side: number) {
     for (let i = 0; i < seconds * 10; i++) {
       sim.t += 0.1;
       ride.t += 0.1;
-      riders.update({ ride } as Rides, sim, pose, {} as World);
+      riders.update({ ride } as Rides, sim, pose, dock?.world ?? {} as World);
     }
   }
   function checkSeats() {
@@ -185,5 +190,21 @@ test('real berths with large approach standoff (b.off = 22 m) board tightly from
     assert.ok(sMaxCross < spec.beam / 2 + 2.8, `${spec.id} Simple rider strayed ${sMaxCross.toFixed(2)} m laterally (must not use b.off=${berth.off})`);
     assert.equal(own.children.length, 2, `${spec.id} Simple rider should finish boarding cleanly`);
     simple.dispose();
+  }
+});
+
+test('Great Leaks boards all eight Twinfin passengers at Beacon Quay by departure', () => {
+  const world = loadWorld('great-leaks');
+  const quay = world.meta.places.find((p) => p.n === 'Beacon Quay' && p.mode === 'dock')!;
+  const spec = BOATS.find((b) => b.id === 'catamaran')!;
+  const [berth] = findBerths(world, quay.x, quay.y, 450, 1, spec);
+  assert.ok(berth, 'Twinfin needs a usable berth at Beacon Quay');
+  assert.equal(spec.seats, 8);
+  const { riders, advance, checkSeats } = trip(spec, { world, berth });
+  try {
+    advance(stepping(spec.seats));
+    checkSeats();
+  } finally {
+    riders.dispose();
   }
 });
