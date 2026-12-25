@@ -70,6 +70,7 @@ import { B, LAYOUT, Pads } from './ui/pad.ts';
 import { Swipes } from './ui/swipes.ts';
 import { Mind } from './ui/mind.ts';
 import { Trips } from './ui/trips.ts';
+import { awaken, newborn } from './sim/brain.ts';
 import { createLearner } from './sim/learner.ts';
 import { PLACES, keyFor, placeInfo } from './places.ts';
 import { PLACE, choosePlace } from './ui/places.ts';
@@ -566,6 +567,28 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       if (purse.on && !sub.free) { const say = () => (sub.left > 0 ? (sub.left < 90 ? 'Under 2 min left' : `${mins(sub.left)} left`) : sub.grace ? 'Ends with this trip' : 'Off'), due = p.head('Subscription', say()); live = () => due(say()); p.note(`${usd(DAY_PRICE)} for each game day, which is ${DAY / 60} minutes of play. It only comes out of money you have, never as a debt. Without it you can still steer, tie up, charge and make repairs.`); p.toggle('Renew each day', 'Off lets it run out', () => sub.renew, (v) => { sub.renew = v; store.set('renew', v ? '1' : '0'); p.redraw(); }); }
       p.head('On screen'); p.toggle('Vessel labels', 'Name, distance and speed of boats being tracked', () => flag('labels'), (v) => { setFlag('labels', v); showFlags(); }); p.toggle('Close-range sensing', 'Points on piers and walls when moving slowly', () => flag('sensing'), (v) => { setFlag('sensing', v); showFlags(); }); p.toggle('Show route thinking', 'Highlight candidate routes while self-driving', () => thinking, (v) => { thinking = v; setFlag('mind', v); });
       p.head('Driver'); p.toggle('Learn in background', 'Practises simulated trips while you have the helm; shows a grey wheel on the HUD when active', () => flag('learn', !phone), (v) => { setFlag('learn', v); practise(); });
+      const dueUpdate = live;
+      const runs = p.head('Practice runs', ''), local = p.head('On this device', '');
+      p.note('Runs include short simulations of different choices on the same stretch of water. The driver keeps a change only after it passes two sets of checks.');
+      p.toggle('Shadow mode', 'Compare the original untrained judge with the active driver. Only the active driver steers.', () => !!ap.shadow, on => {
+        ap.shadow = on ? awaken(newborn()) : null;
+        p.redraw();
+      });
+      const compare = ap.shadow ? p.head('Last decision', '') : null;
+      const clip = ap.clips.at(-1);
+      if (clip) {
+        const last = clip[clip.length - 1];
+        p.head('Last takeover', clip.length + ' decisions');
+        p.note('At the last recorded decision the boat was making ' + (last.speed / KN).toFixed(1) + ' kn. The driver chose ' + Math.round(last.factor * 100) + '% of target speed.');
+      }
+      live = () => {
+        dueUpdate?.();
+        runs(learner.trips.toLocaleString());
+        local(learner.localTrips.toLocaleString());
+        const frame = ap.lastFrame;
+        compare?.(frame?.shadow == null ? 'Waiting' : frame.chosen === frame.shadow ? 'Same choice' : 'Different choice');
+      };
+      live();
     } },
     { icon: 'cam', name: 'Cameras', draw: (p: Panel) => {
       const E = sim.eyes, seen = (i: number) => [...E.tracks.values()].filter((k) => k.looks > 1 && k.cam === i && !k.gone).sort((a, b) => a.d - b.d), say = (i: number) => { const k = seen(i), c = CAMERAS[i]; return `${c.name} (${Math.round((c.fov * 180) / Math.PI)}\u00b0): ${k.length ? `${k.length} in view, ${label(k[0].as)} at ${near(k[0].d)}` : 'clear'}`; };
