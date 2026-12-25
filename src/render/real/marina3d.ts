@@ -659,39 +659,25 @@ export class MarinaStructures {
   setActiveBoat(id: BoatId) {
     const nextId = boatById(id).id;
     if (nextId === this._activeBoatId) return;
-    const prevId = this._activeBoatId;
     this._activeBoatId = nextId;
 
+    // Keep exact canonical slot ordering matching `marinaFleetBoats()` in `stations.ts` so 3D hulls & sim collision never diverge.
     for (const m of this.marinas) {
-      const outgoing = m.boats.get(nextId);
-      const incoming = m.boats.get(prevId);
-      if (!outgoing || !incoming) continue;
-
-      const freedSlot = outgoing.slotIndex;
-      outgoing.slotIndex = -1;
-      outgoing.group.visible = false;
-
-      if (freedSlot >= 0 && freedSlot < m.slots.length) {
-        incoming.slotIndex = freedSlot;
-        this.placeBoatInSlot(incoming, m.slots[freedSlot]);
-        incoming.group.visible = true;
-      } else {
-        // Fallback reassignment if slots were fewer than 3
-        let idx = 0;
-        for (const spec of BOATS) {
-          const b = m.boats.get(spec.id)!;
-          if (spec.id === nextId) {
-            b.slotIndex = -1;
-            b.group.visible = false;
-          } else if (idx < m.slots.length) {
-            b.slotIndex = idx;
-            this.placeBoatInSlot(b, m.slots[idx]);
-            b.group.visible = true;
-            idx++;
-          } else {
-            b.slotIndex = -1;
-            b.group.visible = false;
-          }
+      let idx = 0;
+      for (const spec of BOATS) {
+        const b = m.boats.get(spec.id);
+        if (!b) continue;
+        if (spec.id === nextId) {
+          b.slotIndex = -1;
+          b.group.visible = false;
+        } else if (idx < m.slots.length) {
+          b.slotIndex = idx;
+          this.placeBoatInSlot(b, m.slots[idx]);
+          b.group.visible = true;
+          idx++;
+        } else {
+          b.slotIndex = -1;
+          b.group.visible = false;
         }
       }
     }

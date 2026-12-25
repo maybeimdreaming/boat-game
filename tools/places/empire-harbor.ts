@@ -221,19 +221,28 @@ export default {
     );
 
     // ---- 4 working drawbridges (3 across North Canal, 1 across Gowanus Industrial Creek) ----
+    // Raycast outward on BOTH sides of the canal so every drawbridge approach viaduct lands solidly on dry shore.
     const overCanal = (n: string, line: Pt[], x: number, h: number, k: 'double' | 'bascule' | 'lift' | 'swing', o: { gap?: number; w?: number; half?: number; every?: number; phase?: number } = {}) => {
       const q = along(line, 4, false, 0).reduce((m, v) => (Math.abs(v.x - x) < Math.abs(m.x - x) ? v : m));
-      const D = (o.half ?? 125) + 75;
-      b.causeway(n, [[q.x - q.ty * D, q.y + q.tx * D], [q.x + q.ty * D, q.y - q.tx * D]], {
+      const nx = -q.ty, ny = q.tx;
+      const reachLand = (sign: 1 | -1) => {
+        const minD = (o.half ?? 115) + 45;
+        for (let s = minD; s <= 720; s += 10) {
+          if (c.shoreDist(q.x + nx * sign * s, q.y + ny * sign * s) > 42) return s;
+        }
+        return minD + 30;
+      };
+      const dPos = reachLand(1), dNeg = reachLand(-1);
+      b.causeway(n, [[q.x + nx * dPos, q.y + ny * dPos], [q.x - nx * dNeg, q.y - ny * dNeg]], {
         w: o.w ?? 18,
         low: Math.min(5.2, h + 1.5),
         every: 18,
-        draws: [{ s: D, gap: o.gap ?? 54, h, k, n, every: o.every, phase: o.phase }],
+        draws: [{ s: dPos, gap: o.gap ?? 54, h, k, n, every: o.every, phase: o.phase }],
       });
     };
-    overCanal('Spuyten Swing Bridge', NORTH_CANAL, 200, 3.4, 'swing', { half: 115, gap: 54 });
+    overCanal('Spuyten Swing Bridge', NORTH_CANAL, 760, 3.4, 'swing', { half: 115, gap: 54 });
     overCanal('Harlem Lift Bridge', NORTH_CANAL, 1250, 3.2, 'lift', { half: 115, gap: 54, every: 300, phase: 90 });
-    overCanal('Sound Bascule Bridge', NORTH_CANAL, 2320, 3.6, 'bascule', { half: 115, gap: 54 });
+    overCanal('Sound Bascule Bridge', NORTH_CANAL, 1720, 3.6, 'bascule', { half: 115, gap: 54 });
     overCanal('Foundry Canal Bridge', GOWANUS, 4450, 3.0, 'double', { half: 76, gap: 50, w: 16 });
 
     // ---- major waterfront avenues ----

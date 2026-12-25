@@ -68,6 +68,24 @@ test('Empire Harbor Artifact trail leads all exist and riddle unlocks the 4th co
   assert.equal(hunt.isSolved(clue), true);
 });
 
+test('every Empire Harbor drawbridge approach road anchors solidly into dry land (no floating bridges)', () => {
+  const gates = world.gates;
+  const nearGate = (x: number, y: number) =>
+    gates.some((g) => Math.hypot(g.d.a[0] - x, g.d.a[1] - y) < 35 || Math.hypot(g.d.b[0] - x, g.d.b[1] - y) < 35);
+  for (const r of world.meta.roads ?? []) {
+    if (!r.h) continue;
+    const x0 = r.p[0], y0 = r.p[1], x1 = r.p[r.p.length - 2], y1 = r.p[r.p.length - 1];
+    assert.ok(
+      world.depth(x0, y0) <= 0 || nearGate(x0, y0),
+      `${r.n} start (${x0.toFixed(0)}, ${y0.toFixed(0)}) ends in open water (depth=${world.depth(x0, y0).toFixed(1)}m)`,
+    );
+    assert.ok(
+      world.depth(x1, y1) <= 0 || nearGate(x1, y1),
+      `${r.n} end (${x1.toFixed(0)}, ${y1.toFixed(0)}) ends in open water (depth=${world.depth(x1, y1).toFixed(1)}m)`,
+    );
+  }
+});
+
 test('autonomous trips across Empire Harbor (Upper Bay, East Reach, and Narrows) finish cleanly', () => {
   const sim = makeSim(world, { seed: 4, density: 0 }, 'Battery Slip');
   for (const to of ['Torch Island', 'Borough Landing']) {

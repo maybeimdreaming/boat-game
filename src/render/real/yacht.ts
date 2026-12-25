@@ -512,8 +512,8 @@ export class Yacht {
 
     return {
       wind, screens, radar, wheel, throttles, artifact,
-      // Place transom lettering on the clear starboard quarter beside the twin outboards so cowlings never cover it.
-      plateGeo: surf(10, 2, (a, v) => tran(0.44 + a * 0.50, 0.44 + v * 0.30, 0.024)),
+      // Place transom lettering cleanly on the flat starboard quarter beside the twin outboards.
+      plateGeo: surf(10, 2, (a, v) => tran(0.50 + a * 0.42, 0.42 + v * 0.34, 0.032)),
       flagBase: [1.14, D(0), H.z(0)],
       flagTop: [1.14, D(0) + 0.98, H.z(0) + 0.17],
       fendPts,

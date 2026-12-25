@@ -18,12 +18,14 @@ export function berthOccupied(b: Berth, vessels: readonly Vessel[], spec?: BoatS
   for (const v of vessels) {
     if (v.id === ignoreId || isThing(v.kind)) continue;
     // Active berth reservation by a docking/docked/undocking NPC boat
-    if (v.berth && Math.hypot(v.berth.x - b.x, v.berth.y - b.y) < v.len / 2 + half + 1.5) return true;
-    // Physical hull overlap in the berth's oriented frame (distinguishes opposite sides of a finger pier)
+    if (v.berth && Math.hypot(v.berth.x - b.x, v.berth.y - b.y) < v.len / 2 + half + 2.5) return true;
+    // Physical hull overlap in the berth's oriented frame (includes 3D swim-platform/outboard overhangs)
     const dx = v.x - b.x, dy = v.y - b.y;
     const along = Math.abs(dx * sh + dy * ch);
     const across = Math.abs(dx * b.ox + dy * b.oy);
-    if (along < v.len / 2 + half + 1.2 && across < v.beam / 2 + rb + 2.6) return true;
+    if (along < v.len / 2 + half + 3.0 && across < v.beam / 2 + rb + 2.8) return true;
+    // Prevent perpendicular corner L-pier slips from clipping bows/sterns against a moored vessel on the corner
+    if (across < 8.5 && Math.hypot(dx, dy) < v.len / 2 + half + 2.2) return true;
   }
   return false;
 }

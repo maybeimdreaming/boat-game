@@ -122,7 +122,7 @@ export function marinaFleetSlots(w: World, st: Station): FleetSlot[] {
 
   const slots: FleetSlot[] = [];
   const used: { x: number; y: number }[] = [{ x: b0.x, y: b0.y }];
-  const farEnough = (x: number, y: number, minDist = 16) =>
+  const farEnough = (x: number, y: number, minDist = 22) =>
     used.every((u) => Math.hypot(u.x - x, u.y - y) >= minDist);
 
   // Never park a fleet boat inside the canopy mouth / approach corridor directly in front of b0.
@@ -134,7 +134,7 @@ export function marinaFleetSlots(w: World, st: Station): FleetSlot[] {
 
   for (let i = 1; i < st.berths.length && slots.length < 3; i++) {
     const b = st.berths[i];
-    if (!farEnough(b.x, b.y, 16) || !clearOfApproach(b.x, b.y)) continue;
+    if (!farEnough(b.x, b.y, 22) || !clearOfApproach(b.x, b.y)) continue;
     used.push({ x: b.x, y: b.y });
     slots.push({
       x: b.x,
@@ -150,22 +150,22 @@ export function marinaFleetSlots(w: World, st: Station): FleetSlot[] {
   if (slots.length < 3) {
     const sh = Math.sin(b0.h);
     const ch = Math.cos(b0.h);
-    // Flank-only fallback positions so open-water staging never blocks the covered canopy entrance.
+    // Flank-only fallback positions spaced cleanly so fleet boats never sit bumper-to-bumper or block the canopy.
     const candidates: [number, number][] = [
-      [20, 0],
-      [-20, 0],
-      [37, 0],
-      [-37, 0],
-      [20, 17],
-      [-20, 17],
-      [22, 26],
-      [-22, 26],
+      [24, 0],
+      [-24, 0],
+      [48, 0],
+      [-48, 0],
+      [24, 18],
+      [-24, 18],
+      [26, 28],
+      [-26, 28],
     ];
     for (const [along, out] of candidates) {
       if (slots.length >= 3) break;
       const cx = b0.x + sh * along + b0.ox * out;
       const cy = b0.y + ch * along + b0.oy * out;
-      if (!farEnough(cx, cy, 16) || !clearOfApproach(cx, cy)) continue;
+      if (!farEnough(cx, cy, 22) || !clearOfApproach(cx, cy)) continue;
       if (w.depth(cx, cy) < 1.8) continue;
       if (w.structDist(cx, cy, 8) < 3.4) continue;
       used.push({ x: cx, y: cy });
