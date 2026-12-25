@@ -414,10 +414,12 @@ export class Rides {
     this.pan(r, 'You cancelled the ride', 'We were told \u201cchange of plan\u201d. It was not our plan.'); this.shut(r); this.call = null; r.void = true; if (r.leg !== 'ride') this.to(r, 'ride'); if (sim.ap.goal && !sim.moored && r.way.some((p) => p.n === sim.ap.goal!.name)) { const g = sim.nearestDock(); if (g) sim.setDestination(g); }
   }
   /** Towed in with people aboard or waiting. The tug's `slow` seconds count like any others, and whoever was busy out at sea has to go back and start again. */
-  towed(slow: number) {
-    const r = this.ride; this.call = null; if (!r || r.leg === 'offer') return; const on = waiting(r).filter((p) => p.on); r.t = 0; r.say = undefined; if (on.length) r.clock += slow; for (const p of waiting(r)) if (!p.on) p.wait += slow;
+  towed(sim: Sim, slow: number) {
+    const r = this.ride; this.call = null; if (!r || r.leg === 'offer') return; if (r.gig?.kind === 'salvage') { this.ride = null; this.rest = 15; this.gigs?.sync(sim, null); return; } // no use to anyone else adrift
+    const on = waiting(r).filter((p) => p.on); r.t = 0; r.say = undefined; if (on.length) r.clock += slow; for (const p of waiting(r)) if (!p.on) p.wait += slow;
     if (r.odd?.stage === 'dump') Object.assign(r.odd, { stage: 'out', t: 0, said: 2 }); if (r.egg?.stage === 'wait') Object.assign(r.egg, { stage: 'out', t: 0, said: 2 });
-    if (on.length && !r.void && !r.odd) this.text({ who: partyName(on[0]), text: TUGGED[Math.floor(this.R() * TUGGED.length)] });
+    if (r.gig?.stage === 'wait') Object.assign(r.gig, { stage: 'anchor', t: 0 });
+    if (on.length && !r.void && !r.odd && !unmanned(r.gig)) this.text({ who: partyName(on[0]), text: TUGGED[Math.floor(this.R() * TUGGED.length)] });
   }
   /** Leaves behind anyone who has not got on yet, at one dock or everywhere. */
   private shut(r: Ride, at?: Place) { r.parties = r.parties.filter((p) => p.on || (at && p.from !== at)); this.route(r, r.from); }

@@ -907,7 +907,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const towIn = (c: number) => {
     const slow = (towQuote()?.nmi ?? 0) * 450, n = sim.tow(); // seconds behind a tug doing eight knots
     if (n) {
-      rides.towed(slow);
+      rides.towed(sim, slow);
       garage.incidents.tows++;
       saveGarage();
       closeOver(`Towed to ${n}`, c ? `Sea-Tow fee ${usd(c)} \u00b7 Charging under way` : 'Charging is under way');
