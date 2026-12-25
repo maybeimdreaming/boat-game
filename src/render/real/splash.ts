@@ -18,7 +18,8 @@ export class Splash {
           vec3 p = vec3(position.z * (w + out_ * tm), 0.03 + up * tm - 4.905 * tm * tm, -x + uS * 0.42 * tm); vA = vec3(aft - uS * 0.58 * tm, position.y, e); vSd = position.z; vF = aft; vec4 mv = modelViewMatrix * vec4(p, 1.0); vV = mv.xyz; gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `uniform float uK, uS, uClock, uSlam; uniform vec3 uAmb, uSunC, uKey; uniform sampler2D uNoise; varying vec3 vA, vV; varying float vSd, vF;
         void main() { float s = vA.x + uClock * uS * 0.0, r = uClock * 1.9; vec2 q = vec2(s * 0.13 + uClock * uS * 0.11, vA.y * 0.10 - r * 0.22 + vSd * 0.21);
-          float n = texture2D(uNoise, q).r * 0.40 + texture2D(uNoise, q * vec2(2.7, 1.9) + 0.3).g * 0.34 + texture2D(uNoise, q * vec2(8.1, 4.3) + 0.7).r * 0.26, face = abs(dot(normalize(cross(dFdx(vV), dFdy(vV))), normalize(vV))), th = mix(0.22, 0.74, pow(vA.y, 0.7)) - 0.18 * uSlam;
+          float n = texture2D(uNoise, q).r * 0.40 + texture2D(uNoise, q * vec2(2.7, 1.9) + 0.3).g * 0.34 + texture2D(uNoise, q * vec2(8.1, 4.3) + 0.7).r * 0.26;
+          vec3 cx = cross(dFdx(vV), dFdy(vV)); float cl = length(cx), vl = length(vV), face = cl > 1e-6 && vl > 1e-6 ? abs(dot(cx / cl, vV / vl)) : 0.0, th = mix(0.22, 0.74, pow(vA.y, 0.7)) - 0.18 * uSlam;
           float a = smoothstep(0.02, 0.42, face) * smoothstep(th, th + 0.22, n + 0.14) * smoothstep(1.0, 0.72, vA.y) * (0.30 + 0.70 * min(vA.z * 1.8, 1.0)) * clamp(uK * 1.1, 0.0, 1.0) * smoothstep(0.0, 1.5, vF + (n - 0.5) * 1.6) * mix(0.72, 1.0, smoothstep(0.0, 0.25, vA.y));
           vec3 c = (uAmb * 1.25 + uSunC * (0.14 + max(uKey.y, 0.0) * 0.42)) * mix(0.60, 0.95, smoothstep(0.35, 0.8, n)); gl_FragColor = vec4(c, clamp(a, 0.0, 0.92)); }` }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 52;
@@ -32,7 +33,7 @@ export class Splash {
 
 /** Droplets and puffs of mist. Each one is drawn out along its flight, as a camera sees it, and thins away with distance. */
 export class Drops {
-  readonly pts: THREE.Mesh; readonly px = { value: 900 }; n = 0; private max: number; private a: Float32Array; private b: Float32Array; private c: Float32Array; private g = new THREE.InstancedBufferGeometry(); private v = { value: new THREE.Vector3() };
+  readonly pts: THREE.Mesh; readonly px = { value: 900 }; n = 0; private wasN = 0; private max: number; private a: Float32Array; private b: Float32Array; private c: Float32Array; private g = new THREE.InstancedBufferGeometry(); private v = { value: new THREE.Vector3() };
   constructor(max: number) {
     this.max = max; this.a = new Float32Array(max * 4); this.b = new Float32Array(max * 3); this.c = new Float32Array(max * 3); this.g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); this.g.setIndex([0, 1, 2, 0, 2, 3]);
     this.g.setAttribute('aP', new THREE.InstancedBufferAttribute(this.a, 4).setUsage(THREE.DynamicDrawUsage)); this.g.setAttribute('aV', new THREE.InstancedBufferAttribute(this.b, 3).setUsage(THREE.DynamicDrawUsage)); this.g.setAttribute('aC', new THREE.InstancedBufferAttribute(this.c, 3).setUsage(THREE.DynamicDrawUsage));
@@ -45,6 +46,6 @@ export class Drops {
   }
   /** `vx, vy, vz` is what the camera is moving at, so spray that keeps pace with the boat is not smeared. */
   begin(vx: number, vy: number, vz: number) { this.n = 0; this.v.value.set(vx, vy, vz); }
-  put(x: number, y: number, z: number, s: number, vx: number, vy: number, vz: number, r: number, g: number, a: number) { if (this.n >= this.max) return; const i = this.n++; this.a.set([x, y, z, s], i * 4); this.b.set([vx, vy, vz], i * 3); this.c.set([r, g, a], i * 3); }
-  end() { this.g.instanceCount = this.n; for (const k of ['aP', 'aV', 'aC']) this.g.attributes[k].needsUpdate = true; this.pts.visible = this.n > 0; }
+  put(x: number, y: number, z: number, s: number, vx: number, vy: number, vz: number, r: number, g: number, a: number) { if (this.n >= this.max) return; const i = this.n++, i4 = i * 4, i3 = i * 3; this.a[i4] = x; this.a[i4 + 1] = y; this.a[i4 + 2] = z; this.a[i4 + 3] = s; this.b[i3] = vx; this.b[i3 + 1] = vy; this.b[i3 + 2] = vz; this.c[i3] = r; this.c[i3 + 1] = g; this.c[i3 + 2] = a; }
+  end() { this.g.instanceCount = this.n; if (this.n > 0 || this.wasN > 0) for (const k of ['aP', 'aV', 'aC']) this.g.attributes[k].needsUpdate = true; this.wasN = this.n; this.pts.visible = this.n > 0; }
 }

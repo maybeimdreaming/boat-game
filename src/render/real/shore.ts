@@ -18,7 +18,7 @@ export function trace(w: World, c: CityData, mask: Uint8Array): Edge[] {
   // Round off the stair-steps of the 10 m grid, never moving a point out into water deep enough to float a boat.
   const N = vx.length, other = (n: number, v: number) => (sa[n] === v ? sb[n] : sa[n]); for (let pass = 0; pass < 2; pass++) { const X = vx.slice(), Y = vy.slice(); for (let v = 0; v < N; v++) { if (l1[v] < 0) continue; const a = other(l0[v], v), b = other(l1[v], v), x = X[v] * 0.4 + (X[a] + X[b]) * 0.3, y = Y[v] * 0.4 + (Y[a] + Y[b]) * 0.3; if (w.height(x, y) > -0.8) { vx[v] = x; vy[v] = y; } } }
   for (let v = 0; v < N; v++) { const l = Math.hypot(nx[v], ny[v]) || 1; nx[v] /= l; ny[v] /= l; }
-  const built = (x: number, y: number) => { const q = Math.floor(((x + w.halfX) / (2 * w.halfX)) * c.cw), r = Math.floor(((w.halfY - y) / (2 * w.halfY)) * c.ch), i = r * c.cw + q; return mask[i] ? 1 : c.cover[i] === 5 ? 0.6 : 0; }, out: Edge[] = [], done = new Uint8Array(sa.length);
+  const built = (x: number, y: number) => { const q = Math.max(0, Math.min(c.cw - 1, Math.floor(((x + w.halfX) / (2 * w.halfX)) * c.cw))), r = Math.max(0, Math.min(c.ch - 1, Math.floor(((w.halfY - y) / (2 * w.halfY)) * c.ch))), i = r * c.cw + q; return mask[i] ? 1 : c.cover[i] === 5 ? 0.6 : 0; }, out: Edge[] = [], done = new Uint8Array(sa.length);
   // Follow each shoreline end to end, so pavements and lamps are spaced along it.
   for (let i0 = 0, run = 0; i0 < sa.length; i0++) {
     if (done[i0]) continue; run++; for (let i = i0, a = sa[i0], d = 0; i >= 0 && !done[i]; ) {

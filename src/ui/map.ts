@@ -20,17 +20,22 @@ export class ChartMap {
 
   constructor(c: HTMLCanvasElement, sim: Sim, mini = false) {
     this.c = c; this.mini = mini; this.sim = sim; this.g = c.getContext('2d')!; if (mini) return;
-    c.addEventListener('pointerdown', (e) => { try { c.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ } this.ptr.set(e.pointerId, [e.offsetX, e.offsetY]); if (this.ptr.size === 1) this.moved = 0; this.pinch = this.span(); });
+    c.addEventListener('pointerdown', (e) => { try { c.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ } this.ptr.set(e.pointerId, [e.offsetX, e.offsetY]); if (this.ptr.size === 1) this.moved = 0; this.pinch = this.pinchInfo()[0]; });
     c.addEventListener('pointermove', (e) => {
       const p = this.ptr.get(e.pointerId); if (!p) return; const dx = e.offsetX - p[0], dy = e.offsetY - p[1]; this.moved += Math.hypot(dx, dy); this.ptr.set(e.pointerId, [e.offsetX, e.offsetY]);
       if (this.moved > 6) { this.follow = false; this.x -= dx / this.scale / this.ptr.size; this.y += dy / this.scale / this.ptr.size; }
-      if (this.ptr.size === 2) { const s = this.span(); if (this.pinch) this.zoomAt(s / this.pinch, this.w / 2, this.h / 2); this.pinch = s; this.moved = 99; }
+      if (this.ptr.size === 2) { const [s, mx, my] = this.pinchInfo(); if (this.pinch) { this.follow = false; this.zoomAt(s / this.pinch, mx, my); } this.pinch = s; this.moved = 99; }
     });
     const up = (e: PointerEvent) => { const had = this.ptr.delete(e.pointerId); if (had && e.type === 'pointerup' && this.moved <= 6 && !this.ptr.size) this.onPick(...this.world(e.offsetX, e.offsetY)); this.pinch = 0; };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
     c.addEventListener('wheel', (e) => { e.preventDefault(); this.zoomAt(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); }, { passive: false });
   }
-  private span() { const p = [...this.ptr.values()]; return p.length === 2 ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 0; }
+  clearPointers() { this.ptr.clear(); this.pinch = 0; this.moved = 0; }
+  private pinchInfo(): [number, number, number] {
+    if (this.ptr.size !== 2) return [0, this.w / 2, (this.h - this.pad) / 2];
+    const it = this.ptr.values(), a = it.next().value!, b = it.next().value!;
+    return [Math.hypot(a[0] - b[0], a[1] - b[1]), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  }
   zoomAt(f: number, px: number, py: number) { const [wx, wy] = this.world(px, py); this.scale = clamp(this.scale * f, 0.025, 3); if (!this.follow) { const [nx, ny] = this.world(px, py); this.x += wx - nx; this.y += wy - ny; } this.rebuildAt = performance.now() + 90; }
   zoomBy(f: number) { this.zoomAt(f, this.w / 2, (this.h - this.pad) / 2); }
   private world(px: number, py: number): [number, number] { return [this.x + (px - this.w / 2) / this.scale, this.y - (py - (this.h - this.pad) / 2) / this.scale]; }
@@ -47,11 +52,14 @@ export class ChartMap {
 
   private rebuild() {
     const w = this.sim.world, over = 1.35, W = Math.ceil(this.w * over), H = Math.ceil(this.h * over + this.pad), img = new ImageData(W, H), d = img.data, p = this.pal; this.base.width = W; this.base.height = H; this.bx = this.x; this.by = this.y; this.bs = this.scale; const st = 1 / this.scale, e = Math.max(12, st), sat = this.sat && !!this.photo;
+    const [l0, l1, l2] = p.low, [h0, h1, h2] = p.high, [f0, f1, f2] = p.flat, [s0, s1, s2] = p.shoal, [d0, d1, d2] = p.deep;
+    const dh0 = h0 - l0, dh1 = h1 - l1, dh2 = h2 - l2, dd0 = d0 - s0, dd1 = d1 - s1, dd2 = d2 - s2;
     for (let j = 0, i = 0; j < H; j++) { const y = this.y - (j - H / 2) * st; for (let k = 0; k < W; k++, i += 4) {
-      const x = this.x + (k - W / 2) * st; let c: number[], m = 1, z = -30; if (w.inside(x, y)) z = w.height(x, y); 
-      if (z > 0) { const t = Math.min(1, z / 120); m = clamp(1 + (w.height(x + e, y - e) - z) / e * -0.32, 0.86, 1.08); c = [p.low[0] + (p.high[0] - p.low[0]) * t, p.low[1] + (p.high[1] - p.low[1]) * t, p.low[2] + (p.high[2] - p.low[2]) * t]; }
-      else if (z > -1.9) c = p.flat; else { const t = clamp((-z - 1.9) / 14, 0, 1); c = [p.shoal[0] + (p.deep[0] - p.shoal[0]) * t, p.shoal[1] + (p.deep[1] - p.shoal[1]) * t, p.shoal[2] + (p.deep[2] - p.shoal[2]) * t]; }
-      d[i] = c[0] * m; d[i + 1] = c[1] * m; d[i + 2] = c[2] * m; d[i + 3] = sat && z > -0.6 ? 0 : 255; } }
+      const x = this.x + (k - W / 2) * st; let r: number, g: number, b: number, m = 1, z = -30; if (w.inside(x, y)) z = w.height(x, y);
+      if (z > 0) { const t = Math.min(1, z / 120); m = clamp(1 + (w.height(x + e, y - e) - z) / e * -0.32, 0.86, 1.08); r = l0 + dh0 * t; g = l1 + dh1 * t; b = l2 + dh2 * t; }
+      else if (z > -1.9) { r = f0; g = f1; b = f2; }
+      else { const t = clamp((-z - 1.9) / 14, 0, 1); r = s0 + dd0 * t; g = s1 + dd1 * t; b = s2 + dd2 * t; }
+      d[i] = r * m; d[i + 1] = g * m; d[i + 2] = b * m; d[i + 3] = sat && z > -0.6 ? 0 : 255; } }
     const q = this.base.getContext('2d')!; q.putImageData(img, 0, 0);
     if (sat) { q.globalCompositeOperation = 'destination-over'; q.imageSmoothingEnabled = true; q.imageSmoothingQuality = 'high'; if (this.night) q.filter = 'brightness(.5) saturate(.8)'; q.drawImage(this.photo!, W / 2 + (-w.halfX - this.x) * this.scale, H / 2 - (w.halfY - this.y) * this.scale, w.halfX * 2 * this.scale, w.halfY * 2 * this.scale); q.filter = 'none'; q.fillStyle = `rgb(${p.low})`; q.fillRect(0, 0, W, H); q.globalCompositeOperation = 'source-over'; }
     this.stale = false;
@@ -70,17 +78,23 @@ export class ChartMap {
     if (this.scale > 0.12) for (const a of sim.world.meta.navaids) if ((a.k === 'red' || a.k === 'green') && vis(a.x, a.y)) { g.fillStyle = a.k === 'red' ? '#d33b32' : '#1f9a56'; g.beginPath(); g.arc(X(a.x), Y(a.y), 2.6, 0, 7); g.fill(); }
     if (ap.path) { const p = ap.path; g.globalAlpha = ap.engaged ? 1 : 0.65; g.beginPath(); g.moveTo(X(pose.x), Y(pose.y)); for (let s = ap.s + 10, st = Math.max(10, 3 / this.scale); s < p.length; s += st) { const [x, y] = p.at(s); g.lineTo(X(x), Y(y)); } const [ex, ey] = p.at(p.length); g.lineTo(X(ex), Y(ey)); if (!this.mini) { g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 8.5; g.stroke(); } g.strokeStyle = pal.path; g.lineWidth = 5.5; g.stroke(); g.globalAlpha = 1; }
     if (!this.mini) {
-    if (this.sat) pal = { ...pal, text: '#f3f5f7', halo: 'rgba(10,14,18,.75)', ghost: '#e3e8ec' }; g.font = '600 12px "Inter Variable", system-ui, sans-serif'; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = pal.halo; const used: number[][] = [], put = (t: string, x: number, y: number, col: string, italic = false) => { const a = X(x), b = Y(y), hw = t.length * 3.5 + 6; if (used.some((u) => Math.abs(u[0] - a) < u[2] + hw && Math.abs(u[1] - b) < 17)) return; used.push([a, b, hw]); g.font = `${italic ? 'italic 500' : '600'} 12px "Inter Variable", system-ui, sans-serif`; g.strokeText(t, a, b); g.fillStyle = col; g.fillText(t, a, b); };
+    if (this.sat) pal = { ...pal, text: '#f3f5f7', halo: 'rgba(10,14,18,.75)', ghost: '#e3e8ec' };
+    const used: number[][] = [], put = (t: string, x: number, y: number, col: string) => { const a = X(x), b = Y(y), hw = t.length * 3.5 + 6; if (used.some((u) => Math.abs(u[0] - a) < u[2] + hw && Math.abs(u[1] - b) < 17)) return; used.push([a, b, hw]); g.strokeText(t, a, b); g.fillStyle = col; g.fillText(t, a, b); };
     for (const v of sim.traffic.list) { if (isThing(v.kind) || (v.kind === 'moored' || v.kind === 'swimmer') && this.scale < 0.15 || !vis(v.x, v.y)) continue; const s = v.kind === 'ship' ? 8 : v.kind === 'ferry' ? 6 : 3.6; g.save(); g.translate(X(v.x), Y(v.y)); g.rotate(v.h); g.fillStyle = sim.eyes.same(ap.focus, v, sim.boat) ? pal.path : pal.ghost; g.globalAlpha = 0.85; g.beginPath(); g.moveTo(0, -s); g.lineTo(s * 0.55, s * 0.8); g.lineTo(-s * 0.55, s * 0.8); g.fill(); g.restore(); }
     if (ap.goal) { const a = X(ap.goal.x), b = Y(ap.goal.y); used.push([a, b - 12, 16]); g.fillStyle = pal.path; g.beginPath(); g.arc(a, b - 17, 9, Math.PI * 0.86, Math.PI * 0.14); g.lineTo(a, b); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(a, b - 17, 3.6, 0, 7); g.fill(); }
-    for (const p of sim.world.meta.places) if (vis(p.x, p.y)) { g.fillStyle = pal.text; g.beginPath(); g.arc(X(p.x), Y(p.y), 3, 0, 7); g.fill(); g.strokeStyle = pal.halo; g.lineWidth = 3; put(p.n, p.x, p.y - 15 / this.scale, pal.text); }
-    if (this.scale > 0.045) for (const l of sim.world.meta.labels) if (vis(l.x, l.y)) put(l.n, l.x, l.y, l.k === 'water' ? pal.water : pal.text, l.k === 'water');
+    g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = pal.halo; g.font = '600 12px "Inter Variable", system-ui, sans-serif';
+    for (const p of sim.world.meta.places) if (vis(p.x, p.y)) { g.fillStyle = pal.text; g.beginPath(); g.arc(X(p.x), Y(p.y), 3, 0, 7); g.fill(); put(p.n, p.x, p.y - 15 / this.scale, pal.text); }
+    if (this.scale > 0.045) {
+      for (const l of sim.world.meta.labels) if (l.k !== 'water' && vis(l.x, l.y)) put(l.n, l.x, l.y, pal.text);
+      g.font = 'italic 500 12px "Inter Variable", system-ui, sans-serif';
+      for (const l of sim.world.meta.labels) if (l.k === 'water' && vis(l.x, l.y)) put(l.n, l.x, l.y, pal.water);
+    }
     }
     // Off the edge, the marker stays on the rim to show which way they are.
     for (const { at, ask } of this.waiting()) {
       const R = this.mini ? 8 : 13, m = R + 4, low = this.h - this.pad, x0 = X(at.x), y0 = Y(at.y) - (this.mini ? 0 : 30), a = clamp(x0, m, this.w - m), b = clamp(y0, m, Math.max(m, low - m)), k = R / 13; g.save(); g.translate(a, b); if (ask) { const t = (now / 1400) % 1; g.globalAlpha = 0.5 * (1 - t); g.fillStyle = '#ffc93c'; g.beginPath(); g.arc(0, 0, R * (1 + t * 0.9), 0, 7); g.fill(); g.globalAlpha = 1; }
       g.scale(k, k); g.fillStyle = '#ffc93c'; g.strokeStyle = '#23262d'; g.lineWidth = 2.5; g.beginPath(); g.arc(0, 0, 13, 0, 7); g.fill(); g.stroke(); if (!this.mini && a === x0 && b === y0) { g.beginPath(); g.moveTo(-5, 12.5); g.lineTo(0, 21); g.lineTo(5, 12.5); g.fill(); } this.sloop(g); g.restore();
     }
-    g.save(); g.translate(X(pose.x), Y(pose.y)); g.rotate(pose.h); g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 6; g.fillStyle = '#fff'; g.beginPath(); g.arc(0, 0, 12, 0, 7); g.fill(); g.shadowBlur = 0; g.fillStyle = pal.own; g.beginPath(); g.moveTo(0, -8); g.lineTo(5.6, 6.4); g.lineTo(0, 3.4); g.lineTo(-5.6, 6.4); g.fill(); g.restore();
+    g.save(); g.translate(X(pose.x), Y(pose.y)); g.rotate(pose.h); g.strokeStyle = 'rgba(0,0,0,.24)'; g.lineWidth = 3.5; g.fillStyle = '#fff'; g.beginPath(); g.arc(0, 0, 12, 0, 7); g.stroke(); g.fill(); g.fillStyle = pal.own; g.beginPath(); g.moveTo(0, -8); g.lineTo(5.6, 6.4); g.lineTo(0, 3.4); g.lineTo(-5.6, 6.4); g.fill(); g.restore();
   }
 }

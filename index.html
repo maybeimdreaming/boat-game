@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
   <meta name="theme-color" content="#000000" />
-  <meta name="description" content="A self-driving boat on real ocean map data." />
+  <meta name="description" content="A self-driving boat game across handcrafted bays, harbours, and coasts." />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon-180.png" />
@@ -105,7 +105,7 @@
       <div class="step"><button id="volm" aria-label="Quieter"><svg><use href="#i-left"/></svg></button><button id="bvol" aria-label="Sound on or off"><svg><use href="#i-vol"/></svg></button><button id="volp" aria-label="Louder"><svg><use href="#i-right"/></svg></button></div>
     </nav>
   </main>
-  <div id="load"><p id="lcredit">Not a real place. Not for navigation.</p><div id="tbox"><h1><canvas id="knit" role="img" aria-label="Sock Boy's Boat Adventure"></canvas></h1><div id="lbox"><p id="lmsg">Loading</p><i><b id="lbar"></b></i></div><nav id="tmenu" hidden><button id="tgo">Set sail</button><button id="tme">Character</button><button id="tplace" hidden></button><button id="tstory" hidden>Story</button></nav></div><section id="story" aria-label="Story" hidden><div aria-live="polite"></div><footer><button id="snext">Next</button><button id="sskip">Skip</button><i aria-hidden="true"></i></footer></section></div>
+  <div id="load"><canvas id="fsd-start" aria-label="Self-driving boat preview"></canvas><p id="lcredit">Not a real place. Not for navigation.</p><div id="tbox"><h1><canvas id="knit" role="img" aria-label="Sock Boy's Boat Adventure"></canvas></h1><div id="boatpick" role="radiogroup" aria-label="Choose your boat" hidden></div><div id="lbox"><p id="lmsg">Loading</p><i><b id="lbar"></b></i></div><nav id="tmenu" hidden><button id="tgo">Set sail</button><button id="tme">Character</button><button id="tplace" hidden></button><button id="tstory" hidden>Story</button></nav></div><section id="story" aria-label="Story" hidden><div aria-live="polite"></div><footer><button id="snext">Next</button><button id="sskip">Skip</button><i aria-hidden="true"></i></footer></section></div>
   <section id="places2" role="dialog" aria-label="Where to sail" hidden></section>
   <section id="me" role="dialog" aria-labelledby="met" hidden><header><h2 id="met">Character</h2><button id="mereset">Reset</button></header><div id="mebody"></div><footer><button id="medone" class="main">Done</button></footer></section>
   <script type="module" src="/src/main.ts"></script>

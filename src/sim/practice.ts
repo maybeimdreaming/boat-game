@@ -173,7 +173,7 @@ export function study(start: Float32Array, lessons: readonly Lesson[], o: { epoc
   for (let e = 0; e < o.epochs; e++) {
     for (let i = order.length - 1; i > 0; i--) { const j = (R() * (i + 1)) | 0; [order[i], order[j]] = [order[j], order[i]]; } const lr = o.rate * (1 - e / o.epochs) + o.rate * 0.05;
     for (let s = 0; s < order.length; s += B) {
-      g.fill(0); const batch = order.slice(s, s + B), brain = awaken(w)!;
+      g.fill(0); const batch = order.slice(s, s + B), brain = awaken(w); if (!brain) break;
       for (const li of batch) {
         const { x, q } = lessons[li], n = q.length, y = Array.from({ length: n }, (_, c) => brain.score(x, c * NF)), lo = Math.min(...y), p = y.map((u) => Math.exp((lo - u) / T)), Z = p.reduce((k, u) => k + u, 0); let mean = 0; for (let c = 0; c < n; c++) mean += (p[c] /= Z) * q[c];
         for (let c = 0; c < n; c++) {
@@ -182,7 +182,7 @@ export function study(start: Float32Array, lessons: readonly Lesson[], o: { epoc
           for (let h = 0, k = NF; h < HIDDEN; h++, k += NF + 1) { let u = w[k + NF]; for (let i = 0; i < NF; i++) u += w[k + i] * x[f + i]; hid[h] = Math.tanh(u); const out = NF + HIDDEN * (NF + 1) + h; g[out] += dy * hid[h]; const back = dy * w[out] * (1 - hid[h] * hid[h]); for (let i = 0; i < NF; i++) g[k + i] += back * x[f + i]; g[k + NF] += back; }
         }
       }
-      t++; for (let i = a; i < b; i++) { const G = g[i] + (o.keep * (w[i] - start[i])) / (SCALE[i] * SCALE[i]); m[i] = 0.9 * m[i] + 0.1 * G; v[i] = 0.999 * v[i] + 0.001 * G * G; w[i] -= (lr * SCALE[i] * (m[i] / (1 - 0.9 ** t))) / (Math.sqrt(v[i] / (1 - 0.999 ** t)) + 1e-8); }
+      t++; for (let i = a; i < b; i++) { const G = g[i] + (o.keep * (w[i] - start[i])) / (SCALE[i] * SCALE[i]); m[i] = 0.9 * m[i] + 0.1 * G; v[i] = 0.999 * v[i] + 0.001 * G * G; w[i] = clamp(w[i] - (lr * SCALE[i] * (m[i] / (1 - 0.9 ** t))) / (Math.sqrt(v[i] / (1 - 0.999 ** t)) + 1e-8), -9000, 9000); }
     }
   }
   return w;
@@ -230,7 +230,8 @@ export class Coach {
       const mine = yield* this.playAll(learner.w, group, FIXED, 'checking', 0, 0.34), c1 = compare(mine, known[group]); let won = c1.change + c1.margin < 0 && bad(mine) <= bad(known[group]), last = { ...c1, adopted: false };
       if (won) { const fresh = this.next; this.next += this.size.check; const a = yield* this.playAll(learner.w, group, fresh, 'checking', 0.34, 0.67), b = yield* this.playAll(this.champ, group, fresh, 'checking', 0.67, 1), c2 = compare(a, b); won = c2.change + c2.margin * 0.84 < 0 && bad(a) <= bad(b); last = { ...c2, adopted: won }; }
       if (won) {
-        for (const h of headsOf(group)) for (let i = HEADS[h][0]; i < HEADS[h][1]; i++) this.champ[i] = learner.w[i]; // the other parts stay as they were
+        const other = learners[group === 'sail' ? 'berth' : 'sail'];
+        for (const h of headsOf(group)) for (let i = HEADS[h][0]; i < HEADS[h][1]; i++) this.champ[i] = other.w[i] = learner.w[i]; // keep both learners aligned with adopted heads
         known[group] = mine; this.version++; this.score = rate(); yield { ...this.news('checking', 1), last, adopted: { w: this.champ.slice(), milestone: { version: this.version, trips: this.trips, score: this.score, at: Date.now() } } };
       } else { if (c1.change - c1.margin > 0) learners[group] = new Learner(this.champ); yield { ...this.news('checking', 1), last }; }
     }

@@ -1,0 +1,971 @@
+// Living waterfronts: strolling dock NPCs, pier-edge anglers with bobbing rods, and harbor food & drink kiosks
+// with café tables and warm dusk string lights, grouped per dock and distance-culled beyond 360 m.
+import * as THREE from 'three';
+import type { Seg, World } from '../../sim/world.ts';
+import { rng } from '../../sim/traffic.ts';
+import { air } from './atmosphere.ts';
+import { Fused, S, glowSet, halos } from './finish.ts';
+import type { Finish, Lamp } from './finish.ts';
+import { at, cyl, limb } from './shapes.ts';
+
+const box = (w: number, h: number, d: number, _r = 0) => new THREE.BoxGeometry(w, h, d);
+const CULL_DIST = 360;
+const SKIN = [0xf1c7a4, 0xdfb088, 0xc99268, 0xa8714a, 0x7c4f32, 0x5d3923];
+const HAIR = [0x1d1714, 0x3b271a, 0x6b472a, 0xb88c4a, 0x9b3e24, 0x7d8084, 0xd4d2cc];
+const TOPS = [0xc94238, 0x26547c, 0x2d7a66, 0xdca03a, 0xe8e4da, 0x5c4778, 0xd86b42, 0x3b6e9c, 0x43573d, 0x9b394e, 0x384352, 0x6ba69c];
+const BOTTOMS = [0x24344c, 0x2b2e34, 0x8f7a5b, 0x454f44, 0x354a68, 0x5a4a3c, 0xc7bea9];
+const HATS = [0xc94238, 0x1e3f66, 0xd9bd84, 0x2b6e58, 0x363b42, 0xd68c28];
+const AWNINGS: readonly [number, number][] = [
+  [0xc93b32, 0xf5efe2],
+  [0x1d4a7a, 0xf3f1ea],
+  [0x1f7a6e, 0xf4eee0],
+  [0xd68c28, 0xf7f1e3],
+  [0x2d6e46, 0xf4f0e4],
+];
+
+const pick = <T,>(a: readonly T[], R: () => number): T => a[Math.floor(R() * a.length)];
+
+function dockMaterial(glow: THREE.Vector3[]): THREE.MeshStandardMaterial {
+  return air(
+    new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide }),
+    'dock-life',
+    (s) => {
+      s.uniforms.uGlow = { value: glow };
+      s.vertexShader = s.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec4 aM; varying vec4 vM;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvM = aM;');
+      s.fragmentShader = s.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec4 vM; uniform vec3 uGlow[7];')
+        .replace(
+          '#include <metalnessmap_fragment>',
+          '#include <metalnessmap_fragment>\nroughnessFactor = vM.x; metalnessFactor = vM.y; int kind = int(vM.w + 0.5); if (kind > 0 && kind < 7) totalEmissiveRadiance += uGlow[kind];',
+        );
+    },
+  );
+}
+
+/** 2D ray-cast point-in-polygon for closed pier/wharf outlines (`s.c === 1`). */
+function pointInPoly(x: number, y: number, p: number[]): boolean {
+  let inside = false;
+  const n = p.length / 2;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = p[2 * i], yi = p[2 * i + 1], xj = p[2 * j], yj = p[2 * j + 1];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-9) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** Rotates local geometry by `ry` around Y and translates to world `(wx, y, -wy)`. */
+function place(g: THREE.BufferGeometry, wx: number, y: number, wy: number, ry: number): THREE.BufferGeometry {
+  if (ry) g.rotateY(ry);
+  g.translate(wx, y, -wy);
+  return g;
+}
+
+interface Appearance {
+  skin: number;
+  hair: number;
+  top: number;
+  bottom: number;
+  hat: 'none' | 'cap' | 'sun' | 'beanie';
+  hatColor: number;
+  height: number;
+}
+
+function randomLook(R: () => number): Appearance {
+  const hr = R();
+  return {
+    skin: pick(SKIN, R),
+    hair: pick(HAIR, R),
+    top: pick(TOPS, R),
+    bottom: pick(BOTTOMS, R),
+    hat: hr < 0.48 ? 'none' : hr < 0.74 ? 'cap' : hr < 0.89 ? 'sun' : 'beanie',
+    hatColor: pick(HATS, R),
+    height: 0.93 + R() * 0.14,
+  };
+}
+
+/** Adds head, hair and optional hat to a `Fused` builder at `(0, headY, headZ)` facing -Z. */
+function addHead(f: Fused, l: Appearance, headY: number, headZ: number, s: number, tf?: (g: THREE.BufferGeometry) => THREE.BufferGeometry) {
+  const m = (g: THREE.BufferGeometry) => (tf ? tf(g) : g);
+  const skin: Finish = { c: l.skin, r: 0.58 };
+  const hair: Finish = { c: l.hair, r: 0.78 };
+  const head = new THREE.SphereGeometry(0.105 * s, 10, 8);
+  head.scale(0.88, 1.08, 0.96);
+  f.add(skin, m(at(head, 0, headY, headZ)));
+  f.add(skin, m(at(cyl(0.044 * s, 0.048 * s, 0.08 * s, 7), 0, headY - 0.12 * s, headZ)));
+
+  const cap = new THREE.SphereGeometry(0.111 * s, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.58);
+  cap.scale(0.90, 1.04, 0.99);
+  f.add(hair, m(at(cap, 0, headY + 0.015 * s, headZ + 0.008 * s)));
+
+  if (l.hat === 'cap') {
+    const hf: Finish = { c: l.hatColor, r: 0.82 };
+    const dome = new THREE.SphereGeometry(0.114 * s, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.48);
+    dome.scale(0.92, 0.95, 1.02);
+    f.add(hf, m(at(dome, 0, headY + 0.032 * s, headZ)));
+    f.add(hf, m(at(box(0.16 * s, 0.016 * s, 0.12 * s, 0.006 * s), 0, headY + 0.038 * s, headZ - 0.11 * s, 0.12)));
+  } else if (l.hat === 'sun') {
+    const straw: Finish = { c: 0xd9bd84, r: 0.92 };
+    f.add(straw, m(at(cyl(0.095 * s, 0.108 * s, 0.085 * s, 10), 0, headY + 0.075 * s, headZ)));
+    f.add(straw, m(at(cyl(0.21 * s, 0.22 * s, 0.014 * s, 12), 0, headY + 0.036 * s, headZ)));
+    f.add({ c: l.hatColor, r: 0.8 }, m(at(cyl(0.108 * s, 0.110 * s, 0.022 * s, 10), 0, headY + 0.048 * s, headZ)));
+  } else if (l.hat === 'beanie') {
+    const knit: Finish = { c: l.hatColor, r: 0.96 };
+    const dome = new THREE.SphereGeometry(0.115 * s, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.54);
+    dome.scale(0.92, 1.12, 0.98);
+    f.add(knit, m(at(dome, 0, headY + 0.034 * s, headZ)));
+    f.add(knit, m(at(new THREE.SphereGeometry(0.026 * s, 7, 6), 0, headY + 0.16 * s, headZ)));
+  }
+}
+
+/** Bakes a seated or standing static figure (vendor or café patron) into a `Fused` batch in world space. */
+function addStaticPerson(
+  f: Fused,
+  l: Appearance,
+  wx: number,
+  deckY: number,
+  wy: number,
+  ry: number,
+  seated: boolean,
+  apron: number | null,
+) {
+  const s = l.height;
+  const tf = (g: THREE.BufferGeometry) => place(g, wx, deckY, wy, ry);
+  const skin: Finish = { c: l.skin, r: 0.58 };
+  const top: Finish = { c: l.top, r: 0.88 };
+  const bot: Finish = { c: l.bottom, r: 0.9 };
+  const shoe: Finish = { c: 0x2b2d32, r: 0.85 };
+
+  const hipY = seated ? 0.52 * s : 0.88 * s;
+  const torsoH = 0.52 * s;
+  const torsoY = hipY + torsoH * 0.5 + 0.02 * s;
+  const shY = hipY + torsoH - 0.02 * s;
+
+  // Torso & optional apron
+  f.add(top, tf(at(box(0.36 * s, torsoH, 0.21 * s, 0.06 * s), 0, torsoY, 0)));
+  if (apron !== null) {
+    f.add({ c: apron, r: 0.9 }, tf(at(box(0.31 * s, 0.58 * s, 0.03 * s, 0.01 * s), 0, hipY + 0.18 * s, -0.105 * s)));
+  }
+  addHead(f, l, shY + 0.22 * s, 0, s, tf);
+
+  if (seated) {
+    // Seated thighs extending toward -Z, shins down to feet
+    f.add(bot, tf(at(box(0.34 * s, 0.14 * s, 0.24 * s, 0.05 * s), 0, hipY, 0)));
+    for (const side of [-1, 1]) {
+      const lx = side * 0.095 * s;
+      f.add(bot, tf(at(box(0.125 * s, 0.13 * s, 0.40 * s, 0.04 * s), lx, hipY - 0.01 * s, -0.18 * s)));
+      f.add(bot, tf(at(box(0.11 * s, 0.44 * s, 0.11 * s, 0.035 * s), lx, hipY - 0.24 * s, -0.34 * s)));
+      f.add(shoe, tf(at(box(0.11 * s, 0.065 * s, 0.20 * s, 0.02 * s), lx, 0.035 * s, -0.39 * s)));
+      // Arms resting forward toward table
+      f.add(top, tf(at(box(0.10 * s, 0.26 * s, 0.10 * s, 0.035 * s), side * 0.22 * s, shY - 0.10 * s, -0.06 * s, 0.35)));
+      f.add(skin, tf(at(box(0.08 * s, 0.24 * s, 0.08 * s, 0.03 * s), side * 0.20 * s, shY - 0.22 * s, -0.22 * s, 1.25)));
+    }
+  } else {
+    f.add(bot, tf(at(box(0.34 * s, 0.16 * s, 0.20 * s, 0.05 * s), 0, hipY, 0)));
+    for (const side of [-1, 1]) {
+      const lx = side * 0.095 * s;
+      f.add(bot, tf(at(box(0.125 * s, 0.80 * s, 0.13 * s, 0.04 * s), lx, 0.45 * s, 0)));
+      f.add(shoe, tf(at(box(0.11 * s, 0.07 * s, 0.22 * s, 0.02 * s), lx, 0.038 * s, -0.04 * s)));
+      f.add(top, tf(at(box(0.10 * s, 0.28 * s, 0.10 * s, 0.035 * s), side * 0.22 * s, shY - 0.11 * s, -0.05 * s, 0.38)));
+      f.add(skin, tf(at(box(0.08 * s, 0.25 * s, 0.08 * s, 0.03 * s), side * 0.20 * s, shY - 0.24 * s, -0.18 * s, 1.05)));
+    }
+  }
+}
+
+interface Stroller {
+  root: THREE.Group;
+  body: THREE.Mesh;
+  legL: THREE.Mesh;
+  legR: THREE.Mesh;
+  armL: THREE.Mesh;
+  armR: THREE.Mesh;
+  ax: number;
+  ay: number;
+  tx: number;
+  ty: number;
+  deckY: number;
+  sMin: number;
+  sMax: number;
+  s: number;
+  dir: 1 | -1;
+  speed: number;
+  pause: number;
+  phase: number;
+  yaw: number;
+  swing: number;
+}
+
+function createStroller(
+  mat: THREE.Material,
+  R: () => number,
+  ax: number,
+  ay: number,
+  tx: number,
+  ty: number,
+  deckY: number,
+  sMin: number,
+  sMax: number,
+): Stroller {
+  const l = randomLook(R);
+  const s = l.height;
+  const skin: Finish = { c: l.skin, r: 0.58 };
+  const top: Finish = { c: l.top, r: 0.88 };
+  const bot: Finish = { c: l.bottom, r: 0.9 };
+  const shoe: Finish = { c: R() < 0.5 ? 0x262930 : 0xe9e6de, r: 0.82 };
+
+  const root = new THREE.Group();
+
+  // Body (pelvis, torso, head, hat, occasional daypack)
+  const bf = new Fused();
+  bf.add(bot, at(box(0.34 * s, 0.15 * s, 0.20 * s, 0.05 * s), 0, 0.88 * s, 0));
+  bf.add(top, at(box(0.36 * s, 0.52 * s, 0.21 * s, 0.06 * s), 0, 1.16 * s, 0));
+  addHead(bf, l, 1.61 * s, 0, s);
+  if (R() < 0.28) {
+    bf.add({ c: pick(HATS, R), r: 0.85 }, at(box(0.26 * s, 0.36 * s, 0.12 * s, 0.04 * s), 0, 1.18 * s, 0.15 * s));
+  }
+  const body = bf.build(mat, true);
+  root.add(body);
+
+  // Legs pivoted at hip
+  const makeLeg = (side: number) => {
+    const lf = new Fused();
+    lf.add(bot, at(box(0.125 * s, 0.78 * s, 0.13 * s, 0.04 * s), 0, -0.40 * s, 0));
+    lf.add(shoe, at(box(0.11 * s, 0.07 * s, 0.22 * s, 0.02 * s), 0, -0.82 * s, -0.04 * s));
+    const m = lf.build(mat, true);
+    m.position.set(side * 0.095 * s, 0.86 * s, 0);
+    return m;
+  };
+  const legL = makeLeg(-1);
+  const legR = makeLeg(1);
+  root.add(legL, legR);
+
+  // Arms pivoted at shoulder
+  const makeArm = (side: number) => {
+    const af = new Fused();
+    af.add(top, at(box(0.10 * s, 0.25 * s, 0.10 * s, 0.035 * s), 0, -0.12 * s, 0));
+    af.add(skin, at(box(0.08 * s, 0.30 * s, 0.08 * s, 0.03 * s), 0, -0.38 * s, -0.01 * s));
+    const m = af.build(mat, true);
+    m.position.set(side * 0.22 * s, 1.38 * s, 0);
+    return m;
+  };
+  const armL = makeArm(-1);
+  const armR = makeArm(1);
+  root.add(armL, armR);
+
+  const curS = sMin + R() * Math.max(0.5, sMax - sMin);
+  const dir: 1 | -1 = R() < 0.5 ? 1 : -1;
+  const yaw = Math.atan2(-(tx * dir), ty * dir);
+  root.position.set(ax + tx * curS, deckY, -(ay + ty * curS));
+  root.rotation.y = yaw;
+
+  return {
+    root,
+    body,
+    legL,
+    legR,
+    armL,
+    armR,
+    ax,
+    ay,
+    tx,
+    ty,
+    deckY,
+    sMin,
+    sMax,
+    s: curS,
+    dir,
+    speed: 0.95 + R() * 0.42,
+    pause: 0,
+    phase: R() * Math.PI * 2,
+    yaw,
+    swing: 1,
+  };
+}
+
+interface Angler {
+  root: THREE.Group;
+  rod: THREE.Mesh;
+  line: THREE.Mesh;
+  bobber: THREE.Mesh;
+  handY: number;
+  handZ: number;
+  rodLen: number;
+  basePitch: number;
+  deckY: number;
+  phase: number;
+}
+
+function createAngler(
+  mat: THREE.Material,
+  R: () => number,
+  wx: number,
+  deckY: number,
+  wy: number,
+  ry: number,
+): Angler {
+  const l = randomLook(R);
+  const s = l.height;
+  const seated = R() < 0.58;
+  const root = new THREE.Group();
+  root.position.set(wx, deckY, -wy);
+  root.rotation.y = ry;
+
+  const skin: Finish = { c: l.skin, r: 0.58 };
+  const top: Finish = { c: l.top, r: 0.88 };
+  const bot: Finish = { c: l.bottom, r: 0.9 };
+  const shoe: Finish = { c: 0x2b2d32, r: 0.85 };
+  const wood: Finish = { c: 0x8a643f, r: 0.88 };
+
+  const bf = new Fused();
+  const hipY = seated ? 0.50 * s : 0.88 * s;
+  const torsoH = 0.52 * s;
+  const shY = hipY + torsoH - 0.02 * s;
+
+  bf.add(top, at(box(0.36 * s, torsoH, 0.21 * s, 0.06 * s), 0, hipY + torsoH * 0.5 + 0.02 * s, 0));
+  addHead(bf, l, shY + 0.22 * s, -0.02 * s, s);
+
+  if (seated) {
+    // Wooden crate or folding camp stool
+    bf.add(wood, at(box(0.42, 0.46, 0.36, 0.02), 0, 0.23, 0.04));
+    bf.add(bot, at(box(0.34 * s, 0.14 * s, 0.24 * s, 0.05 * s), 0, hipY, 0));
+    for (const side of [-1, 1]) {
+      const lx = side * 0.095 * s;
+      bf.add(bot, at(box(0.125 * s, 0.13 * s, 0.40 * s, 0.04 * s), lx, hipY - 0.01 * s, -0.18 * s));
+      bf.add(bot, at(box(0.11 * s, 0.45 * s, 0.11 * s, 0.035 * s), lx, hipY - 0.25 * s, -0.34 * s));
+      bf.add(shoe, at(box(0.11 * s, 0.065 * s, 0.20 * s, 0.02 * s), lx, 0.035 * s, -0.39 * s));
+    }
+  } else {
+    bf.add(bot, at(box(0.34 * s, 0.16 * s, 0.20 * s, 0.05 * s), 0, hipY, 0));
+    for (const side of [-1, 1]) {
+      const lx = side * 0.095 * s;
+      bf.add(bot, at(box(0.125 * s, 0.80 * s, 0.13 * s, 0.04 * s), lx, 0.45 * s, 0));
+      bf.add(shoe, at(box(0.11 * s, 0.07 * s, 0.22 * s, 0.02 * s), lx, 0.038 * s, -0.04 * s));
+    }
+  }
+
+  // Arms angled forward holding the fishing rod
+  for (const side of [-1, 1]) {
+    bf.add(top, at(box(0.10 * s, 0.26 * s, 0.10 * s, 0.035 * s), side * 0.20 * s, shY - 0.10 * s, -0.08 * s, 0.65));
+    bf.add(skin, at(box(0.08 * s, 0.25 * s, 0.08 * s, 0.03 * s), side * 0.12 * s, shY - 0.20 * s, -0.24 * s, 1.25));
+  }
+  // Bait bucket & tackle box beside the angler
+  bf.add({ c: 0xd9dde0, r: 0.55 }, at(cyl(0.14, 0.12, 0.28, 10), 0.44, 0.14, -0.04));
+  bf.add({ c: 0xb8382c, r: 0.65 }, at(box(0.34, 0.18, 0.20, 0.02), -0.45, 0.09, 0.02));
+  const bodyMesh = bf.build(mat, true);
+  bodyMesh.matrixAutoUpdate = false;
+  root.add(bodyMesh);
+
+  // Pivoted fishing rod extending outward over the water (-Z)
+  const handY = shY - 0.21 * s;
+  const handZ = -0.32 * s;
+  const rodLen = 2.35 + R() * 0.45;
+  const basePitch = 0.42 + R() * 0.16;
+  const rf = new Fused();
+  rf.add({ c: 0x8f6b43, r: 0.8 }, at(cyl(0.017, 0.017, 0.36, 7), 0, 0, -0.04, Math.PI / 2));
+  rf.add({ c: 0x262a30, r: 0.4, m: 0.6 }, at(cyl(0.036, 0.036, 0.045, 8), 0.03, -0.025, -0.14, 0, 0, Math.PI / 2));
+  rf.add(
+    { c: 0x1e252c, r: 0.35, m: 0.2 },
+    limb([[0, 0, 0.12], [0, 0, -rodLen * 0.55], [0, -0.04, -rodLen]], [0.014, 0.0085, 0.004], 1, 10, 6),
+  );
+  const rod = rf.build(mat, false);
+  rod.position.set(0.04, handY, handZ);
+  rod.rotation.x = basePitch;
+  root.add(rod);
+
+  // Taut fishing line reaching from rod tip straight down to waterline
+  const lf = new Fused();
+  lf.add({ c: 0xdce4ea, r: 0.6 }, at(cyl(0.0045, 0.0045, 1, 5), 0, -0.5, 0));
+  const line = lf.build(mat, false);
+  root.add(line);
+
+  // Red-and-white bobber floating on the water at the end of the line
+  const bobF = new Fused();
+  bobF.add({ c: 0xd92b24, r: 0.35 }, at(new THREE.SphereGeometry(0.042, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.5), 0, 0, 0));
+  bobF.add({ c: 0xf4f4f0, r: 0.35 }, at(new THREE.SphereGeometry(0.042, 8, 6, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5), 0, 0, 0));
+  const bobber = bobF.build(mat, false);
+  root.add(bobber);
+
+  const angler: Angler = {
+    root,
+    rod,
+    line,
+    bobber,
+    handY,
+    handZ,
+    rodLen,
+    basePitch,
+    deckY,
+    phase: R() * Math.PI * 2,
+  };
+  updateAngler(angler, 0);
+  return angler;
+}
+
+function updateAngler(a: Angler, t: number) {
+  const nibble = Math.pow(Math.max(0, Math.sin(t * 0.38 + a.phase * 2.7)), 14) * 0.085;
+  const pitch = a.basePitch + Math.sin(t * 1.35 + a.phase) * 0.024 - nibble;
+  a.rod.rotation.x = pitch;
+  const tipY = a.handY + Math.sin(pitch) * a.rodLen - Math.cos(pitch) * 0.04;
+  const tipZ = a.handZ - Math.cos(pitch) * a.rodLen - Math.sin(pitch) * 0.04;
+  const waterY = -a.deckY + 0.02 + Math.sin(t * 2.1 + a.phase) * 0.025;
+  const lineH = Math.max(0.15, tipY - waterY);
+  a.line.position.set(0.04, tipY, tipZ);
+  a.line.scale.set(1, lineH, 1);
+  a.bobber.position.set(0.04, waterY + 0.01, tipZ);
+}
+
+/** Adds a harbor food & drink stand (counter, striped awning, menu board, crates, cups, vendor, string lights) to `f`. */
+function addKiosk(
+  f: Fused,
+  lamps: Lamp[],
+  R: () => number,
+  wx: number,
+  deckY: number,
+  wy: number,
+  ry: number,
+  compact: boolean,
+) {
+  const tf = (g: THREE.BufferGeometry) => place(g, wx, deckY, wy, ry);
+  const w = compact ? 2.25 : 2.95;
+  const d = compact ? 1.25 : 1.55;
+  const h = 1.02;
+  const roofH = 2.42;
+
+  const wood: Finish = { c: 0x8d633d, r: 0.88 };
+  const trim: Finish = { c: 0x523620, r: 0.9 };
+  const topWood: Finish = { c: 0xb08250, r: 0.65 };
+  const dark: Finish = { c: 0x1b2024, r: 0.85 };
+  const steel: Finish = { c: 0xcbd2d8, r: 0.25, m: 0.85 };
+  const bulb: Finish = { c: 0xffe4a8, r: 0.3, s: S.warm };
+  const [cA, cB] = pick(AWNINGS, R);
+  const stripeA: Finish = { c: cA, r: 0.86 };
+  const stripeB: Finish = { c: cB, r: 0.86 };
+
+  // Main wooden counter body & serving ledge (front faces -Z)
+  f.add(wood, tf(at(box(w, h, d * 0.72, 0.03), 0, h * 0.5, -d * 0.14)));
+  // Side returns
+  for (const s of [-1, 1]) {
+    f.add(wood, tf(at(box(0.14, h, d, 0.02), s * (w * 0.5 - 0.07), h * 0.5, 0)));
+  }
+  // Serving countertop overhang
+  f.add(topWood, tf(at(box(w + 0.22, 0.07, d * 0.82, 0.02), 0, h + 0.035, -d * 0.18)));
+  // Horizontal wainscoting planks on front face
+  for (const py of [0.24, 0.52, 0.80]) {
+    f.add(trim, tf(at(box(w + 0.04, 0.035, 0.04, 0.01), 0, py, -d * 0.51)));
+  }
+  // 4 corner posts + top eaves beams
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      f.add(trim, tf(at(box(0.09, roofH, 0.09, 0.015), sx * (w * 0.47), roofH * 0.5, sz * (d * 0.45))));
+    }
+  }
+  f.add(trim, tf(at(box(w + 0.16, 0.08, 0.08, 0.01), 0, roofH - 0.12, -d * 0.46)));
+  f.add(trim, tf(at(box(w + 0.16, 0.08, 0.08, 0.01), 0, roofH + 0.06, d * 0.46)));
+
+  // Colorful striped pitched fabric awning + front valance
+  const stripes = 7;
+  const awnW = w + 0.65;
+  const awnD = d + 0.95;
+  const sw = awnW / stripes;
+  for (let i = 0; i < stripes; i++) {
+    const sf = i % 2 === 0 ? stripeA : stripeB;
+    const sx = -awnW * 0.5 + sw * (i + 0.5);
+    f.add(sf, tf(at(box(sw + 0.004, 0.045, awnD, 0.008), sx, roofH + 0.06, -0.10, -0.18)));
+    f.add(sf, tf(at(box(sw + 0.004, 0.22, 0.035, 0.006), sx, roofH - 0.16, -0.10 - awnD * 0.49)));
+  }
+
+  // Hanging menu board on top front beam + A-frame menu chalkboard beside counter
+  f.add(trim, tf(at(box(1.18, 0.44, 0.05, 0.012), 0, roofH - 0.42, -d * 0.45)));
+  f.add(dark, tf(at(box(1.06, 0.34, 0.06, 0.008), 0, roofH - 0.42, -d * 0.455)));
+  f.add({ c: 0xf4efe4, r: 0.7 }, tf(at(box(0.76, 0.032, 0.015, 0.004), 0, roofH - 0.34, -d * 0.49)));
+  f.add({ c: 0xdca03a, r: 0.7 }, tf(at(box(0.58, 0.025, 0.015, 0.004), -0.06, roofH - 0.44, -d * 0.49)));
+  f.add({ c: 0xf4efe4, r: 0.7 }, tf(at(box(0.68, 0.024, 0.015, 0.004), 0.02, roofH - 0.52, -d * 0.49)));
+
+  // Counter props: espresso/drink machine, cup stacks, pastry dome, napkins
+  f.add(steel, tf(at(box(0.42, 0.38, 0.32, 0.03), -w * 0.30, h + 0.26, -d * 0.16)));
+  f.add({ c: 0xf2eee4, r: 0.7 }, tf(at(cyl(0.045, 0.036, 0.12, 8), -w * 0.06, h + 0.13, -d * 0.28)));
+  f.add({ c: 0xf2eee4, r: 0.7 }, tf(at(cyl(0.045, 0.036, 0.12, 8), -w * 0.06 + 0.12, h + 0.13, -d * 0.22)));
+  f.add({ c: cA, r: 0.75 }, tf(at(cyl(0.048, 0.038, 0.13, 8), w * 0.26, h + 0.135, -d * 0.28)));
+  f.add({ c: 0xd4a45a, r: 0.7 }, tf(at(box(0.36, 0.12, 0.26, 0.04), w * 0.10, h + 0.13, -d * 0.20)));
+
+  // Stacked wooden crates & A-frame chalkboard beside the kiosk
+  const cx = w * 0.5 + 0.34;
+  f.add(wood, tf(at(box(0.46, 0.34, 0.42, 0.02), cx, 0.17, 0.04)));
+  f.add(topWood, tf(at(box(0.42, 0.30, 0.38, 0.02), cx + 0.02, 0.49, 0.08, 0, 0.18)));
+  f.add({ c: 0xe06030, r: 0.5 }, tf(at(new THREE.SphereGeometry(0.065, 7, 5), cx - 0.06, 0.67, 0.05)));
+  f.add({ c: 0xe8b838, r: 0.5 }, tf(at(new THREE.SphereGeometry(0.065, 7, 5), cx + 0.08, 0.67, 0.10)));
+  // Chalkboard A-frame on the opposite side
+  const bx = -(w * 0.5 + 0.36);
+  f.add(trim, tf(at(box(0.50, 0.78, 0.04, 0.01), bx, 0.39, -0.22, 0.14, 0.25)));
+  f.add(trim, tf(at(box(0.50, 0.78, 0.04, 0.01), bx, 0.39, 0.02, -0.14, 0.25)));
+  f.add(dark, tf(at(box(0.40, 0.62, 0.05, 0.008), bx, 0.42, -0.22, 0.14, 0.25)));
+
+  // Warm hanging string lights draped across front & side eaves
+  const nBulbs = 7;
+  const sy = roofH - 0.25;
+  const sz = -0.10 - awnD * 0.49;
+  const cs = Math.cos(ry), sn = Math.sin(ry);
+  for (let i = 0; i < nBulbs; i++) {
+    const u = i / (nBulbs - 1);
+    const lx = (u - 0.5) * (awnW - 0.25);
+    const sag = 0.14 * Math.sin(u * Math.PI);
+    const ly = sy - sag;
+    f.add(bulb, tf(at(new THREE.SphereGeometry(0.036, 7, 6), lx, ly, sz)));
+    const gx = wx + lx * cs + sz * sn;
+    const gz = -wy - lx * sn + sz * cs;
+    lamps.push({ p: [gx, deckY + ly, gz], c: 0xffc66e, size: 0.42 });
+  }
+  f.add(
+    dark,
+    tf(
+      limb(
+        [
+          [-awnW * 0.48, sy, sz],
+          [0, sy - 0.15, sz],
+          [awnW * 0.48, sy, sz],
+        ],
+        [0.008, 0.008, 0.008],
+        1,
+        10,
+        5,
+      ),
+    ),
+  );
+  // Warm interior counter under-glow strip
+  f.add(bulb, tf(at(box(w * 0.85, 0.03, 0.03, 0.005), 0, roofH - 0.17, -d * 0.35)));
+
+  // Vendor standing behind the counter facing customers (-Z)
+  const vendor = randomLook(R);
+  vendor.hat = R() < 0.6 ? 'cap' : 'none';
+  vendor.hatColor = cA;
+  const vx = wx + 0.18 * sn;
+  const vy = wy - 0.18 * cs;
+  addStaticPerson(f, vendor, vx, deckY, vy, ry, false, cB);
+}
+
+/** Adds a café umbrella, round table, stools, cups and 1–2 seated patrons to `f`. */
+function addCafeTable(
+  f: Fused,
+  lamps: Lamp[],
+  R: () => number,
+  wx: number,
+  deckY: number,
+  wy: number,
+  ry: number,
+  colors: readonly [number, number],
+) {
+  const tf = (g: THREE.BufferGeometry) => place(g, wx, deckY, wy, ry);
+  const wood: Finish = { c: 0x9c7046, r: 0.72 };
+  const iron: Finish = { c: 0x262b30, r: 0.55, m: 0.6 };
+  const [cA, cB] = colors;
+
+  // Table & pedestal
+  f.add(iron, tf(at(cyl(0.24, 0.28, 0.04, 10), 0, 0.02, 0)));
+  f.add(iron, tf(at(cyl(0.035, 0.045, 0.72, 8), 0, 0.38, 0)));
+  f.add(wood, tf(at(cyl(0.54, 0.54, 0.05, 14), 0, 0.76, 0)));
+  // Cups & plate on the table
+  f.add({ c: 0xf4f2ec, r: 0.45 }, tf(at(cyl(0.11, 0.09, 0.018, 10), 0.16, 0.795, -0.10)));
+  f.add({ c: 0xf4f2ec, r: 0.5 }, tf(at(cyl(0.038, 0.032, 0.09, 8), -0.20, 0.83, 0.12)));
+  f.add({ c: cA, r: 0.6 }, tf(at(cyl(0.038, 0.032, 0.09, 8), 0.22, 0.83, 0.14)));
+
+  // Café umbrella pole + striped octagonal canopy + warm under-umbrella bulb
+  f.add(wood, tf(at(cyl(0.026, 0.028, 2.28, 8), 0, 1.16, 0)));
+  const segs = 8;
+  const rU = 1.12;
+  for (let i = 0; i < segs; i++) {
+    const a0 = (i / segs) * Math.PI * 2;
+    const a1 = ((i + 1) / segs) * Math.PI * 2;
+    const am = (a0 + a1) * 0.5;
+    const wedge = new THREE.BufferGeometry();
+    const verts = new Float32Array([
+      0, 2.34, 0,
+      Math.cos(a0) * rU, 2.04, Math.sin(a0) * rU,
+      Math.cos(a1) * rU, 2.04, Math.sin(a1) * rU,
+    ]);
+    wedge.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+    wedge.computeVertexNormals();
+    f.add({ c: i % 2 === 0 ? cA : cB, r: 0.86 }, tf(wedge));
+    // Short valance edge
+    f.add(
+      { c: i % 2 === 0 ? cA : cB, r: 0.86 },
+      tf(at(box(2 * rU * Math.sin(Math.PI / segs), 0.14, 0.02, 0.005), Math.cos(am) * rU * 0.92, 1.98, Math.sin(am) * rU * 0.92, 0, -am + Math.PI * 0.5)),
+    );
+  }
+  f.add({ c: 0xffe4a8, r: 0.3, s: S.warm }, tf(at(new THREE.SphereGeometry(0.04, 7, 6), 0, 2.05, 0)));
+  lamps.push({ p: [wx, deckY + 2.05, -wy], c: 0xffc66e, size: 0.45 });
+
+  // 2–3 stools + 1–2 seated patrons facing the table
+  const stoolCount = R() < 0.5 ? 2 : 3;
+  const patronCount = R() < 0.65 ? 2 : 1;
+  const baseA = R() * Math.PI;
+  for (let i = 0; i < stoolCount; i++) {
+    const a = baseA + (i * Math.PI * 2) / stoolCount;
+    const sx = Math.cos(a) * 0.78;
+    const sz = Math.sin(a) * 0.78;
+    f.add(iron, tf(at(cyl(0.025, 0.03, 0.48, 7), sx, 0.24, sz)));
+    f.add(iron, tf(at(cyl(0.16, 0.18, 0.03, 8), sx, 0.02, sz)));
+    f.add(wood, tf(at(cyl(0.18, 0.18, 0.045, 10), sx, 0.49, sz)));
+
+    if (i < patronCount) {
+      const cs = Math.cos(ry), sn = Math.sin(ry);
+      const px = wx + sx * cs + sz * sn;
+      const py = wy + sx * sn - sz * cs;
+      // Face from patron (px, py) toward table center (wx, wy)
+      const faceRy = Math.atan2(-(wx - px), wy - py);
+      addStaticPerson(f, randomLook(R), px, deckY, py, faceRy, true, null);
+    }
+  }
+}
+
+interface DockCluster {
+  x: number;
+  y: number;
+  r: number;
+  group: THREE.Group;
+  strollers: Stroller[];
+  anglers: Angler[];
+}
+
+interface Spot {
+  x: number;
+  y: number;
+  r: number;
+}
+
+function clearOf(x: number, y: number, r: number, spots: Spot[]): boolean {
+  for (let i = 0; i < spots.length; i++) {
+    const s = spots[i];
+    const d = s.r + r;
+    const dx = x - s.x, dy = y - s.y;
+    if (dx * dx + dy * dy < d * d) return false;
+  }
+  return true;
+}
+
+/** Living waterfronts: strollers, pier anglers and harbor kiosks grouped per dock and culled beyond 360 m. */
+export class DockLife {
+  readonly group = new THREE.Group();
+  private glow = glowSet();
+  private mat: THREE.MeshStandardMaterial;
+  private docks: DockCluster[] = [];
+
+  constructor(world: World) {
+    this.mat = dockMaterial(this.glow);
+    const places = world.meta.places.filter((p) => p.mode === 'dock');
+    const usedSegs = new Set<Seg>();
+    const globalSpots: Spot[] = [];
+
+    for (let pi = 0; pi < places.length; pi++) {
+      const placeInfo = places[pi];
+      const R = rng(pi * 131 + Math.round(placeInfo.x * 3 + placeInfo.y * 5) + 17);
+
+      // Collect unique nearby pier & wall segments around this harbor dock
+      const segSet = new Set<Seg>();
+      for (const g of world.near(placeInfo.x, placeInfo.y, 160)) {
+        if ((g.s.k === 'pier' || g.s.k === 'wall') && !usedSegs.has(g)) segSet.add(g);
+      }
+
+      const candidates: {
+        g: Seg;
+        len: number;
+        tx: number;
+        ty: number;
+        nx: number;
+        ny: number;
+        closed: boolean;
+        inSign: number;
+        waterPos: boolean;
+        waterNeg: boolean;
+        deckWidth: number;
+      }[] = [];
+
+      for (const g of segSet) {
+        const len = Math.hypot(g.bx - g.ax, g.by - g.ay);
+        if (len < 7 || g.s.h < 0.45 || g.s.h > 5.8) continue;
+        const tx = (g.bx - g.ax) / len;
+        const ty = (g.by - g.ay) / len;
+        const nx = ty;
+        const ny = -tx;
+        const mx = (g.ax + g.bx) * 0.5;
+        const my = (g.ay + g.by) * 0.5;
+        if (Math.hypot(mx - placeInfo.x, my - placeInfo.y) > 165) continue;
+        if (world.height(mx, my) > g.s.h + 0.7) continue;
+
+        if (g.s.c === 1) {
+          const inP = pointInPoly(mx + nx * 1.2, my + ny * 1.2, g.s.p);
+          const inN = pointInPoly(mx - nx * 1.2, my - ny * 1.2, g.s.p);
+          if (inP === inN) continue;
+          const inSign = inP ? 1 : -1;
+          const outSign = -inSign;
+          const hasWater = world.depth(mx + nx * outSign * 3.0, my + ny * outSign * 3.0) > 0.45;
+          let deckWidth = 2.0;
+          if (pointInPoly(mx + nx * inSign * 4.2, my + ny * inSign * 4.2, g.s.p)) deckWidth = 5.2;
+          if (pointInPoly(mx + nx * inSign * 6.5, my + ny * inSign * 6.5, g.s.p)) deckWidth = 7.5;
+          candidates.push({
+            g,
+            len,
+            tx,
+            ty,
+            nx,
+            ny,
+            closed: true,
+            inSign,
+            waterPos: outSign > 0 && hasWater,
+            waterNeg: outSign < 0 && hasWater,
+            deckWidth,
+          });
+        } else {
+          const waterPos = world.depth(mx + nx * (g.r + 2.4), my + ny * (g.r + 2.4)) > 0.45;
+          const waterNeg = world.depth(mx - nx * (g.r + 2.4), my - ny * (g.r + 2.4)) > 0.45;
+          candidates.push({
+            g,
+            len,
+            tx,
+            ty,
+            nx,
+            ny,
+            closed: false,
+            inSign: 0,
+            waterPos,
+            waterNeg,
+            deckWidth: g.r * 2,
+          });
+        }
+      }
+
+      if (!candidates.length) continue;
+      // Sort roomy & longer segments first for best kiosk & promenade placement
+      candidates.sort((a, b) => b.deckWidth * 4 + b.len - (a.deckWidth * 4 + a.len));
+
+      const dockGroup = new THREE.Group();
+      const staticFused = new Fused();
+      const lamps: Lamp[] = [];
+      const strollers: Stroller[] = [];
+      const anglers: Angler[] = [];
+      let hasStatic = false;
+      let kiosksPlaced = 0;
+      let anglersPlaced = 0;
+      let strollersPlaced = 0;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      const trackBounds = (x: number, y: number) => {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      };
+
+      // 1. Place 1–2 food & drink kiosks + café umbrella tables on roomy piers
+      for (const c of candidates) {
+        if (kiosksPlaced >= 2) break;
+        if (c.len < 11 || c.deckWidth < 3.8) continue;
+        const compact = c.deckWidth < 5.0;
+        const deckY = c.g.s.h;
+        const sPos = c.len * (0.32 + R() * 0.36);
+
+        let lat = 0;
+        let faceX = c.nx;
+        let faceY = c.ny;
+        if (c.closed) {
+          lat = c.inSign * (compact ? 2.1 : 3.2);
+          faceX = -c.nx * c.inSign;
+          faceY = -c.ny * c.inSign;
+        } else {
+          const waterSign = c.waterPos ? 1 : c.waterNeg ? -1 : 1;
+          lat = -waterSign * Math.min(c.g.r - (compact ? 1.15 : 1.5), compact ? 0.45 : 1.1);
+          faceX = c.nx * waterSign;
+          faceY = c.ny * waterSign;
+        }
+
+        const kx = c.g.ax + c.tx * sPos + c.nx * lat;
+        const ky = c.g.ay + c.ty * sPos + c.ny * lat;
+        if (c.closed && !pointInPoly(kx, ky, c.g.s.p)) continue;
+        if (!clearOf(kx, ky, 4.5, globalSpots)) continue;
+
+        const ry = Math.atan2(-faceX, faceY);
+        const palette = pick(AWNINGS, R);
+        addKiosk(staticFused, lamps, R, kx, deckY, ky, ry, compact);
+        globalSpots.push({ x: kx, y: ky, r: compact ? 2.4 : 3.0 });
+        trackBounds(kx, ky);
+        hasStatic = true;
+        kiosksPlaced++;
+        usedSegs.add(c.g);
+
+        // Add 1–2 café tables with umbrellas & patrons beside the kiosk
+        const tableOffsets = c.len > 18 ? [3.6, -3.6] : [3.4];
+        let tablesAdded = 0;
+        for (const off of tableOffsets) {
+          if (tablesAdded >= 2) break;
+          const ts = sPos + off;
+          if (ts < 2.2 || ts > c.len - 2.2) continue;
+          const txp = c.g.ax + c.tx * ts + c.nx * lat;
+          const typ = c.g.ay + c.ty * ts + c.ny * lat;
+          if (c.closed && !pointInPoly(txp, typ, c.g.s.p)) continue;
+          if (!clearOf(txp, typ, 1.9, globalSpots)) continue;
+          addCafeTable(staticFused, lamps, R, txp, deckY, typ, ry, palette);
+          globalSpots.push({ x: txp, y: typ, r: 1.65 });
+          trackBounds(txp, typ);
+          tablesAdded++;
+        }
+      }
+
+      // 2. Place anglers along water-facing pier edges
+      for (const c of candidates) {
+        if (anglersPlaced >= 4) break;
+        if (!c.waterPos && !c.waterNeg) continue;
+        if (c.len < 8) continue;
+        const sideSign = c.closed ? -c.inSign : c.waterPos && c.waterNeg ? (R() < 0.5 ? 1 : -1) : c.waterPos ? 1 : -1;
+        const edgeLat = c.closed ? c.inSign * 0.48 : sideSign * Math.max(0.25, c.g.r - 0.38);
+        const slots = Math.min(2, Math.floor(c.len / 12) + 1);
+        for (let k = 0; k < slots && anglersPlaced < 4; k++) {
+          const sPos = 2.5 + ((k + 0.35 + R() * 0.3) / slots) * (c.len - 5.0);
+          if (sPos < 1.8 || sPos > c.len - 1.8) continue;
+          const ax = c.g.ax + c.tx * sPos + c.nx * edgeLat;
+          const ay = c.g.ay + c.ty * sPos + c.ny * edgeLat;
+          if (c.closed && !pointInPoly(ax, ay, c.g.s.p)) continue;
+          // Ensure water right ahead of the angler's rod
+          const outX = c.nx * sideSign;
+          const outY = c.ny * sideSign;
+          if (world.depth(ax + outX * 2.4, ay + outY * 2.4) < 0.35) continue;
+          if (!clearOf(ax, ay, 3.2, globalSpots)) continue;
+
+          const ry = Math.atan2(-outX, outY);
+          const angler = createAngler(this.mat, R, ax, c.g.s.h, ay, ry);
+          dockGroup.add(angler.root);
+          anglers.push(angler);
+          globalSpots.push({ x: ax, y: ay, r: 1.5 });
+          trackBounds(ax, ay);
+          anglersPlaced++;
+          usedSegs.add(c.g);
+        }
+      }
+
+      // 3. Place strolling waterfront NPCs walking along pier decks
+      for (const c of candidates) {
+        if (strollersPlaced >= 5) break;
+        if (c.len < 10) continue;
+        const deckY = c.g.s.h;
+        const sMin = 1.6;
+        const sMax = c.len - 1.6;
+        if (sMax - sMin < 5.5) continue;
+
+        let lat = 0;
+        if (c.closed) {
+          lat = c.inSign * (1.25 + R() * 0.65);
+          // Verify both ends and midpoint stay inside the polygon deck
+          const x0 = c.g.ax + c.tx * sMin + c.nx * lat, y0 = c.g.ay + c.ty * sMin + c.ny * lat;
+          const x1 = c.g.ax + c.tx * sMax + c.nx * lat, y1 = c.g.ay + c.ty * sMax + c.ny * lat;
+          const xm = (x0 + x1) * 0.5, ym = (y0 + y1) * 0.5;
+          if (!pointInPoly(x0, y0, c.g.s.p) || !pointInPoly(x1, y1, c.g.s.p) || !pointInPoly(xm, ym, c.g.s.p)) continue;
+        } else {
+          // Stay safely away from pier edges and offset slightly from center if roomy
+          const maxOff = Math.max(0, c.g.r - 0.85);
+          lat = (R() * 2 - 1) * Math.min(maxOff, 1.1);
+        }
+
+        const baseX = c.g.ax + c.nx * lat;
+        const baseY = c.g.ay + c.ny * lat;
+        // Trim walk path if a kiosk sits near the middle, or keep clear walk lane
+        const countOnSeg = c.len > 36 && strollersPlaced < 4 ? 2 : 1;
+        for (let k = 0; k < countOnSeg && strollersPlaced < 5; k++) {
+          const laneLat = k === 0 ? lat : c.closed ? c.inSign * 1.95 : -lat;
+          const bx = c.g.ax + c.nx * laneLat;
+          const by = c.g.ay + c.ny * laneLat;
+          const segStart = countOnSeg === 2 ? (k === 0 ? sMin : (sMin + sMax) * 0.5 + 1.0) : sMin;
+          const segEnd = countOnSeg === 2 ? (k === 0 ? (sMin + sMax) * 0.5 - 1.0 : sMax) : sMax;
+          if (segEnd - segStart < 5.0) continue;
+
+          const stroller = createStroller(this.mat, R, bx, by, c.tx, c.ty, deckY, segStart, segEnd);
+          dockGroup.add(stroller.root);
+          strollers.push(stroller);
+          trackBounds(baseX + c.tx * segStart, baseY + c.ty * segStart);
+          trackBounds(baseX + c.tx * segEnd, baseY + c.ty * segEnd);
+          strollersPlaced++;
+          usedSegs.add(c.g);
+        }
+      }
+
+      if (!hasStatic && !strollers.length && !anglers.length) continue;
+
+      if (hasStatic) {
+        const mesh = staticFused.build(this.mat, true);
+        mesh.matrixAutoUpdate = false;
+        dockGroup.add(mesh);
+      }
+      if (lamps.length) {
+        const pts = halos(lamps);
+        pts.matrixAutoUpdate = false;
+        dockGroup.add(pts);
+      }
+
+      const cx = Number.isFinite(minX) ? (minX + maxX) * 0.5 : placeInfo.x;
+      const cy = Number.isFinite(minY) ? (minY + maxY) * 0.5 : placeInfo.y;
+      const r = Number.isFinite(minX) ? Math.hypot(maxX - minX, maxY - minY) * 0.5 : 40;
+
+      dockGroup.visible = false;
+      this.group.add(dockGroup);
+      this.docks.push({ x: cx, y: cy, r, group: dockGroup, strollers, anglers });
+    }
+  }
+
+  /** Animates nearby docks (<= 360 m from boat) and glows warm kiosk string lights at dusk/night. */
+  update(t: number, dt: number, px: number, py: number, night: number): void {
+    const twinkle = 0.96 + 0.04 * Math.sin(t * 2.3);
+    this.glow[S.warm].set(1.0, 0.68, 0.30).multiplyScalar((0.06 + night * 2.55) * twinkle);
+
+    let anyVisible = false;
+    const ease = dt > 0 ? 1 - Math.exp(-dt * 7) : 0;
+
+    for (let di = 0; di < this.docks.length; di++) {
+      const d = this.docks[di];
+      const dist = Math.hypot(d.x - px, d.y - py);
+      const vis = dist - d.r <= CULL_DIST;
+      d.group.visible = vis;
+      if (!vis) continue;
+      anyVisible = true;
+
+      // Animate strolling NPCs along their pier lanes
+      for (let i = 0; i < d.strollers.length; i++) {
+        const st = d.strollers[i];
+        if (dt > 0) {
+          if (st.pause > 0) {
+            st.pause -= dt;
+            st.swing += (0 - st.swing) * ease;
+          } else {
+            st.s += st.dir * st.speed * dt;
+            if (st.s >= st.sMax) {
+              st.s = st.sMax;
+              st.dir = -1;
+              st.pause = 0.7 + ((i * 37) % 10) * 0.14;
+            } else if (st.s <= st.sMin) {
+              st.s = st.sMin;
+              st.dir = 1;
+              st.pause = 0.7 + ((i * 53) % 10) * 0.14;
+            }
+            st.phase += (st.speed / 0.72) * Math.PI * dt;
+            st.swing += (1 - st.swing) * ease;
+          }
+          const wantYaw = Math.atan2(-(st.tx * st.dir), st.ty * st.dir);
+          const diff = Math.atan2(Math.sin(wantYaw - st.yaw), Math.cos(wantYaw - st.yaw));
+          st.yaw += diff * ease;
+          st.root.position.set(st.ax + st.tx * st.s, st.deckY, -(st.ay + st.ty * st.s));
+          st.root.rotation.y = st.yaw;
+        }
+        const sw = Math.sin(st.phase) * st.swing;
+        st.legL.rotation.x = sw * 0.50;
+        st.legR.rotation.x = -sw * 0.50;
+        st.armL.rotation.x = -sw * 0.40;
+        st.armR.rotation.x = sw * 0.40;
+        st.body.position.y = Math.abs(sw) * 0.030;
+        st.body.rotation.y = sw * 0.05;
+      }
+
+      // Bob fishing rods & keep taut lines anchored to the waterline
+      for (let i = 0; i < d.anglers.length; i++) {
+        updateAngler(d.anglers[i], t);
+      }
+    }
+
+    this.group.visible = anyVisible;
+  }
+}

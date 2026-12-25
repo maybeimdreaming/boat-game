@@ -9,14 +9,14 @@ function offline(): Plugin {
   return {
     name: 'offline', apply: 'build',
     generateBundle(_, bundle) {
-      const pub = fs.readdirSync('public', { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => `${f.parentPath}/${f.name}`.replace(/^public\//, ''));
+      const pub = fs.readdirSync('public', { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => `${f.parentPath}/${f.name}`.replace(/\\/g, '/').replace(/^public\//, ''));
       const data = pub.filter((f) => f.startsWith('data/')), sum = (d: string | Uint8Array) => createHash('sha256').update(d).digest('hex').slice(0, 12), D = Object.fromEntries(data.map((f) => [f, sum(fs.readFileSync(`public/${f}`))]));
       const files = ['./', ...Object.keys(bundle).filter((f) => f !== 'index.html'), ...pub.filter((f) => !D[f])], h = createHash('sha256');
       for (const f of Object.values(bundle)) h.update(f.type === 'chunk' ? f.code : f.source); for (const f of pub) h.update(D[f] ?? fs.readFileSync(`public/${f}`));
       const v = `boat-${h.digest('hex').slice(0, 12)}`;
-      this.emitFile({ type: 'asset', fileName: 'sw.js', source: `const V=${JSON.stringify(v)},F=${JSON.stringify(files)},D=${JSON.stringify(D)},P='places';
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source: `const V=${JSON.stringify(v)},F=${JSON.stringify(files)},D=${JSON.stringify(D)},P='places',inflight=new Map();
 const name=u=>{const s=new URL(registration.scope).pathname,p=new URL(u).pathname;return p.startsWith(s)?p.slice(s.length):''},tag=f=>new URL(f+'?v='+D[f],registration.scope).href;
-const keep=async f=>{const c=await caches.open(P),k=tag(f);let r=await c.match(k,{ignoreVary:true});if(!r){r=await fetch(new URL(f,registration.scope).href,{cache:'no-cache'});if(r.ok)await c.put(k,r.clone())}return r};
+const keep=async f=>{const c=await caches.open(P),k=tag(f);const r=await c.match(k,{ignoreVary:true});if(r)return r;let p=inflight.get(f);if(!p){p=(async()=>{const res=await fetch(new URL(f,registration.scope).href,{cache:'no-cache'});if(res.ok)await c.put(k,res.clone());return res})().finally(()=>inflight.delete(f));inflight.set(f,p)}return(await p).clone()};
 self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(F)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{const k=await caches.keys();await Promise.all(k.filter(x=>x.startsWith('boat-')&&x!==V).slice(0,-1).map(x=>caches.delete(x)));const c=await caches.open(P),ok=new Set(Object.keys(D).map(tag));for(const q of await c.keys())if(!ok.has(q.url))await c.delete(q);await self.clients.claim()})()));
 self.addEventListener('message',e=>{const l=(e.data&&e.data.keep||[]).filter(f=>D[f]);e.waitUntil(Promise.all(l.map(f=>keep(f).catch(()=>{}))))});
@@ -25,4 +25,21 @@ self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request
     },
   };
 }
-export default defineConfig({ base: './', plugins: [offline()], worker: { format: 'es' }, build: { target: 'es2023', chunkSizeWarningLimit: 900 } });
+export default defineConfig({
+  base: './',
+  plugins: [offline()],
+  worker: { format: 'es' },
+  build: {
+    target: 'es2023',
+    chunkSizeWarningLimit: 900,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'three', test: /[\\/]node_modules[\\/]three[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
+});

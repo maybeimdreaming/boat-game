@@ -21,13 +21,13 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 - [x] **Title screen:** "Sock Boy's Boat Adventure".
 - [x] **Story intro** after "Set sail", and from Story on the title screen: Sock Boy is broke, owns a very good boat that bills by the day, drives for Schlooper, and hopes to find the lost artifact. Each page has its own camera angle ([src/ui/story.ts](src/ui/story.ts)); prices come from the game's own numbers.
 - [x] **The Artifact.** A small tablet, hidden on Sock Boy's own boat the whole time. Each place has a trail of notes and a riddle, each riddle is worth three digits, and the whole code opens a compartment from the Boat page. Foghorn Bay and Flamingo Coast have their clues; the others add theirs when they open.
-- [ ] **Start screen.** The FSD visualization page, before the world, where you choose from a few different boat types.
+- [x] **Start screen.** The FSD visualization page, before the world, where you choose from four different boat types (`Solstice 41`, `Skipjack 30`, `Twinfin 44`, `Ironclad 38`), each with its own 3D model, handling, battery pack, and seating capacity.
 - [x] **Player character creation** (simple). The default option for the character's head is a sock.
 
 ## 3. Looks
 
 - [x] **Better docking and anchoring visuals:** proper ties to a dock, an actual anchor, and so on.
-- [ ] **Improved simple view** with more "v14" visualizations.
+- [x] **Improved simple view** with more "v14" visualizations: GPU wave-displaced trajectory ribbon (solid near + dashed far), instanced tracking brackets, velocity chevrons, berth alignment & spot arrows, LiDAR point cloud, 7-camera perception fan, destination beacon, 3D turn chevron, and floating vessel tags.
 - [x] **Proper day/night cycle.** A day lasts 24 minutes unless you change it.
 
 ## 4. Places
@@ -49,6 +49,6 @@ At least four big places, each based on a real one but not a copy: far more deta
 
 - [x] **Cameras.** Seven, fitted where you can see them on the boat. Other vessels exist for the self-driving only while a camera can make them out: what is behind land or a ship, too far off, or unlit at night, she does not know about.
 - [x] **Cameras that take pictures.** Each of the seven takes a small picture four times a second, and other vessels are found in the pixels: where a hull meets the water gives how far off it is, and following it gives its course and speed. The Cameras page shows the pictures with a box round what she has found. Anyone can look at them. She steers by them on a computer; on a phone, where it costs more, that is a switch and starts off.
-- [ ] **Cameras, further.** Shore, piers, bridges and depth still come from the chart. Next: the shore by sight, and telling more kinds of boat apart.
+- [x] **Cameras, further.** Camera pictures now render nearby piers, sea walls, bridge pylons, and shut drawbridges, extract per-column visual shore/pier clearance (`Eyes.shoreDist`, `Eyes.shoreAhead`), and distinguish more vessel types (`sailboat`, `powerboat`, `jetski`, `kayak`, `swimmer`, `patrol`, `barge`, `log`, `container`, `whale`, `mark`) by silhouette and motion.
 - [x] **Speed limits as people treat them.** The slower profiles mostly keep to the limit, Standard goes a little over, and Hurry goes as fast as it safely can where it is.
 - [ ] **More intense model learning,** trained the way FSD is trained.

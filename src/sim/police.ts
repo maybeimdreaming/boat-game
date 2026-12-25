@@ -23,7 +23,7 @@ export class Police {
   readonly units: Vessel[] = Array.from({ length: FEWEST }, (_, i) => Police.unit(i));
   private static unit(i: number): Vessel { return { id: PATROL + i, kind: 'patrol' as const, x: AWAY, y: AWAY, h: 0, spd: 0, vx: 0, vy: 0, len: 10, beam: 3.3, name: 'Harbor Patrol', seg: 0, dir: 1 as const, wait: 0, cruise: TOP, off: 0, seen: false }; }
   v: Vessel = this.units[0]; /** 1 in full daylight, less in the dark, when everyone sees less. The game sets it. */ light = 1; /** 1 on a clear day, less when rain or fog hides you. The weather sets it. */ haze = 1; /** Set when a saved trip was left in the middle of a chase: they are waiting where you come back. */ wanted = false;
-  /** What was seen, and who saw it. */ offence: Offence = 'speeding'; witness: 'patrol' | 'boat' | 'shore' = 'patrol'; private rnd: (() => number) | null = null; private look = 0; /** Seconds before anyone bothers with her again. */ private rest = 0; private route: number[] = []; private ask = 0; private jam = new Map<number, { t: number; a: number }>(); private risk = 0; private hits = 0; private seenAt: [number, number] = [0, 0]; private beats = new Map<number, [number, number]>();
+  /** What was seen, and who saw it. */ offence: Offence = 'speeding'; witness: 'patrol' | 'boat' | 'shore' = 'patrol'; private rnd: (() => number) | null = null; private look = 0; /** Seconds before anyone bothers with her again. */ private rest = 0; private route: number[] = []; private ask = 0; private waySeq = 0; private jam = new Map<number, { t: number; a: number }>(); private risk = 0; private hits = 0; private seenAt: [number, number] = [0, 0]; private beats = new Map<number, [number, number]>();
   private warned = false; private crumbs: [number, number][] = []; private t = 0; private lost = 0; private grab = 0; private a = 0;
 
   /** The fine for what they saw, higher for somebody they know, up to a point. */
@@ -41,9 +41,9 @@ export class Police {
   /** Whether this one has its blue lights on. */
   lit(v: Vessel) { return this.raid ? this.raid.loud && this.raid.has(v) : v === this.v && (this.state === 'called' || this.state === 'chase' || this.state === 'ticket'); }
   /** Takes them all off the water. They start their rounds afresh the next time they are asked to step. */
-  clear() { for (const v of this.units) Object.assign(v, { x: AWAY, y: AWAY, spd: 0, vx: 0, vy: 0, turn: 0, px: 0, py: 0, halt: 0 }); this.beats.clear(); this.rnd = null; this.raid = null; this.stand(); }
+  clear() { for (const v of this.units) Object.assign(v, { x: AWAY, y: AWAY, spd: 0, vx: 0, vy: 0, turn: 0, px: 0, py: 0, halt: 0 }); this.beats.clear(); this.jam.clear(); this.crumbs.length = 0; this.rnd = null; this.raid = null; this.stand(); }
   /** Lets you go, and goes back to its rounds. */
-  private stand() { this.state = 'off'; this.heat = this.worst = this.writing = this.t = this.lost = this.grab = 0; this.warned = false; this.away = AWAY; this.risk = 0; }
+  private stand() { this.state = 'off'; this.heat = this.worst = this.writing = this.t = this.lost = this.grab = 0; this.warned = false; this.away = AWAY; this.risk = 0; this.route = []; this.ask = 0; this.waySeq++; }
 
   step(sim: Sim, dt: number) {
     const b = sim.boat, w = sim.world, sp = Math.hypot(b.vx, b.vy), last = this.crumbs.at(-1);
@@ -52,7 +52,7 @@ export class Police {
     if (this.raid) { this.away = this.raid.gap(sim); this.hits = sim.stats.collisions; if (!this.raid.step(sim, dt)) { for (const { v } of this.raid.posts) this.beats.delete(v.id); this.away = AWAY; if (this.raid.loud) this.rest = 60; this.raid = null; } return; }
     // What she is doing that anyone could object to. It counts the same whoever is driving.
     const lim = zoneLimit(w.clearance(b.x, b.y)), over = sp / KN - lim, about = !sim.over && !sim.moored, bad = about && over > SLACK; this.heat = bad ? Math.min(20, this.heat + dt * Math.min(3, over / 6)) : Math.max(0, this.heat - dt * 0.3); if (bad) this.worst = Math.max(this.worst, over); else if (!this.heat && this.state === 'off') { this.worst = 0; this.warned = false; }
-    const hits = sim.stats.collisions; if (hits > this.hits && about) this.risk = 6; this.hits = hits; this.risk = Math.max(0, this.risk - dt); if (about && sp > 11 * KN && sim.traffic.list.some((o) => !isThing(o.kind) && o.kind !== 'patrol' && Math.abs(o.x - b.x) < 60 && Math.abs(o.y - b.y) < 60 && Math.hypot(o.x - b.x, o.y - b.y) < o.len / 2 + 14)) this.risk = Math.max(this.risk, 3);
+    const hits = sim.stats.collisions; if (hits > this.hits && about) this.risk = 6; this.hits = hits; this.risk = Math.max(0, this.risk - dt); if (about && sp > 11 * KN && sim.traffic.list.some((o) => { if (isThing(o.kind) || o.kind === 'patrol') return false; const near = o.len / 2 + 14; return Math.abs(o.x - b.x) < near && Math.abs(o.y - b.y) < near && Math.hypot(o.x - b.x, o.y - b.y) < near; })) this.risk = Math.max(this.risk, 3);
     if (this.state === 'off') {
       if (this.heat > 2.5 && !this.warned && !sim.ap.engaged) { this.warned = true; sim.emit('speeding', `The limit here is ${lim} kn`); }
       this.rest = Math.max(0, this.rest - dt); if ((this.look -= dt) > 0 || this.rest) return; this.look = 1; const what: Offence | null = this.risk > 0 ? 'danger' : bad && this.heat > 1.5 ? (over > EXCESS ? 'excess' : 'speeding') : null; if (!what) return;
@@ -97,10 +97,10 @@ export class Police {
   private homes: { x: number; y: number }[] = [];
   /** Puts the patrols out on the water, one or two to a harbor and none too close. */
   private post(sim: Sim) {
-    const R = (this.rnd = rng((Math.abs(Math.round(sim.boat.x * 7 + sim.boat.y * 13)) + 11) | 0)), w = sim.world, b = sim.boat; this.hits = sim.stats.collisions; const docks = w.meta.places.filter((p) => p.mode === 'dock'), from = Math.floor(R() * docks.length), base = (w.meta.sights ?? []).filter((q) => q.k === 'police').map((q) => docks.find((p) => p.n === q.dock) ?? q);
+    const R = (this.rnd = rng((Math.abs(Math.round(sim.boat.x * 7 + sim.boat.y * 13)) + 11) | 0)), w = sim.world, b = sim.boat; this.hits = sim.stats.collisions; const docks = w.meta.places.filter((p) => p.mode === 'dock'), spots = docks.length ? docks : w.meta.places.length ? w.meta.places : [{ x: b.x, y: b.y }], from = Math.floor(R() * spots.length), base = (w.meta.sights ?? []).filter((q) => q.k === 'police').map((q) => docks.find((p) => p.n === q.dock) ?? q);
     // One at every police station, then one to a harbor for as many as a place this size needs.
-    const n = clamp(base.length + docks.length, FEWEST, MOST); while (this.units.length > n) this.units.pop(); while (this.units.length < n) this.units.push(Police.unit(this.units.length)); this.v = this.units[0]; this.homes = this.units.map((_, i) => base[i] ?? docks[(from + i - base.length) % docks.length]);
-    for (const [n, u] of this.units.entries()) { const at = this.homes[n]; for (let i = 0; i < 600; i++) { const a = R() * 6.283, s = Math.sqrt(R()) * PATCH * (1 + Math.max(0, i - 200) / 60), x = at.x + Math.sin(a) * s, y = at.y + Math.cos(a) * s; if (w.clearance(x, y) < 45 || !w.reachable(x, y) || Math.hypot(x - b.x, y - b.y) < 450 || this.units.some((o) => o !== u && Math.hypot(o.x - x, o.y - y) < 350)) continue; Object.assign(u, { x, y, h: R() * 6.283 }); break; } if (!sim.traffic.list.includes(u)) sim.traffic.list.push(u); }
+    const n = clamp(base.length + docks.length, FEWEST, MOST); while (this.units.length > n) this.units.pop(); while (this.units.length < n) this.units.push(Police.unit(this.units.length)); this.v = this.units[0]; this.homes = this.units.map((_, i) => base[i] ?? spots[(from + i - base.length) % spots.length]);
+    for (const [n, u] of this.units.entries()) { const at = this.homes[n]; for (let i = 0; i < 600; i++) { const a = R() * 6.283, s = Math.sqrt(R()) * PATCH * (1 + Math.max(0, i - 200) / 60), x = at.x + Math.sin(a) * s, y = at.y + Math.cos(a) * s; if (w.clearance(x, y) < 45 || !w.reachable(x, y) || Math.hypot(x - b.x, y - b.y) < 450 || this.units.some((o) => o !== u && Math.hypot(o.x - x, o.y - y) < 350)) continue; Object.assign(u, { x, y, h: R() * 6.283 }); break; } if (u.x < AWAY && !sim.traffic.list.includes(u)) sim.traffic.list.push(u); }
   }
   private waiting(sim: Sim) {
     const b = sim.boat, u = this.units[0]; if (sim.moored || sim.over) return; for (const r of [330, 230, 430, 160]) for (let k = 0; k < 16; k++) { const a = b.h + Math.PI + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.39, x = b.x + Math.sin(a) * r, y = b.y + Math.cos(a) * r; if (sim.world.clearance(x, y) < 20 || !this.open(sim, x, y, b.x, b.y)) continue; Object.assign(u, { x, y, h: a + Math.PI, spd: 9 }); this.v = u; this.away = r; this.chase(sim); return; }
@@ -111,7 +111,7 @@ export class Police {
   }
   /** Round the piers and headlands to somewhere they cannot head straight for, by the same charts the boat uses. */
   private way(sim: Sim, u: Vessel, x: number, y: number): [number, number] {
-    const p = this.route, n = p.length; if (sim.t > this.ask || (n && Math.hypot(p[n - 2] - x, p[n - 1] - y) > 150 && sim.t > this.ask - 5)) { this.ask = sim.t + 8; void Promise.resolve(sim.plan(u.x, u.y, x, y)).then((r) => { this.route = r ?? []; }); }
+    const p = this.route, n = p.length; if (sim.t > this.ask || (n && Math.hypot(p[n - 2] - x, p[n - 1] - y) > 150 && sim.t > this.ask - 5)) { this.ask = sim.t + 8; const seq = ++this.waySeq; void Promise.resolve(sim.plan(u.x, u.y, x, y)).then((r) => { if (seq === this.waySeq) this.route = r ?? []; }); }
     for (let i = n - 2; i >= 0; i -= 2) if (Math.hypot(p[i] - u.x, p[i + 1] - u.y) < 700 && this.open(sim, u.x, u.y, p[i], p[i + 1])) return [p[i], p[i + 1]]; return this.toward(sim, u, x, y);
   }
   /** The next point to make for on the way to a place, round whatever is in between. */

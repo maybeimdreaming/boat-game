@@ -17,6 +17,6 @@ export class Chats {
     if (t.stars === undefined) this.o.ping(); /* a review comes with the sound of being paid */ this.box.append(e); this.live.push({ e, until: performance.now() + stay(t) }); while (this.live.length > MOST) this.live.shift()!.e.remove();
   }
   /** Called with the readouts, so nothing has to be animated in between. */
-  tick() { const now = performance.now(); if (this.late.length) { const due = this.late.filter((q) => q.at <= now); if (due.length) { this.late = this.late.filter((q) => q.at > now); for (const q of due) this.add(q.t); } } while (this.live.length && this.live[0].until < now) this.live.shift()!.e.remove(); }
+  tick() { const now = performance.now(); if (this.late.length) { const due = this.late.filter((q) => q.at <= now); if (due.length) { this.late = this.late.filter((q) => q.at > now); for (const q of due) this.add(q.t); } } if (this.live.length) this.live = this.live.filter((q) => { if (q.until < now) { q.e.remove(); return false; } return true; }); }
   clear() { for (const q of this.live) q.e.remove(); this.live = []; }
 }

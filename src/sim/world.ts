@@ -120,7 +120,13 @@ export class World {
   /** Metres from a point to the nearest structure surface, up to `rad`. */
   structDist(x: number, y: number, rad = 25): number {
     let m = rad;
-    for (const g of this.near(x, y, rad)) m = Math.min(m, segDist(x, y, g.ax, g.ay, g.bx, g.by) - g.r);
+    const x0 = Math.floor((x - rad) / HASH), x1 = Math.floor((x + rad) / HASH);
+    const y0 = Math.floor((y - rad) / HASH), y1 = Math.floor((y + rad) / HASH);
+    for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) {
+      const a = this.hash.get((j + 5000) * 10000 + i + 5000);
+      if (a) for (let k = 0; k < a.length; k++) { const g = a[k]; m = Math.min(m, segDist(x, y, g.ax, g.ay, g.bx, g.by) - g.r); }
+    }
+    for (let k = 0; k < this.gates.length; k++) { const q = this.gates[k]; if (q.shut) { const g = q.g; m = Math.min(m, segDist(x, y, g.ax, g.ay, g.bx, g.by) - g.r); } }
     return m;
   }
 
@@ -140,7 +146,7 @@ export class World {
   depth(x: number, y: number) { return -this.height(x, y); }
   clearance(x: number, y: number) {
     const c = this.col(x), r = this.row(y);
-    return c < 0 || r < 0 || c >= this.w || r >= this.h ? 0 : this.clear[r * this.w + c];
+    return !(c >= 0 && r >= 0 && c < this.w && r < this.h) ? 0 : this.clear[r * this.w + c];
   }
   /** 0.1 in the inner harbours to 1 in open water: how much of the sea reaches this spot. */
   shelter(x: number, y: number): number {

@@ -54,7 +54,7 @@ export class Riders {
     for (const q of this.all) {
       const m = q.who.mesh; let speed = 0;
       if (q.state === 'on' || q.state === 'off' || q.state === 'rail') {
-        q.d += PACE * dt; let left = q.d, i = 0; for (; i < q.way.length - 1; i++) { const n = q.way[i].distanceTo(q.way[i + 1]); if (left <= n) { V.lerpVectors(q.way[i], q.way[i + 1], left / n); break; } left -= n; }
+        q.d += PACE * dt; let left = q.d, i = 0; for (; i < q.way.length - 1; i++) { const n = q.way[i].distanceTo(q.way[i + 1]); if (left <= n) { if (n > 1e-5) V.lerpVectors(q.way[i], q.way[i + 1], left / n); else V.copy(q.way[i + 1]); break; } left -= n; }
         if (i >= q.way.length - 1 && q.state === 'rail') { m.position.copy(q.way[i]); q.turn += Math.atan2(Math.sin(-Math.PI / 2 - q.turn), Math.cos(-Math.PI / 2 - q.turn)) * ease; m.rotation.y = q.turn; q.who.stance = this.lift ? 'heave' : 'stand'; }
         else if (i >= q.way.length - 1) { if (q.state === 'on') { q.state = 'seated'; q.who.stance = 'sit'; } else { q.state = 'gone'; m.visible = false; } } else { m.position.copy(V); const a = q.way[i], c = q.way[i + 1], want = Math.atan2(-(c.x - a.x), -(c.z - a.z)); q.turn += Math.atan2(Math.sin(want - q.turn), Math.cos(want - q.turn)) * ease; m.rotation.y = q.turn; speed = PACE; }
         if (q.state === 'off' && i >= q.way.length - 3 && m.parent === this.boat) this.ashore(q);

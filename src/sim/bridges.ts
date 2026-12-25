@@ -28,7 +28,8 @@ export class Draw {
   /** Seconds until it is up, if it is on its way or keeps a timetable; null when it waits to be asked. */
   get wait(): number | null {
     const go = RISE * (1 - this.up); if (this.state === 'open') return 0; if (this.state === 'opening') return go; if (this.state === 'warning') return BELLS - this.t + RISE;
-    if (this.d.every) return this.d.every - this.clock + BELLS + RISE; return this.asked ? (this.state === 'closing' ? FALL * this.up : 0) + Math.max(0, ROAD - (this.state === 'shut' ? this.t : 0)) + BELLS + RISE : null;
+    if (this.asked) return (this.state === 'closing' ? FALL * this.up : 0) + Math.max(0, ROAD - (this.state === 'shut' ? this.t : 0)) + BELLS + RISE;
+    return this.d.every ? this.d.every - this.clock + BELLS + RISE : null;
   }
   /** Distance from the middle of the road, signed along the channel, and how far off the centre of the span. */
   from(x: number, y: number): [number, number] { const dx = x - this.x, dy = y - this.y; return [dx * this.nx + dy * this.ny, dx * this.ny - dy * this.nx]; }
@@ -64,8 +65,10 @@ export class Bridges {
     let any = this.under(sim, b, 14); const coming = (x: number, y: number, vx: number, vy: number, len: number) => { const [a, c] = b.from(x, y), v = -(vx * b.nx + vy * b.ny) * Math.sign(a), t = v > 0.4 ? (Math.abs(a) - len / 2) / v : 1e9; return Math.abs(a) < 420 && t < 40 && Math.abs(c + (vx * b.ny - vy * b.nx) * t) < b.half + 6; };
     const o = sim.boat; if (!sim.moored && coming(o.x, o.y, o.vx, o.vy, BOAT.length)) any = true;
     for (const v of sim.traffic.list) {
-      if (!TALL_KINDS.has(v.kind) || Math.abs(v.x - b.x) > 420 || Math.abs(v.y - b.y) > 420) continue; const held = v.held === b, go = coming(v.x, v.y, v.vx, v.vy, v.len) || (held && !!v.held);
-      if (!go) continue; const [a] = b.from(v.x, v.y), gap = Math.abs(a) - v.len / 2 - b.d.w / 2; if (b.state === 'open' || b.matters === false) { v.held = undefined; any = true; } else if (gap > 6) { v.held = gap < 45 + v.spd * v.spd ? b : undefined; if (!b.d.every) b.asked = true; }
+      if (!TALL_KINDS.has(v.kind)) continue;
+      if (Math.abs(v.x - b.x) > 420 || Math.abs(v.y - b.y) > 420) { if (v.held === b) v.held = undefined; continue; }
+      const held = v.held === b, go = coming(v.x, v.y, v.vx, v.vy, v.len) || held;
+      if (!go) continue; const [a] = b.from(v.x, v.y), gap = Math.abs(a) - v.len / 2 - b.d.w / 2; if (b.state === 'open' || b.matters === false) { v.held = undefined; any = true; } else if (gap > 6 || held) { v.held = gap < 45 + v.spd * v.spd ? b : undefined; if (!b.d.every) b.asked = true; }
     } return any;
   }
   /** One long blast. Returns the bridge that hears it, if there is one that answers to a horn. */
@@ -75,7 +78,7 @@ export class Bridges {
   }
   /** Every bridge that a route goes through and may have to wait for, with how far along it that is. */
   along(p: Path): { b: Draw; s: number }[] {
-    const out: { b: Draw; s: number }[] = []; for (const b of this.list) if (b.matters) for (let i = 0; i + 1 < p.n; i++) { const [a0, c0] = b.from(p.p[2 * i], p.p[2 * i + 1]), [a1, c1] = b.from(p.p[2 * i + 2], p.p[2 * i + 3]); if (a0 * a1 > 0 || a0 === a1) continue; const k = a0 / (a0 - a1); if (Math.abs(c0 + (c1 - c0) * k) < b.half + 3) { out.push({ b, s: p.s[i] + (p.s[i + 1] - p.s[i]) * k }); } }
+    const out: { b: Draw; s: number }[] = []; for (const b of this.list) if (b.matters) for (let i = 0; i + 1 < p.n; i++) { const [a0, c0] = b.from(p.p[2 * i], p.p[2 * i + 1]), [a1, c1] = b.from(p.p[2 * i + 2], p.p[2 * i + 3]); if ((a0 > 0 && a1 > 0) || (a0 < 0 && a1 < 0) || (a0 === 0 && i > 0) || a0 === a1) continue; const k = a0 / (a0 - a1); if (Math.abs(c0 + (c1 - c0) * k) < b.half + 3) { out.push({ b, s: p.s[i] + (p.s[i + 1] - p.s[i]) * k }); } }
     return out.sort((m, n) => m.s - n.s);
   }
   save(): number[][] { return this.list.map((b) => [STATES.indexOf(b.state), Math.min(999, Math.round(b.t * 10) / 10), Math.round(b.up * 1000) / 1000, b.asked ? 1 : 0, Math.round(b.clock)]); }

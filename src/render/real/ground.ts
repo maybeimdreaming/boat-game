@@ -6,8 +6,21 @@ import type { CityData } from './land.ts';
 export const uCover = { value: null as THREE.Texture | null };
 /** Built-up cells, grown a little into unclassified ground: the cover map stops short of quays and piers. */
 export function builtMap(c: CityData): Uint8Array {
-  const W = c.cw, H = c.ch, a = new Uint8Array(W * H), b = new Uint8Array(W * H), v = c.cover; for (let i = 0; i < v.length; i++) if (v[i] === 1) for (let k = -3; k <= 3; k++) if (v[i + k] === 0 || k === 0) a[i + k] = 1;
-  for (let i = 3 * W; i < v.length - 3 * W; i++) if (a[i]) for (let k = -3; k <= 3; k++) if (v[i + k * W] === 0 || k === 0) b[i + k * W] = 1; return b;
+  const W = c.cw, H = c.ch, a = new Uint8Array(W * H), b = new Uint8Array(W * H), v = c.cover;
+  for (let r = 0; r < H; r++) {
+    const row = r * W;
+    for (let q = 0; q < W; q++) if (v[row + q] === 1) {
+      const q0 = Math.max(0, q - 3), q1 = Math.min(W - 1, q + 3);
+      for (let j = q0; j <= q1; j++) if (v[row + j] === 0 || j === q) a[row + j] = 1;
+    }
+  }
+  for (let r = 0; r < H; r++) {
+    const r0 = Math.max(0, r - 3), r1 = Math.min(H - 1, r + 3);
+    for (let q = 0; q < W; q++) if (a[r * W + q]) {
+      for (let j = r0; j <= r1; j++) { const idx = j * W + q; if (v[idx] === 0 || j === r) b[idx] = 1; }
+    }
+  }
+  return b;
 }
 /** Land cover as smooth masks: R trees, G grass and scrub, B built-up. */
 export function coverTexture(c: CityData, built: Uint8Array): THREE.DataTexture {

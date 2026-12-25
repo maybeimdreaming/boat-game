@@ -26,12 +26,58 @@ export const HEAVE = 6, EACH = 2.8, AFTER = 5;
 const NEAR = 150, SLOW = 4 * KN;
 const gap = (p: { x: number; y: number }, q: { x: number; y: number }) => Math.hypot(p.x - q.x, p.y - q.y);
 // What he texts, trip by trip: each list runs from the first errand to the last there can be. He is polite, a little too casual, and never quite answers the question nobody asked.
-const HELLO: readonly ((bags: string) => string)[] = [(n) => `Just me and ${n} bags. I\u2019ve got them, thanks.`, () => 'That\u2019s a police station. Huh. Lovely building.', () => 'Please don\u2019t lift that one. Or the others.', () => 'If anyone asks, I was home all evening.', () => 'Me again. New hoodie.'];
-const PIN = ['I dropped a pin. It looks like nothing because it is nothing.', 'New pin. Same idea, different nothing.', 'Pin\u2019s in. Don\u2019t bother zooming in.', 'One more pin. I\u2019m running out of ocean.', 'You know how this goes. Pin\u2019s in.'];
-const OUT = ['Do you fish? I don\u2019t fish. I just really like it out here.', 'What do I do? Waste management. Freelance.', 'Does this app keep a trip history? Asking for me.', 'Do the cameras on this thing record, or do they just look?', 'I\u2019ve been thinking about taking up golf instead.'];
-const DUMP = ['It\u2019s yard waste. I have a lot of yard.', 'Old clothes, mostly.', 'There\u2019s a nice view off the other side, if you\u2019re looking for one.', 'It\u2019s all biodegradable. I looked it up.', 'That\u2019s the last of it. The freezer\u2019s finally empty.'];
-const BACK = ['I feel lighter already. Home, please.', 'Nice whale. We should both remember seeing a whale.', 'She rides higher on the way back. Funny, that.', 'Same time next week? Don\u2019t write that down.'];
-const REVIEW = ['Nice boat, quiet captain. Didn\u2019t ask about the bags, so I won\u2019t bring them up either.', 'Took me to the middle of nowhere and back, exactly as requested.', 'Plenty of room for luggage. Even more on the way home.', 'I\u2019d recommend it to a friend, if he could keep it to himself.'];
+const HELLO: readonly ((bags: string) => string)[] = [
+  (n) => `Just me and ${n} bags. I\u2019ve got them, thanks.`,
+  () => 'That\u2019s a police station. Huh. Lovely building.',
+  () => 'Please don\u2019t lift that one. Or the others.',
+  () => 'If anyone asks, I was home all evening.',
+  () => 'Me again. New hoodie.',
+  (n) => `Same deal. ${n[0].toUpperCase()}${n.slice(1)} bags, zero small talk.`,
+  () => 'You\u2019re my favorite captain. Don\u2019t tell anyone I said that.',
+];
+const PIN = [
+  'I dropped a pin. It looks like nothing because it is nothing.',
+  'New pin. Same idea, different nothing.',
+  'Pin\u2019s in. Don\u2019t bother zooming in.',
+  'One more pin. I\u2019m running out of ocean.',
+  'You know how this goes. Pin\u2019s in.',
+  'Dropped a pin out past the shelf. Very scenic nothing.',
+  'Pin\u2019s on the chart. Deep water, quiet neighbors.',
+];
+const OUT = [
+  'Do you fish? I don\u2019t fish. I just really like it out here.',
+  'What do I do? Waste management. Freelance.',
+  'Does this app keep a trip history? Asking for me.',
+  'Do the cameras on this thing record, or do they just look?',
+  'I\u2019ve been thinking about taking up golf instead.',
+  'Nice quiet motors. Really lets you hear yourself think.',
+  'People underestimate how big the ocean is. I don\u2019t.',
+];
+const DUMP = [
+  'It\u2019s yard waste. I have a lot of yard.',
+  'Old clothes, mostly.',
+  'There\u2019s a nice view off the other side, if you\u2019re looking for one.',
+  'It\u2019s all biodegradable. I looked it up.',
+  'That\u2019s the last of it. The freezer\u2019s finally empty.',
+  'Spring cleaning. Out of season, I know.',
+  'Heavy bags. Must be the humidity.',
+];
+const BACK = [
+  'I feel lighter already. Home, please.',
+  'Nice whale. We should both remember seeing a whale.',
+  'She rides higher on the way back. Funny, that.',
+  'Same time next week? Don\u2019t write that down.',
+  'Fresh air really clears the mind. Back to the dock.',
+  'Lovely dolphin tour, if anyone asks what we were out here for.',
+];
+const REVIEW = [
+  'Nice boat, quiet captain. Didn\u2019t ask about the bags, so I won\u2019t bring them up either.',
+  'Took me to the middle of nowhere and back, exactly as requested.',
+  'Plenty of room for luggage. Even more on the way home.',
+  'I\u2019d recommend it to a friend, if he could keep it to himself.',
+  'Discreet service, steady deck, zero follow-up questions.',
+  'Five stars. Let\u2019s both forget we ever met.',
+];
 /** And on the last one: as they close in, once they are alongside, and a while after they have gone. */
 const COPS = 'Are those friends of yours?', ALONGSIDE = 'For the record, I\u2019ve never seen this boat before.', CUSTODY = 'They gave me one message and I\u2019m using it on you. Five stars. I can\u2019t pay you, though.';
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five'];
@@ -67,7 +113,7 @@ export class Deckster {
   reset() { this.done = 0; this.limit = this.draw(); this.caught = false; this.last = -REST; this.bags = []; }
   /** Whether the patrol will be there this time. With the patrol switched off nobody ever is. */
   private due(sim: Sim) { return this.done >= this.limit && !!sim.police; }
-  private pick<T>(a: readonly T[]) { return a[Math.min(this.done, a.length - 1)]; }
+  private pick<T>(a: readonly T[]) { return a[this.done % a.length]; }
   /** What he texts as he gets on. */
   hello(o: Errand) { return this.pick(HELLO)(COUNT[o.bags] ?? String(o.bags)); }
   private send(rides: Rides, text: string, note?: string): 'said' { rides.text({ who: NAME, text, note }); return 'said'; }
@@ -93,8 +139,8 @@ export class Deckster {
       rides.carryOn(sim, r, o.spot); return null;
     }
     if (o.stage === 'dump') {
-      if (this.due(sim) && o.t < 900) sim.police!.shadow(sim); // they creep up while he is busy
       r.say = 'Hold her still a minute'; if (sp > SLOW * 1.4) { o.t -= dt; return null; } // not while she is rushing along
+      if (this.due(sim) && o.t < 900) sim.police!.shadow(sim); // they creep up while he is busy
       if (o.gone < o.bags && o.t > HEAVE + EACH * o.gone) { this.toss(sim, o); return 'bag'; } if (o.gone && !o.said) { o.said = 1; return this.send(rides, this.pick(DUMP)); }
       if (o.gone < o.bags || o.t < HEAVE + EACH * (o.bags - 1) + AFTER) return null;
       if (this.due(sim)) { this.turn(o, 'bust'); r.say = 'Stay where you are'; this.drove = r.drive || sim.ap.engaged; sim.ap.disengage(); sim.setDestination(null); sim.police!.surround(sim); this.news = { title: 'Harbor patrol', sub: 'Engines off. Everybody stay where you are', tone: 'red', ms: 7000 }; return 'bust'; }

@@ -51,7 +51,7 @@ export class Hazards {
     for (const q of this.skis) {
       const v = q.v, dx = own.x - v.x, dy = own.y - v.y, d = Math.hypot(dx, dy); q.t -= dt; if (q.t <= 0 || Math.hypot(q.to[0] - v.x, q.to[1] - v.y) < 25) { q.t = 5 + this.R() * 9; q.to = this.near(q, 45); }
       // They show off, but not into you: anything that would bring them close makes them peel away.
-      const rx = v.vx - own.vx, ry = v.vy - own.vy, rr = rx * rx + ry * ry, t = rr ? clamp((dx * rx + dy * ry) / rr, 0, 9) : 0, cpa = Math.hypot(dx - rx * t, dy - ry * t); let [tx, ty] = q.to, want = v.cruise; if (d < 170 && cpa < 70) { tx = v.x - dx; ty = v.y - dy; if (this.w.clearance(v.x - (dx / d) * 60, v.y - (dy / d) * 60) < 25) { want = d < 60 ? 0 : 3; } } this.steer(v, tx, ty, want, 1.1, 4, dt);
+      const rx = v.vx - own.vx, ry = v.vy - own.vy, rr = rx * rx + ry * ry, t = rr ? clamp((dx * rx + dy * ry) / rr, 0, 9) : 0, cpa = Math.hypot(dx - rx * t, dy - ry * t); let [tx, ty] = q.to, want = v.cruise; if (d < 170 && cpa < 70) { tx = v.x - dx; ty = v.y - dy; if (d > 0.01 && this.w.clearance(v.x - (dx / d) * 60, v.y - (dy / d) * 60) < 25) { want = d < 60 ? 0 : 3; } } this.steer(v, tx, ty, want, 1.1, 4, dt);
     }
     for (const q of this.swimmers) { const v = q.v; if (Math.hypot(q.to[0] - v.x, q.to[1] - v.y) < 4 || (q.t -= dt) <= 0) { q.t = 60; q.to = this.near(q, 9); } this.steer(v, ...q.to, v.cruise, 0.5, 0.5, dt); }
   }

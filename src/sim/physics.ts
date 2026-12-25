@@ -1,4 +1,5 @@
 // Hull dynamics in six degrees of freedom: thrust, drag and wind relative to moving water, and buoyancy on real waves.
+import type { BoatSpec } from './boats.ts';
 import { clamp } from './world.ts';
 
 export const MASS = 13_000, INERTIA = 220_000, F_MAX = 30_000, SWAY_MAX = 9_000, YAW_MAX = 48_000, RUDDER_K = 520;
@@ -29,32 +30,45 @@ export const WAVES: readonly (readonly [number, number, number, number])[] = [
 ];
 /** Sharpens crests and flattens troughs, as real waves do. */
 export const CREST = 0.17;
+const TWO_PI = 2 * Math.PI;
+const DIR = WAVES.map(([d, l, a, c]) => [(Math.sin(d) * TWO_PI) / l, (Math.cos(d) * TWO_PI) / l, (c * TWO_PI) / l, a] as const);
+const PH = new Float64Array(WAVES.length);
+
 export function waveHeight(x: number, y: number, t: number, sea: number): number {
   let z = 0;
-  for (const [d, l, a, c] of WAVES) { const p = ((x * Math.sin(d) + y * Math.cos(d) - c * t) * 2 * Math.PI) / l; z += a * (Math.sin(p) - CREST * Math.cos(2 * p)); }
+  for (let k = 0; k < DIR.length; k++) {
+    const w = DIR[k], p = w[0] * x + w[1] * y - w[2] * t, s = Math.sin(p);
+    z += w[3] * (s - CREST * (1 - 2 * s * s));
+  }
   return z * sea;
 }
-const DIR = WAVES.map(([d, l, a, c]) => [(Math.sin(d) * 2 * Math.PI) / l, (Math.cos(d) * 2 * Math.PI) / l, (c * 2 * Math.PI) / l, a] as const);
 
 const slew = (v: number, to: number, rate: number) => v + clamp(to - v, -rate, rate);
 
 /** Outside forces, and water aboard: 0 dry, 1 swamped, more once she is going down. `lean` and `dip` say which side and end it lies in. */
 export interface Extra { fx: number; fy: number; n: number; water?: number; lean?: number; dip?: number; /** Depth of the bottom, where a sunken boat comes to rest. */ bed?: number }
+const NO_EXTRA: Readonly<Extra> = Object.freeze({ fx: 0, fy: 0, n: 0 });
 
-export function stepBoat(b: Boat, c: Controls, e: Env, dt: number, extra: Extra = { fx: 0, fy: 0, n: 0 }) {
+export function stepBoat(b: Boat, c: Controls, e: Env, dt: number, extra: Extra = NO_EXTRA, spec?: BoatSpec) {
   b.throttle = slew(b.throttle, clamp(c.throttle, -0.6, 1), 0.9 * dt); b.rudder = slew(b.rudder, clamp(c.rudder, -1, 1), 2.2 * dt);
   b.sway = slew(b.sway, clamp(c.sway, -1, 1), 2 * dt); b.yaw = slew(b.yaw, clamp(c.yaw, -1, 1), 2.5 * dt);
+  const custom = !!spec && spec.id !== 'yacht';
+  const mass = custom ? spec.mass : MASS, inertia = custom ? spec.inertia : INERTIA;
+  const fMax = custom ? spec.fMax : F_MAX, swayMax = custom ? spec.swayMax : SWAY_MAX, yawMax = custom ? spec.yawMax : YAW_MAX, rudderK = custom ? spec.rudderK : RUDDER_K;
+  const lenScale = custom ? spec.length / 12.5 : 1, inertiaScale = custom ? inertia / INERTIA : 1;
+  const surgeScale = custom ? (fMax / F_MAX) * ((27 / spec.topKn) ** 2) : 1, windScale = custom ? lenScale * (spec.airDraft / 5.0) : 1;
   const sh = Math.sin(b.h), ch = Math.cos(b.h);
   const rx = b.vx - e.cx, ry = b.vy - e.cy, u = rx * sh + ry * ch, v = rx * ch - ry * sh;
-  const ax = e.wx - b.vx, ay = e.wy - b.vy, [wX, wY] = windForce(ax * sh + ay * ch, ax * ch - ay * sh);
+  const ax = e.wx - b.vx, ay = e.wy - b.vy, wu = ax * sh + ay * ch, wv = ax * ch - ay * sh;
+  const wX = 5.5 * wu * Math.abs(wu) * windScale, wY = 17 * wv * Math.abs(wv) * windScale;
   // Thrusters lose their bite with speed, as real ones do.
   const lowSpeed = clamp(1.4 - Math.abs(u) / 4, 0, 1);
-  const X = b.throttle * F_MAX - surgeDrag(u) + wX, Y = b.sway * SWAY_MAX * lowSpeed - swayDrag(v, u) + wY;
-  const N = b.rudder * RUDDER_K * u * Math.abs(u) + b.yaw * YAW_MAX * lowSpeed - yawDrag(b.r, u) + extra.n;
-  b.vx += ((X * sh + Y * ch + extra.fx) / MASS) * dt; b.vy += ((X * ch - Y * sh + extra.fy) / MASS) * dt;
-  b.r += (N / INERTIA) * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.h = (b.h + b.r * dt + 2 * Math.PI) % (2 * Math.PI);
+  const X = b.throttle * fMax - surgeDrag(u) * surgeScale + wX, Y = b.sway * swayMax * lowSpeed - swayDrag(v, u) * lenScale + wY;
+  const N = b.rudder * rudderK * u * Math.abs(u) + b.yaw * yawMax * lowSpeed - yawDrag(b.r, u) * inertiaScale + extra.n;
+  b.vx += ((X * sh + Y * ch + extra.fx) / mass) * dt; b.vy += ((X * ch - Y * sh + extra.fy) / mass) * dt;
+  b.r += (N / inertia) * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.h = (b.h + b.r * dt + TWO_PI) % TWO_PI;
 
-  float(b, e, u, dt, extra);
+  float(b, e, u, dt, extra, spec);
 }
 
 // ---- how the hull floats ----
@@ -69,28 +83,40 @@ export const trimAt = (u: number) => 0.072 * bell(u, 6.4, 2.3) + 0.040 * step01(
 /** How far she sinks into the hollow of her own wave, then lifts onto the plane. */
 export const riseAt = (u: number) => 0.27 * step01(5.5, 12, u) - 0.07 * bell(u, 4.6, 1.6);
 
-function float(b: Boat, e: Env, u: number, dt: number, x0: Extra) {
-  const sh = Math.sin(b.h), ch = Math.cos(b.h), sea = e.sea * (e.shelter?.(b.x, b.y) ?? 1), au = Math.abs(u), damp = 56_000 * (1 + au / 11), ph = DIR.map(([, , w]) => (w * e.t) % (2 * Math.PI));
-  let F = -MASS * G, P = -SKEW, R = 0, bow = 0, st = 0, sb = 0, pt = 0, twist = 0, slam = 0;
+function float(b: Boat, e: Env, u: number, dt: number, x0: Extra, spec?: BoatSpec) {
+  const custom = !!spec && spec.id !== 'yacht';
+  const mass = custom ? spec.mass : MASS, massScale = custom ? mass / MASS : 1;
+  const lenScale = custom ? spec.length / 12.5 : 1, beamScale = custom ? spec.beam / 4.0 : 1;
+  const rollStiff = custom ? (spec.id === 'catamaran' ? 2.5 : beamScale) : 1;
+  const leanScale = custom ? (spec.id === 'catamaran' ? 0.35 : spec.id === 'launch' ? 0.75 : 1) : 1;
+  const kh = custom ? (mass * G) / REST : KH, mh = MH * massScale, ip = IP * massScale * lenScale * lenScale, ir = IR * massScale * beamScale * beamScale;
+  const sh = Math.sin(b.h), ch = Math.cos(b.h), sea = e.sea * (e.shelter?.(b.x, b.y) ?? 1), au = Math.abs(u), damp = 56_000 * massScale * (1 + au / 11);
+  for (let k = 0; k < DIR.length; k++) PH[k] = (DIR[k][2] * e.t) % TWO_PI;
+  let F = -mass * G, P = -SKEW * massScale * lenScale, R = 0, bow = 0, st = 0, sb = 0, pt = 0, twist = 0, slam = 0;
   // The attitude she runs at: lift and trim from speed, the nod when power comes on or off, the lean into a turn once she
   // is planing. It comes from water pressure on the panels, so it fades on any part that leaves the water.
   const ax = clamp((u - b.uWas) / dt, -4, 4); b.uWas = u; b.ax += (ax - b.ax) * Math.min(1, dt * 3);
-  const rise = riseAt(u), trim = trimAt(u) + b.ax * 0.024, lean = clamp(b.r * au * (0.062 * step01(4, 9, au) - 0.018), -0.24, 0.24);
-  PANELS.forEach(([x, y, a], i) => {
+  const rise = riseAt(u), trim = trimAt(u) + b.ax * 0.024, lean = clamp(b.r * au * (0.062 * step01(4, 9, au) - 0.018) * leanScale, -0.24, 0.24);
+  const wake = e.wake;
+  for (let i = 0; i < PANELS.length; i++) {
+    const pan = PANELS[i], x = pan[0] * lenScale, y = pan[1] * beamScale, a = pan[2];
     const px = b.x + sh * x + ch * y, py = b.y + ch * x - sh * y; let h = 0, hv = 0;
-    for (let k = 0; k < DIR.length; k++) { const [kx, ky, w, A] = DIR[k], p = kx * px + ky * py - ph[k], s = Math.sin(p), c = Math.cos(p); h += A * (s - CREST * (1 - 2 * s * s)); hv -= A * w * c * (1 + 4 * CREST * s); }
-    h = h * sea + (e.wake?.(px, py) ?? 0); hv *= sea;
+    for (let k = 0; k < DIR.length; k++) {
+      const d = DIR[k], p = d[0] * px + d[1] * py - PH[k], s = Math.sin(p), c = Math.cos(p), A = d[3];
+      h += A * (s - CREST * (1 - 2 * s * s)); hv -= A * d[2] * c * (1 + 4 * CREST * s);
+    }
+    h = h * sea + (wake ? wake(px, py) : 0); hv *= sea;
     const z = b.heave + x * b.pitch - y * b.roll, zv = b.heaveV + x * b.pitchV - y * b.rollV, wet = clamp(REST + h - z + rise + x * trim - y * lean, 0, 1.25), into = (wet - b.wet[i]) / dt;
-    let f = KH * a * wet; if (wet > 0) f += damp * a * (hv - zv);
-    if (x > 2 && into > 1.0 && b.wet[i] < 0.42) { const q = into - 1.0; f += Math.min(60_000, 5200 * q * q); slam = Math.max(slam, q * (0.5 + au / 12)); }
+    let f = kh * a * wet; if (wet > 0) f += damp * a * (hv - zv);
+    if (pan[0] > 2 && into > 1.0 && b.wet[i] < 0.42) { const q = into - 1.0; f += Math.min(60_000 * massScale, 5200 * massScale * q * q); slam = Math.max(slam, q * (0.5 + au / 12)); }
     b.wet[i] = wet; F += f; P += f * x; R -= f * y;
-    const w = 0.5; if (x > 4) { bow += h * w; twist += h * Math.sign(y); } else if (x < -4) { st += h * w; twist -= h * Math.sign(y); } if (y > 0) sb += h / 5; else pt += h / 5;
-  });
-  R -= MASS * G * 0.6 * (b.roll - lean);
-  const water = x0.water ?? 0; if (water > 0) { const W = MASS * G * 1.5 * water; F -= W; R += W * 0.42 * (x0.lean ?? 0); P -= W * 1.3 * (x0.dip ?? 0); }
-  b.heaveV += (F / MH) * dt; b.pitchV += (P / IP) * dt; b.rollV += (R / IR - b.rollV * 0.5) * dt;
+    const w = 0.5; if (pan[0] > 4) { bow += h * w; twist += h * Math.sign(y); } else if (pan[0] < -4) { st += h * w; twist -= h * Math.sign(y); } if (y > 0) sb += h / 5; else pt += h / 5;
+  }
+  R -= mass * G * 0.6 * rollStiff * (b.roll - lean);
+  const water = x0.water ?? 0; if (water > 0) { const W = mass * G * 1.5 * water; F -= W; R += W * 0.42 * (x0.lean ?? 0); P -= W * 1.3 * (x0.dip ?? 0); }
+  b.heaveV += (F / mh) * dt; b.pitchV += (P / ip) * dt; b.rollV += (R / ir - b.rollV * 0.5) * dt;
   const deep = Math.max(water > 1 ? -2.5 - (water - 1) * 4 : -2.5, water > 0 ? 0.6 - Math.max(1.2, x0.bed ?? 99) : -99); if (b.heave < deep) b.heaveV = Math.max(0, b.heaveV); b.heave = clamp(b.heave + b.heaveV * dt, deep, 2.5); b.pitch = clamp(b.pitch + b.pitchV * dt, -0.35, 0.35); b.roll = clamp(b.roll + b.rollV * dt, -0.4, 0.4);
   b.slam = Math.max(b.slam * Math.exp(-dt * 4), clamp(slam, 0, 2));
   // Waves also shove: she surges down slopes, is set sideways, and her bow is nudged about.
-  const along = ((bow - st) / 10.2) * G * 0.32 + b.slam * 0.25 * clamp(u / 6, 0, 1), across = ((sb - pt) / 2.0) * G * 0.12; b.vx -= (along * sh + across * ch) * dt; b.vy -= (along * ch - across * sh) * dt; b.r -= twist * 0.05 * dt;
+  const along = ((bow - st) / (10.2 * lenScale)) * G * 0.32 + b.slam * 0.25 * clamp(u / 6, 0, 1), across = ((sb - pt) / (2.0 * beamScale)) * G * 0.12; b.vx -= (along * sh + across * ch) * dt; b.vy -= (along * ch - across * sh) * dt; b.r -= twist * 0.05 * dt;
 }

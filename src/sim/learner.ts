@@ -57,7 +57,7 @@ export function createLearner(ap: { brain: Brain | null }, o: LearnerOpts = {}):
       wk.onmessage = (e: MessageEvent<CoachNews | { error: string }>) => {
         const m = e.data; if (!s.running) return; if ('error' in m) { halt(m.error); tell(); return; }
         s.trips = m.trips; s.doing = m.doing; s.progress = m.progress; if (m.doing !== 'measuring') s.score = m.score; if (m.last) s.last = m.last;
-        if (m.adopted && usable(m.adopted.w)) { w = m.adopted.w; s.version = m.adopted.milestone.version; s.score = m.adopted.milestone.score; s.history.push(m.adopted.milestone); use(); save(); } else if (Date.now() - saved > 15_000) save(); tell();
+        if (m.adopted && usable(m.adopted.w)) { w = m.adopted.w; s.version = m.adopted.milestone.version; s.score = m.adopted.milestone.score; s.history.push(m.adopted.milestone); if (s.history.length > 200) s.history.splice(0, s.history.length - 200); use(); save(); } else if (Date.now() - saved > 15_000) save(); tell();
       };
       wk.postMessage({ type: 'start', data: o.data ?? new URL('./data/', document.baseURI).href, from: { w, version: s.version, trips: s.trips }, duty: Math.min(1, Math.max(0.05, o.duty ?? 0.5)) } satisfies ToWorker); tell();
     },

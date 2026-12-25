@@ -59,9 +59,10 @@ export function restore(sim: Sim, s: Saved, law?: Police): boolean {
   sim.tide = s.tide - sim.t / 44_712; sim.wind = clamp(s.wind, 0, 40); sim.charge = clamp(s.charge, 0, 1); sim.body = body;
   sim.bridges.restore(s.bridges); sim.weather?.restore(s.sky);
   // Other boats are not saved, and have started somewhere new. Any that landed on top of her are left out.
-  const list = sim.traffic.list, clear = list.filter((v) => Math.hypot(v.x - s.at[0], v.y - s.at[1]) > v.len / 2 + (s.moored ? 15 : 60)); list.splice(0, list.length, ...clear);
-  if (s.moored) sim.startAtBerth(berth(s.moored)); else { sim.moored = null; Object.assign(b, { x: s.at[0], y: s.at[1], h: s.at[2], vx: 0, vy: 0, r: 0 }); if (s.anchor) sim.anchor = { x: s.anchor[0], y: s.anchor[1], horiz: s.anchor[2], depth: s.anchor[3] }; }
+  const list = sim.traffic.list, clear = list.filter((v) => v.own || Math.hypot(v.x - s.at[0], v.y - s.at[1]) > v.len / 2 + (s.moored ? 15 : 60)); list.splice(0, list.length, ...clear);
+  if (s.moored) sim.startAtBerth(berth(s.moored)); else { sim.moored = null; Object.assign(b, { x: s.at[0], y: s.at[1], h: ((s.at[2] % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI), vx: 0, vy: 0, r: 0 }); if (s.anchor) sim.anchor = { x: s.anchor[0], y: s.anchor[1], horiz: Math.max(5, s.anchor[2]), depth: Math.max(1, s.anchor[3]) }; }
+  sim.weather?.step(0, b.x, b.y);
   if (s.home) sim.home = berth(s.home); if (law && s.law) { law.tickets = s.law.tickets; law.heat = clamp(s.law.heat, 0, 20); law.worst = s.law.worst; law.wanted = s.law.run === true; }
   if (s.over) { sim.over = { ...s.over, t: sim.t }; return false; }
-  if (s.goal) { const g = sim.resolve(s.goal.x, s.goal.y, s.goal.n, s.goal.m === 'hold' ? null : s.goal.m, 60); if (g) { sim.setDestination(g); return s.goal.self; } } return false;
+  if (s.goal) { const g = s.goal.m === 'hold' && sim.world.reachable(s.goal.x, s.goal.y) ? { mode: 'hold' as const, name: s.goal.n, x: s.goal.x, y: s.goal.y } : sim.resolve(s.goal.x, s.goal.y, s.goal.n, s.goal.m === 'hold' ? null : s.goal.m, 60); if (g) { sim.setDestination(g); return s.goal.self; } } return false;
 }
