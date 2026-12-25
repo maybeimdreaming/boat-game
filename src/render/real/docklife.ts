@@ -8,9 +8,10 @@ import { rng } from '../../sim/traffic.ts';
 import { air } from './atmosphere.ts';
 import { Fused, S, glowSet, halos } from './finish.ts';
 import type { Finish, Lamp } from './finish.ts';
-import { at, cyl, limb } from './shapes.ts';
+import { at, cyl, limb, surf } from './shapes.ts';
 
 const box = (w: number, h: number, d: number, _r = 0) => new THREE.BoxGeometry(w, h, d);
+const shade = (c: number, k: number) => new THREE.Color(c).multiplyScalar(k).getHex();
 export const DOCK_CULL_DIST = 360;
 const SKIN = [0xf1c7a4, 0xdfb088, 0xc99268, 0xa8714a, 0x7c4f32, 0x5d3923];
 const HAIR = [0x1d1714, 0x3b271a, 0x6b472a, 0xb88c4a, 0x9b3e24, 0x7d8084, 0xd4d2cc];
@@ -92,38 +93,169 @@ function randomLook(R: () => number): Appearance {
   };
 }
 
-/** Adds head, hair and optional hat to a `Fused` builder at `(0, headY, headZ)` facing -Z. */
+/** Adds a sculpted organic head, connected neck, hair, facial cues, and optional hat at `(0, headY, headZ)` facing -Z. */
 function addHead(f: Fused, l: Appearance, headY: number, headZ: number, s: number, tf?: (g: THREE.BufferGeometry) => THREE.BufferGeometry) {
   const m = (g: THREE.BufferGeometry) => (tf ? tf(g) : g);
-  const skin: Finish = { c: l.skin, r: 0.58 };
-  const hair: Finish = { c: l.hair, r: 0.78 };
-  const head = new THREE.SphereGeometry(0.105 * s, 10, 8);
-  head.scale(0.88, 1.08, 0.96);
-  f.add(skin, m(at(head, 0, headY, headZ)));
-  f.add(skin, m(at(cyl(0.044 * s, 0.048 * s, 0.08 * s, 7), 0, headY - 0.12 * s, headZ)));
+  const skin: Finish = { c: l.skin, r: 0.52, k: 0.12 };
+  const hair: Finish = { c: l.hair, r: 0.74 };
+  const eyeCol: Finish = { c: 0x1b1e24, r: 0.2 };
 
-  const cap = new THREE.SphereGeometry(0.111 * s, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.58);
-  cap.scale(0.90, 1.04, 0.99);
-  f.add(hair, m(at(cap, 0, headY + 0.015 * s, headZ + 0.008 * s)));
+  // Continuous tapered neck reaching cleanly down into the collar and up into the jaw (zero floating gap).
+  f.add(
+    skin,
+    m(
+      limb(
+        [
+          [0, headY - 0.195 * s, headZ + 0.004 * s],
+          [0, headY - 0.115 * s, headZ + 0.002 * s],
+          [0, headY - 0.045 * s, headZ],
+        ],
+        [0.052 * s, 0.045 * s, 0.048 * s],
+        1,
+        5,
+        9,
+      ),
+    ),
+  );
+
+  // Sculpted oval head matching `people.ts` proportions (narrower jaw, rounded cranium) + ears.
+  const head = new THREE.SphereGeometry(0.102 * s, 12, 9);
+  head.scale(0.80, 1.12, 0.94);
+  f.add(skin, m(at(head, 0, headY, headZ)));
+  for (const side of [-1, 1]) {
+    const ear = new THREE.SphereGeometry(0.019 * s, 6, 5);
+    ear.scale(0.40, 1.25, 0.75);
+    f.add(skin, m(at(ear, side * 0.080 * s, headY - 0.006 * s, headZ + 0.006 * s)));
+    // Subtle eyes & brows on the front face (-Z) so close-up NPCs feel alive alongside Schlooper passengers.
+    f.add(eyeCol, m(at(new THREE.SphereGeometry(0.0085 * s, 6, 5), side * 0.029 * s, headY + 0.008 * s, headZ - 0.088 * s)));
+  }
+
+  // Full contoured hair wrap covering crown, temples, and nape so hats never reveal a horizontal slit gap.
+  const crown = new THREE.SphereGeometry(0.108 * s, 12, 7, 0, Math.PI * 2, 0, Math.PI * 0.62);
+  crown.scale(0.83, 1.12, 0.97);
+  f.add(hair, m(at(crown, 0, headY + 0.006 * s, headZ + 0.006 * s)));
+  const nape = new THREE.SphereGeometry(0.095 * s, 10, 6);
+  nape.scale(0.84, 0.92, 0.85);
+  f.add(hair, m(at(nape, 0, headY - 0.015 * s, headZ + 0.026 * s)));
 
   if (l.hat === 'cap') {
-    const hf: Finish = { c: l.hatColor, r: 0.82 };
-    const dome = new THREE.SphereGeometry(0.114 * s, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.48);
-    dome.scale(0.92, 0.95, 1.02);
-    f.add(hf, m(at(dome, 0, headY + 0.032 * s, headZ)));
-    f.add(hf, m(at(box(0.16 * s, 0.016 * s, 0.12 * s, 0.006 * s), 0, headY + 0.038 * s, headZ - 0.11 * s, 0.12)));
+    const hf: Finish = { c: l.hatColor, r: 0.80 };
+    const dome = new THREE.SphereGeometry(0.112 * s, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.50);
+    dome.scale(0.86, 1.02, 1.02);
+    f.add(hf, m(at(dome, 0, headY + 0.024 * s, headZ + 0.004 * s)));
+    const visor = surf(4, 10, (u, v) => {
+      const a = (v - 0.5) * 2.1, r = (0.090 + u * 0.056 * Math.cos(a * 0.55)) * s;
+      return [Math.sin(a) * r * 0.92, headY + (0.024 - u * 0.018) * s, headZ - Math.cos(a) * r * 1.04];
+    });
+    f.add(hf, m(visor));
   } else if (l.hat === 'sun') {
-    const straw: Finish = { c: 0xd9bd84, r: 0.92 };
-    f.add(straw, m(at(cyl(0.095 * s, 0.108 * s, 0.085 * s, 10), 0, headY + 0.075 * s, headZ)));
-    f.add(straw, m(at(cyl(0.21 * s, 0.22 * s, 0.014 * s, 12), 0, headY + 0.036 * s, headZ)));
-    f.add({ c: l.hatColor, r: 0.8 }, m(at(cyl(0.108 * s, 0.110 * s, 0.022 * s, 10), 0, headY + 0.048 * s, headZ)));
+    const straw: Finish = { c: 0xdcc088, r: 0.92 };
+    const crownHat = new THREE.SphereGeometry(0.104 * s, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.52);
+    crownHat.scale(0.90, 0.96, 1.02);
+    f.add(straw, m(at(crownHat, 0, headY + 0.036 * s, headZ + 0.004 * s)));
+    // Curved undulating wide straw brim matching `people.ts`.
+    const brim = surf(4, 16, (u, v) => {
+      const a = v * Math.PI * 2, r = (0.088 + u * 0.118) * s;
+      const by = headY + (0.040 - u * u * 0.020 + 0.006 * Math.sin(a * 2) * u) * s;
+      return [Math.cos(a) * r, by, headZ + 0.004 * s + Math.sin(a) * r];
+    });
+    f.add(straw, m(brim));
+    f.add({ c: l.hatColor, r: 0.82 }, m(at(cyl(0.097 * s, 0.100 * s, 0.024 * s, 12), 0, headY + 0.050 * s, headZ + 0.004 * s)));
   } else if (l.hat === 'beanie') {
     const knit: Finish = { c: l.hatColor, r: 0.96 };
-    const dome = new THREE.SphereGeometry(0.115 * s, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.54);
-    dome.scale(0.92, 1.12, 0.98);
-    f.add(knit, m(at(dome, 0, headY + 0.034 * s, headZ)));
-    f.add(knit, m(at(new THREE.SphereGeometry(0.026 * s, 7, 6), 0, headY + 0.16 * s, headZ)));
+    const dome = new THREE.SphereGeometry(0.112 * s, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.56);
+    dome.scale(0.86, 1.15, 0.99);
+    f.add(knit, m(at(dome, 0, headY + 0.024 * s, headZ + 0.004 * s)));
+    f.add({ c: shade(l.hatColor, 0.84), r: 0.96 }, m(at(new THREE.TorusGeometry(0.098 * s, 0.012 * s, 6, 14).rotateX(Math.PI / 2).scale(0.88, 1.2, 1.0), 0, headY + 0.028 * s, headZ + 0.004 * s)));
+    f.add(knit, m(at(new THREE.SphereGeometry(0.026 * s, 7, 6), 0, headY + 0.156 * s, headZ + 0.004 * s)));
   }
+}
+
+/** Sculpted organic torso & hips matching `people.ts` silhouette (tapered shoulders, chest, waist, collar welt & pelvis). */
+function addOrganicTorso(
+  f: Fused,
+  l: Appearance,
+  hipY: number,
+  s: number,
+  tf?: (g: THREE.BufferGeometry) => THREE.BufferGeometry,
+) {
+  const m = (g: THREE.BufferGeometry) => (tf ? tf(g) : g);
+  const top: Finish = { c: l.top, r: 0.86 };
+  const trim: Finish = { c: shade(l.top, 0.78), r: 0.90 };
+  const bot: Finish = { c: l.bottom, r: 0.90 };
+  const prof: [number, number, number][] = [
+    [0.00, 0.168, 0.120],
+    [0.08, 0.150, 0.110],
+    [0.18, 0.140, 0.102],
+    [0.31, 0.154, 0.110],
+    [0.42, 0.178, 0.112],
+    [0.49, 0.182, 0.102],
+    [0.54, 0.140, 0.082],
+    [0.58, 0.068, 0.062],
+  ];
+  const torso = surf(prof.length - 1, 14, (u, v) => {
+    const idx = u * (prof.length - 1);
+    const i0 = Math.min(prof.length - 2, Math.floor(idx));
+    const t = idx - i0;
+    const p0 = prof[i0], p1 = prof[i0 + 1];
+    const dy = p0[0] + (p1[0] - p0[0]) * t;
+    const rx = p0[1] + (p1[1] - p0[1]) * t;
+    const rz = p0[2] + (p1[2] - p0[2]) * t;
+    const a = v * Math.PI * 2;
+    const cs = Math.cos(a), sn = Math.sin(a);
+    const k = Math.pow(Math.abs(cs) ** 2.3 + Math.abs(sn) ** 2.3, -1 / 2.3);
+    return [cs * k * rx * s, hipY + dy * s, sn * k * rz * s + 0.004 * s];
+  }, true);
+  f.add(top, m(torso));
+  // Collar welt & pelvis hip taper matching `people.ts`.
+  f.add(trim, m(at(new THREE.TorusGeometry(0.064 * s, 0.008 * s, 6, 14).rotateX(Math.PI / 2), 0, hipY + 0.576 * s, 0.004 * s, 0.10)));
+  f.add(
+    bot,
+    m(
+      limb(
+        [
+          [0, hipY + 0.06 * s, 0.002 * s],
+          [0, hipY - 0.01 * s, 0.002 * s],
+          [0, hipY - 0.09 * s, 0.002 * s],
+        ],
+        [0.132 * s, 0.142 * s, 0.088 * s],
+        0.74,
+        5,
+        12,
+      ),
+    ),
+  );
+}
+
+/** Adds a contoured boat sneaker at `(x, footY, z)` matching `people.ts`. */
+function addShoe(
+  f: Fused,
+  shoeColor: number,
+  x: number,
+  footY: number,
+  z: number,
+  s: number,
+  tf?: (g: THREE.BufferGeometry) => THREE.BufferGeometry,
+) {
+  const m = (g: THREE.BufferGeometry) => (tf ? tf(g) : g);
+  f.add(
+    { c: shoeColor, r: 0.72 },
+    m(
+      limb(
+        [
+          [x, footY + 0.048 * s, z + 0.055 * s],
+          [x, footY + 0.054 * s, z],
+          [x, footY + 0.044 * s, z - 0.085 * s],
+          [x, footY + 0.034 * s, z - 0.155 * s],
+        ],
+        [0.036 * s, 0.044 * s, 0.040 * s, 0.026 * s],
+        0.86,
+        6,
+        8,
+      ),
+    ),
+  );
+  f.add({ c: 0x262930, r: 0.85 }, m(at(box(0.088 * s, 0.022 * s, 0.245 * s), x, footY + 0.011 * s, z - 0.045 * s)));
 }
 
 /** Bakes a seated or standing static figure (vendor or café patron) into a `Fused` batch in world space. */
@@ -139,43 +271,132 @@ function addStaticPerson(
 ) {
   const s = l.height;
   const tf = (g: THREE.BufferGeometry) => place(g, wx, deckY, wy, ry);
-  const skin: Finish = { c: l.skin, r: 0.58 };
-  const top: Finish = { c: l.top, r: 0.88 };
-  const bot: Finish = { c: l.bottom, r: 0.9 };
-  const shoe: Finish = { c: 0x2b2d32, r: 0.85 };
+  const skin: Finish = { c: l.skin, r: 0.54 };
+  const top: Finish = { c: l.top, r: 0.86 };
+  const bot: Finish = { c: l.bottom, r: 0.90 };
 
-  const hipY = seated ? 0.52 * s : 0.88 * s;
-  const torsoH = 0.52 * s;
-  const torsoY = hipY + torsoH * 0.5 + 0.02 * s;
-  const shY = hipY + torsoH - 0.02 * s;
+  const hipY = seated ? 0.52 * s : 0.89 * s;
+  const shY = hipY + 0.50 * s;
 
-  // Torso & optional apron
-  f.add(top, tf(at(box(0.36 * s, torsoH, 0.21 * s, 0.06 * s), 0, torsoY, 0)));
+  addOrganicTorso(f, l, hipY, s, tf);
   if (apron !== null) {
-    f.add({ c: apron, r: 0.9 }, tf(at(box(0.31 * s, 0.58 * s, 0.03 * s, 0.01 * s), 0, hipY + 0.18 * s, -0.105 * s)));
+    f.add({ c: apron, r: 0.90 }, tf(at(box(0.28 * s, 0.56 * s, 0.022 * s), 0, hipY + 0.14 * s, -0.118 * s)));
   }
-  addHead(f, l, shY + 0.22 * s, 0, s, tf);
+  addHead(f, l, hipY + 0.72 * s, 0, s, tf);
 
   if (seated) {
-    // Seated thighs extending toward -Z, shins down to feet
-    f.add(bot, tf(at(box(0.34 * s, 0.14 * s, 0.24 * s, 0.05 * s), 0, hipY, 0)));
     for (const side of [-1, 1]) {
-      const lx = side * 0.095 * s;
-      f.add(bot, tf(at(box(0.125 * s, 0.13 * s, 0.40 * s, 0.04 * s), lx, hipY - 0.01 * s, -0.18 * s)));
-      f.add(bot, tf(at(box(0.11 * s, 0.44 * s, 0.11 * s, 0.035 * s), lx, hipY - 0.24 * s, -0.34 * s)));
-      f.add(shoe, tf(at(box(0.11 * s, 0.065 * s, 0.20 * s, 0.02 * s), lx, 0.035 * s, -0.39 * s)));
-      // Arms resting forward toward table
-      f.add(top, tf(at(box(0.10 * s, 0.26 * s, 0.10 * s, 0.035 * s), side * 0.22 * s, shY - 0.10 * s, -0.06 * s, 0.35)));
-      f.add(skin, tf(at(box(0.08 * s, 0.24 * s, 0.08 * s, 0.03 * s), side * 0.20 * s, shY - 0.22 * s, -0.22 * s, 1.25)));
+      const lx = side * 0.092 * s;
+      // Smooth hip -> knee -> ankle seated trouser leg
+      f.add(
+        bot,
+        tf(
+          limb(
+            [
+              [lx, hipY, 0.01 * s],
+              [lx, hipY - 0.01 * s, -0.19 * s],
+              [lx, hipY - 0.03 * s, -0.35 * s],
+              [lx, hipY - 0.24 * s, -0.36 * s],
+              [lx, 0.075 * s, -0.35 * s],
+            ],
+            [0.072 * s, 0.068 * s, 0.058 * s, 0.052 * s, 0.045 * s],
+            1,
+            10,
+            10,
+          ),
+        ),
+      );
+      addShoe(f, 0x2b2d32, lx, 0, -0.35 * s, s, tf);
+      // Rounded sleeve & tapered forearm resting forward toward table
+      f.add(
+        top,
+        tf(
+          limb(
+            [
+              [side * 0.172 * s, shY + 0.01 * s, 0],
+              [side * 0.198 * s, shY - 0.10 * s, -0.04 * s],
+              [side * 0.205 * s, shY - 0.19 * s, -0.09 * s],
+            ],
+            [0.052 * s, 0.050 * s, 0.046 * s],
+            1,
+            6,
+            9,
+          ),
+        ),
+      );
+      f.add(
+        skin,
+        tf(
+          limb(
+            [
+              [side * 0.202 * s, shY - 0.17 * s, -0.08 * s],
+              [side * 0.195 * s, shY - 0.23 * s, -0.17 * s],
+              [side * 0.175 * s, shY - 0.24 * s, -0.31 * s],
+            ],
+            [0.038 * s, 0.035 * s, 0.025 * s],
+            1,
+            6,
+            8,
+          ),
+        ),
+      );
+      f.add(skin, tf(at(new THREE.SphereGeometry(0.030 * s, 6, 5), side * 0.172 * s, shY - 0.24 * s, -0.33 * s)));
     }
   } else {
-    f.add(bot, tf(at(box(0.34 * s, 0.16 * s, 0.20 * s, 0.05 * s), 0, hipY, 0)));
     for (const side of [-1, 1]) {
-      const lx = side * 0.095 * s;
-      f.add(bot, tf(at(box(0.125 * s, 0.80 * s, 0.13 * s, 0.04 * s), lx, 0.45 * s, 0)));
-      f.add(shoe, tf(at(box(0.11 * s, 0.07 * s, 0.22 * s, 0.02 * s), lx, 0.038 * s, -0.04 * s)));
-      f.add(top, tf(at(box(0.10 * s, 0.28 * s, 0.10 * s, 0.035 * s), side * 0.22 * s, shY - 0.11 * s, -0.05 * s, 0.38)));
-      f.add(skin, tf(at(box(0.08 * s, 0.25 * s, 0.08 * s, 0.03 * s), side * 0.20 * s, shY - 0.24 * s, -0.18 * s, 1.05)));
+      const lx = side * 0.092 * s;
+      f.add(
+        bot,
+        tf(
+          limb(
+            [
+              [lx, hipY + 0.02 * s, 0],
+              [lx, 0.68 * s, 0],
+              [lx, 0.46 * s, 0],
+              [lx, 0.26 * s, 0.005 * s],
+              [lx, 0.075 * s, 0.005 * s],
+            ],
+            [0.073 * s, 0.070 * s, 0.058 * s, 0.052 * s, 0.046 * s],
+            1,
+            10,
+            10,
+          ),
+        ),
+      );
+      addShoe(f, 0x2b2d32, lx, 0, 0.005 * s, s, tf);
+      f.add(
+        top,
+        tf(
+          limb(
+            [
+              [side * 0.172 * s, shY + 0.01 * s, 0],
+              [side * 0.198 * s, shY - 0.11 * s, -0.03 * s],
+              [side * 0.205 * s, shY - 0.20 * s, -0.07 * s],
+            ],
+            [0.052 * s, 0.050 * s, 0.046 * s],
+            1,
+            6,
+            9,
+          ),
+        ),
+      );
+      f.add(
+        skin,
+        tf(
+          limb(
+            [
+              [side * 0.202 * s, shY - 0.18 * s, -0.06 * s],
+              [side * 0.192 * s, shY - 0.25 * s, -0.15 * s],
+              [side * 0.176 * s, shY - 0.28 * s, -0.26 * s],
+            ],
+            [0.038 * s, 0.034 * s, 0.025 * s],
+            1,
+            6,
+            8,
+          ),
+        ),
+      );
+      f.add(skin, tf(at(new THREE.SphereGeometry(0.030 * s, 6, 5), side * 0.174 * s, shY - 0.28 * s, -0.28 * s)));
     }
   }
 }
@@ -250,26 +471,75 @@ function planStroller(
 function buildStrollerGeos(st: Stroller): { body: THREE.BufferGeometry; leg: THREE.BufferGeometry; arm: THREE.BufferGeometry } {
   const l = st.look;
   const s = l.height;
-  const skin: Finish = { c: l.skin, r: 0.58 };
-  const top: Finish = { c: l.top, r: 0.88 };
-  const bot: Finish = { c: l.bottom, r: 0.9 };
-  const shoe: Finish = { c: st.shoeColor, r: 0.82 };
+  const skin: Finish = { c: l.skin, r: 0.54 };
+  const top: Finish = { c: l.top, r: 0.86 };
+  const trim: Finish = { c: shade(l.top, 0.78), r: 0.90 };
+  const bot: Finish = { c: l.bottom, r: 0.90 };
 
   const bf = new Fused();
-  bf.add(bot, at(box(0.34 * s, 0.15 * s, 0.20 * s, 0.05 * s), 0, 0.88 * s, 0));
-  bf.add(top, at(box(0.36 * s, 0.52 * s, 0.21 * s, 0.06 * s), 0, 1.16 * s, 0));
-  addHead(bf, l, 1.61 * s, 0, s);
+  addOrganicTorso(bf, l, 0.89 * s, s);
+  addHead(bf, l, 1.615 * s, 0, s);
   if (st.packColor !== null) {
-    bf.add({ c: st.packColor, r: 0.85 }, at(box(0.26 * s, 0.36 * s, 0.12 * s, 0.04 * s), 0, 1.18 * s, 0.15 * s));
+    // Contoured rounded daypack resting flush on the upper back.
+    const pack = new THREE.SphereGeometry(0.175 * s, 10, 8);
+    pack.scale(0.82, 1.08, 0.44);
+    bf.add({ c: st.packColor, r: 0.85 }, at(pack, 0, 1.22 * s, 0.145 * s));
   }
 
+  // Tapered organic trouser leg (hip pivot at y=0, foot at y=-0.86*s) + contoured sneaker.
   const lf = new Fused();
-  lf.add(bot, at(box(0.125 * s, 0.78 * s, 0.13 * s, 0.04 * s), 0, -0.40 * s, 0));
-  lf.add(shoe, at(box(0.11 * s, 0.07 * s, 0.22 * s, 0.02 * s), 0, -0.82 * s, -0.04 * s));
+  lf.add(
+    bot,
+    limb(
+      [
+        [0, 0.03 * s, 0],
+        [0, -0.18 * s, 0],
+        [0, -0.40 * s, 0],
+        [0, -0.62 * s, 0.005 * s],
+        [0, -0.78 * s, 0.006 * s],
+      ],
+      [0.074 * s, 0.072 * s, 0.058 * s, 0.052 * s, 0.046 * s],
+      1,
+      10,
+      10,
+    ),
+  );
+  addShoe(lf, st.shoeColor, 0, -0.86 * s, 0.006 * s, s);
 
+  // Rounded deltoid shoulder cap + short sleeve + tapered bare forearm + hand (shoulder pivot at y=0).
   const af = new Fused();
-  af.add(top, at(box(0.10 * s, 0.25 * s, 0.10 * s, 0.035 * s), 0, -0.12 * s, 0));
-  af.add(skin, at(box(0.08 * s, 0.30 * s, 0.08 * s, 0.03 * s), 0, -0.38 * s, -0.01 * s));
+  af.add(top, at(new THREE.SphereGeometry(0.053 * s, 8, 6), 0, 0, 0));
+  af.add(
+    top,
+    limb(
+      [
+        [0, 0.01 * s, 0],
+        [0, -0.10 * s, 0],
+        [0, -0.21 * s, 0],
+      ],
+      [0.052 * s, 0.051 * s, 0.049 * s],
+      1,
+      6,
+      10,
+    ),
+  );
+  af.add(trim, at(new THREE.TorusGeometry(0.050 * s, 0.004 * s, 6, 12).rotateX(Math.PI / 2), 0, -0.205 * s, 0));
+  af.add(
+    skin,
+    limb(
+      [
+        [0, -0.19 * s, 0],
+        [0, -0.32 * s, -0.004 * s],
+        [0, -0.46 * s, -0.010 * s],
+        [0, -0.54 * s, -0.014 * s],
+      ],
+      [0.040 * s, 0.037 * s, 0.032 * s, 0.024 * s],
+      1,
+      8,
+      9,
+    ),
+  );
+  af.add(skin, at(new THREE.SphereGeometry(0.031 * s, 7, 6), 0, -0.57 * s, -0.014 * s));
 
   return { body: bf.geometry(), leg: lf.geometry(), arm: af.geometry() };
 }
@@ -279,23 +549,23 @@ function writeStrollerMatrices(st: Stroller, batch: THREE.BatchedMesh) {
   const sw = Math.sin(st.phase) * st.swing;
   _rootM.makeRotationY(st.yaw).setPosition(st.ax + st.tx * st.s, st.deckY, -(st.ay + st.ty * st.s));
 
-  _partM.makeRotationY(sw * 0.05).setPosition(0, Math.abs(sw) * 0.030, 0);
+  _partM.makeRotationY(sw * 0.05).setPosition(0, Math.abs(sw) * 0.028, 0);
   _worldM.multiplyMatrices(_rootM, _partM);
   batch.setMatrixAt(st.bodyId, _worldM);
 
-  _partM.makeRotationX(sw * 0.50).setPosition(-0.095 * s, 0.86 * s, 0);
+  _partM.makeRotationX(sw * 0.48).setPosition(-0.090 * s, 0.86 * s, 0);
   _worldM.multiplyMatrices(_rootM, _partM);
   batch.setMatrixAt(st.legLId, _worldM);
 
-  _partM.makeRotationX(-sw * 0.50).setPosition(0.095 * s, 0.86 * s, 0);
+  _partM.makeRotationX(-sw * 0.48).setPosition(0.090 * s, 0.86 * s, 0);
   _worldM.multiplyMatrices(_rootM, _partM);
   batch.setMatrixAt(st.legRId, _worldM);
 
-  _partM.makeRotationX(-sw * 0.40).setPosition(-0.22 * s, 1.38 * s, 0);
+  _partM.makeRotationX(-sw * 0.38).setPosition(-0.192 * s, 1.38 * s, 0);
   _worldM.multiplyMatrices(_rootM, _partM);
   batch.setMatrixAt(st.armLId, _worldM);
 
-  _partM.makeRotationX(sw * 0.40).setPosition(0.22 * s, 1.38 * s, 0);
+  _partM.makeRotationX(sw * 0.38).setPosition(0.192 * s, 1.38 * s, 0);
   _worldM.multiplyMatrices(_rootM, _partM);
   batch.setMatrixAt(st.armRId, _worldM);
 }
@@ -361,40 +631,100 @@ function addAnglerStaticBody(f: Fused, a: Angler) {
   const l = a.look;
   const s = l.height;
   const tf = (g: THREE.BufferGeometry) => place(g, a.wx, a.deckY, a.wy, a.ry);
-  const skin: Finish = { c: l.skin, r: 0.58 };
-  const top: Finish = { c: l.top, r: 0.88 };
-  const bot: Finish = { c: l.bottom, r: 0.9 };
-  const shoe: Finish = { c: 0x2b2d32, r: 0.85 };
+  const skin: Finish = { c: l.skin, r: 0.54 };
+  const top: Finish = { c: l.top, r: 0.86 };
+  const bot: Finish = { c: l.bottom, r: 0.90 };
   const wood: Finish = { c: 0x8a643f, r: 0.88 };
 
-  const hipY = a.seated ? 0.50 * s : 0.88 * s;
-  const torsoH = 0.52 * s;
-  const shY = hipY + torsoH - 0.02 * s;
+  const hipY = a.seated ? 0.50 * s : 0.89 * s;
+  const shY = hipY + 0.50 * s;
 
-  f.add(top, tf(at(box(0.36 * s, torsoH, 0.21 * s, 0.06 * s), 0, hipY + torsoH * 0.5 + 0.02 * s, 0)));
-  addHead(f, l, shY + 0.22 * s, -0.02 * s, s, tf);
+  addOrganicTorso(f, l, hipY, s, tf);
+  addHead(f, l, hipY + 0.72 * s, -0.015 * s, s, tf);
 
   if (a.seated) {
     f.add(wood, tf(at(box(0.42, 0.46, 0.36, 0.02), 0, 0.23, 0.04)));
-    f.add(bot, tf(at(box(0.34 * s, 0.14 * s, 0.24 * s, 0.05 * s), 0, hipY, 0)));
     for (const side of [-1, 1]) {
-      const lx = side * 0.095 * s;
-      f.add(bot, tf(at(box(0.125 * s, 0.13 * s, 0.40 * s, 0.04 * s), lx, hipY - 0.01 * s, -0.18 * s)));
-      f.add(bot, tf(at(box(0.11 * s, 0.45 * s, 0.11 * s, 0.035 * s), lx, hipY - 0.25 * s, -0.34 * s)));
-      f.add(shoe, tf(at(box(0.11 * s, 0.065 * s, 0.20 * s, 0.02 * s), lx, 0.035 * s, -0.39 * s)));
+      const lx = side * 0.092 * s;
+      f.add(
+        bot,
+        tf(
+          limb(
+            [
+              [lx, hipY, 0.01 * s],
+              [lx, hipY - 0.01 * s, -0.19 * s],
+              [lx, hipY - 0.03 * s, -0.35 * s],
+              [lx, hipY - 0.24 * s, -0.36 * s],
+              [lx, 0.075 * s, -0.35 * s],
+            ],
+            [0.072 * s, 0.068 * s, 0.058 * s, 0.052 * s, 0.045 * s],
+            1,
+            10,
+            10,
+          ),
+        ),
+      );
+      addShoe(f, 0x2b2d32, lx, 0, -0.35 * s, s, tf);
     }
   } else {
-    f.add(bot, tf(at(box(0.34 * s, 0.16 * s, 0.20 * s, 0.05 * s), 0, hipY, 0)));
     for (const side of [-1, 1]) {
-      const lx = side * 0.095 * s;
-      f.add(bot, tf(at(box(0.125 * s, 0.80 * s, 0.13 * s, 0.04 * s), lx, 0.45 * s, 0)));
-      f.add(shoe, tf(at(box(0.11 * s, 0.07 * s, 0.22 * s, 0.02 * s), lx, 0.038 * s, -0.04 * s)));
+      const lx = side * 0.092 * s;
+      f.add(
+        bot,
+        tf(
+          limb(
+            [
+              [lx, hipY + 0.02 * s, 0],
+              [lx, 0.68 * s, 0],
+              [lx, 0.46 * s, 0],
+              [lx, 0.26 * s, 0.005 * s],
+              [lx, 0.075 * s, 0.005 * s],
+            ],
+            [0.073 * s, 0.070 * s, 0.058 * s, 0.052 * s, 0.046 * s],
+            1,
+            10,
+            10,
+          ),
+        ),
+      );
+      addShoe(f, 0x2b2d32, lx, 0, 0.005 * s, s, tf);
     }
   }
 
   for (const side of [-1, 1]) {
-    f.add(top, tf(at(box(0.10 * s, 0.26 * s, 0.10 * s, 0.035 * s), side * 0.20 * s, shY - 0.10 * s, -0.08 * s, 0.65)));
-    f.add(skin, tf(at(box(0.08 * s, 0.25 * s, 0.08 * s, 0.03 * s), side * 0.12 * s, shY - 0.20 * s, -0.24 * s, 1.25)));
+    f.add(
+      top,
+      tf(
+        limb(
+          [
+            [side * 0.172 * s, shY + 0.01 * s, 0],
+            [side * 0.185 * s, shY - 0.10 * s, -0.07 * s],
+            [side * 0.172 * s, shY - 0.18 * s, -0.14 * s],
+          ],
+          [0.052 * s, 0.050 * s, 0.046 * s],
+          1,
+          6,
+          9,
+        ),
+      ),
+    );
+    f.add(
+      skin,
+      tf(
+        limb(
+          [
+            [side * 0.170 * s, shY - 0.17 * s, -0.13 * s],
+            [side * 0.115 * s, shY - 0.21 * s, -0.23 * s],
+            [side * 0.055 * s, shY - 0.21 * s, -0.32 * s],
+          ],
+          [0.038 * s, 0.034 * s, 0.025 * s],
+          1,
+          6,
+          8,
+        ),
+      ),
+    );
+    f.add(skin, tf(at(new THREE.SphereGeometry(0.029 * s, 6, 5), side * 0.048 * s, shY - 0.21 * s, -0.33 * s)));
   }
   f.add({ c: 0xd9dde0, r: 0.55 }, tf(at(cyl(0.14, 0.12, 0.28, 10), 0.44, 0.14, -0.04)));
   f.add({ c: 0xb8382c, r: 0.65 }, tf(at(box(0.34, 0.18, 0.20, 0.02), -0.45, 0.09, 0.02)));
