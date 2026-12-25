@@ -99,12 +99,13 @@ export class Autopilot {
   get remaining() { return this.path ? Math.max(0, this.path.length - this.s) : 0; }
   /** Estimated seconds to arrival from the speed profile. */
   eta(): number {
+    if (this.path && this.profProfile !== this.profile) this.buildProf();
     if (!this.path) return 0; let t = 0; const c = this.cruiseKn * KN;
     for (let i = Math.floor(this.s / 10); i < this.prof.length; i++) t += 10 / Math.max(0.8, Math.min(c, this.prof[i]));
     return t + (this.goal?.mode === 'dock' ? 60 : 30);
   }
 
-  setGoal(g: Goal | null) { this.goal = g; this.path = null; this.ribbon = []; this.replans = 0; if (this.engaged && g) this.start(); else this.preview(); }
+  setGoal(g: Goal | null) { this.seq++; /* a route still being worked out was for the old one */ this.goal = g; this.path = null; this.ribbon = []; this.replans = 0; if (this.engaged && g) this.start(); else this.preview(); }
   setSpeedCap(kn: number | null) { this.maxKn = kn; }
 
   // A berth is indexed from the boat origin. The physical stern extends

@@ -1,4 +1,4 @@
-// The shore: aerial photography draped over real elevation, real buildings, trees, piers and bridges.
+// The shore: the painted ground draped over its hills, with buildings, trees, piers and bridges.
 import * as THREE from 'three';
 import { World, clamp } from '../../sim/world.ts';
 import type { Bridge } from '../../sim/world.ts';
@@ -34,7 +34,6 @@ const WARM = [[8, 9, 0.95, 0.225, 0.42, 0.062], [9, 8, 1.35, 0.265, 0.36, 0.062]
 interface Cell { x: number; y: number; r: number; inst: THREE.InstancedMesh | null; n: number; extra: { visible: boolean; layers?: THREE.Layers }[]; trees: THREE.InstancedMesh | null; near: THREE.InstancedMesh[]; plant: (() => void) | null; nt: number; pts: THREE.Points | null; /** So far off that a simpler tree will do. */ far?: boolean }
 export class Land {
   readonly group = new THREE.Group(); dirty = true; private terrain: Terrain; private cells: Cell[] = []; private q: number; private palmy = false; /** How far off buildings and towers are drawn, in metres. */ private homes = 13_000; private towers = 15_000; private lamps: THREE.ShaderMaterial; private traffic: THREE.Points; private bridges: THREE.Group; private crown = light() ? dotTree() : farTree(); private speck = dotTree(); private solid: THREE.Object3D[] = [];
-  /** Everything standing on the shore big enough to throw a shadow you would notice. */
   private swapped: Cell[] = []; private small: THREE.Object3D[] = [];
   /** Simplifies the shore while it is drawn in the water: plain trees for detailed ones, and nothing small when `few`. Call again with `on` false afterwards. */
   mirror(on: boolean, few: boolean) {
@@ -43,6 +42,7 @@ export class Land {
   }
   /** Draws less in the distance from now on. */
   thin() { this.dirty = true; this.q = Math.min(this.q, light() ? 0.1 : 0.3); }
+  /** Everything standing on the shore big enough to throw a shadow you would notice. */
   casters(): THREE.Object3D[] { const l = [this.terrain.group, ...this.solid]; for (const c of this.cells) { for (const o of [c.inst, c.trees, ...c.near]) if (o) l.push(o); for (const e of c.extra) if (e instanceof THREE.Object3D) l.push(e); } return l.filter((o) => o.visible); }
 
   constructor(w: World, c: CityData, photo: THREE.Texture, low: boolean) {

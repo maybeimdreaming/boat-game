@@ -57,10 +57,9 @@ export class HuntPages {
     if (!h.open) p.note(h.complete ? 'That\u2019s all of it. None of the notes say what it opens.' : 'None of the notes say what it opens.');
   }
   private riddle(p: Panel, c: NonNullable<ReturnType<Hunt['here']>>) {
-    const f = el('form', 'ask'), i = el('input'), b = el('button', 'btn', 'Answer'), again = document.activeElement?.id === 'riddle', id = `${c.id}?`; i.id = 'riddle'; i.type = 'text'; i.value = this.draft; i.autocomplete = 'off'; i.autocapitalize = 'off'; i.spellcheck = false; i.enterKeyHint = 'go'; i.placeholder = 'Your answer'; i.setAttribute('aria-label', 'Your answer to the riddle'); i.oninput = () => { this.draft = i.value; }; b.type = 'submit';
+    const f = el('form', 'ask'), i = el('input'), b = el('button', 'btn', 'Answer'), id = `${c.id}?`; i.id = 'riddle'; i.type = 'text'; i.value = this.draft; i.autocomplete = 'off'; i.autocapitalize = 'off'; i.spellcheck = false; i.enterKeyHint = 'go'; i.placeholder = 'Your answer'; i.setAttribute('aria-label', 'Your answer to the riddle'); i.oninput = () => { this.draft = i.value; }; b.type = 'submit';
     p.note(c.ask); f.append(i, b); p.add(f); if (this.wrong) { const w = el('p', 'wrong', this.wrong); w.setAttribute('role', 'status'); p.add(w); } if (this.hint === id) p.note(c.hint); else p.button('Give me a hint', () => { i.blur(); this.hint = id; p.redraw(); });
     f.onsubmit = (e) => { e.preventDefault(); if (!this.draft.trim()) return; i.blur(); if (this.hunt.answer(c, this.draft)) { this.keep(); this.draft = this.wrong = ''; chime.arrive(); this.o.alerts.show('That\u2019s it', `${c.name}: ${c.digits}`, 'blue', 5200); this.settle(c.name); p.redraw(); p.focus(); } else { chime.tap(); this.wrong = `It isn\u2019t \u201c${this.draft.trim()}\u201d.`; p.redraw(); document.getElementById('riddle')?.focus({ preventScroll: true }); } };
-    if (again) requestAnimationFrame(() => { i.focus({ preventScroll: true }); i.setSelectionRange(i.value.length, i.value.length); });
   }
   /** A row of digits, with a gap after every third. */
   private cells(s: string, n: number, empty = '') { const d = el('dd', 'cells'); for (let i = 0; i < n; i++) d.append(el('i', s[i] ? 'on' : '', s[i] ?? '')); d.setAttribute('role', 'img'); d.setAttribute('aria-label', s ? s.split('').join(' ') : empty || 'Empty'); return d; }

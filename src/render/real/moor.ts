@@ -158,7 +158,6 @@ interface DockLine {
   wasOn: boolean;
 }
 
-const POSTS = 60;
 const LINKS = 120;
 
 export class Moorings {
@@ -196,6 +195,8 @@ export class Moorings {
   private socket: P3;
   private side = 1;
   private posted: Berth[] = [];
+  /** As many posts as the place needs, and a few to spare. */
+  private room = 0;
   private seen = 0;
   private checked: Berth | null = null;
   private clock = 0;
@@ -373,7 +374,8 @@ export class Moorings {
         at(cyl(0.05, 0.05, 0.10, 14), 0.2, 0.86, 0, 0, 0, Math.PI / 2),
       )
       .geometry();
-    this.posts = this.many(post, fin, POSTS);
+    this.room = stations(w).reduce((n, s) => n + s.berths.length, 8);
+    this.posts = this.many(post, fin, this.room);
 
     // Chain: stretched rings, every second one turned on edge.
     this.chain = this.many(new Fused().add(zinc, new THREE.TorusGeometry(0.036, 0.0105, 6, 12).scale(0.8, 1.45, 1)).geometry(), fin, LINKS);
@@ -477,7 +479,7 @@ export class Moorings {
   /** Stands a charging post at a berth, unless there is one already. */
   private post(w: World, b: Berth) {
     if (this.posted.some((q) => Math.hypot(q.x - b.x, q.y - b.y) < 7)) return;
-    const i = this.posted.length < POSTS ? this.posted.push(b) - 1 : POSTS - 1;
+    const i = this.posted.length < this.room ? this.posted.push(b) - 1 : this.room - 1;
     this.posted[i] = b;
     this.pack = 0;
     M.compose(

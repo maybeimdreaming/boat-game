@@ -23,7 +23,8 @@ export class Raid {
         let s = 20; while (s < from && w.clearance(...out(s + 20)) > 16) s += 20;
         if (w.clearance(...out(s)) > 12 && s > bestS) { bestS = s; bestA = q; if (s >= from * 0.6) break; }
       }
-      const s = bestS || 40, x = b.x + Math.sin(bestA) * s, y = b.y + Math.cos(bestA) * s; Object.assign(v, { x, y, h: wrap(bestA + Math.PI), spd: Math.min(quiet ? 18 : 24, s / 12), vx: 0, vy: 0, turn: 0, px: 0, py: 0, halt: 0 });
+      let s = bestS || 40, x = b.x + Math.sin(bestA) * s, y = b.y + Math.cos(bestA) * s; if (w.clearance(x, y) <= 8) search: for (let r = 60; r <= from; r += 30) for (let k = 1; k < 16; k++) { const q = a + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.39, X = b.x + Math.sin(q) * r, Y = b.y + Math.cos(q) * r; if (w.clearance(X, Y) > 20 && w.reachable(X, Y)) { x = X; y = Y; s = r; break search; } } // never on a pier or the shore
+      Object.assign(v, { x, y, h: wrap(Math.atan2(b.x - x, b.y - y)), spd: Math.min(quiet ? 18 : 24, s / 12), vx: 0, vy: 0, turn: 0, px: 0, py: 0, halt: 0 });
     }
   }
   has(v: Vessel) { return this.posts.some((p) => p.v === v); }

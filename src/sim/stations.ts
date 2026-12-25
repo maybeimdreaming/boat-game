@@ -281,6 +281,10 @@ export class Purse {
   /** Power for nothing, and repairs done for nothing without being asked for. */ freePower = false; freeWork = false;
   /** Takes her as she is now, so nothing that was changed by hand gets billed. */
   sync(sim: Sim) { this.c = sim.charge; this.r = repairCost(sim.body); }
+  /** Whether this stop is already being paid for on credit, and picking that up again after a reload, so its fee is not asked for twice. */
+  get owing() { return !!this.at && (this.credit || this.lend); }
+  again(sim: Sim, paid: boolean) { if (!sim.moored) return; this.at = sim.moored; this.power = this.work = 0; this.sync(sim); this.lend = true; this.credit = paid; }
+  get paid() { return this.credit; }
   /** What the next bill in the red costs on top. */
   get fee() { return 25 + 10 * Math.min(12, this.level); }
   /** 1 when solvent, creeping up with every debt: what prices, fines and knocks are multiplied by. */
@@ -318,7 +322,7 @@ export class Purse {
       this.cash = this.ask ? 0 : this.cash - p - q; this.power += p; this.work += q; // the last cent buys what it buys
     }
     const sides = Math.max(sim.body.bow, sim.body.port, sim.body.starboard, sim.body.stern);
-    if (S.fast && sim.charge >= this.limit - 1e-6 && dc > 0) said = 'charged'; if (this.repairing && cost <= 0 && sides <= 0.001) { this.repairing = false; said = 'repaired'; }
+    if (S.fast && sim.charge >= this.limit - 1e-6 && dc > 0) said = 'charged'; if (this.repairing && cost <= 0 && sides <= 0.001) { this.repairing = false; said = 'repaired'; const b = sim.body; b.bow = b.port = b.starboard = b.stern = 0; /* paid for in full, the sides included */ }
     if (!st?.marina) this.repairing = false; const yard = !!st?.marina || this.freeWork; // only a marina can lift her out and mend her
     const pay = !!st && this.auto && !this.ask && (this.freePower || this.cash > 0 || this.credit || this.lend); S.fast = pay && sim.charge < this.limit; S.charge = st ? (pay ? Math.max(FREE_CHARGE, this.limit) : FREE_CHARGE) : 0; S.quick = (this.repairing || this.freeWork) && !this.ask; S.mend = S.quick ? 1 : yard ? FREE_MEND : 0; return said;
   }

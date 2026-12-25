@@ -10,6 +10,8 @@ import type { Vessel } from './traffic.ts';
 export type BridgeState = 'shut' | 'warning' | 'opening' | 'open' | 'closing';
 /** Seconds each step takes, how long the road gets between openings, and the shortest and longest the span stays up. */
 const BELLS = 9, RISE = 20, FALL = 20, ROAD = 25, LEAST = 25, MOST = 100;
+/** It neither starts to come down nor carries on while a tall boat is this close to the span, in metres. */
+const KEEP = 30;
 /** How far off a horn is heard, how far short of the span to wait, and the gap between seconds of warning and metres of room. */
 export const HEARD = 650, SHORT = 48;
 /** What the default yacht needs over her, with something in hand for the waves. */
@@ -59,8 +61,8 @@ export class Bridges {
       if (b.state === 'shut') { if (b.asked && b.t > ROAD) { b.asked = false; to('warning'); say(`${b.d.n} is about to open`); } }
       else if (b.state === 'warning') { if (b.t > BELLS) to('opening'); }
       else if (b.state === 'opening') { b.up = Math.min(1, b.up + dt / RISE); if (b.up >= 1) { to('open'); say(`${b.d.n} is open`); } }
-      else if (b.state === 'open') { b.asked = false; if (b.t > LEAST && !busy) to('closing'); else if (b.t > MOST && !this.under(sim, b, 26, tall)) { to('closing'); say(`${b.d.n} is closing`); } }
-      else if (this.under(sim, b, 30, tall)) { to('opening'); say(`${b.d.n} stopped for a boat`); } else { b.up = Math.max(0, b.up - dt / FALL); if (b.up <= 0) to('shut'); }
+      else if (b.state === 'open') { b.asked = false; if (b.t > LEAST && !busy && !this.under(sim, b, KEEP)) to('closing'); else if (b.t > MOST && !this.under(sim, b, KEEP, tall)) { to('closing'); say(`${b.d.n} is closing`); } }
+      else if (this.under(sim, b, KEEP, tall)) { to('opening'); say(`${b.d.n} stopped for a boat`); } else { b.up = Math.max(0, b.up - dt / FALL); if (b.up <= 0) to('shut'); }
     }
     this.solid(tall);
   }
@@ -79,10 +81,10 @@ export class Bridges {
       if (!go) continue; const [a] = b.from(v.x, v.y), gap = Math.abs(a) - v.len / 2 - b.d.w / 2; if (b.state === 'open' || b.matters === false) { v.held = undefined; any = true; } else if (gap > 6 || held) { v.held = gap < 45 + v.spd * v.spd ? b : undefined; if (!b.d.every) b.asked = true; }
     } return any;
   }
-  /** One long blast. Returns the bridge that hears it, if there is one that answers to a horn. */
-  horn(x: number, y: number, spec?: BoatSpec): Draw | null {
+  /** One long blast. Returns the bridge that hears it, if there is one that answers to a horn. Of several, the one that is still down and lies ahead of `h` is meant. */
+  horn(x: number, y: number, spec?: BoatSpec, h?: number): Draw | null {
     const tall = headroom(spec);
-    let best: Draw | null = null, d = HEARD; for (const b of this.list) { const q = segDist(x, y, ...b.d.a, ...b.d.b); if (b.mattersFor(tall) && q < d) { d = q; best = b; } }
+    let best: Draw | null = null, d = Infinity; for (const b of this.list) { const q = segDist(x, y, ...b.d.a, ...b.d.b); if (!b.mattersFor(tall) || q >= HEARD) continue; const up = b.state === 'open' || b.state === 'opening', astern = h !== undefined && (b.x - x) * Math.sin(h) + (b.y - y) * Math.cos(h) < 0, k = q + (up ? 2 * HEARD : 0) + (astern ? HEARD : 0); if (k < d) { d = k; best = b; } }
     if (best && !best.d.every && best.state !== 'open' && best.state !== 'opening') best.asked = true; return best;
   }
   /** Every bridge that a route goes through and may have to wait for, with how far along it that is. */
