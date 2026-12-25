@@ -852,11 +852,13 @@ export class StartScreen {
     }
 
     // Orbit camera around boat (slightly offset down so boat sits cleanly between title wordmark and boat cards)
-    const dist = this.camera.aspect < 1 ? 26 : 21.5;
+    const portrait = this.camera.aspect < 1;
+    const dist = portrait ? Math.min(35, Math.max(25, 16 / Math.max(0.42, this.camera.aspect))) : 21.5;
     const cy = Math.sin(this.orbitPitch) * dist;
     const hor = Math.cos(this.orbitPitch) * dist;
-    this.camera.position.set(Math.sin(this.orbitYaw) * hor, Math.max(2.6, cy), Math.cos(this.orbitYaw) * hor - 1.5);
-    this.camera.lookAt(0, 0.9, -2.5);
+    const lookZ = portrait ? -0.4 : -2.5;
+    this.camera.position.set(Math.sin(this.orbitYaw) * hor, Math.max(2.6, cy), Math.cos(this.orbitYaw) * hor + (portrait ? 0 : -1.5));
+    this.camera.lookAt(0, 0.9, lookZ);
 
     this.renderer.render(this.scene, this.camera);
   }

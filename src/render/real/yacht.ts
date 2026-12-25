@@ -77,9 +77,7 @@ interface BuildOut {
   plateGeo: THREE.BufferGeometry;
   flagBase: P3;
   flagTop: P3;
-  fendPts: { x: number; z: number; s: number }[];
-  fendY: number;
-  fendDrop: number;
+  fendPts: { x: number; y: number; z: number; s: number }[];
   cleats: P3[];
   bow: P3;
   socket: P3;
@@ -112,7 +110,7 @@ export class Yacht {
   readonly platform: P3;
   readonly group = new THREE.Group(); /** The locked compartment in the port end of the dash. */ readonly artifact: Artifact; /** The player's own character. */ readonly skipper = new Person(SOCK_BOY); readonly accent: THREE.Color; readonly outside = new THREE.Group(); readonly pane: THREE.MeshPhysicalMaterial;
   private glow = glowSet(); private screen: THREE.MeshBasicMaterial; private radar: THREE.Mesh; private cabin: THREE.PointLight; private wheel: THREE.Mesh; private throttles: THREE.Mesh; private flag: THREE.Group; private wind = { value: new THREE.Vector2(5, 0) };
-  private fend: { x: number; z: number; s: number; k: number }[] = []; private fendY = 1.55; private fendDrop = 0.93; private fenders: THREE.InstancedMesh; /** Deck cleats on the starboard side, tip of the bow roller, and starboard shore-power inlet. */ readonly cleats: P3[] = []; bow: P3 = [0, 0, 0]; socket: P3 = [1.86, 1.12, 3.0]; private helm = document.createElement('canvas'); private helmTex: THREE.CanvasTexture;
+  private fend: { x: number; y: number; z: number; s: number; k: number }[] = []; private fenders: THREE.InstancedMesh; /** Deck cleats on the starboard side, tip of the bow roller, and starboard shore-power inlet. */ readonly cleats: P3[] = []; bow: P3 = [0, 0, 0]; socket: P3 = [1.86, 1.12, 3.0]; private helm = document.createElement('canvas'); private helmTex: THREE.CanvasTexture;
   private teakTex: THREE.CanvasTexture; private nameCanvas = document.createElement('canvas'); private nameTex: THREE.CanvasTexture; private flagCanvas = document.createElement('canvas'); private flagTex: THREE.CanvasTexture; private uber: THREE.MeshPhysicalMaterial; private disposed = false;
   private titleText = ''; private portText = 'PEPPERWOOD'; private ensign: EnsignId = 'stars';
 
@@ -165,8 +163,6 @@ export class Yacht {
     this.platform = out.platform;
     this.bow = out.bow;
     this.socket = out.socket;
-    this.fendY = out.fendY;
-    this.fendDrop = out.fendDrop;
     for (const c of out.cleats) this.cleats.push(c);
     for (const f of out.fendPts) this.fend.push({ ...f, k: 0 });
 
@@ -220,7 +216,7 @@ export class Yacht {
       .add({ c: 0x1b2a40, r: 0.5, k: 0.3 }, at(new THREE.CapsuleGeometry(0.15, 0.52, 8, 18)))
       .add({ c: 0xe9ebec, r: 0.5, k: 0.3 }, at(cyl(0.154, 0.154, 0.05, 18), 0, 0.2, 0), at(cyl(0.154, 0.154, 0.05, 18), 0, -0.2, 0))
       .add(P.rubber, at(cyl(0.035, 0.05, 0.08, 10), 0, 0.43, 0))
-      .add({ c: 0xe8e4d8, r: 0.9 }, at(cyl(0.009, 0.009, 0.86, 6), 0, 0.87, 0))
+      .add({ c: 0xe8e4d8, r: 0.9 }, at(cyl(0.009, 0.009, 0.38, 6), 0, 0.62, 0))
       .geometry();
     this.fenders = new THREE.InstancedMesh(fg, uber, this.fend.length);
     this.fenders.castShadow = true;
@@ -381,15 +377,15 @@ export class Yacht {
     for (const [s, f] of [[-1, S.red], [1, S.green]] as const) { const x = s * (H.side(0.8, 0.90)[0] + 0.012), z = H.z(0.8); k.add(steel, at(box(0.05, 0.085, 0.26, 0.02), x, D(0.8) - 0.115, z, 0, -s * 0.42)); k.add({ c: 0x111111, r: 0.2, s: f }, at(box(0.05, 0.05, 0.18, 0.02), x + s * 0.016, D(0.8) - 0.115, z - 0.01, 0, -s * 0.42)); }
     for (const s of [0.43, 0.57]) { const d = s < 0.5 ? -1 : 1; k.add(rubber, tube([lift(s, 0.215, 0.05), lift(s + d * 0.018, 0.40, 0.034), lift(s + d * 0.034, 0.56, 0.030)], 0.006, 12), tube([lift(s + d * 0.012, 0.34, 0.020), lift(s + d * 0.034, 0.56, 0.020), lift(s + d * 0.056, 0.76, 0.020)], 0.0045, 14)); } for (const s of [1, -1]) k.add(steel, tube([[s * 1.40, crownY(1.4, 0.2) + 0.11, 0.2], [s * 1.42, crownY(1.4, 0.35) + 0.20, 0.35], [s * 1.42, crownY(1.4, 2.1) + 0.20, 2.0], [s * 1.40, crownY(1.4, 2.2) + 0.11, 2.15]], 0.013, 24)); for (let i = 0; i < 5; i++) k.add(dark, both(3, 1, (u, v) => { const p = 0.17 + i * 0.022 + v * 0.012 + u * 0.013; return H.side(p, 0.58 + v * 0.13, 0.036); }));
 
-    const fendPts: { x: number; z: number; s: number }[] = [];
-    for (const s of [1, -1]) for (const u of [0.16, 0.36, 0.56]) fendPts.push({ x: s * (H.half(u) + 0.17), z: H.z(u), s });
+    const fendPts: { x: number; y: number; z: number; s: number }[] = [];
+    for (const s of [1, -1]) for (const u of [0.16, 0.36, 0.56]) fendPts.push({ x: s * (H.half(u) + 0.17), y: D(u), z: H.z(u), s });
 
     return {
       wind, screens, radar, wheel, throttles, artifact,
       plateGeo: surf(10, 2, (a, v) => tran((a * 2 - 1) * 0.46, 0.40 + v * 0.31, 0.020)),
       flagBase: [1.52, D(0), H.z(0)],
       flagTop: [1.52, D(0) + 0.98, H.z(0) + 0.17],
-      fendPts, fendY: 1.55, fendDrop: 0.93,
+      fendPts,
       cleats, bow: [0, by, bz], socket: [1.86, 1.12, 3.0],
       cabinPos: [0, topY - 0.25, 2.7],
       lamps: running(H.half(0.8) + 0.06, D(0.8) - 0.115, H.z(0.8), [0, ay + 0.51, az + 0.15], [0, D(0) - 0.055, H.z(0) + R + 0.06], 0.75),
@@ -511,15 +507,16 @@ export class Yacht {
       k.add({ c: 0x111111, r: 0.2, s: f }, at(box(0.045, 0.04, 0.15, 0.016), x + s * 0.014, D(0.78) - 0.095, z - 0.01, 0, -s * 0.42));
     }
 
-    const fendPts: { x: number; z: number; s: number }[] = [];
-    for (const s of [1, -1]) for (const u of [0.16, 0.42, 0.66]) fendPts.push({ x: s * (H.half(u) + 0.16), z: H.z(u), s });
+    const fendPts: { x: number; y: number; z: number; s: number }[] = [];
+    for (const s of [1, -1]) for (const u of [0.16, 0.42, 0.66]) fendPts.push({ x: s * (H.half(u) + 0.16), y: D(u), z: H.z(u), s });
 
     return {
       wind, screens, radar, wheel, throttles, artifact,
-      plateGeo: surf(10, 2, (a, v) => tran((a * 2 - 1) * 0.56, 0.56 + v * 0.24, 0.022)),
+      // Place transom lettering on the clear starboard quarter beside the twin outboards so cowlings never cover it.
+      plateGeo: surf(10, 2, (a, v) => tran(0.44 + a * 0.50, 0.44 + v * 0.30, 0.024)),
       flagBase: [1.14, D(0), H.z(0)],
       flagTop: [1.14, D(0) + 0.98, H.z(0) + 0.17],
-      fendPts, fendY: 1.24, fendDrop: 0.72,
+      fendPts,
       cleats, bow: [0, by, bz], socket: [1.42, 0.96, 2.2],
       cabinPos: [0, 1.95, 1.65],
       lamps: running(H.half(0.78) + 0.06, D(0.78) - 0.095, H.z(0.78), [0, archY + 0.65, archZ + 0.12], [0, D(0) - 0.05, H.z(0) + 0.15], 0.72),
@@ -663,15 +660,15 @@ export class Yacht {
       k.add({ c: 0x111111, r: 0.2, s: f }, at(box(0.05, 0.05, 0.18, 0.02), x + s * 0.016, D(0.78) - 0.10, z - 0.01, 0, -s * 0.30));
     }
 
-    const fendPts: { x: number; z: number; s: number }[] = [];
-    for (const s of [1, -1]) for (const u of [0.16, 0.42, 0.68]) fendPts.push({ x: s * (sep + H.half(u) + 0.16), z: H.z(u), s });
+    const fendPts: { x: number; y: number; z: number; s: number }[] = [];
+    for (const s of [1, -1]) for (const u of [0.16, 0.42, 0.68]) fendPts.push({ x: s * (sep + H.half(u) + 0.16), y: D(u), z: H.z(u), s });
 
     return {
       wind, screens, radar, wheel, throttles, artifact,
       plateGeo: at(new THREE.PlaneGeometry(2.15, 0.48), 0, 1.72, 5.645),
       flagBase: [2.26, 1.98, 5.52],
       flagTop: [2.26, 2.96, 5.69],
-      fendPts, fendY: 1.56, fendDrop: 0.90,
+      fendPts,
       cleats, bow, socket: [2.54, 1.48, 2.6],
       cabinPos: [0, topY - 0.24, 2.25],
       lamps: running(sep + H.half(0.78) + 0.08, D(0.78) - 0.10, H.z(0.78), [0, topY + 0.94, -1.96], [0, 1.92, 5.70], 0.78),
@@ -799,15 +796,15 @@ export class Yacht {
       k.add({ c: 0x111111, r: 0.2, s: f }, at(box(0.055, 0.055, 0.18, 0.02), x + s * 0.016, roofY - 0.04, z - 0.01));
     }
 
-    const fendPts: { x: number; z: number; s: number }[] = [];
-    for (const s of [1, -1]) for (const u of [0.16, 0.40, 0.64]) fendPts.push({ x: s * (H.half(u) + 0.22), z: H.z(u), s });
+    const fendPts: { x: number; y: number; z: number; s: number }[] = [];
+    for (const s of [1, -1]) for (const u of [0.16, 0.40, 0.64]) fendPts.push({ x: s * (H.half(u) + 0.22), y: D(u), z: H.z(u), s });
 
     return {
       wind, screens, radar, wheel, throttles, artifact,
       plateGeo: surf(10, 2, (a, v) => tran((a * 2 - 1) * 0.48, 0.44 + v * 0.28, 0.022)),
       flagBase: [1.62, D(0), H.z(0)],
       flagTop: [1.62, D(0) + 0.98, H.z(0) + 0.17],
-      fendPts, fendY: 1.66, fendDrop: 0.96,
+      fendPts,
       cleats, bow: [0, by, bz], socket: [2.04, 1.36, 2.8],
       cabinPos: [0, roofY - 0.24, -1.0],
       lamps: running(1.62, roofY - 0.04, -2.45, [0, mastTop + 0.72, mastZ + 0.12], [0, D(0) - 0.05, H.z(0) + 0.14], 0.78),
@@ -934,7 +931,25 @@ export class Yacht {
 
   dress(sim: Sim, p: Pose, dt: number) {
     const g = sim.ap.goal, b = sim.moored ?? (g?.mode === 'dock' && (sim.ap.phase === 'align' || sim.ap.phase === 'dock') ? g.berth : null), side = b ? (-b.ox * Math.cos(p.h) + b.oy * Math.sin(p.h) > 0 ? 1 : -1) : 0;
-    let out = false; this.fend.forEach((f, i) => { f.k += ((side === f.s ? 1 : 0) - f.k) * (1 - Math.exp(-dt * 1.8)); const on = f.k > 0.03; out ||= on; this.fenders.setMatrixAt(i, FM.makeRotationZ(-f.s * 0.35 * (1 - f.k)).scale(FS.setScalar(on ? 1 : 0)).setPosition(f.x, this.fendY - this.fendDrop * f.k, f.z)); }); this.fenders.visible = out; this.fenders.instanceMatrix.needsUpdate = true;
+    let out = false;
+    this.fend.forEach((f, i) => {
+      const want = side === f.s ? 1 : 0;
+      const rate = want ? 2.4 : 5.4;
+      f.k += (want - f.k) * (1 - Math.exp(-dt * rate));
+      const on = f.k > 0.06;
+      out ||= on;
+      const sc = on ? Math.min(1, f.k * 1.45) : 0;
+      const hangY = f.y - 0.79;
+      // Stow neatly inward over the gunwale and shrink cleanly away instead of lifting rigid lanyards into midair.
+      this.fenders.setMatrixAt(
+        i,
+        FM.makeRotationZ(f.s * 0.42 * (1 - f.k))
+          .scale(FS.setScalar(sc))
+          .setPosition(f.x - f.s * 0.28 * (1 - f.k), hangY + 0.18 * (1 - f.k), f.z),
+      );
+    });
+    this.fenders.visible = out;
+    this.fenders.instanceMatrix.needsUpdate = true;
     // Apparent wind, in the boat's own frame, streams the ensign.
     const e = sim.env(), wx = e.wx - sim.boat.vx, wy = e.wy - sim.boat.vy, sh = Math.sin(p.h), ch = Math.cos(p.h), a = Math.atan2(wx * sh + wy * ch, wx * ch - wy * sh), q = Math.atan2(Math.sin(a - this.flag.rotation.y), Math.cos(a - this.flag.rotation.y)); this.flag.rotation.y += q * (1 - Math.exp(-dt * 2.5)); this.wind.value.x = Math.hypot(wx, wy);
   }

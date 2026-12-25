@@ -24,6 +24,9 @@ float skyOpen(vec3 p, vec3 n) {
 `;
 /** Lets a lit material feel the shade: `sun` is GLSL for how much direct sun gets through, `open` for how much sky. */
 export function shaded(fragmentShader: string, sun: string, open: string): string {
+  // Unlit materials (e.g. LineBasicMaterial / MeshBasicMaterial using ShaderLib.basic) include
+  // <aomap_fragment> without <lights_fragment_begin>, so skip shade injection when unlit.
+  if (!fragmentShader.includes('#include <lights_fragment_begin>')) return fragmentShader;
   return fragmentShader.replace('#include <lights_fragment_begin>', `float sunK = ${sun}, skyK = ${open};\n${THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= sunK;')}`)
     .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= skyK; reflectedLight.indirectSpecular *= skyK;');
 }

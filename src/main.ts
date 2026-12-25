@@ -1305,7 +1305,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       text('tcont-sub', `Slot ${m.slot} \u00b7 ${m.boatName} \u00b7 ${m.placeName}${m.moneyOn ? ` \u00b7 ${usd(Math.floor(m.cash))}` : ''}`);
     }
     text('tnew-sub', used >= 3 ? 'Choose region & overwrite a slot' : 'Pick waters & start fresh');
-    text('tload-sub', used ? `${used} of 3 slot${used === 1 ? '' : 's'} saved` : 'No saved slots yet');
+    text('tload-sub', used ? `${used} of 3 slots saved` : 'No saved slots yet');
   };
 
   const openTitle = () => {
