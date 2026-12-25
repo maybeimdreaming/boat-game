@@ -42,7 +42,9 @@ Pause to save or load one of three careers. Continue resumes the active career. 
 
 Every dock charges the boat, but only a full-service marina can repair her. That's also where a tow ends, and where the boatyard is. Switch owned boats while docked between rides. The posts supporting the canopy are solid. Allow room for the swim platform as you slide between them. The pilot centers the entire hull in the opening before easing back to the tie-up point.
 
-Watch the throttle levers move at the helm, look for dolphins and follow the lighthouse beams after dark. Mooring lines use Verlet integration to sag, catch on pilings and retract at cast-off. A towline connects the boats during a recovery.
+Watch the throttle levers move at the helm, look for dolphins and follow the lighthouse beams after dark. Mooring lines use Verlet integration to sag, catch on pilings and retract at cast-off. During a salvage job, look for a listing boat and a waving skipper in Reality View. Once hooked, the towline runs from your stern to the other boat’s bow in both views. Harbor Express crates appear on deck after pickup and disappear at delivery.
+
+To try either job, use [a salvage call](https://boatgame.maybe.rip/?gig=salvage) or [a parcel run](https://boatgame.maybe.rip/?gig=parcel) on the game site. These drills make that job the next request regardless of your rating.
 
 ## How it works
 

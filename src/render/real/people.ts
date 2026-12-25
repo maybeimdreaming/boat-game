@@ -5,7 +5,7 @@ import { S, vesselFinish } from './finish.ts';
 import type { Finish } from './finish.ts';
 import { at, box, cyl, limb, surf } from './shapes.ts';
 import type { P3 } from './shapes.ts';
-import { wearOf } from '../../sim/look.ts';
+import { GOLD, wearOf } from '../../sim/look.ts';
 import type { Look, Wear } from '../../sim/look.ts';
 import { B, Body, ELBOW, HIP, KNEE, LX, NECK, PIVOT, SHOULDER, SX, WAIST, ball, ease, shade } from './figure.ts';
 import { below, cloth, coat, hands, longSleeve, neck, newHat, shirt } from './wardrobe.ts';
@@ -50,7 +50,8 @@ function sockHead(b: Body, o: Look) {
   const patch = (t0: number, t1: number, a0: number, a1: number, col: number, n: number, m: number, puff = 0) => {
     const g = surf(n, m, (u, v) => skin(t0 + (t1 - t0) * u, a0 + (a1 - a0) * v, puff), true), uv = g.attributes.uv;
     for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) uv.setXY(i * (m + 1) + j, ((t0 + ((t1 - t0) * i) / n) * len) / 0.012, ((a0 + ((a1 - a0) * j) / m) / 6.28318) * 46);
-    b.add({ c: col, r: 0.97, s: S.knit }, g, 'head');
+    const gold = col === GOLD;
+    b.add(gold ? { c: col, r: 0.34, m: 0.55, k: 0.65, s: S.knit } : { c: col, r: 0.97, s: S.knit }, g, 'head');
   };
   for (const [a, z, col, n] of [[0, 0.045, o.sock, 4], [0.045, 0.085, o.stripe, 3], [0.085, 0.112, o.sock, 2], [0.112, 0.152, o.stripe2, 3], [0.152, 0.865, o.sock, 38], [0.865, 1, o.stripe, 12]] as const) {
     patch(a, z, 0, Math.PI * 2, col, n, 46, col === o.sock ? 0 : 0.0009);

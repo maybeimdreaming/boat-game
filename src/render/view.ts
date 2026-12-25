@@ -1,7 +1,31 @@
 import * as THREE from 'three';
 import type { Berth } from '../sim/berths.ts';
+import type { BoatId } from '../sim/boats.ts';
 export interface Pose { x: number; y: number; h: number; /** Height, nose-up and starboard-down angles, smoothed between steps. */ z: number; pitch: number; roll: number }
-export interface TowTarget { x: number; y: number; /** True once the tow hawser is made fast from stern to target. */ hooked: boolean; /** Optional pulsing red maritime distress flare above the stranded craft. */ flare?: boolean }
+export interface TowTarget {
+  x: number;
+  y: number;
+  /** True once the tow hawser is made fast from stern to target. */
+  hooked: boolean;
+  /** Optional pulsing red maritime distress flare above the stranded craft. */
+  flare?: boolean;
+  /** Optional heading (rad) & length (m) of the towed hull so the hawser meets her bow bridle while the flare rises over her cockpit. */
+  heading?: number;
+  length?: number;
+}
+/** Hull-local [x, y, z] stern tow cleat/bitt position for each playable boat. */
+export const STERN_TOW: Record<BoatId, readonly [number, number, number]> = {
+  runabout: [0, 1.08, 4.18],
+  yacht: [0, 1.18, 5.82],
+  launch: [0, 1.46, 5.42],
+  catamaran: [0, 1.66, 5.64],
+};
+/** World [x, y] where a tow hawser lands on `tow`: the bow bridle when heading & length are known, else her centre. */
+export function towBowPoint(tow: TowTarget): [number, number] {
+  if (tow.heading == null || tow.length == null) return [tow.x, tow.y];
+  const off = tow.length * 0.46;
+  return [tow.x + Math.sin(tow.heading) * off, tow.y + Math.cos(tow.heading) * off];
+}
 export type CamMode = 'chase' | 'helm' | 'orbit' | 'top';
 /** A way of drawing the simulation. Both views share one renderer and canvas. */
 export interface View {

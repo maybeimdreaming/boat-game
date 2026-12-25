@@ -30,6 +30,7 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 ## 3. Looks
 
 - [x] **GFX-03.** Animated helm throttles, sweeping lighthouse beams, dolphin pods and towline hooks.
+- [ ] **GFX-04.** Verify the salvage tow and parcel cargo on a real GPU. The disabled boat now lists, the skipper waves, and both views attach the line to the bow. Check the line through a turn and watch the crates at pickup and delivery.
 - [x] **Mooring.** Verlet ropes drape over dock edges, clear pilings and retract as the boat casts off.
 
 - [x] **Better docking and anchoring visuals:** proper ties to a dock, an actual anchor, and so on.

@@ -58,7 +58,7 @@ test('Bags and Splash adapt to all four boats and dispose cleanly', () => {
     assert.ok(BAG_STOW[spec.id].pile.length >= 5);
     const boat = new THREE.Group();
     const bags = new Bags(mat, boat, spec.id);
-    assert.equal(boat.children.length, BAG_STOW[spec.id].pile.length);
+    assert.equal(boat.children.length, BAG_STOW[spec.id].pile.length + 1);
     for (const child of boat.children) {
       assert.equal(child.position.y, BAG_STOW[spec.id].sole);
     }
