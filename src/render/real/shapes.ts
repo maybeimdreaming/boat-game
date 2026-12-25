@@ -3,10 +3,14 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
+import { ROUND, drawing, light } from '../level.ts';
+
 export type P3 = [number, number, number];
+/** How many steps a curve gets at this level of detail, though never so few that a round thing stops looking round. */
+const steps = (n: number, least: number) => { const k = ROUND[drawing.level]; return k === 1 ? n : Math.max(Math.min(n, k > 0.6 ? least + 2 : least), Math.round(n * k)); };
 /** A smooth patch over u, v in 0..1. `flip` turns it to face the other way. */
 export function surf(nu: number, nv: number, f: (u: number, v: number) => P3, flip = false): THREE.BufferGeometry {
-  const N = (nu + 1) * (nv + 1), pos = new Float32Array(N * 3), uv = new Float32Array(N * 2), ix = new Uint16Array(nu * nv * 6); let o = 0, q = 0, k = 0;
+  nu = steps(nu, 3); nv = steps(nv, 3); const N = (nu + 1) * (nv + 1), pos = new Float32Array(N * 3), uv = new Float32Array(N * 2), ix = new Uint16Array(nu * nv * 6); let o = 0, q = 0, k = 0;
   for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const p = f(i / nu, j / nv); pos[o++] = p[0]; pos[o++] = p[1]; pos[o++] = p[2]; uv[q++] = i / nu; uv[q++] = j / nv; }
   for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = i * (nv + 1) + j, b = a + 1, c = a + nv + 1; ix[k++] = a; ix[k++] = flip ? b : c; ix[k++] = flip ? c : b; ix[k++] = b; ix[k++] = flip ? c + 1 : c; ix[k++] = flip ? c : c + 1; }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(ix, 1)); g.computeVertexNormals(); return g;
@@ -17,14 +21,15 @@ export const at = <T extends THREE.BufferGeometry>(g: T, x = 0, y = 0, z = 0, rx
 /** A rounded box, stretched from one shared template so building hundreds stays quick. */
 let tmpl: { p: Float32Array; n: Float32Array; uv: THREE.BufferAttribute } | null = null;
 export const box = (w: number, h: number, l: number, r = 0.04): THREE.BufferGeometry => {
-  if (r <= 0) return new THREE.BoxGeometry(w, h, l); if (!tmpl) { const g = new RoundedBoxGeometry(4, 4, 4, 2, 1); tmpl = { p: g.attributes.position.array as Float32Array, n: g.attributes.normal.array as Float32Array, uv: g.attributes.uv as THREE.BufferAttribute }; }
+  if (r <= 0 || light()) return new THREE.BoxGeometry(w, h, l); if (!tmpl) { const g = new RoundedBoxGeometry(4, 4, 4, 2, 1); tmpl = { p: g.attributes.position.array as Float32Array, n: g.attributes.normal.array as Float32Array, uv: g.attributes.uv as THREE.BufferAttribute }; }
   const q = Math.min(r, w / 2.01, h / 2.01, l / 2.01), d = [w / 2 - q, h / 2 - q, l / 2 - q], a = tmpl.p, p = new Float32Array(a.length); for (let i = 0; i < a.length; i++) { const v = a[i], s = v < 0 ? -1 : 1; p[i] = s * d[i % 3] * (Math.abs(v) >= 0.999 ? 1 : Math.abs(v)) + s * Math.max(0, Math.abs(v) - 1) * q; }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(tmpl.n.slice(), 3)); g.setAttribute('uv', tmpl.uv.clone()); return g;
 };
-export const cyl = (r0: number, r1: number, h: number, n = 14) => new THREE.CylinderGeometry(r0, r1, h, n);
-export const tube = (pts: P3[], r: number, n = 40) => { const c = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))); c.arcLengthDivisions = Math.min(200, n * 2); return new THREE.TubeGeometry(c, n, r, 7); };
+export const cyl = (r0: number, r1: number, h: number, n = 14) => new THREE.CylinderGeometry(r0, r1, h, steps(n, 6));
+export const tube = (pts: P3[], r: number, n = 40) => { const c = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))); c.arcLengthDivisions = Math.min(200, n * 2); return new THREE.TubeGeometry(c, steps(n, 6), r, light() ? 4 : 7); };
 /** A tapering limb through points: rounded ends, elliptical if `flat` is under 1. For people, spars and fairings. */
 export function limb(pts: P3[], rs: number[], flat = 1, n = 12, m = 10): THREE.BufferGeometry {
+  n = steps(n, 4); m = steps(m, 5);
   const c = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), T = new THREE.Vector3(), X = new THREE.Vector3(), Y = new THREE.Vector3(), P = new THREE.Vector3(), side = new THREE.Vector3(1, 0, 0); c.arcLengthDivisions = 24;
   const pos = new Float32Array((n + 1) * (m + 1) * 3), uv = new Float32Array((n + 1) * (m + 1) * 2), ix = new Uint16Array(n * m * 6); let o = 0, q = 0, k = 0;
   for (let i = 0; i <= n; i++) {
