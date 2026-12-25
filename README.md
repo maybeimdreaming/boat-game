@@ -70,7 +70,7 @@ The detailed view comes in three levels (`src/render/level.ts`), picked for the 
 | For | A proper graphics card | Phones, good built-in graphics | Old laptops, cheap phones, no graphics card at all |
 | Leaves out | Nothing | Some detail far off, half the shadow and reflection size | Reflections, cast shadows, moving clouds, glow, the finest shapes |
 | Triangles in a busy harbor | 2.5 million | 0.9 million at most | 0.38 million at most |
-| Times the scene is drawn per picture | About 40 | About 20 | 1 |
+| Times the scene is drawn per picture | About 24 | About 14 | 1 |
 | Pixels | Sharper than the screen | 0.9 to 1.6 million | 0.45 to 1 million, down to 0.12 if it must |
 
 - `machine.ts` asks what the graphics are called and, where that says nothing, times a small test picture. A machine that still can't keep up gives up extras, then sharpness, then settles for an even 30 pictures a second, and at last moves down a level and remembers it.

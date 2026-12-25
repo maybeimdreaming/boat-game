@@ -45,7 +45,7 @@ function counter() {
   return { r: r as unknown as THREE.WebGLRenderer, cost };
 }
 /** Most triangles and draw calls in one picture, shadows and reflections aside, and how many times the scene is drawn. */
-const BUDGET: Record<'light' | 'balanced', { tris: number; draws: number; passes: number }> = { light: { tris: 380_000, draws: 260, passes: 1 }, balanced: { tris: 900_000, draws: 420, passes: 24 } };
+const BUDGET: Record<'light' | 'balanced', { tris: number; draws: number; passes: number }> = { light: { tris: 380_000, draws: 260, passes: 1 }, balanced: { tris: 900_000, draws: 420, passes: 18 } };
 for (const level of ['light', 'balanced'] as const) test(`a ${level} picture of the busiest coast stays within its budget`, async () => {
   const g = globalThis as unknown as Record<string, unknown>, was = [g.document, g.devicePixelRatio, drawing.level as Level]; g.document = { createElement: canvas, createElementNS: canvas, visibilityState: 'visible', addEventListener() {} }; g.devicePixelRatio = 1; drawing.level = level;
   try {
