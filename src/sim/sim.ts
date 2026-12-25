@@ -29,6 +29,8 @@ import type { Berth } from './berths.ts';
 export interface SimEvent { t: number; type: string; msg: string; hit?: { zone: Zone; cost: number; kn: number; x: number; y: number } }
 export interface SimOpts { seed?: number; density?: number; tide?: number; wind?: number; /** Weather that changes as you go. Without it the wind stays as it starts. */ weather?: boolean; /** Swimmers, crab pots, races, tows and the like: 1 for the usual amount, 0 for none. */ hazards?: number; /** Playable boat type. Defaults to 'yacht'. */ boat?: BoatId; plan: PlanFn }
 export const DT = 1 / 30;
+/** Metres of tow line. */
+export const TOWLINE = 30;
 const BREACH_SAFE = 0.45; // scraping alone never opens her up
 /** What a boat weighs, for sharing out a blow. Tonnes would be kinder to read, but everything here is in kilograms. */
 const WEIGHT: Record<Kind, number> = { ferry: 190_000, ship: 60_000_000, sailboat: 5500, powerboat: 3200, kayak: 130, whale: 28_000, log: 850, moored: 6500, patrol: 5200, swimmer: 80, pot: 18, container: 11_000, dredger: 2_400_000, tug: 420_000, barge: 2_800_000, towline: 60_000, jetski: 430, mark: 90 };
@@ -50,6 +52,8 @@ export class Sim implements Host {
   drain = 1;
   /** True when Patrol Radar & Stealth Suite is actively holding FSD to the legal speed limit past nearby patrol boats. */
   patrolDuck = false;
+  /** A stranded boat somebody has asked her to fetch, and whether she is on the line. */
+  astern: { v: Vessel; hooked: boolean } | null = null;
   /** Off while the self-driving is not paid for. */
   selfDriving = true;
   /** The harbor patrol, when there is one. */
@@ -102,13 +106,24 @@ export class Sim implements Host {
   /** One long blast, which is how a drawbridge is asked to open. Returns true if one heard it. */
   horn(): boolean { const b = this.bridges.horn(this.boat.x, this.boat.y, this.spec, this.boat.h); this.emit('horn', !b ? '' : b.d.every && b.state === 'shut' ? `${b.d.n} keeps a timetable` : b.d.n); return !!b; }
   castOff() { this.moored = null; }
+  setTow(v: Vessel) { this.dropTow(); this.traffic.list.push(v); this.astern = { v, hooked: false }; }
+  dropTow() { const v = this.astern?.v, l = this.traffic.list, i = v ? l.indexOf(v) : -1; if (i >= 0) l.splice(i, 1); this.astern = null; }
+  /** What she can pull with a boat behind her, and how fast the self-driving will take it. */
+  get towing() { return !!this.astern?.hooked; }
+  private get towPull() { return !this.towing ? 1 : this.baseSpec.id === 'launch' ? 0.92 : 0.7; }
+  private get towKn() { return !this.towing ? 99 : this.baseSpec.id === 'launch' ? 14 : 10; }
+  /** The boat on the line follows once it is taut, and stops when it goes slack. */
+  private trail(dt: number) {
+    const t = this.astern; if (!t) return; const v = t.v, dx = this.boat.x - v.x, dy = this.boat.y - v.y, d = Math.hypot(dx, dy) || 1, s = t.hooked ? clamp((d - TOWLINE) * 0.6, 0, 14) : 0;
+    v.vx = (dx / d) * s; v.vy = (dy / d) * s; v.spd = s; v.x += v.vx * dt; v.y += v.vy * dt; if (s > 0.3) v.h = (v.h + clamp(wrap(Math.atan2(dx, dy) - v.h), -0.6 * dt, 0.6 * dt) + 2 * Math.PI) % (2 * Math.PI);
+  }
   /** Non-active fleet vessels moored outside every Full-Service Marina (shared with 3D marina visuals). */
   parkedFleet(): readonly Vessel[] { return marinaFleetBoats(this.world, this.spec.id); }
   /** All other vessels that can occupy berths or be seen by FSD cameras (live traffic + moored marina fleet). */
   berthBlockers(): readonly Vessel[] {
     const out = this.allVesselsBuf;
     out.length = 0;
-    for (const v of this.traffic.list) out.push(v);
+    for (const v of this.traffic.list) if (!this.towing || v !== this.astern!.v) out.push(v); // what follows on a line is not in the way
     for (const v of this.parkedFleet()) out.push(v);
     return out;
   }
@@ -165,7 +180,7 @@ export class Sim implements Host {
   step() {
     const dt = DT, b = this.boat, hurt = this.body; this.t += dt; if (this.fouled > 0 && (this.fouled -= dt) <= 0) { this.fouled = 0; this.emit('info', 'Propeller clear'); }
     if ((this.tEnv -= dt) <= 0) { this.tEnv = 0.2; const news = this.weather?.step(0.2, b.x, b.y); if (news) this.emit('weather', news); this.updateEnv(); } this._env.t = this.t;
-    this.bridges.step(this, dt);
+    this.bridges.step(this, dt); this.trail(dt);
     const fleet = this.parkedFleet();
     const playerBerth = this.moored ?? this.tying ?? (this.ap.goal?.mode === 'dock' ? this.ap.goal.berth : null);
     this.traffic.step(dt, b, fleet, playerBerth);
@@ -188,7 +203,7 @@ export class Sim implements Host {
     if (hurt.water > 0) { extra.water = hurt.water; [extra.lean, extra.dip] = list(hurt); extra.bed = this.world.depth(b.x, b.y); }
     // Damage and an empty battery leave less to work with, whoever is steering.
     const foulKeep = this.garage ? this.garage.foulClear().keep : 0.35;
-    const power = this.charge <= 0 ? 0 : this.harm && this.charge < 0.05 ? 0.35 : 1, push = thrustLeft(hurt) * power * (this.fouled > 0 ? foulKeep : 1), turn = rudderLeft(hurt) * (power ? 1 : 0);
+    const power = this.charge <= 0 ? 0 : this.harm && this.charge < 0.05 ? 0.35 : 1, push = thrustLeft(hurt) * power * (this.fouled > 0 ? foulKeep : 1) * this.towPull, turn = rudderLeft(hurt) * (power ? 1 : 0);
     const x0 = b.x, y0 = b.y, whole = push === 1 && turn === 1; stepBoat(b, whole ? c : { throttle: clamp(c.throttle, -0.6, 1) * push, rudder: clamp(c.rudder, -1, 1) * turn, sway: c.sway * power, yaw: c.yaw * power }, this._env, dt, extra, this.spec); this.contacts(dt);
     if (this.aground > 1.5 && this.world.depth(b.x, b.y) < this.world.depth(x0, y0)) { b.x = x0; b.y = y0; b.vx = b.vy = 0; } // that far up is dry land: she can slide off it, never climb it
     this.charge = Math.max(this.harm ? 0 : 0.01, this.charge - (Math.abs(b.throttle) + 0.02) * dt * this.spec.useRate * (held ? 0 : this.drain));
@@ -248,7 +263,7 @@ export class Sim implements Host {
   private get paceNow() { return Math.min(this.harm ? safeKn(this.body) : 99, this.weather ? skyKn(this.weather.here) : 99); }
   /** Once a second: hold the self-driving to a speed the boat and battery can take, auto-duck past patrols with Stealth Radar, and head for the nearest dock when neither will do. */
   private mindTheBoat() {
-    const ap = this.ap, was = this.wasKn, sky = this.weather ? skyKn(this.weather.here) : 99, hurt = this.paceNow;
+    const ap = this.ap, was = this.wasKn, sky = this.weather ? skyKn(this.weather.here) : 99, hurt = Math.min(this.paceNow, this.towKn);
     this.patrolDuck = false;
     let patrolCap = 99;
     if (ap.engaged && this.police && this.garage?.hasPatrolRadar()) {
@@ -265,7 +280,7 @@ export class Sim implements Host {
     if (!ap.engaged || !ap.goal || !ap.path) { this.wasKn = Math.min(hurt, this.saveKn); ap.limpKn = Math.min(this.wasKn, patrolCap); return; }
     // Once slowed to save charge she stays slowed for the rest of the trip, so the pace does not hunt up and down.
     const spare = this.charge - 0.04, left = ap.remaining, fits = (kn: number) => this.chargeFor(left, kn) <= spare; if (!fits(Math.min(ap.cruiseKn, 99))) this.saveKn = Math.min(this.saveKn, fits(15) ? 15 : 8); this.wasKn = Math.min(hurt, this.saveKn); ap.limpKn = Math.min(this.wasKn, patrolCap);
-    if (!this.patrolDuck && ap.limpKn < Math.min(was, ap.maxKn ?? 99, PROFILES[ap.profile].kn) - 0.5) this.emit('slow', ap.limpKn < hurt ? `Down to ${ap.limpKn} kn to save charge` : `Down to ${ap.limpKn} kn ${sky <= safeKn(this.body) ? (this.weather!.here.sight < 520 ? 'until she can see further' : 'in this sea') : 'because of the damage'}`);
+    if (!this.patrolDuck && ap.limpKn < Math.min(was, ap.maxKn ?? 99, PROFILES[ap.profile].kn) - 0.5) this.emit('slow', ap.limpKn < hurt ? `Down to ${ap.limpKn} kn to save charge` : `Down to ${ap.limpKn} kn ${this.towing && this.towKn <= Math.min(sky, safeKn(this.body)) ? 'with a boat in tow' : sky <= safeKn(this.body) ? (this.weather!.here.sight < 520 ? 'until she can see further' : 'in this sea') : 'because of the damage'}`);
     const flat = !fits(8), bad = crippled(this.body); if (this.diverted || !(flat || bad) || ap.phase !== 'cruise') return;
     const n = this.nearestDock(); this.diverted = true; if (!n || (ap.goal.mode === 'dock' && Math.hypot(ap.goal.x - n.x, ap.goal.y - n.y) < 500) || left < 900) return;
     ap.setGoal(n); this.emit('divert', `${bad ? 'Damaged' : 'Not enough charge'}. Heading for ${n.name}`);
@@ -295,6 +310,7 @@ export class Sim implements Host {
     for (const q of solidsNear(w, b.x, b.y, reach + 6)) { if (Math.hypot(q.x - b.x, q.y - b.y) - q.r > reach) continue; const t = hullToDisc(hull(), q.x, q.y, q.r); if (t.gap < 0) { this.collide(t, q.what, q.kind === 'rock' ? 1.6 : 0.7, null, q.kind === 'rock', dt); me = null; } }
     for (const q of marinaPilings(w)) { if (Math.hypot(q.x - b.x, q.y - b.y) - q.r > reach) continue; const t = hullToDisc(hull(), q.x, q.y, q.r); if (t.gap < 0) { this.collide(t, q.what, 1.05, null, false, dt); me = null; } }
     for (const v of this.traffic.list) {
+      if (this.towing && v === this.astern!.v) continue;
       if (Math.abs(v.x - b.x) > 250 || Math.abs(v.y - b.y) > 250) continue; const t = this.touch(v, hull());
       if (t.gap < this.stats.minSep) { this.stats.minSep = t.gap; this.stats.minSepKind = v.kind; } if (t.gap < 0) { this.collide(t, `a ${label(v)}`, person(v.kind) || v.kind === 'whale' || v.kind === 'pot' || v.kind === 'mark' ? 0.35 : 0.9, v, v.kind === 'log' || v.kind === 'container', dt); me = null; }
     }
