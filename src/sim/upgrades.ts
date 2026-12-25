@@ -163,7 +163,7 @@ export const PAINT_COST = 40;
 export interface BoatCosmetics {
   /** Custom transom boat name, or empty string for factory default. */
   name: string;
-  /** Custom transom hailing port, or empty string for PEPPERWOOD. */
+  /** Registered transom hailing port (automatically set from starting port or purchase marina). */
   port: string;
   /** Custom hull gelcoat hex, or null for boat's factory stock color. */
   hullColor: number | null;
@@ -209,11 +209,17 @@ export function tunedSpec(base: BoatSpec, levels?: Readonly<UpgradeLevels> | nul
   };
 }
 
+const cleanPort = (s: string) => s.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 18);
+
 /** Persistent player upgrades, owned fleet, and boatyard cosmetics. */
 export class Garage {
   levels: UpgradeLevels = emptyUpgrades();
   owned: Set<BoatId> = new Set<BoatId>([STARTER_BOAT]);
   cosmetics: BoatCosmetics = defaultCosmetics();
+  /** Career starting port (used as default hailing port for the starter vessel and any boat without a purchase port). */
+  homePort = '';
+  /** Per-boat registered hailing port: starting port for starter boat, or purchase Marina name for bought vessels. */
+  boatPorts: Partial<Record<BoatId, string>> = {};
   /** When true (Cheats / free-play), every boat is unlocked for selection. */
   allBoats = false;
 
@@ -247,9 +253,35 @@ export class Garage {
     return freePlay || this.allBoats || this.owned.has(id);
   }
 
-  /** Grants ownership of a boat (e.g. after buying at a marina brokerage or migrating an existing save). */
-  grantBoat(id: BoatId) {
-    this.owned.add(boatById(id).id);
+  /** Records the career's starting port (once per career, or when forced) and binds the starter boat if unregistered. */
+  setHomePort(port: string, force = false) {
+    const p = cleanPort(port);
+    if (!p) return;
+    if (force || !this.homePort) this.homePort = p;
+    if (force || !this.boatPorts[STARTER_BOAT]) this.boatPorts[STARTER_BOAT] = this.homePort;
+  }
+
+  /** Grants ownership of a boat and records the Marina/port where it was acquired. */
+  grantBoat(id: BoatId, port?: string) {
+    const bid = boatById(id).id;
+    this.owned.add(bid);
+    const p = port ? cleanPort(port) : '';
+    if (p) this.boatPorts[bid] = p;
+    else if (!this.boatPorts[bid] && this.homePort) this.boatPorts[bid] = this.homePort;
+  }
+
+  /** Registered hailing port for a given boat (purchase marina -> career starting port -> PEPPERWOOD). */
+  portFor(id: BoatId): string {
+    const p = cleanPort(this.boatPorts[id] || this.homePort || this.cosmetics.port || '');
+    return (p || 'PEPPERWOOD').toUpperCase();
+  }
+
+  /** BoatCosmetics snapshot resolved for a specific boat's registered hailing port. */
+  cosmeticsFor(id: BoatId): BoatCosmetics {
+    return {
+      ...this.cosmetics,
+      port: this.portFor(id),
+    };
   }
 
   /** Applies upgrade tuning to a base BoatSpec. */
@@ -312,14 +344,13 @@ export class Garage {
     };
   }
 
-  /** Effective transom name and hailing port for a boat. */
+  /** Effective transom name and registered hailing port for a boat. */
   nameFor(spec: BoatSpec): { title: string; port: string } {
     const clean = (s: string, max: number) => s.replace(/[\r\n\t]+/g, ' ').trim().slice(0, max);
     const name = clean(this.cosmetics.name, 18);
-    const port = clean(this.cosmetics.port, 16);
     return {
       title: name || (spec.id === 'yacht' ? 'Hands Free' : spec.name),
-      port: (port || 'PEPPERWOOD').toUpperCase(),
+      port: this.portFor(spec.id),
     };
   }
 
@@ -327,6 +358,8 @@ export class Garage {
     this.levels = emptyUpgrades();
     this.owned = new Set<BoatId>([STARTER_BOAT]);
     this.cosmetics = defaultCosmetics();
+    this.homePort = '';
+    this.boatPorts = {};
   }
 
   save(): string {
@@ -335,6 +368,8 @@ export class Garage {
       levels: this.levels,
       owned: [...this.owned],
       cosmetics: this.cosmetics,
+      homePort: this.homePort,
+      boatPorts: this.boatPorts,
     });
   }
 
@@ -345,6 +380,8 @@ export class Garage {
         levels?: Record<string, unknown>;
         owned?: unknown;
         cosmetics?: Record<string, unknown>;
+        homePort?: unknown;
+        boatPorts?: Record<string, unknown>;
       };
       if (!raw || raw.v !== 1) return;
       const next = emptyUpgrades();
@@ -358,12 +395,21 @@ export class Garage {
         for (const id of raw.owned) if (typeof id === 'string' && BOATS.some((b) => b.id === id)) boats.add(id as BoatId);
       }
       this.owned = boats;
+      this.homePort = typeof raw.homePort === 'string' ? cleanPort(raw.homePort) : '';
+      const bp: Partial<Record<BoatId, string>> = {};
+      if (raw.boatPorts && typeof raw.boatPorts === 'object') {
+        for (const b of BOATS) {
+          const val = raw.boatPorts[b.id];
+          if (typeof val === 'string' && val.trim()) bp[b.id] = cleanPort(val);
+        }
+      }
+      this.boatPorts = bp;
       const c = raw.cosmetics;
       if (c && typeof c === 'object') {
         const ensign = ENSIGNS.some((e) => e.id === c.ensign) ? (c.ensign as EnsignId) : 'stars';
         this.cosmetics = {
           name: typeof c.name === 'string' ? c.name.slice(0, 18) : '',
-          port: typeof c.port === 'string' ? c.port.slice(0, 16) : '',
+          port: typeof c.port === 'string' ? cleanPort(c.port) : '',
           hullColor: typeof c.hullColor === 'number' && Number.isFinite(c.hullColor) ? (c.hullColor & 0xffffff) : null,
           accentColor: typeof c.accentColor === 'number' && Number.isFinite(c.accentColor) ? (c.accentColor & 0xffffff) : null,
           ensign,

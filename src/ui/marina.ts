@@ -27,7 +27,6 @@ export interface MarinaModalHost {
   buyBoat(id: BoatId): void;
   pickBoat(id: BoatId): void;
   setName(name: string): void;
-  setPort(port: string): void;
   setHullColor(hex: number | null): boolean;
   setAccentColor(hex: number): boolean;
   setEnsign(id: EnsignId): boolean;
@@ -292,9 +291,14 @@ export class MarinaModal {
       return wrap;
     };
     const stockTitle = sim.spec.id === 'yacht' ? 'Hands Free' : sim.spec.name;
+    const portWrap = el('div', 'mfield readonly');
+    portWrap.append(el('span', '', 'Hailing Port'));
+    const portVal = el('div', 'mport', garage.portFor(sim.spec.id));
+    portVal.title = 'Automatically registered to the starting port or the Marina where this vessel was purchased.';
+    portWrap.append(portVal);
     nameRow.append(
       makeInput('Transom Name', garage.cosmetics.name, stockTitle, 18, (v) => this.host.setName(v)),
-      makeInput('Hailing Port', garage.cosmetics.port, 'PEPPERWOOD', 16, (v) => this.host.setPort(v)),
+      portWrap,
     );
     this.body.append(nameRow);
 

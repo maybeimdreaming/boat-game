@@ -35,8 +35,9 @@ test('Garage persistence round-trips upgrades, owned fleet, and boatyard cosmeti
   assert.equal(g.install('battery'), true);
   assert.equal(g.install('gyro'), true);
   assert.equal(g.install('gyro'), false); // 1-tier upgrade already maxed
-  g.grantBoat('catamaran');
-  g.cosmetics = { name: 'S.S. Sockster', port: 'FOGHORN BAY', hullColor: 0x1e4d3a, accentColor: 0x22c58b, ensign: 'sock' };
+  g.setHomePort('Ore Point');
+  g.grantBoat('catamaran', 'Quill Marina');
+  g.cosmetics = { name: 'S.S. Sockster', port: '', hullColor: 0x1e4d3a, accentColor: 0x22c58b, ensign: 'sock' };
 
   const g2 = new Garage(g.save());
   assert.equal(g2.level('battery'), 2);
@@ -44,7 +45,11 @@ test('Garage persistence round-trips upgrades, owned fleet, and boatyard cosmeti
   assert.equal(g2.canUseBoat('catamaran'), true);
   assert.equal(g2.canUseBoat('launch'), false);
   assert.equal(g2.cosmetics.name, 'S.S. Sockster');
-  assert.equal(g2.cosmetics.port, 'FOGHORN BAY');
+  assert.equal(g2.portFor('runabout'), 'ORE POINT');
+  assert.equal(g2.portFor('catamaran'), 'QUILL MARINA');
+  assert.equal(g2.cosmeticsFor('runabout').port, 'ORE POINT');
+  assert.equal(g2.cosmeticsFor('catamaran').port, 'QUILL MARINA');
+  assert.equal(g2.nameFor(boatById('catamaran')).port, 'QUILL MARINA');
   assert.equal(g2.cosmetics.hullColor, 0x1e4d3a);
   assert.equal(g2.cosmetics.accentColor, 0x22c58b);
   assert.equal(g2.cosmetics.ensign, 'sock');

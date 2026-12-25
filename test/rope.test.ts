@@ -1,7 +1,12 @@
 // Unit tests for the Verlet marine rope & chain physics engine (dock ties, charging cable, anchor rode).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { RopeSim } from '../src/sim/rope.ts';
+import { boatById } from '../src/sim/boats.ts';
+import { findBerths } from '../src/sim/berths.ts';
+import { RopeSim, resolveCylinder, resolveHullBox, resolvePierBox } from '../src/sim/rope.ts';
+import type { RopeCylinder, RopeHullBox, RopePierBox } from '../src/sim/rope.ts';
+import { RopeWorldCollider } from '../src/sim/rope-collide.ts';
+import { loadWorld } from './load.ts';
 
 test('slack dock line settles into a smooth downward catenary and pulls taut as endpoints separate', () => {
   const rope = new RopeSim({ segments: 16, gravity: 9.81, airDrag: 2.2, iterations: 8, radius: 0.02 });
@@ -93,5 +98,76 @@ test('sample() walks smoothly along arc length and teleporting endpoints resets 
   for (let i = 0; i < rope.count; i++) {
     assert.ok(Number.isFinite(rope.x[i]) && Number.isFinite(rope.y[i]) && Number.isFinite(rope.z[i]));
     assert.ok(Math.abs(rope.x[i] - 502) < 6);
+  }
+});
+
+test('solid 3D pier collider drapes ropes over dock top deck and blocks clipping through vertical pier walls', () => {
+  // Pier runs along sim Y (world Z = -y) from y=-10..10 at x=0, half-width r=1.8 m, deck topY=2.2 m.
+  const pier: RopePierBox = { ax: 0, ay: -10, bx: 0, by: 10, r: 1.8, topY: 2.2 };
+  const rope = new RopeSim({ segments: 20, gravity: 9.81, bendStiffness: 0.22, airDrag: 2.0, iterations: 10, radius: 0.032 });
+  // Cable runs from charging post on pier (x=0.4, y=3.0, z=0) down over the dock lip (x=1.8) to boat socket (x=2.6, y=1.1, z=0)
+  // while strong wind pushes it back toward the pier (-X).
+  const collide = (pt: { x: number; y: number; z: number }, r: number) => resolvePierBox(pt, r, pier);
+  rope.reset(0.4, 3.0, 0, 2.6, 1.1, 0, 4.2, 0.35, undefined, collide);
+  for (let i = 0; i < 180; i++) rope.step(1 / 60, { wx: -12, wz: 0, t: i / 60, collide });
+
+  for (let i = 1; i < rope.segments; i++) {
+    const insidePierX = Math.abs(rope.x[i]) < pier.r + rope.radius - 0.015;
+    const belowDeckY = rope.y[i] < pier.topY + rope.radius - 0.015;
+    assert.ok(!(insidePierX && belowDeckY), `particle ${i} clipped inside pier at x=${rope.x[i].toFixed(3)}, y=${rope.y[i].toFixed(3)}`);
+  }
+});
+
+test('solid cylinder and tapered hull colliders prevent lines from clipping through posts, pilings, and boat hull', () => {
+  // 1. Vertical charging post / piling cylinder right in the wind path of a suspended line
+  const post: RopeCylinder = { x: 2.0, z: 0.35, r: 0.28, bottomY: 0, topY: 3.5 };
+  const line = new RopeSim({ segments: 18, gravity: 9.81, windScale: 0.65, airDrag: 1.8, iterations: 10, radius: 0.025 });
+  const hitPost = (pt: { x: number; y: number; z: number }, r: number) => resolveCylinder(pt, r, post);
+  line.reset(0, 2.0, 0, 4, 2.0, 0, 5.4, 0.4, undefined, hitPost);
+  for (let i = 0; i < 180; i++) line.step(1 / 60, { wx: 0, wz: 14, t: i / 60, collide: hitPost });
+  for (let i = 1; i < line.segments; i++) {
+    if (line.y[i] >= post.bottomY && line.y[i] <= post.topY) {
+      const dist = Math.hypot(line.x[i] - post.x, line.z[i] - post.z);
+      assert.ok(dist >= post.r + line.radius - 0.015, `line particle ${i} clipped cylinder: dist=${dist.toFixed(3)}`);
+    }
+  }
+
+  // 2. Boat hull box prevents an anchor chain or spring line pushed inward from slicing through the hull
+  const hull: RopeHullBox = { x: 0, y: 0, sh: 0, ch: 1, baseY: 0, halfLen: 5.5, halfBeam: 1.7, bottomY: -1.0, topY: 1.0 };
+  const chain = new RopeSim({ segments: 20, gravity: 9.81, submergedGravity: 8.0, windScale: 0.6, airDrag: 1.8, iterations: 10, radius: 0.03 });
+  const hitHull = (pt: { x: number; y: number; z: number }, r: number) => resolveHullBox(pt, r, hull);
+  // Line runs along the starboard side (x=1.85) with strong crosswind pushing left (-X) into the hull
+  chain.reset(1.85, 0.6, -3.5, 1.85, 0.6, 3.5, 8.8, 0.3, undefined, hitHull);
+  for (let i = 0; i < 160; i++) chain.step(1 / 60, { wx: -16, wz: 0, t: i / 60, collide: hitHull });
+  for (let i = 1; i < chain.segments; i++) {
+    if (chain.y[i] > hull.bottomY && chain.y[i] < hull.topY - 0.05 && Math.abs(chain.z[i]) < hull.halfLen) {
+      const bowFrac = chain.z[i] < 0 ? Math.min(1, -chain.z[i] / hull.halfLen) : 0;
+      const expectedLim = hull.halfBeam * (1 - 0.72 * bowFrac * bowFrac) + chain.radius;
+      assert.ok(chain.x[i] >= expectedLim - 0.02, `particle ${i} clipped into boat hull at x=${chain.x[i].toFixed(3)}, expected >= ${expectedLim.toFixed(3)}`);
+    }
+  }
+});
+
+test('RopeWorldCollider integrates real Foghorn Bay pier, post, hull, and seabed collision cleanly', () => {
+  const world = loadWorld('foghorn');
+  const place = world.meta.places.find((p) => p.mode === 'dock')!;
+  const spec = boatById('runabout');
+  const berth = findBerths(world, place.x, place.y, 200, 1, spec)[0];
+  assert.ok(berth);
+
+  const collider = new RopeWorldCollider(world);
+  collider.sync(berth.x, berth.y, berth.h, 0, spec, { x: berth.x - berth.ox * 3.55, z: -(berth.y - berth.oy * 3.55), deckY: 2.2 }, true);
+
+  const dockLine = new RopeSim({ segments: 18, gravity: 9.81, submergedGravity: -1.4, windScale: 0.42, iterations: 8, radius: 0.021 });
+  const boatX = berth.x + Math.cos(berth.h) * 1.25;
+  const boatZ = -(berth.y - Math.sin(berth.h) * 1.25);
+  const pierX = berth.x - berth.ox * 2.95;
+  const pierZ = -(berth.y - berth.oy * 2.95);
+  dockLine.reset(boatX, 1.0, boatZ, pierX, 2.3, pierZ, 4.5, 0.3, undefined, collider.resolve);
+  for (let i = 0; i < 90; i++) dockLine.step(1 / 60, { wx: -10, wz: 6, t: i / 60, collide: collider.resolve });
+
+  for (let i = 0; i < dockLine.count; i++) {
+    assert.ok(Number.isFinite(dockLine.x[i]) && Number.isFinite(dockLine.y[i]) && Number.isFinite(dockLine.z[i]));
+    assert.ok(dockLine.y[i] >= world.height(dockLine.x[i], -dockLine.z[i]) - 0.02, 'rope must stay above terrain/seabed');
   }
 });

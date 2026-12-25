@@ -110,7 +110,7 @@ if (titled) {
     chime.tap();
     onBoatPick?.(id);
   }, initOwned);
-  startScreen.setOwnedBoats(initOwned, initGarage.cosmetics);
+  startScreen.setOwnedBoats(initOwned, initGarage.cosmeticsFor(chosenBoat));
   startScreen.start();
 }
 
@@ -161,12 +161,13 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const sim = new Sim(world, { seed, weather: true, hazards: 1, boat: chosenBoat, plan }), ap = sim.ap;
   sim.setGarage(garage);
   const home = world.meta.places.find((p) => p.n === (q.get('from') ?? store.get('last') ?? here.start) && p.mode === 'dock') ?? world.meta.places[0]; sim.startAtBerth(findBerths(world, home.x, home.y, 450, 1, sim.spec)[0] ?? findBerths(world, home.x, home.y, 450, 1)[0]);
+  if (!garage.homePort) { garage.setHomePort(home.n); store.set('garage', garage.save()); }
   // The trip carries on where it was left. A link that sets up a trip of its own neither reads the saved one nor writes over it.
   const law = new Police(), keep = !['from', 'to', 'seed'].some((k) => q.has(k)), saved = keep ? read(store.get('trip'), world) : null; if (keep && !saved) carry(sim, store.get('trip'), PLACES.map((p) => p.name), law); let resume = !!saved && restore(sim, saved, law); if (!q.has('boat') && sim.spec.id !== chosenBoat) { chosenBoat = sim.spec.id; startScreen?.select(chosenBoat); } else if (q.has('boat')) { sim.setBoat(chosenBoat); } if (saved?.boat) { garage.grantBoat(sim.spec.id); store.set('garage', garage.save()); } let asleep = titled && !!saved && !sim.moored && !sim.over; // out on the water, she waits for the title screen
   const sky = sim.weather!, link = WISHES.find((w) => w === q.get('weather')) ?? 'changing'; let bolts = sky.flashes; if (link !== 'changing') sky.ask(link, sim.boat.x, sim.boat.y, true);
   const touch = phone, vizC = $<HTMLCanvasElement>('viz'), mapC = $<HTMLCanvasElement>('map'), stage = $('stage'), map = new ChartMap(mapC, sim), miniC = $<HTMLCanvasElement>('mini'), mini = new ChartMap(miniC, sim, true);
   let real: RealView | null = null, simple: SimpleView | null = null, Simple: Awaited<ReturnType<typeof simpleCode>> | null = null, viz!: View, camMode: CamMode = 'chase', loadingReal: Promise<void> | null = null;
-  if (land) try { real = await land.make(sim); real.dress(readLook(store.get('me'))); real.setCosmetics(garage.cosmetics); } catch (e) { console.error(e); } if (!real) Simple = await simpleCode();
+  if (land) try { real = await land.make(sim); real.dress(readLook(store.get('me'))); real.setCosmetics(garage.cosmeticsFor(sim.spec.id)); } catch (e) { console.error(e); } if (!real) Simple = await simpleCode();
   const alerts = new Alerts($('alert'), $('glow')), lockdown = new Lockdown($('alert')), trips = new Trips(sim, store.get, store.set);
   type Mode = 'reality' | 'map' | 'calm'; let mode: Mode = 'reality', back: Mode = 'reality';
   let paused = false, rate = clamp(Number(q.get('rate')) || 1, 1, 20), hour = startHour(), dark = false, evN = 0, arrivedAt: { name: string; t: number } | null = null, legLen = 1;
@@ -194,7 +195,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
             real = await land.make(sim);
             real.dress(readLook(store.get('me')));
             real.setBoat(sim.spec.id);
-            real.setCosmetics(garage.cosmetics);
+            real.setCosmetics(garage.cosmeticsFor(sim.spec.id));
             setSat(flag('sat'));
             alerts.clear();
           } catch (e) {
@@ -209,7 +210,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       if (!real) return;
       showFlags();
     }
-    if (k === 'simple' && !simple) { try { Simple ??= await simpleCode(); } catch (e) { console.error(e); alerts.show('Simple view unavailable', 'It didn\u2019t load. Try again later.'); return; } simple = new Simple(renderer(), sim, touch, sim.spec.id); simple.setCosmetics(garage.cosmetics); showFlags(); }
+    if (k === 'simple' && !simple) { try { Simple ??= await simpleCode(); } catch (e) { console.error(e); alerts.show('Simple view unavailable', 'It didn\u2019t load. Try again later.'); return; } simple = new Simple(renderer(), sim, touch, sim.spec.id); simple.setCosmetics(garage.cosmeticsFor(sim.spec.id)); showFlags(); }
     viz = k === 'real' ? real! : simple!; viz.artifact(hunt.hunt.open, true); store.set('view', k); $('tags').replaceChildren(); tagEl.clear(); viz.setCam(camMode); paint(true); fit(); panel.redraw();
   };
   const showFlags = () => { const f = { labels: flag('labels'), sensing: flag('sensing') }; if (real) real.show = f; if (simple) simple.show = f; };
@@ -377,7 +378,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const ownedBoatIds = (): BoatId[] => BOATS.filter((b) => garage.canUseBoat(b.id, !purse.on)).map((b) => b.id);
   const syncTitleFleet = () => {
     const owned = ownedBoatIds();
-    startScreen?.setOwnedBoats(owned, garage.cosmetics);
+    startScreen?.setOwnedBoats(owned, garage.cosmeticsFor(sim.spec.id));
     text('tregion', here.name);
     text('tfleet', `${owned.length}/4 Vessels Owned`);
   };
@@ -475,10 +476,10 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     store.set('boat', next.id);
     if (sim.moored) { const b = findBerths(world, sim.boat.x, sim.boat.y, 80, 1, sim.spec)[0]; if (b) sim.startAtBerth(b); }
     setBoatSound(next.id);
-    rides.seats = sim.spec.seats; big.setBoat(next.id); small.setBoat(next.id); ended.setBoat(next.id); real?.setBoat(next.id); real?.setCosmetics(garage.cosmetics); simple?.setBoat(next.id); simple?.setCosmetics(garage.cosmetics); setProfile(ap.profile); spotKey = ''; redrawTab('Boat', 'Self-Driving', 'Dock');
+    rides.seats = sim.spec.seats; big.setBoat(next.id); small.setBoat(next.id); ended.setBoat(next.id); real?.setBoat(next.id); real?.setCosmetics(garage.cosmeticsFor(next.id)); simple?.setBoat(next.id); simple?.setCosmetics(garage.cosmeticsFor(next.id)); setProfile(ap.profile); spotKey = ''; redrawTab('Boat', 'Self-Driving', 'Dock');
   };
   const saveGarage = () => { store.set('garage', garage.save()); };
-  const syncCosmetics = () => { saveGarage(); real?.setCosmetics(garage.cosmetics); simple?.setCosmetics(garage.cosmetics); };
+  const syncCosmetics = () => { saveGarage(); const c = garage.cosmeticsFor(sim.spec.id); real?.setCosmetics(c); simple?.setCosmetics(c); };
   const chargePaint = (): boolean => {
     if (!purse.on) return true;
     const fee = Math.round(PAINT_COST * purse.hard);
@@ -528,10 +529,11 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     const spec = boatById(id), cost = purse.on ? Math.round(BOAT_PRICES[id] * purse.hard) : 0;
     if (purse.on && purse.cash < cost) { alerts.show('Not enough cash', `${spec.name} costs ${usd(cost)}`, 'blue', 3000); return; }
     if (purse.on) { purse.cash -= cost; bank(); }
-    garage.grantBoat(id); saveGarage();
+    const boughtAt = dock()?.name ?? home.n;
+    garage.grantBoat(id, boughtAt); saveGarage();
     chosenBoat = id; store.set('boat', id); onBoatPick?.(id);
     chime.payout();
-    alerts.show(`Welcome aboard ${spec.name}`, spec.traits.join(' \u00b7 '), 'plain', 4200);
+    alerts.show(`Welcome aboard ${spec.name}`, `Hailing port: ${garage.portFor(id)} \u00b7 ${spec.traits[0]}`, 'plain', 4200);
     redrawTab('Boat', 'Dock', 'Trips');
   };
   const marinaModal = new MarinaModal($('marina'), {
@@ -539,7 +541,6 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     buyUpgrade, buyBoat,
     pickBoat: (id) => { chosenBoat = id; onBoatPick?.(id); chime.tap(); alerts.show(`Boarded ${sim.spec.name}`, sim.spec.traits.join(' \u00b7 '), 'plain', 2800); },
     setName: (v) => { garage.cosmetics.name = v; syncCosmetics(); },
-    setPort: (v) => { garage.cosmetics.port = v; syncCosmetics(); },
     setHullColor, setAccentColor, setEnsign,
     onToggle: (o) => { $('marina-btn').classList.toggle('on', o); if (o) closeOverlays('marina'); },
   });

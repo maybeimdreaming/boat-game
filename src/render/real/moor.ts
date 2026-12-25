@@ -11,6 +11,7 @@ import type { Berth } from '../../sim/berths.ts';
 import { stationAt, stations } from '../../sim/stations.ts';
 import { RopeSim } from '../../sim/rope.ts';
 import type { RopeStepEnv } from '../../sim/rope.ts';
+import { RopeWorldCollider } from '../../sim/rope-collide.ts';
 import type { Pose, TowTarget } from '../view.ts';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -204,8 +205,11 @@ export class Moorings {
   private stand: THREE.Matrix4[] = [];
   private pack = 0;
   private readonly ropeEnv: RopeStepEnv = {};
+  private readonly collider: RopeWorldCollider;
+  private readonly postScratch = { x: 0, z: 0, deckY: 1.6 };
 
   constructor(cleats: P3[], bow: P3, w: World, socket: P3 = [1.86, 1.12, 3.0]) {
+    this.collider = new RopeWorldCollider(w);
     this.cleats = cleats;
     this.bow = bow;
     this.socket = socket;
@@ -532,6 +536,8 @@ export class Moorings {
     env.cz = -envSim.cy;
     env.t = this.clock;
     env.waterY = waveAt ? (rx, rz) => waveAt(rx, -rz) : undefined;
+    env.floorY = undefined;
+    env.collide = this.collider.resolve;
 
     // Support both active mooring (`sim.moored`) AND live line-throwing/hauling (`sim.tying`).
     const m = sim.moored;
@@ -573,13 +579,23 @@ export class Moorings {
       const reach = Math.max(2.95, pierLip + 0.25);
       const away = !activeBerth && Math.hypot(p.x - b.x, p.y - b.y) > 8.5;
 
-      // Pier deck plane collision: particles behind the pier water lip (beam/2 + 0.6 m toward -ox, -oy) rest cleanly on deck height `z`.
+      // Pier deck plane collision + full 3D object collision (pier top & vertical side walls, charging post, marina pilings, boat hull, terrain).
       const edgeOff = pierLip - 0.05;
       const pierFloor = (rx: number, rz: number) => {
         const out = (rx - b.x) * b.ox + (-rz - b.y) * b.oy;
         return out < -edgeOff ? z : -12;
       };
-      env.floorY = pierFloor;
+      const near = this.posted.find((q) => Math.hypot(q.x - b.x, q.y - b.y) < 7);
+      let postObj: { x: number; z: number; deckY: number } | null = null;
+      if (near) {
+        this.postScratch.x = near.x - b.ox * 3.55 - Math.sin(near.h) * 1.2;
+        this.postScratch.z = -(near.y - b.oy * 3.55 - Math.cos(near.h) * 1.2);
+        this.postScratch.deckY = z;
+        postObj = this.postScratch;
+      }
+      this.collider.sync(p.x, p.y, p.h, p.z, sim.spec, postObj, true);
+      env.floorY = undefined;
+      env.collide = this.collider.resolve;
 
       // Bow line first, then stern, then springs; during `sim.tying`, bow & stern haul her in right away!
       this.lines.forEach((l, i) => {
@@ -611,7 +627,7 @@ export class Moorings {
 
         if (!l.wasOn && wantLine) {
           // Fresh toss ashore: initialize near boat & give upward whip impulse toward the pier cleat.
-          l.sim.reset(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, 0.22, pierFloor);
+          l.sim.reset(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, 0.22, pierFloor, this.collider.resolve);
           if (this.seen > 3) {
             l.sim.pinEnd = false;
             l.sim.impulseEnd((P1.x - P0.x) * 0.9, 2.2, (P1.z - P0.z) * 0.9);
@@ -624,7 +640,7 @@ export class Moorings {
             l.sim.pinEnd = false;
             l.sim.impulseEnd((P0.x - P1.x) * 1.2, 1.4, (P0.z - P1.z) * 1.2);
           }
-          l.sim.setEndpoints(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, pinPier, pierFloor);
+          l.sim.setEndpoints(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, pinPier, pierFloor, this.collider.resolve);
         }
 
         l.sim.step(dt, env);
@@ -641,7 +657,6 @@ export class Moorings {
       });
 
       // Shore-power charging cable: from post on pier to the boat's quarter socket, with heavy rubber stiffness & pier-deck rest.
-      const near = this.posted.find((q) => Math.hypot(q.x - b.x, q.y - b.y) < 7);
       const on = m && plugged && near && this.lines.every((l) => l.k > 0.9) ? 1 : 0;
       this.cableK += Math.sign(on - this.cableK) * Math.min(Math.abs(on - this.cableK), dt * 0.72);
       if (this.cableK > 0.01 && !away) {
@@ -653,7 +668,7 @@ export class Moorings {
         const pinBoat = on === 1 && this.cableK > 0.7;
 
         if (!this.cableWasOn && on === 1) {
-          this.cableSim.reset(P1.x, P1.y, P1.z, P0.x, P0.y, P0.z, cableRest, 0.45, pierFloor);
+          this.cableSim.reset(P1.x, P1.y, P1.z, P0.x, P0.y, P0.z, cableRest, 0.45, pierFloor, this.collider.resolve);
           this.cableWasOn = true;
         } else {
           if (this.cableWasOn && on === 0) {
@@ -661,7 +676,7 @@ export class Moorings {
             this.cableSim.pinEnd = false;
             this.cableSim.impulseEnd((P1.x - P0.x) * 0.7, 0.9, (P1.z - P0.z) * 0.7);
           }
-          this.cableSim.setEndpoints(P1.x, P1.y, P1.z, P0.x, P0.y, P0.z, cableRest, pinBoat, pierFloor);
+          this.cableSim.setEndpoints(P1.x, P1.y, P1.z, P0.x, P0.y, P0.z, cableRest, pinBoat, pierFloor, this.collider.resolve);
         }
         this.cableSim.step(dt, env);
         this.cable.setFromSim(this.cableSim, this.cableK);
@@ -723,8 +738,9 @@ export class Moorings {
       const [bx, by, bz] = this.bow;
       P0.set(bx, by + 0.12, bz - 0.33).applyMatrix4(boat.matrixWorld);
       const bedY = -Math.max(1.5, H.depth);
-      const seabed = () => bedY;
-      env.floorY = seabed;
+      this.collider.sync(p.x, p.y, p.h, p.z, sim.spec, null, true, bedY);
+      env.floorY = undefined;
+      env.collide = this.collider.resolve;
 
       // During initial drop, lower end descends with the falling anchor; once down, pins to seabed hook (H.x, bedY, -H.y).
       const settled = Math.min(1, Math.max(0, (k - 0.25) / 0.55));
@@ -734,7 +750,7 @@ export class Moorings {
 
       const fullScope = Math.max(Math.hypot(H.horiz, H.depth) * 1.05, H.depth + 2.5);
       const chainRest = Math.max(0.6, fullScope * k);
-      this.chainSim.setEndpoints(P0.x, P0.y, P0.z, endX, endY, endZ, chainRest, true, seabed);
+      this.chainSim.setEndpoints(P0.x, P0.y, P0.z, endX, endY, endZ, chainRest, true, undefined, this.collider.resolve);
       this.chainSim.step(dt, env);
 
       // Walk instanced galvanized steel links along the real Verlet chain curve until well below water visibility.
@@ -764,12 +780,14 @@ export class Moorings {
         P1.set(tow.x, targetWaveY + 0.95, -tow.y);
         const span = P0.distanceTo(P1);
         const restLen = Math.max(span * 1.06, span + 1.2);
+        this.collider.sync(p.x, p.y, p.h, p.z, sim.spec, null, true);
         env.floorY = undefined;
+        env.collide = this.collider.resolve;
         if (!this.towWasOn) {
-          this.towSim.reset(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, Math.min(2.2, span * 0.08));
+          this.towSim.reset(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, Math.min(2.2, span * 0.08), undefined, this.collider.resolve);
           this.towWasOn = true;
         } else {
-          this.towSim.setEndpoints(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, true);
+          this.towSim.setEndpoints(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, true, undefined, this.collider.resolve);
         }
         this.towSim.step(dt, env);
         this.towRope.setFromSim(this.towSim, 1);

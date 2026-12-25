@@ -365,6 +365,7 @@ body.posing #load { display: none; } body.posing :is(#hud, #cards, #bar, #shade,
 .mfield span { font-size: 13px; font-weight: 600; color: var(--dim); }
 .mfield input { height: 44px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--soft); color: var(--ink); font: inherit; font-size: 15px; min-width: 0; user-select: text; -webkit-user-select: text; }
 .mfield input:focus { outline: 2px solid #ffca57; outline-offset: -1px; }
+.mport { height: 44px; padding: 0 12px; border-radius: 8px; border: 1px dashed var(--line); background: rgba(255, 255, 255, .03); color: var(--dim); font-size: 14px; font-weight: 600; letter-spacing: 1.4px; display: flex; align-items: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mseg { max-width: 560px; }
 .mseg button.on { background: #ffca57; color: #0c131e; }
 @media (max-width: 720px) {

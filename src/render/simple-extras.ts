@@ -8,6 +8,7 @@ import { findBerths } from '../sim/berths.ts';
 import type { Party, Ride, Rides } from '../sim/rides.ts';
 import { RopeSim } from '../sim/rope.ts';
 import type { RopeStepEnv } from '../sim/rope.ts';
+import { RopeWorldCollider } from '../sim/rope-collide.ts';
 import type { Sim } from '../sim/sim.ts';
 import { stationAt } from '../sim/stations.ts';
 import type { World } from '../sim/world.ts';
@@ -104,6 +105,8 @@ export class SimpleMoorings {
   private clock = 0;
   private boatId: BoatId;
   private env: RopeStepEnv = {};
+  private collider: RopeWorldCollider | null = null;
+  private readonly postScratch = { x: 0, z: 0, deckY: 1.6 };
 
   constructor(boatId: BoatId) {
     this.boatId = boatId;
@@ -244,6 +247,7 @@ export class SimpleMoorings {
     const b = this.berth;
     const cleats = SIMPLE_CLEATS[this.boatId];
     const socket = SIMPLE_SOCKET[this.boatId];
+    const collider = (this.collider ??= new RopeWorldCollider(w));
     let live = false;
 
     if (b) {
@@ -260,7 +264,17 @@ export class SimpleMoorings {
       const away = !activeBerth && Math.hypot(pose.x - b.x, pose.y - b.y) > 8.5;
       const edgeOff = pierLip - 0.05;
       const pierFloor = (rx: number, rz: number) => ((rx - b.x) * b.ox + (-rz - b.y) * b.oy < -edgeOff ? z : -12);
-      env.floorY = pierFloor;
+      const hasPost = !!stationAt(w, b.x, b.y);
+      let postObj: { x: number; z: number; deckY: number } | null = null;
+      if (hasPost) {
+        this.postScratch.x = b.x - b.ox * 3.55 - Math.sin(b.h) * 1.2;
+        this.postScratch.z = -(b.y - b.oy * 3.55 - Math.cos(b.h) * 1.2);
+        this.postScratch.deckY = z;
+        postObj = this.postScratch;
+      }
+      collider.sync(pose.x, pose.y, pose.h, pose.z, sim.spec, postObj, true);
+      env.floorY = undefined;
+      env.collide = collider.resolve;
 
       this.lines.forEach((l, i) => {
         const turn = i === 0 ? 0 : i === 3 ? 1 : i + 1;
@@ -283,7 +297,7 @@ export class SimpleMoorings {
         const restLen = tying ? Math.max(span * 1.015, span + 0.04) : Math.max(span * 1.055, span + 0.16);
         const pinPier = wantLine && l.k > 0.65;
         if (!l.wasOn && wantLine) {
-          l.sim.reset(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, 0.22, pierFloor);
+          l.sim.reset(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, 0.22, pierFloor, collider.resolve);
           if (this.seen > 3) {
             l.sim.pinEnd = false;
             l.sim.impulseEnd((P1.x - P0.x) * 0.9, 2.2, (P1.z - P0.z) * 0.9);
@@ -295,13 +309,12 @@ export class SimpleMoorings {
             l.sim.pinEnd = false;
             l.sim.impulseEnd((P0.x - P1.x) * 1.2, 1.4, (P0.z - P1.z) * 1.2);
           }
-          l.sim.setEndpoints(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, pinPier, pierFloor);
+          l.sim.setEndpoints(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, pinPier, pierFloor, collider.resolve);
         }
         l.sim.step(dt, env);
         writeRopeToLine(l.mesh, l.sim, wantLine ? l.k : Math.max(0.15, l.k));
       });
 
-      const hasPost = !!stationAt(w, b.x, b.y);
       const plugged = sim.charge < sim.shore.charge - 1e-4 || sim.shore.fast;
       const on = m && plugged && hasPost && this.lines.every((l) => l.k > 0.9) ? 1 : 0;
       this.cableK += Math.sign(on - this.cableK) * Math.min(Math.abs(on - this.cableK), dt * 0.72);
@@ -312,14 +325,14 @@ export class SimpleMoorings {
         const cableRest = Math.max(span * 1.15, span + 0.62);
         const pinBoat = on === 1 && this.cableK > 0.7;
         if (!this.cableWasOn && on === 1) {
-          this.cableSim.reset(P1.x, P1.y, P1.z, P0.x, P0.y, P0.z, cableRest, 0.45, pierFloor);
+          this.cableSim.reset(P1.x, P1.y, P1.z, P0.x, P0.y, P0.z, cableRest, 0.45, pierFloor, collider.resolve);
           this.cableWasOn = true;
         } else {
           if (this.cableWasOn && on === 0) {
             this.cableWasOn = false;
             this.cableSim.pinEnd = false;
           }
-          this.cableSim.setEndpoints(P1.x, P1.y, P1.z, P0.x, P0.y, P0.z, cableRest, pinBoat, pierFloor);
+          this.cableSim.setEndpoints(P1.x, P1.y, P1.z, P0.x, P0.y, P0.z, cableRest, pinBoat, pierFloor, collider.resolve);
         }
         this.cableSim.step(dt, env);
         writeRopeToLine(this.cable, this.cableSim, this.cableK);
@@ -354,14 +367,15 @@ export class SimpleMoorings {
       const bowZ = -sim.spec.length * 0.48;
       P0.set(0, 1.35, bowZ).applyMatrix4(own.matrixWorld);
       const bedY = -Math.max(1.5, this.hook.depth);
-      const seabed = () => bedY;
-      env.floorY = seabed;
+      collider.sync(pose.x, pose.y, pose.h, pose.z, sim.spec, null, true, bedY);
+      env.floorY = undefined;
+      env.collide = collider.resolve;
       const settled = Math.min(1, Math.max(0, (k - 0.25) / 0.55));
       const endX = P0.x + (this.hook.x - P0.x) * settled;
       const endZ = P0.z + (-this.hook.y - P0.z) * settled;
       const endY = Math.max(bedY + 0.03, P0.y - 0.5 - k * 4 * (1 - settled) + (bedY + 0.03 - (P0.y - 0.5)) * settled);
       const fullScope = Math.max(Math.hypot(this.hook.horiz, this.hook.depth) * 1.05, this.hook.depth + 2.5);
-      this.chainSim.setEndpoints(P0.x, P0.y, P0.z, endX, endY, endZ, Math.max(0.6, fullScope * k), true, seabed);
+      this.chainSim.setEndpoints(P0.x, P0.y, P0.z, endX, endY, endZ, Math.max(0.6, fullScope * k), true, undefined, collider.resolve);
       this.chainSim.step(dt, env);
       writeRopeToLine(this.chain, this.chainSim, 1);
       this.anchorDot.position.set(endX, Math.max(-0.2, endY), endZ);
@@ -381,12 +395,14 @@ export class SimpleMoorings {
         P1.set(tow.x, targetWaveY + 0.95, -tow.y);
         const span = P0.distanceTo(P1);
         const restLen = Math.max(span * 1.06, span + 1.2);
+        collider.sync(pose.x, pose.y, pose.h, pose.z, sim.spec, null, true);
         env.floorY = undefined;
+        env.collide = collider.resolve;
         if (!this.towWasOn) {
-          this.towSim.reset(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, Math.min(2.2, span * 0.08));
+          this.towSim.reset(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, Math.min(2.2, span * 0.08), undefined, collider.resolve);
           this.towWasOn = true;
         } else {
-          this.towSim.setEndpoints(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, true);
+          this.towSim.setEndpoints(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, true, undefined, collider.resolve);
         }
         this.towSim.step(dt, env);
         writeRopeToLine(this.towLine, this.towSim, 1);
