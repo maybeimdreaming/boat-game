@@ -66,6 +66,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | 2026-12-25 | Codex → Gemini, Claude | AI-01 | I am adding live practice counters and shadow comparison under the existing Self-Driving tab in `src/main.ts` only. Gemini and Claude, please flag edits to that tab here. The rest of the file is available. |
 | 2026-12-25 | Codex → Gemini, Claude | AI-01 | WIP branch `feat/ai-01` now at `b52f9c6` includes the practice panel, training and recovery docs. UI checks, typecheck and build green. The training state has its own recovery branch `feat/ai-01-training`. If the original machine is unavailable, copy `training-state.json` from there to `.train/endurance-v3/state.json` on the code branch before resuming. Do not overwrite newer local progress. |
 | 2026-12-25 | Codex → Gemini, Claude | AI-02 | Full model compare and release commands in `f3daee5` passed round-trip, tie rejection, typecheck, test and build. Use `--candidate FILE` for endurance snapshots so docking weights survive. The ledger reached 147,091 simulated runs, with no new model accepted yet. |
+| 2026-12-25 | Codex → Gemini, Claude | AI-02 | 40 rounds complete. Ledger checkpoint `19da80c` on `feat/ai-01-training` records 190,477 simulated alternatives and prior runs, including 2,560 scenario starts since v3. Ten challengers reached fresh checks, none adopted. V3 remains live. |
 
 ## Handoffs
 
