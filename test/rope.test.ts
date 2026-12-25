@@ -1,12 +1,14 @@
 // Unit tests for the Verlet marine rope & chain physics engine (dock ties, charging cable, anchor rode).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import * as THREE from 'three';
 import { boatById } from '../src/sim/boats.ts';
 import { findBerths } from '../src/sim/berths.ts';
 import { RopeSim, resolveCylinder, resolveHullBox, resolvePierBox } from '../src/sim/rope.ts';
 import type { RopeCylinder, RopeHullBox, RopePierBox } from '../src/sim/rope.ts';
 import { RopeWorldCollider } from '../src/sim/rope-collide.ts';
-import { loadWorld } from './load.ts';
+import { Moorings } from '../src/render/real/moor.ts';
+import { loadWorld, makeSim } from './load.ts';
 
 test('slack dock line settles into a smooth downward catenary and pulls taut as endpoints separate', () => {
   const rope = new RopeSim({ segments: 16, gravity: 9.81, airDrag: 2.2, iterations: 8, radius: 0.02 });
@@ -101,20 +103,25 @@ test('sample() walks smoothly along arc length and teleporting endpoints resets 
   }
 });
 
-test('solid 3D pier collider drapes ropes over dock top deck and blocks clipping through vertical pier walls', () => {
-  // Pier runs along sim Y (world Z = -y) from y=-10..10 at x=0, half-width r=1.8 m, deck topY=2.2 m.
-  const pier: RopePierBox = { ax: 0, ay: -10, bx: 0, by: 10, r: 1.8, topY: 2.2 };
-  const rope = new RopeSim({ segments: 20, gravity: 9.81, bendStiffness: 0.22, airDrag: 2.0, iterations: 10, radius: 0.032 });
-  // Cable runs from charging post on pier (x=0.4, y=3.0, z=0) down over the dock lip (x=1.8) to boat socket (x=2.6, y=1.1, z=0)
+test('solid 3D pier collider drapes ropes over raised dock edge trim and blocks clipping through vertical pier walls', () => {
+  // Pier runs along sim Y (world Z = -y) from y=-10..10 at x=0, half-width r=1.8 m, deck topY=2.2 m, wooden edge trim (+0.18 out, +0.21 tall).
+  const pier: RopePierBox = { ax: 0, ay: -10, bx: 0, by: 10, r: 1.8, topY: 2.2, trimOut: 0.18, trimH: 0.21 };
+  const rope = new RopeSim({ segments: 20, gravity: 9.81, bendStiffness: 0.22, airDrag: 2.0, iterations: 12, radius: 0.032 });
+  // Cable runs from charging post on pier (x=0.4, y=3.0, z=0) up and over the wooden dock trim (x=1.68..1.98, y=2.41) down to boat socket (x=2.7, y=1.1, z=0)
   // while strong wind pushes it back toward the pier (-X).
   const collide = (pt: { x: number; y: number; z: number }, r: number) => resolvePierBox(pt, r, pier);
-  rope.reset(0.4, 3.0, 0, 2.6, 1.1, 0, 4.2, 0.35, undefined, collide);
+  rope.reset(0.4, 3.0, 0, 2.7, 1.1, 0, 4.5, 0.35, undefined, collide);
   for (let i = 0; i < 180; i++) rope.step(1 / 60, { wx: -12, wz: 0, t: i / 60, collide });
 
   for (let i = 1; i < rope.segments; i++) {
-    const insidePierX = Math.abs(rope.x[i]) < pier.r + rope.radius - 0.015;
-    const belowDeckY = rope.y[i] < pier.topY + rope.radius - 0.015;
-    assert.ok(!(insidePierX && belowDeckY), `particle ${i} clipped inside pier at x=${rope.x[i].toFixed(3)}, y=${rope.y[i].toFixed(3)}`);
+    const absX = Math.abs(rope.x[i]);
+    const inTrimBand = absX >= pier.r - 0.12 && absX < pier.r + 0.18 + rope.radius - 0.015;
+    const inDeckBand = absX < pier.r - 0.12;
+    if (inTrimBand) {
+      assert.ok(rope.y[i] >= pier.topY + 0.21 + rope.radius - 0.02, `particle ${i} clipped into dock edge trim at x=${rope.x[i].toFixed(3)}, y=${rope.y[i].toFixed(3)}`);
+    } else if (inDeckBand) {
+      assert.ok(rope.y[i] >= pier.topY + rope.radius - 0.02, `particle ${i} clipped into pier deck at x=${rope.x[i].toFixed(3)}, y=${rope.y[i].toFixed(3)}`);
+    }
   }
 });
 
@@ -170,4 +177,53 @@ test('RopeWorldCollider integrates real Foghorn Bay pier, post, hull, and seabed
     assert.ok(Number.isFinite(dockLine.x[i]) && Number.isFinite(dockLine.y[i]) && Number.isFinite(dockLine.z[i]));
     assert.ok(dockLine.y[i] >= world.height(dockLine.x[i], -dockLine.z[i]) - 0.02, 'rope must stay above terrain/seabed');
   }
+});
+
+test('Moorings cleanly retracts all lines, charging cable, plug collar, coils, and pads on cast-off with zero leftovers', () => {
+  const world = loadWorld('foghorn');
+  const place = world.meta.places.find((p) => p.mode === 'dock')!;
+  const sim = makeSim(world, { seed: 2, density: 0, boat: 'runabout' });
+  const berth = findBerths(world, place.x, place.y, 200, 1, sim.spec)[0];
+  sim.startAtBerth(berth);
+
+  const boat = new THREE.Group();
+  boat.position.set(sim.boat.x, 0, -sim.boat.y);
+  boat.rotation.y = -sim.boat.h;
+  boat.updateMatrixWorld(true);
+  const pose = { x: sim.boat.x, y: sim.boat.y, h: sim.boat.h, z: 0, pitch: 0, roll: 0 };
+
+  const moor = new Moorings(
+    [[1.12, 1.02, -2.5], [1.34, 0.96, -0.2], [1.34, 0.92, -0.2], [1.22, 0.90, 3.8]],
+    [0, 1.1, -4.6],
+    world,
+  );
+  const priv = moor as unknown as {
+    lines: { rope: { mesh: THREE.Mesh } }[];
+    cable: { mesh: THREE.Mesh };
+    plugCollar: THREE.Mesh;
+    coils: THREE.InstancedMesh;
+    pads: THREE.InstancedMesh;
+  };
+
+  // Moored & charging: lines, cable, plug collar, coils, and pads appear cleanly
+  for (let i = 0; i < 120; i++) moor.update(sim, pose, boat, 1 / 60, world, true, () => 0);
+  assert.equal(priv.lines.every((l) => l.rope.mesh.visible), true);
+  assert.equal(priv.cable.mesh.visible, true);
+  assert.equal(priv.plugCollar.visible, true);
+  assert.equal(priv.pads.count, 4);
+  // 4 pier coils + 3 unique boat cleats (cleats 1 & 2 share midship cleat) = 7 coils
+  assert.equal(priv.coils.count, 7);
+
+  // Cast off & pull away: plugCollar and coils clear immediately, lines/cable/pads clear within 0.5 s
+  sim.castOff();
+  moor.update(sim, pose, boat, 1 / 60, world, false, () => 0);
+  assert.equal(priv.plugCollar.visible, false, 'plugCollar must hide immediately on cast-off');
+  assert.equal(priv.coils.count, 0, 'coils must clear immediately on cast-off');
+
+  for (let i = 0; i < 35; i++) moor.update(sim, pose, boat, 1 / 60, world, false, () => 0);
+  assert.equal(priv.lines.some((l) => l.rope.mesh.visible), false, 'all dock lines must retract completely on cast-off');
+  assert.equal(priv.cable.mesh.visible, false, 'charging cable must retract completely on cast-off');
+  assert.equal(priv.pads.count, 0, 'pier horn cleats must hide once cast off');
+
+  moor.dispose();
 });

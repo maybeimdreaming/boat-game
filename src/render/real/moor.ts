@@ -257,7 +257,7 @@ export class Moorings {
     });
     this.group.add(this.cable.mesh);
 
-    // Glowing shore-power connector collar right at the boat's socket while charging.
+    // Glowing shore-power connector collar flush with the boat's socket while actively charging.
     this.plugMat = new THREE.MeshStandardMaterial({
       color: 0x1d2633,
       emissive: 0x22e088,
@@ -265,7 +265,7 @@ export class Moorings {
       roughness: 0.32,
       metalness: 0.2,
     });
-    this.plugCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.046, 0.14, 12), this.plugMat);
+    this.plugCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.036, 0.09, 12), this.plugMat);
     this.plugCollar.frustumCulled = false;
     this.plugCollar.visible = false;
     this.group.add(this.plugCollar);
@@ -562,6 +562,7 @@ export class Moorings {
     this.seen++;
 
     const b = this.berth;
+    let np = 0;
     let nc = 0;
     let live = false;
     this.plugCollar.visible = false;
@@ -576,10 +577,10 @@ export class Moorings {
       const bch = Math.cos(b.h) * dir;
       const run = [-2.9, 3.6, -3.6, 2.9];
       const pierLip = sim.spec.beam / 2 + 0.6;
-      const reach = Math.max(2.95, pierLip + 0.25);
-      const away = !activeBerth && Math.hypot(p.x - b.x, p.y - b.y) > 8.5;
+      // Place pier cleats cleanly inside the raised 0.17 m wooden edge trim so cleats sit on the deck planks.
+      const reach = Math.max(3.05, pierLip + 0.42);
+      const away = !activeBerth && Math.hypot(p.x - b.x, p.y - b.y) > 4.5;
 
-      // Pier deck plane collision + full 3D object collision (pier top & vertical side walls, charging post, marina pilings, boat hull, terrain).
       const edgeOff = pierLip - 0.05;
       const pierFloor = (rx: number, rz: number) => {
         const out = (rx - b.x) * b.ox + (-rz - b.y) * b.oy;
@@ -598,15 +599,17 @@ export class Moorings {
       env.collide = this.collider.resolve;
 
       // Bow line first, then stern, then springs; during `sim.tying`, bow & stern haul her in right away!
+      // On cast-off (!wantLine), smoothly haul lines cleanly back in to zero length (no dangling stubs on the boat).
       this.lines.forEach((l, i) => {
         const turn = i === 0 ? 0 : i === 3 ? 1 : i + 1;
         const wantLine = m
           ? turn === 0 || this.lines[turn === 1 ? 0 : turn === 2 ? 3 : 1].k > 0.55
           : !!tying && (i === 0 || i === 3);
         const on = wantLine ? 1 : 0;
-        l.k = away ? 0 : l.k + Math.sign(on - l.k) * Math.min(Math.abs(on - l.k), dt * (wantLine ? (tying ? 1.55 : 0.95) : 1.7));
+        l.k = away ? 0 : l.k + Math.sign(on - l.k) * Math.min(Math.abs(on - l.k), dt * (wantLine ? (tying ? 1.55 : 0.95) : 2.8));
 
-        if (l.k <= 0.01) {
+        if (l.k <= 0.04) {
+          if (!wantLine) l.k = 0;
           l.rope.mesh.visible = false;
           l.wasOn = false;
           return;
@@ -616,73 +619,60 @@ export class Moorings {
         const c = this.cleats[i];
         const along = -c[2] + run[i];
         P0.set(this.side * c[0], c[1], c[2]).applyMatrix4(boat.matrixWorld);
-        P1.set(b.x + bsh * along - b.ox * reach, z + 0.10, -(b.y + bch * along - b.oy * reach));
+        P1.set(b.x + bsh * along - b.ox * reach, z + 0.14, -(b.y + bch * along - b.oy * reach));
 
         const span = P0.distanceTo(P1);
-        // Hauling lines pull taut during `sim.tying`; moored lines carry slight natural slack that pulls tight on roll/surge.
+        // Enough slack to drape smoothly UP AND OVER the 20 cm wooden dock edge trim without clipping.
         const restLen = tying
-          ? Math.max(span * 1.015, span + 0.04)
-          : Math.max(span * 1.055, span + 0.16);
-        const pinPier = wantLine && l.k > 0.65;
+          ? Math.max(span * 1.03, span + 0.14)
+          : Math.max(span * 1.07, span + 0.34);
 
         if (!l.wasOn && wantLine) {
-          // Fresh toss ashore: initialize near boat & give upward whip impulse toward the pier cleat.
-          l.sim.reset(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, 0.22, pierFloor, this.collider.resolve);
-          if (this.seen > 3) {
-            l.sim.pinEnd = false;
-            l.sim.impulseEnd((P1.x - P0.x) * 0.9, 2.2, (P1.z - P0.z) * 0.9);
-          }
+          l.sim.reset(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, 0.24, pierFloor, this.collider.resolve);
           l.wasOn = true;
         } else {
-          // On cast-off (!wantLine), unpin pier end and recoil gently toward the boat.
-          if (l.wasOn && !wantLine) {
-            l.wasOn = false;
-            l.sim.pinEnd = false;
-            l.sim.impulseEnd((P0.x - P1.x) * 1.2, 1.4, (P0.z - P1.z) * 1.2);
-          }
-          l.sim.setEndpoints(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, pinPier, pierFloor, this.collider.resolve);
+          if (l.wasOn && !wantLine) l.wasOn = false;
+          l.sim.setEndpoints(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, true, pierFloor, this.collider.resolve);
         }
 
         l.sim.step(dt, env);
-        l.rope.setFromSim(l.sim, wantLine ? l.k : Math.max(0.15, l.k));
+        l.rope.setFromSim(l.sim, l.k);
 
         M.compose(P2.copy(P1).setY(z), Q.setFromAxisAngle(UP, -b.h), ONE);
-        this.pads.setMatrixAt(i, M);
-        if (l.k > 0.88 && wantLine) {
+        this.pads.setMatrixAt(np++, M);
+        if (m && l.k > 0.90 && wantLine) {
           this.coils.setMatrixAt(nc++, M);
-          M2.makeTranslation(this.side * c[0], c[1] - 0.10, c[2]).scale(S62);
-          M.copy(boat.matrixWorld).multiply(M2);
-          this.coils.setMatrixAt(nc++, M);
+          // Cleats 1 and 2 share the same midship boat cleat; place only one neat coil per unique boat cleat.
+          if (i !== 2) {
+            M2.makeTranslation(this.side * c[0], c[1] - 0.09, c[2]).scale(S62);
+            M.copy(boat.matrixWorld).multiply(M2);
+            this.coils.setMatrixAt(nc++, M);
+          }
         }
       });
 
-      // Shore-power charging cable: from post on pier to the boat's quarter socket, with heavy rubber stiffness & pier-deck rest.
+      // Shore-power charging cable: from post on pier, draping over the wooden dock trim to the boat's quarter socket.
       const on = m && plugged && near && this.lines.every((l) => l.k > 0.9) ? 1 : 0;
-      this.cableK += Math.sign(on - this.cableK) * Math.min(Math.abs(on - this.cableK), dt * 0.72);
-      if (this.cableK > 0.01 && !away) {
+      this.cableK = away ? 0 : this.cableK + Math.sign(on - this.cableK) * Math.min(Math.abs(on - this.cableK), dt * (on ? 0.75 : 2.6));
+      if (this.cableK > 0.04 && !away) {
         const stB = near ?? b;
         P1.set(stB.x - b.ox * 3.55 - Math.sin(stB.h) * 1.2, z + 0.86, -(stB.y - b.oy * 3.55 - Math.cos(stB.h) * 1.2));
         P0.set(this.side * this.socket[0], this.socket[1], this.socket[2]).applyMatrix4(boat.matrixWorld);
         const span = P1.distanceTo(P0);
-        const cableRest = Math.max(span * 1.15, span + 0.62);
-        const pinBoat = on === 1 && this.cableK > 0.7;
+        const cableRest = Math.max(span * 1.18, span + 0.72);
 
         if (!this.cableWasOn && on === 1) {
           this.cableSim.reset(P1.x, P1.y, P1.z, P0.x, P0.y, P0.z, cableRest, 0.45, pierFloor, this.collider.resolve);
           this.cableWasOn = true;
         } else {
-          if (this.cableWasOn && on === 0) {
-            this.cableWasOn = false;
-            this.cableSim.pinEnd = false;
-            this.cableSim.impulseEnd((P1.x - P0.x) * 0.7, 0.9, (P1.z - P0.z) * 0.7);
-          }
-          this.cableSim.setEndpoints(P1.x, P1.y, P1.z, P0.x, P0.y, P0.z, cableRest, pinBoat, pierFloor, this.collider.resolve);
+          if (this.cableWasOn && on === 0) this.cableWasOn = false;
+          this.cableSim.setEndpoints(P1.x, P1.y, P1.z, P0.x, P0.y, P0.z, cableRest, true, pierFloor, this.collider.resolve);
         }
         this.cableSim.step(dt, env);
         this.cable.setFromSim(this.cableSim, this.cableK);
 
-        // Show live glowing shore-power plug collar right on the boat's socket when plugged in.
-        if (this.cableK > 0.92 && on === 1) {
+        // Show subtle glowing shore-power plug collar only while moored & actively plugged in.
+        if (m && this.cableK > 0.94 && on === 1) {
           const fast = sim.shore.fast;
           const marina = sim.shore.marina;
           const pulse = 0.55 + 0.45 * Math.sin(this.clock * (marina ? 6.5 : fast ? 3.8 : 1.8));
@@ -694,16 +684,16 @@ export class Moorings {
             this.cableSim.y[lastIdx] - this.cableSim.y[lastIdx - 1],
             this.cableSim.z[lastIdx] - this.cableSim.z[lastIdx - 1],
           ).normalize();
-          this.plugCollar.position.copy(P0).addScaledVector(T0, -0.05);
+          this.plugCollar.position.copy(P0).addScaledVector(T0, -0.04);
           this.plugCollar.quaternion.setFromUnitVectors(UP, T0);
           this.plugCollar.visible = true;
         }
       } else {
+        if (on === 0 || away) this.cableK = 0;
         this.cable.mesh.visible = false;
         this.cableWasOn = false;
-        if (away) this.cableK = 0;
       }
-      if (!activeBerth && !live && this.cableK <= 0.01) this.berth = null;
+      if (!activeBerth && !live && this.cableK <= 0.04) this.berth = null;
     } else {
       for (const l of this.lines) {
         l.k = 0;
@@ -715,7 +705,7 @@ export class Moorings {
       this.cable.mesh.visible = false;
     }
 
-    this.pads.count = live ? 4 : 0;
+    this.pads.count = np;
     this.coils.count = nc;
     if (this.pads.count > 0) this.pads.instanceMatrix.needsUpdate = true;
     if (this.coils.count > 0) this.coils.instanceMatrix.needsUpdate = true;

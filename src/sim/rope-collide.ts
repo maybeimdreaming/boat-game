@@ -85,10 +85,11 @@ export class RopeWorldCollider {
       this.piers.length = 0;
       this.cyls.length = 0;
 
-      // Nearby piers, seawalls, bridge pylons, and ruins
+      // Nearby piers (including raised 20 cm wooden edge trim & edge pilings matching land.ts), seawalls, bridge pylons, and ruins
       for (const seg of this.world.near(x, y, 36)) {
         const k = seg.s.k;
         if (k !== 'pier' && k !== 'wall' && k !== 'pylon' && k !== 'ruin') continue;
+        const isPier = k === 'pier';
         this.piers.push({
           ax: seg.ax,
           ay: seg.ay,
@@ -96,7 +97,36 @@ export class RopeWorldCollider {
           by: seg.by,
           r: seg.r,
           topY: seg.s.h,
+          // Matches land.ts furniture(): timber edge bull-rail at g.r + 0.05 (width 0.24 -> +0.17 out, height +0.20)
+          trimOut: isPier ? 0.18 : 0,
+          trimH: isPier ? 0.21 : 0,
         });
+        if (isPier) {
+          const l = Math.hypot(seg.bx - seg.ax, seg.by - seg.ay);
+          if (l >= 4) {
+            const tx = (seg.bx - seg.ax) / l;
+            const ty = (seg.by - seg.ay) / l;
+            const n = Math.floor(l / 5.5);
+            for (const s of seg.s.c ? [0] : [1, -1]) {
+              const ox = ty * (seg.r + 0.05) * s;
+              const oy = -tx * (seg.r + 0.05) * s;
+              for (let i = 0; i <= n; i++) {
+                const d = n ? (i / n) * l : l / 2;
+                const px = seg.ax + tx * d + ox;
+                const py = seg.ay + ty * d + oy;
+                if (Math.hypot(px - x, py - y) <= 28) {
+                  this.cyls.push({
+                    x: px,
+                    z: -py,
+                    r: 0.21,
+                    bottomY: -2,
+                    topY: seg.s.h + 1.12,
+                  });
+                }
+              }
+            }
+          }
+        }
       }
 
       // Nearby full-service marina dolphin pilings

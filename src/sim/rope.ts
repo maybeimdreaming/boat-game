@@ -40,6 +40,10 @@ export interface RopePierBox {
   r: number;
   /** Pier deck top height above waterline (m). */
   topY: number;
+  /** Optional raised wooden edge trim protrusion beyond `r` (m, e.g. 0.18 m for pier bull-rail). */
+  trimOut?: number;
+  /** Optional raised wooden edge trim height above `topY` (m, e.g. 0.21 m for pier bull-rail). */
+  trimH?: number;
 }
 
 export interface RopeCylinder {
@@ -69,13 +73,14 @@ export interface RopeHullBox {
 }
 
 /**
- * Resolves a rope particle against a solid 3D pier (rounded-capsule deck footprint + vertical side wall).
- * Pushes particles either up onto the pier deck or outward off the vertical timber/concrete face,
- * whichever requires the shortest displacement — so lines drape cleanly over the 90° dock edge.
+ * Resolves a rope particle against a solid 3D pier (deck footprint + raised wooden edge trim/bull-rail + vertical side wall).
+ * Pushes particles cleanly up and over the dock trim or outward off the vertical outer face so lines never clip through dock trim.
  */
 export function resolvePierBox(pt: RopeContact, rad: number, pier: RopePierBox): boolean {
-  const top = pier.topY + rad;
-  if (pt.y >= top) return false;
+  const trimOut = pier.trimOut ?? 0;
+  const trimH = pier.trimH ?? 0;
+  const maxTop = pier.topY + trimH + rad;
+  if (pt.y >= maxTop) return false;
 
   // Convert Three.js (x, z) to sim (sx, sy) where sy = -z
   const sx = pt.x;
@@ -94,21 +99,25 @@ export function resolvePierBox(pt: RopeContact, rad: number, pier: RopePierBox):
   const dx = sx - cx;
   const dy = sy - cy;
   const d = Math.hypot(dx, dy);
-  const lim = pier.r + rad;
-  if (d >= lim) return false;
+  const outerLim = pier.r + trimOut + rad;
+  if (d >= outerLim) return false;
 
-  const penTop = top - pt.y;
-  const penSide = lim - d;
-  // Prefer resting on top when near deck height; push horizontally off the vertical dock face when hanging down alongside.
-  if (penTop <= penSide + 0.08) {
-    pt.y = top;
+  // Along the pier edge band (d >= r - 0.12), the raised timber trim sits trimH above the main deck.
+  const inTrim = trimH > 0 && d >= Math.max(0, pier.r - 0.12);
+  const localTop = pier.topY + (inTrim ? trimH : 0) + rad;
+  if (pt.y >= localTop) return false;
+
+  const penTop = localTop - pt.y;
+  const penSide = outerLim - d;
+  // Prefer lifting over the top of the trim/deck when near deck height; push horizontally off the outer face when hanging alongside.
+  if (penTop <= penSide + 0.10) {
+    pt.y = localTop;
   } else if (d > 1e-5) {
-    const push = lim / d;
+    const push = outerLim / d;
     pt.x = cx + dx * push;
     pt.z = -(cy + dy * push);
   } else {
-    // Degenerate exact centerline hit: push upward onto deck.
-    pt.y = top;
+    pt.y = localTop;
   }
   return true;
 }

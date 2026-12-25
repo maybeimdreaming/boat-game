@@ -260,8 +260,8 @@ export class SimpleMoorings {
       const bch = Math.cos(b.h) * dir;
       const run = [-2.9, 3.6, -3.6, 2.9];
       const pierLip = sim.spec.beam / 2 + 0.6;
-      const reach = Math.max(2.95, pierLip + 0.25);
-      const away = !activeBerth && Math.hypot(pose.x - b.x, pose.y - b.y) > 8.5;
+      const reach = Math.max(3.05, pierLip + 0.42);
+      const away = !activeBerth && Math.hypot(pose.x - b.x, pose.y - b.y) > 4.5;
       const edgeOff = pierLip - 0.05;
       const pierFloor = (rx: number, rz: number) => ((rx - b.x) * b.ox + (-rz - b.y) * b.oy < -edgeOff ? z : -12);
       const hasPost = !!stationAt(w, b.x, b.y);
@@ -282,8 +282,9 @@ export class SimpleMoorings {
           ? turn === 0 || this.lines[turn === 1 ? 0 : turn === 2 ? 3 : 1].k > 0.55
           : !!tying && (i === 0 || i === 3);
         const on = wantLine ? 1 : 0;
-        l.k = away ? 0 : l.k + Math.sign(on - l.k) * Math.min(Math.abs(on - l.k), dt * (wantLine ? (tying ? 1.55 : 0.95) : 1.7));
-        if (l.k <= 0.01) {
+        l.k = away ? 0 : l.k + Math.sign(on - l.k) * Math.min(Math.abs(on - l.k), dt * (wantLine ? (tying ? 1.55 : 0.95) : 2.8));
+        if (l.k <= 0.04) {
+          if (!wantLine) l.k = 0;
           l.mesh.visible = false;
           l.wasOn = false;
           return;
@@ -292,47 +293,34 @@ export class SimpleMoorings {
         const c = cleats[i];
         const along = -c[2] + run[i];
         P0.set(this.side * c[0], c[1], c[2]).applyMatrix4(own.matrixWorld);
-        P1.set(b.x + bsh * along - b.ox * reach, z + 0.10, -(b.y + bch * along - b.oy * reach));
+        P1.set(b.x + bsh * along - b.ox * reach, z + 0.14, -(b.y + bch * along - b.oy * reach));
         const span = P0.distanceTo(P1);
-        const restLen = tying ? Math.max(span * 1.015, span + 0.04) : Math.max(span * 1.055, span + 0.16);
-        const pinPier = wantLine && l.k > 0.65;
+        const restLen = tying ? Math.max(span * 1.03, span + 0.14) : Math.max(span * 1.07, span + 0.34);
         if (!l.wasOn && wantLine) {
-          l.sim.reset(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, 0.22, pierFloor, collider.resolve);
-          if (this.seen > 3) {
-            l.sim.pinEnd = false;
-            l.sim.impulseEnd((P1.x - P0.x) * 0.9, 2.2, (P1.z - P0.z) * 0.9);
-          }
+          l.sim.reset(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, 0.24, pierFloor, collider.resolve);
           l.wasOn = true;
         } else {
-          if (l.wasOn && !wantLine) {
-            l.wasOn = false;
-            l.sim.pinEnd = false;
-            l.sim.impulseEnd((P0.x - P1.x) * 1.2, 1.4, (P0.z - P1.z) * 1.2);
-          }
-          l.sim.setEndpoints(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, pinPier, pierFloor, collider.resolve);
+          if (l.wasOn && !wantLine) l.wasOn = false;
+          l.sim.setEndpoints(P0.x, P0.y, P0.z, P1.x, P1.y, P1.z, restLen, true, pierFloor, collider.resolve);
         }
         l.sim.step(dt, env);
-        writeRopeToLine(l.mesh, l.sim, wantLine ? l.k : Math.max(0.15, l.k));
+        writeRopeToLine(l.mesh, l.sim, l.k);
       });
 
       const plugged = sim.charge < sim.shore.charge - 1e-4 || sim.shore.fast;
       const on = m && plugged && hasPost && this.lines.every((l) => l.k > 0.9) ? 1 : 0;
-      this.cableK += Math.sign(on - this.cableK) * Math.min(Math.abs(on - this.cableK), dt * 0.72);
-      if (this.cableK > 0.01 && !away) {
+      this.cableK = away ? 0 : this.cableK + Math.sign(on - this.cableK) * Math.min(Math.abs(on - this.cableK), dt * (on ? 0.75 : 2.6));
+      if (this.cableK > 0.04 && !away) {
         P1.set(b.x - b.ox * 3.55 - Math.sin(b.h) * 1.2, z + 0.86, -(b.y - b.oy * 3.55 - Math.cos(b.h) * 1.2));
         P0.set(this.side * socket[0], socket[1], socket[2]).applyMatrix4(own.matrixWorld);
         const span = P1.distanceTo(P0);
-        const cableRest = Math.max(span * 1.15, span + 0.62);
-        const pinBoat = on === 1 && this.cableK > 0.7;
+        const cableRest = Math.max(span * 1.18, span + 0.72);
         if (!this.cableWasOn && on === 1) {
           this.cableSim.reset(P1.x, P1.y, P1.z, P0.x, P0.y, P0.z, cableRest, 0.45, pierFloor, collider.resolve);
           this.cableWasOn = true;
         } else {
-          if (this.cableWasOn && on === 0) {
-            this.cableWasOn = false;
-            this.cableSim.pinEnd = false;
-          }
-          this.cableSim.setEndpoints(P1.x, P1.y, P1.z, P0.x, P0.y, P0.z, cableRest, pinBoat, pierFloor, collider.resolve);
+          if (this.cableWasOn && on === 0) this.cableWasOn = false;
+          this.cableSim.setEndpoints(P1.x, P1.y, P1.z, P0.x, P0.y, P0.z, cableRest, true, pierFloor, collider.resolve);
         }
         this.cableSim.step(dt, env);
         writeRopeToLine(this.cable, this.cableSim, this.cableK);
@@ -341,11 +329,11 @@ export class SimpleMoorings {
         mat.color.setHex(sim.shore.marina ? 0x38d8ff : 0x22e088);
         mat.opacity = 0.65 + pulse * 0.35;
       } else {
+        if (on === 0 || away) this.cableK = 0;
         this.cable.visible = false;
         this.cableWasOn = false;
-        if (away) this.cableK = 0;
       }
-      if (!activeBerth && !live && this.cableK <= 0.01) this.berth = null;
+      if (!activeBerth && !live && this.cableK <= 0.04) this.berth = null;
     } else {
       for (const l of this.lines) {
         l.k = 0;
