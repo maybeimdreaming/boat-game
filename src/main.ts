@@ -63,6 +63,7 @@ import { DAY, DAY_PRICE, FREE_DAYS, Subscription } from './sim/subscription.ts';
 import { carry, read, restore, save } from './sim/save.ts';
 import { knit } from './ui/knit.ts';
 import { HuntPages } from './ui/hunt.ts';
+import { SALESMAN } from './sim/hunt.ts';
 import { Schlooper } from './ui/schlooper.ts';
 import { Lockdown } from './ui/lockdown.ts';
 import { Alerts } from './ui/alerts.ts';
@@ -560,7 +561,12 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   let before = false; const hunt = new HuntPages({ sim, alerts, get: store.get, set: store.set, panel: () => panel,
     show: (x, y, dock) => { setMode('map'); map.fit([[x - 500, y - 500], [x + 500, y + 500]]); const g = dock ? sim.resolve(x, y, dock, 'dock') : null; offer(g?.x ?? x, g?.y ?? y); },
     reveal: (then) => { before = paused; setPause(true); if (mode !== 'reality') setMode('reality'); viz.zoom = 1; viz.setCam('helm'); if (viz === real) viz.drag(75, 190); viz.artifact(true); setTimeout(then, viz === real ? 3000 : 500); },
-    stow: () => { viz.artifact(true, true); viz.setCam(camMode); if (!before) setPause(false); } });
+    stow: () => { viz.artifact(true, true); viz.setCam(camMode); if (!before) setPause(false); },
+    reward: (m, place) => { const paid = purse.on; if (paid) { purse.earn(m.cash); bank(); } rides.text({ who: SALESMAN, text: m.text }); chats.take(rides.texts); alerts.show(`A postcard from ${place}`, paid ? `${usd(m.cash)} tucked behind the stamp` : 'It\u2019s in the Artifact log', 'blue', 5200); },
+    prize: () => { const back = purse.on ? garage.grantFsd() : (garage.grantFsd(), 0); saveGarage(); sub.free = true; if (back) { purse.earn(back); bank(); } redrawTab('Self-Driving', 'Dock'); return back ? `, and the ${usd(back)} you paid for the license is back in your account` : ''; },
+    figures: () => [['Sailed', `${(trips.odo / 1852).toFixed(1)} nmi`], ['Longest without help', `${(trips.best / 1852).toFixed(1)} nmi`], ['People carried', String(rides.people)], ['Things hit this session', String(sim.stats.collisions)], ['Notes read out loud', 'All of them']] });
+  // What the artifact gave is kept, even where the garage has been emptied since. A save from before there was a prize gets it from the first tick instead.
+  if (hunt.hunt.given && !garage.hasLifetimeFsd()) { garage.grantFsd(); saveGarage(); sub.free = true; }
 
   // ---- controls panel ----
   const drawClock = (p: Panel) => {
@@ -752,9 +758,9 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
 
   // ---- the character editor: the skipper steps out onto the swim platform to be looked at ----
   const me = readLook(store.get('me')); let posing = false, simpleBefore = false, wasPaused = false, modeBefore: Mode = 'reality'; const aimMe = () => { if (!posing || !real) return; const s = stage.getBoundingClientRect(), m = $('me').getBoundingClientRect(), tall = m.width > s.width * 0.8; real.portrait(true, tall ? 0 : -(s.right - m.left) / 2 / s.width, tall ? -(s.bottom - m.top) / 2 / s.height : 0.01); };
-  const editMe = async () => { if (posing) return; closeOverlays(); startScreen?.stop(); simpleBefore = viz !== real; modeBefore = mode; if (simpleBefore) await setView('real'); if (!real) { if (document.body.classList.contains('titled')) startScreen?.start(); return; } if (mode !== 'reality') setMode('reality'); wasPaused = paused; if (!sim.moored) setPause(true); posing = true; document.body.classList.add('posing'); $('me').hidden = false; viz.zoom = 1; if (sunAt(hour)[1] < 0.25) viz.setHour(16, true); aimMe(); drawCharacter($('mebody'), me, (l) => { chime.tap(); real!.dress(l); store.set('me', JSON.stringify(l)); }); $('medone').focus({ preventScroll: true }); };
+  const editMe = async () => { if (posing) return; closeOverlays(); startScreen?.stop(); simpleBefore = viz !== real; modeBefore = mode; if (simpleBefore) await setView('real'); if (!real) { if (document.body.classList.contains('titled')) startScreen?.start(); return; } if (mode !== 'reality') setMode('reality'); wasPaused = paused; if (!sim.moored) setPause(true); posing = true; document.body.classList.add('posing'); $('me').hidden = false; viz.zoom = 1; if (sunAt(hour)[1] < 0.25) viz.setHour(16, true); aimMe(); drawCharacter($('mebody'), me, (l) => { chime.tap(); real!.dress(l); store.set('me', JSON.stringify(l)); }, hunt.hunt.open); $('medone').focus({ preventScroll: true }); };
   const doneMe = () => { if (!posing) return; posing = false; $('me').hidden = true; document.body.classList.remove('posing'); real!.portrait(false); viz.zoom = 1; viz.setHour(hour, true); viz.setCam(document.body.classList.contains('titled') ? 'orbit' : camMode); if (!wasPaused) setPause(false); if (simpleBefore) void setView('simple'); if (modeBefore !== mode) setMode(modeBefore); if (document.body.classList.contains('titled')) startScreen?.start(); fit(); };
-  $('medone').onclick = doneMe; $('mereset').onclick = () => { Object.assign(me, fresh()); real?.dress(me); store.set('me', JSON.stringify(me)); chime.tap(); drawCharacter($('mebody'), me, (l) => { chime.tap(); real!.dress(l); store.set('me', JSON.stringify(l)); }); };
+  $('medone').onclick = doneMe; $('mereset').onclick = () => { Object.assign(me, fresh()); real?.dress(me); store.set('me', JSON.stringify(me)); chime.tap(); drawCharacter($('mebody'), me, (l) => { chime.tap(); real!.dress(l); store.set('me', JSON.stringify(l)); }, hunt.hunt.open); };
   $('me').addEventListener('keydown', (e) => { if (e.key === 'Escape') doneMe(); e.stopPropagation(); });
 
   const lens = new Lens(() => viz, () => stage.getBoundingClientRect());
@@ -909,7 +915,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (sim.over.kind === 'broke') {
       purse.reset(); sub.reset(); rides.reset(); garage.reset(); garage.setHomePort(home.n, true); saveGarage();
       chosenBoat = STARTER_BOAT; store.set('boat', STARTER_BOAT); onBoatPick?.(STARTER_BOAT);
-      sub.free = cheats.now.freeDriving; store.set('ridden', ''); store.set('reviews', ''); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('gigs', gigs.save()); store.set('plan', sub.left.toFixed(0));
+      if (hunt.hunt.open) { garage.grantFsd(); saveGarage(); } sub.free = cheats.now.freeDriving || garage.hasLifetimeFsd(); store.set('ridden', ''); store.set('reviews', ''); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('gigs', gigs.save()); store.set('plan', sub.left.toFixed(0));
       bank(true); sim.restart();
       closeOver('A fresh start', `${usd(purse.cash)} and a full battery at ${home.n}`);
       return;
