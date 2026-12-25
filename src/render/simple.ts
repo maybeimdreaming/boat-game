@@ -863,14 +863,14 @@ export class SimpleView implements View {
     const liveIds = new Set<number>();
     const nearTracks: [number, Vessel, number, number, number][] = [];
     for (const v of sim.traffic.list) {
-      if (v.own) continue;
       const d = Math.hypot(v.x - pose.x, v.y - pose.y);
       const range = REACH[v.kind] ? Math.min(5000, REACH[v.kind]!) : v.kind === 'ship' ? 5000 : v.kind === 'ferry' ? 3000 : v.kind === 'log' ? 520 : 1700;
       let e = this.vessels.get(v.id);
       if (d > range) { if (e) e.g.visible = false; continue; }
       liveIds.add(v.id);
       const track = sim.eyes.tracks.get(v.id);
-      const f = ap.focus?.id === v.id;
+      const castaway = v.id === 900_001;
+      const f = ap.focus?.id === v.id || (castaway && !sim.astern?.hooked);
       if (!e || e.kind !== v.kind) {
         if (e) { this.scene.remove(e.g); disposeGroup(e.g); }
         const M = this.vesselMats(v, f);
@@ -899,7 +899,8 @@ export class SimpleView implements View {
       const z = H(x, y) * big;
       e.g.visible = true;
       e.g.position.set(x, v.kind === 'whale' ? Math.sin(t * 0.25 + v.id) * 1.1 - 0.5 : z, -y);
-      e.g.rotation.set(big ? (H(x + Math.sin(v.h) * 4, y + Math.cos(v.h) * 4) - z) * 0.12 : 0, -v.h, v.kind === 'sailboat' ? 0.16 : 0, 'YXZ');
+      const list = castaway ? (sim.astern?.hooked ? -0.06 : -0.14) : 0;
+      e.g.rotation.set(big ? (H(x + Math.sin(v.h) * 4, y + Math.cos(v.h) * 4) - z) * 0.12 : 0, -v.h, v.kind === 'sailboat' ? 0.16 : list, 'YXZ');
 
       const gone = track ? track.gone : 3;
       const trackRange = v.kind === 'ship' ? 2200 : v.kind === 'ferry' ? 1500 : 720;
