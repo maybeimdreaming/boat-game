@@ -6,6 +6,7 @@ import {
   ACTIVE_SLOT_KEY,
   activeSlot,
   clearCareerLive,
+  deleteFromTitle,
   deleteSlot,
   firstEmptySlot,
   formatSlotTime,
@@ -188,4 +189,18 @@ test('three independent garages survive slot load and portable transfer', () => 
     assert.equal(g.stealthLevel(), slot - 1);
     assert.equal(target.getItem('gigs'), JSON.stringify({ parcel: slot }));
   }
+});
+
+const about = (placeId = 'foghorn') => ({ savedAt: 5, placeId, placeName: 'Foghorn Bay', boatId: 'runabout' as const, boatName: 'Skipjack 30', cash: 0, moneyOn: true, rank: 'Deckhand', odoNm: 0, ownedBoats: 1, harbors: 0, dockName: '' });
+test('a save nobody has played is no save, so there is nothing to continue', () => {
+  const st = memStorage({ garage: '{"v":1}', trip: '{"v":1}', plan: '4320', eggs: '{}', gigs: '{}', reviews: '{}' }); writeSlot(st, 1, about()); assert.equal(readSlot(st, 1), null); assert.equal(mostRecentSlot(st), null); assert.equal(firstEmptySlot(st), 1); assert.equal(hasLegacyCareer(st), false);
+  for (const [k, v] of [['story', '1'], ['cash', '12.50'], ['last', 'Argyle Pier'], [keyFor(PLACES[1], 'recent'), '["x"]']]) { const p = memStorage({ [k]: v }); writeSlot(p, 1, about()); assert.ok(mostRecentSlot(p), k); }
+  const far = memStorage(); writeSlot(far, 2, { ...about(), odoNm: 3 }); assert.ok(readSlot(far, 2));
+});
+test('deleting the only save leaves nothing to come back', () => {
+  const st = memStorage({ sound: 'on', story: '1', cash: '80', garage: '{"v":1}' }); writeSlot(st, 1, about()); assert.equal(deleteFromTitle(st, 1), true); assert.equal(mostRecentSlot(st), null); assert.equal(hasLegacyCareer(st), false); assert.equal(st.getItem('cash'), null); assert.equal(st.getItem('sound'), 'on'); assert.equal(activeSlot(st), null);
+});
+test('deleting the save in use puts the next one in its place, and deleting another changes nothing else', () => {
+  const two = () => { const st = memStorage({ story: '1', cash: '80' }); writeSlot(st, 2, about()); st.setItem('cash', '500'); writeSlot(st, 1, { ...about(), savedAt: 9 }); return st; };
+  const a = two(); assert.equal(deleteFromTitle(a, 1), true); assert.equal(activeSlot(a), 2); assert.equal(a.getItem('cash'), '80', 'not the deleted career\'s money'); const b = two(); assert.equal(deleteFromTitle(b, 2), false); assert.equal(activeSlot(b), 1); assert.equal(b.getItem('cash'), '500');
 });

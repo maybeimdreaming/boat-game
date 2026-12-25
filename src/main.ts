@@ -45,6 +45,7 @@ import {
   ACTIVE_SLOT_KEY,
   activeSlot,
   clearCareerLive,
+  deleteFromTitle,
   deleteSlot,
   firstEmptySlot,
   hasLegacyCareer,
@@ -1331,7 +1332,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     saveToSlot,
     loadSlot,
     deleteSlot: (slot) => {
-      deleteSlot(rawStorage, slot);
+      if (!document.body.classList.contains('titled')) deleteSlot(rawStorage, slot);
+      else if (deleteFromTitle(rawStorage, slot, PLACES)) { importingCareer = true; /* leaving must not write the old career back */ navigatePlace(mostRecentSlot(rawStorage)?.meta.placeId ?? here.id, {}); return; }
       refreshTitleMenu();
     },
     startNewGame,
