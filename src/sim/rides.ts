@@ -62,7 +62,7 @@ const NMI = 1852, NAMES = (
   'Zaid Zara Zane Zeke Zia Zora Zuri'
 ).split(' ');
 /** Longer trips and bigger parties pay more, and so does a busy spell. Going a long way to fetch them is paid at about what it costs. */
-export const fareFor = (nmi: number, people: number, busy = 1, away = 0) => Math.round((9 + 5 * people + nmi * (6.5 + 2.4 * people)) * busy + away * 4);
+export const fareFor = (nmi: number, people: number, busy = 1, away = 0) => Math.round((12 + 7 * people + nmi * (9 + 3.3 * people)) * busy + away * 5);
 export const partyName = (r: Pick<Party, 'name' | 'people'>) => { const n = r.people.length - 1; return n > 0 ? `${r.name} and ${n} other${n > 1 ? 's' : ''}` : r.name; };
 /** Seconds it takes a party to step on or off. */
 export const stepping = (n: number) => 7 + n * 1.6;

@@ -328,5 +328,5 @@ export class Purse {
   }
   earn(n: number) { if (this.on) this.cash += n; }
   /** The excess on the insurance after losing the boat: always less than doing the work yourself, never nothing. */
-  excess(sim: Sim) { return this.on ? Math.round(250 + repairCost(sim.body) * 0.35 + (1 - Math.max(0, sim.charge)) * sim.spec.packKwh * 0.3 * this.hard) : 0; }
+  excess(sim: Sim) { return this.on ? Math.round(180 + repairCost(sim.body) * 0.25 + (1 - Math.max(0, sim.charge)) * sim.spec.packKwh * 0.3 * this.hard) : 0; }
 }
