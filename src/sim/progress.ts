@@ -27,6 +27,7 @@ export const TRANSFER_KEYS = [
   'profile',
   'deckster',
   'eggs',
+  'gigs',
 ] as const;
 
 export type TransferKey = (typeof TRANSFER_KEYS)[number];

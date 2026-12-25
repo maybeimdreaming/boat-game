@@ -35,6 +35,7 @@ import { drawCharacter, fresh } from './ui/character.ts';
 import { OFFER, Rides, heads, listed, partyName, waiting, worth } from './sim/rides.ts';
 import { Deckster } from './sim/deckster.ts';
 import { LocationEggs, hornReply } from './sim/eggs.ts';
+import { Gigs, unmanned } from './sim/gigs.ts';
 import { CLEAN_DOCK_BONUS, Logbook, encodeTransfer, rankFor } from './sim/progress.ts';
 import {
   activeSlot,
@@ -366,7 +367,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   let wail = 0;
   const purse = new Purse(); { const c = Number(store.get('cash') ?? START_CASH); purse.cash = Number.isFinite(c) ? c : START_CASH; } purse.auto = store.get('plug') !== '0'; purse.limit = clamp(Number(store.get('limit')) || 1, 0.4, 1); purse.level = Math.max(0, Math.floor(Number(store.get('debts')) || 0)); let cashKept = purse.cash;
   const sub = new Subscription(); { const l = store.get('plan'); if (l !== null && Number.isFinite(Number(l))) sub.left = clamp(Number(l), 0, FREE_DAYS * DAY); } sub.renew = store.get('renew') !== '0';
-  const rides = new Rides(), guest = (rides.guest = new Deckster(Math.random, store.get('deckster'), q.get('deckster'))), eggs = (rides.eggs = new LocationEggs(Math.random, store.get('eggs'), q.get('egg'))); rides.seats = sim.spec.seats;
+  const rides = new Rides(), guest = (rides.guest = new Deckster(Math.random, store.get('deckster'), q.get('deckster'))), eggs = (rides.eggs = new LocationEggs(Math.random, store.get('eggs'), q.get('egg'))), gigs = (rides.gigs = new Gigs(Math.random, store.get('gigs'), q.get('gig'))); rides.seats = sim.spec.seats;
   // ---- the hidden page ----
   // Damage, money and the patrol were once ordinary settings, so the first time round the old choices are put away with the page.
   const cheats = new Cheats(store.get('cheats')), backOn = store.get('cheats') === null ? cheats.carry({ harm: store.get('harm'), money: store.get('money'), police: store.get('police') }) : []; if (backOn.length && store.get('harm') === '0') sim.harm = 0;
@@ -403,28 +404,30 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (keep !== 'pick') hidePick();
   };
   /** Writes the trip down, with any bill still waiting for an answer. Not before a saved trip has been picked up again, or its route would be lost. */
-  let keptT = 0; const keepTrip = () => { store.set('plan', sub.left.toFixed(0)); if (!keep || resume || asleep) return; keptT = performance.now(); store.set('trip', JSON.stringify(save(sim, law))); store.set('ride', rides.save()); store.set('reviews', rides.log()); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('owed', purse.ask && !sim.over ? `${purse.ask.n}|${purse.ask.what}` : ''); };
+  let keptT = 0; const keepTrip = () => { store.set('plan', sub.left.toFixed(0)); if (!keep || resume || asleep) return; keptT = performance.now(); store.set('trip', JSON.stringify(save(sim, law))); store.set('ride', rides.save()); store.set('reviews', rides.log()); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('gigs', gigs.save()); store.set('owed', purse.ask && !sim.over ? `${purse.ask.n}|${purse.ask.what}` : ''); };
   const carryOn = () => { asleep = false; if (backOn.length) setTimeout(() => alerts.show('A change to the game', `${backOn.join(', ').replace(/^./, (s) => s.toUpperCase()).replace(/, ([^,]*)$/, ' and $1')} ${backOn.length > 1 ? 'are' : 'is'} back on for everyone`, 'plain', 8000), 2500); if (sim.over) overAt = performance.now() + 900; else if (resume) { resume = false; engage(); } const rawOwed = keep ? store.get('owed') : null; if (rawOwed && !purse.ask) { const [nStr, what] = rawOwed.split('|'), n = Number(nStr); store.set('owed', ''); if (Number.isFinite(n) && what) { if (n > 0) charge(n, what, () => {}); else if (purse.on && purse.cash <= 0) { purse.ask = { n: 0, fee: purse.fee, what, then: () => { purse.lend = true; } }; borrow(); } } } };
   /** Everything stops while the page is out of sight, the sound with it. */
   document.addEventListener('visibilitychange', () => { hush(document.hidden); if (document.hidden) keepTrip(); }); addEventListener('pagehide', keepTrip);
   // ---- Schlooper, the ride app ----
   if (saved) rides.load(store.get('ride'), sim); { const s = (store.get('ridden') ?? '').split('|').map(Number); if (s.length === 3 && s.every(Number.isFinite)) [rides.count, rides.total, rides.rating] = s; } rides.readLog(store.get('reviews')); let thanksAt = 0, ridH = 0, tripH = 128, ridT = 0, ridW = performance.now(); const stars = (n: number) => `${n.toFixed(1)} \u2605`;
-  const keepRides = () => { store.set('ridden', [rides.count, rides.total, rides.rating.toFixed(3)].join('|')); store.set('reviews', rides.log()); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); };
+  const keepRides = () => { store.set('ridden', [rides.count, rides.total, rides.rating.toFixed(3)].join('|')); store.set('reviews', rides.log()); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('gigs', gigs.save()); };
   const chats = new Chats($('cards').appendChild(document.createElement('div')), { usd: () => (purse.on ? usd : null), open: (review) => { chime.tap(); closeOverlays('schloop'); schloop.open(review ? 'Reviews' : 'Rides'); }, ping: () => chime.text() }), quiet = new Quiet();
   const ferry = () => {
-    rides.sock = me.head === 'sock'; if (simple) simple.rides = rides; if (real) real.rides = rides; const now = performance.now(), wall = Math.min(0.5, (now - ridW) / 1000), d = sim.t - ridT; ridW = now; ridT = sim.t; if (paused || asleep || resume || document.body.classList.contains('titled') || d < 0 || d > 60) return; const r = rides.step(sim, d, wall); if (!r) return;
+    rides.sock = me.head === 'sock'; gigs.hour = hour; if (simple) simple.rides = rides; if (real) real.rides = rides; const now = performance.now(), wall = Math.min(0.5, (now - ridW) / 1000), d = sim.t - ridT; ridW = now; ridT = sim.t; if (paused || asleep || resume || document.body.classList.contains('titled') || d < 0 || d > 60) return; const r = rides.step(sim, d, wall); if (!r) return;
     if (r === 'offer' || r === 'call') { thanksAt = 0; chime.offer(); if (mode === 'map') { const p = rides.pins.find((q) => q.ask)?.at; if (p) map.fit([[sim.boat.x, sim.boat.y], [p.x, p.y], ...(ap.goal ? [[ap.goal.x, ap.goal.y] as [number, number]] : [])]); } } else if (r === 'aboard') legLen = 0;
     else if (r === 'paid') { const p = rides.last!; purse.earn(p.fare + p.tip); bank(); keepRides(); chime.payout(); thanksAt = now + 11_000; } else if (r === 'joined') thanksAt = 0; else if (r === 'next') { thanksAt = 0; legLen = 0; } else if (r === 'dump') setRate(1); else if (r === 'bag') chime.plop(); else if (r === 'bust' || r === 'taken') { const w = guest.news; if (r === 'bust') { chime.alert(); setRate(1); closeOverlays(); } else { chime.notice(); keepRides(); } if (r !== 'bust') alerts.show(w.title, w.sub, w.tone, w.ms); else alerts.clear(); /* the lockdown sign says it */ }
     chats.take(rides.texts); redrawTab('Boat', 'Dock', 'Trips');
   };
   map.waiting = mini.waiting = () => rides.pins;
+  /** Shows the line and the flare for a boat being fetched. When a trip is over the flare is her own. */
+  let towShown = false; const drawTow = () => { const t = sim.astern; if (sim.over) { towShown = false; return; } if (t) { viz.setTowTarget?.({ x: t.v.x, y: t.v.y, hooked: t.hooked, flare: !t.hooked }); towShown = true; } else if (towShown) { viz.setTowTarget?.(null); towShown = false; } };
   const drawRide = () => {
     const r = rides.ride, p = (thanksAt > performance.now() && r?.leg !== 'ride') || (r?.leg === 'leave' && !r.void) ? rides.last : null, box = $('ride'), side = $('side'), show = !sim.over && (!!p || !!r); if (box.hidden === show) { box.hidden = !show; ridH = -1; if (mode === 'map') fit(); } if (!show) side.classList.remove('ask'); if (touch) { tripH = $('trip').offsetHeight || tripH; const up = Math.max(0, side.offsetHeight - tripH); if (up !== ridH) { ridH = up; root.style.setProperty('--ride', `${up}px`); } } if (!show) return; const call = rides.call, offer = r?.leg === 'offer' || !!call, lost = p || call ? null : rides.astray(sim); $('rbtn').hidden = !offer && !lost; { const ask = offer || !!lost; box.classList.toggle('ask', ask); side.classList.toggle('ask', ask); } $('rline').hidden = !offer; text('ryes', lost ? `Go to ${lost.n}` : 'Accept'); text('rno', lost ? 'Cancel ride' : 'Decline');
     if (p && !offer) { text('rtitle', purse.on ? `${p.name} paid you` : `Thanks from ${p.name}`); text('rfare', purse.on ? usd(p.fare + p.tip) : ''); text('rway', `${stars(p.stars)}${!purse.on ? '' : p.tip ? `   ${usd(p.tip)} tip${p.fast ? `, ${usd(p.fast)} for speed` : ''}` : '   No tip'}`); text('rsub', ''); return; } if (!r) return; const off = (q: Place) => { const m = far(q.x, q.y); return m < 560 ? `Waiting here at ${q.n}` : `Waiting at ${q.n}, ${near(m)} away`; };
     if (call) { const q = call.party, n = q.people.length, add = Math.max(1, Math.round(call.extra / 5.6 / 60 + 1.5)); text('rtitle', `${partyName(q)} want${n > 1 ? '' : 's'} a lift`); text('rfare', purse.on ? usd(q.fare) : ''); text('rway', off(q.from)); text('rsub', `Going to ${q.to.n}\nYou have room. Adds about ${add} min`); ($('rline').firstElementChild as HTMLElement).style.width = `${(1 - call.t / OFFER) * 100}%`; return; }
-    const on = waiting(r), n = heads(on), brief = (l: typeof on) => (l.length === 1 ? partyName(l[0]) : listed(l.map((q) => `${q.name}${q.people.length > 1 ? ` + ${q.people.length - 1}` : ''}`))); text('rfare', r.void || !purse.on ? '' : usd(worth(on)));
-    text('rtitle', offer ? (n > 1 ? `${n} people want a lift` : `${on[0].name} wants a lift`) : r.leg === 'pickup' ? `Pick up ${listed(on.map((q) => q.name))}` : r.void ? 'Ride cancelled' : r.leg === 'board' ? 'Hold still' : r.say ?? `Next stop, ${r.to.n}`); text('rway', offer ? off(r.from) : rides.topUp ? `Charging to ${pc(rides.topUp)}, leaving in ${mins(Math.max(30, (rides.topUp - sim.charge) * sim.chargeSeconds(sim.shore.fast)))}` : r.leg === 'pickup' ? off(r.from) : r.leg === 'board' ? `${listed(on.filter((q) => !q.on && q.from === r.from).map((q) => q.name))} stepping aboard` : r.void ? 'Getting off' : (on.some((q) => !q.on && q.from === r.to) ? `Pick up ${brief(on.filter((q) => !q.on && q.from === r.to))}` : brief(on.filter((q) => q.to === r.to))) + (r.way.length > 1 ? `, then ${listed(r.way.slice(1).map((q) => q.n))}` : ''));
-    text('rsub', offer ? [...on.map((q) => `${q.name}${q.people.length > 1 ? ` + ${q.people.length - 1}` : ''} to ${q.to.n}${purse.on ? `, ${usd(q.fare)}` : ''}`), [r.busy > 1 ? `Busy, ${r.busy.toFixed(1)}\u00d7` : ''].filter(Boolean).join('   ')].filter(Boolean).join('\n') : r.leg === 'pickup' || r.void || !on.length ? '' : `${stars(Math.round(Math.min(...on.map((q) => q.stars)) * 2) / 2)}   ${heads(on.filter((q) => q.on))} aboard`); if (offer) ($('rline').firstElementChild as HTMLElement).style.width = `${(1 - r.t / OFFER) * 100}%`;
+    const on = waiting(r), n = heads(on), brief = (l: typeof on) => (l.length === 1 ? partyName(l[0]) : listed(l.map((q) => `${q.name}${q.people.length > 1 ? ` + ${q.people.length - 1}` : ''}`))); text('rfare', r.void || !purse.on ? '' : usd(worth(on))); const job = gigs.card(r);
+    text('rtitle', job?.title || (offer ? (n > 1 ? `${n} people want a lift` : `${on[0].name} wants a lift`) : r.leg === 'pickup' ? `Pick up ${listed(on.map((q) => q.name))}` : r.void ? 'Ride cancelled' : r.leg === 'board' ? 'Hold still' : r.say ?? `Next stop, ${r.to.n}`)); text('rway', offer ? job?.way || off(r.from) : !rides.topUp && job?.way ? job.way : rides.topUp ? `Charging to ${pc(rides.topUp)}, leaving in ${mins(Math.max(30, (rides.topUp - sim.charge) * sim.chargeSeconds(sim.shore.fast)))}` : r.leg === 'pickup' ? off(r.from) : r.leg === 'board' ? unmanned(r.gig) ? r.gig!.what : `${listed(on.filter((q) => !q.on && q.from === r.from).map((q) => q.name))} stepping aboard` : r.void ? 'Getting off' : (on.some((q) => !q.on && q.from === r.to) ? `Pick up ${brief(on.filter((q) => !q.on && q.from === r.to))}` : brief(on.filter((q) => q.to === r.to))) + (r.way.length > 1 ? `, then ${listed(r.way.slice(1).map((q) => q.n))}` : ''));
+    text('rsub', offer && job ? `${job.sub}${r.gig?.kind === 'salvage' ? `\n${near(far(r.from.x, r.from.y))} away` : ''}` : offer ? [...on.map((q) => `${q.name}${q.people.length > 1 ? ` + ${q.people.length - 1}` : ''} to ${q.to.n}${purse.on ? `, ${usd(q.fare)}` : ''}`), [r.busy > 1 ? `Busy, ${r.busy.toFixed(1)}\u00d7` : ''].filter(Boolean).join('   ')].filter(Boolean).join('\n') : r.leg === 'pickup' || r.void || !on.length ? '' : `${stars(Math.round(Math.min(...on.map((q) => q.stars)) * 2) / 2)}   ${heads(on.filter((q) => q.on))} aboard`); if (unmanned(r.gig) && !offer) text('rsub', ''); if (offer) ($('rline').firstElementChild as HTMLElement).style.width = `${(1 - r.t / OFFER) * 100}%`;
   };
   const schloop = new Schlooper($('stage'), { rides, sim, paid: () => purse.on, usd, mins: (s) => mins(s), away: (q) => { const m = far(q.x, q.y); return m < 560 ? `Waiting here at ${q.n}` : `Waiting at ${q.n}, ${near(m)} away`; }, fee: () => (purse.on && !sub.free ? DAY_PRICE : 0), yes: () => $('ryes').click(), no: () => { chime.tap(); rides.decline(); drawRide(); }, cancel: () => { dropRide(); drawRide(); }, opened: () => $('bsch').classList.toggle('on', schloop.isOpen) });
   const openApp = () => { chime.tap(); closeOverlays('schloop'); schloop.open(rides.ride || rides.call || !rides.count ? 'Rides' : undefined); }; $('rapp').onclick = openApp; $('bsch').onclick = () => (schloop.isOpen ? schloop.close() : openApp());
@@ -906,7 +909,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (sim.over.kind === 'broke') {
       purse.reset(); sub.reset(); rides.reset(); garage.reset(); garage.setHomePort(home.n, true); saveGarage();
       chosenBoat = STARTER_BOAT; store.set('boat', STARTER_BOAT); onBoatPick?.(STARTER_BOAT);
-      sub.free = cheats.now.freeDriving; store.set('ridden', ''); store.set('reviews', ''); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('plan', sub.left.toFixed(0));
+      sub.free = cheats.now.freeDriving; store.set('ridden', ''); store.set('reviews', ''); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('gigs', gigs.save()); store.set('plan', sub.left.toFixed(0));
       bank(true); sim.restart();
       closeOver('A fresh start', `${usd(purse.cash)} and a full battery at ${home.n}`);
       return;
@@ -1016,6 +1019,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         charge: sim.charge,
         fouled: sim.fouled,
         patrolDuck: sim.patrolDuck,
+        towing: sim.towing,
         sight: sim.eyes.sight,
         weather: sky.here,
         body: sim.body,
@@ -1151,6 +1155,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
           viz.setTowTarget?.({ x: sim.boat.x, y: sim.boat.y, hooked: false, flare: true });
         }
       }
+      drawTow();
       syncVizSize();
       viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate);
       drawTags();

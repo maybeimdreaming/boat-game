@@ -189,6 +189,7 @@ test('encodeTransfer and decodeTransfer round-trip all portable keys including U
     profile: 'Standard',
     deckster: '{"seen":1}',
     eggs: '3',
+    gigs: '{"vip":0,"parcel":2,"cruise":1,"salvage":0}',
     // Non-whitelisted keys must NOT be packed by encodeTransfer
     trip: '{"map":"should-not-export"}',
     cheats: '{"unlocked":true}',

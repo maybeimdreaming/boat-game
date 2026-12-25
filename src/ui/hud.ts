@@ -105,6 +105,8 @@ export interface FsdDiagnosticInput {
   charge: number;
   fouled: number;
   patrolDuck?: boolean;
+  /** Another boat is on the tow line. */
+  towing?: boolean;
   sight: number;
   weather: { rain: number; fog: number; sea: number; sight: number; squall: number } | null | undefined;
   body: { hull: number; motors: number; steering: number; bow: number; water: number };
@@ -123,6 +125,9 @@ export function fsdSlowReason(d: FsdDiagnosticInput): FsdReason | null {
     return { title: 'Patrol Radar Active', detail: `Matching ${d.limpKn} kn limit`, tone: 'blue' };
   }
   const slowed = d.limpKn < d.normalCapKn - 0.5;
+  if (d.towing && slowed && d.limpKn <= Math.min(d.skyLimitKn, d.damageLimitKn)) {
+    return { title: 'Towing', detail: `Speed limited to ${d.limpKn} kn`, tone: 'blue' };
+  }
   const w = d.weather;
   const poorWeather = !!w && (w.squall > 0.25 || w.rain > 0.35 || w.fog > 0.35 || w.sight <= 520 || w.sea > 1.45);
   if (slowed && d.skyLimitKn <= d.damageLimitKn && d.limpKn >= d.skyLimitKn - 0.5) {
