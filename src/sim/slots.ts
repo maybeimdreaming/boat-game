@@ -35,7 +35,9 @@ export const CAREER_GLOBAL_KEYS = [
 /** Per-place keys captured across every map in PLACES. */
 export const CAREER_PLACE_KEYS = ['last', 'recent', 'trip', 'owed', 'ride'] as const;
 
-const LEGACY_SENTINEL_KEYS = ['trip', 'cash', 'garage', 'ridden', 'story', 'logbook', 'hunt'] as const;
+/** Written only once somebody has really played. `trip`, `garage` and the like don't count: the game writes those itself while it first loads. */
+const PLAYED_KEYS = ['story', 'cash', 'ridden', 'logbook', 'hunt', 'odo'] as const;
+const PLAYED_PLACE_KEYS = ['last', 'recent'] as const;
 
 export interface SlotStorage {
   getItem(key: string): string | null;
@@ -285,21 +287,12 @@ export function deleteSlot(storage: SlotStorage, slot: SlotId): boolean {
 /** True if legacy (pre-slot) career progress exists while all 3 save slots are still empty. */
 export function hasLegacyCareer(storage: SlotStorage, places: readonly PlaceInfo[] = PLACES): boolean {
   if (listSlots(storage).some(Boolean)) return false;
-  for (const k of LEGACY_SENTINEL_KEYS) {
-    try {
-      if (storage.getItem(k) !== null) return true;
-    } catch {
-      return false;
-    }
+  const keys = [...PLAYED_KEYS, ...places.flatMap((p) => PLAYED_PLACE_KEYS.map((k) => keyFor(p, k)))];
+  try {
+    return keys.some((k) => !['', '0', null].includes(storage.getItem(k)));
+  } catch {
+    return false;
   }
-  for (const p of places) {
-    try {
-      if (storage.getItem(keyFor(p, 'trip')) !== null) return true;
-    } catch {
-      return false;
-    }
-  }
-  return false;
 }
 
 /** Formats a save timestamp concisely for slot cards. */
