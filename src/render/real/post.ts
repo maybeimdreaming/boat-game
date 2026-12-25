@@ -42,6 +42,9 @@ export class Post {
         o = smoothstep(0.05, 0.75, o / 20.0); gl_FragColor = vec4(o * exp(-r * r * 2.6) * s.w, 0.0, 0.0, 1.0); }`); }
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.out); this.quad.frustumCulled = false; this.scene.add(this.quad);
   }
+  /** Bloom and shafts of light, and the shade in corners: skipped altogether when off. */ glow = true; corners = true;
+  /** How many times each edge is sampled. */
+  smooth(n: number) { if (this.main.samples === n) return; this.main.samples = n; this.main.dispose(); }
   resize(w: number, h: number) {
     const W = Math.max(2, Math.round(w)), H = Math.max(2, Math.round(h));
     if (this.main.width === W && this.main.height === H) return;
@@ -57,7 +60,8 @@ export class Post {
     const p = this.at.copy(sun).multiplyScalar(1000).add(cam.position), ahead = this.at2.copy(p).applyMatrix4(cam.matrixWorldInverse).z < 0; p.project(cam); const x = p.x / 2 + 0.5, y = p.y / 2 + 0.5, off = Math.max(Math.abs(x - 0.5), Math.abs(y - 0.5)); this.sunAt.set(x, y, cam.aspect, ahead ? k * Math.min(1, Math.max(0, (1.1 - off) / 0.5)) : 0); (this.out.uniforms.gc.value as THREE.Vector3).copy(colour).multiplyScalar(this.sunAt.w > 0.004 && this.rays ? 1 : 0);
   }
   finish(r: THREE.WebGLRenderer, cam: THREE.PerspectiveCamera, exposure: number, strength: number, time: number) {
-    if (this.ao && this.aoB) { const u = this.occ.uniforms, x = 1 / this.ao.width, y = 1 / this.ao.height; u.pi.value = cam.projectionMatrixInverse; u.px.value.set(x, y); u.f.value = cam.projectionMatrix.elements[5] / 2; this.pass(r, this.occ, this.ao); this.soft.uniforms.t.value = this.ao.texture; this.soft.uniforms.px.value.set(x, y); this.pass(r, this.soft, this.aoB); this.out.uniforms.o.value = this.aoB.texture; }
+    this.out.uniforms.ok.value = this.ao && this.corners ? 1 : 0; if (this.ao && this.aoB && this.corners) { const u = this.occ.uniforms, x = 1 / this.ao.width, y = 1 / this.ao.height; u.pi.value = cam.projectionMatrixInverse; u.px.value.set(x, y); u.f.value = cam.projectionMatrix.elements[5] / 2; this.pass(r, this.occ, this.ao); this.soft.uniforms.t.value = this.ao.texture; this.soft.uniforms.px.value.set(x, y); this.pass(r, this.soft, this.aoB); this.out.uniforms.o.value = this.aoB.texture; }
+    if (!this.glow) { const u = this.out.uniforms; u.gc.value.set(0, 0, 0); u.tx.value.set(1 / this.main.width, 1 / this.main.height); u.t.value = this.main.texture; u.b.value = this.blank; u.e.value = exposure; u.k.value = 0; u.time.value = time; this.pass(r, this.out, null); return; }
     let src = this.main; this.mips.forEach((m, i) => { const u = this.down.uniforms; u.t.value = src.texture; u.px.value.set(1 / src.width, 1 / src.height); u.first.value = i ? 0 : 1; this.pass(r, this.down, m); src = m; });
     if (this.rays && (this.out.uniforms.gc.value as THREE.Vector3).x > 0) { this.beam.uniforms.c.value = this.main.texture; this.pass(r, this.beam, this.rays); this.out.uniforms.g.value = this.rays.texture; }
     for (let i = this.ups.length - 1; i >= 0; i--) { const u = this.up.uniforms; u.t.value = this.mips[i].texture; u.b.value = src.texture; u.px.value.set(1 / src.width, 1 / src.height); this.pass(r, this.up, this.ups[i]); src = this.ups[i]; }

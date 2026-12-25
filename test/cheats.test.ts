@@ -21,12 +21,12 @@ test('the word is heard among other keys, in any case, and not when typed in bit
   for (const s of ['ahsk', 'ahsso', 'ahsoak', 'wasdqe', 'hsok']) assert.ok(!type(new Listener(), s).includes('done'), s); assert.ok(!type(new Listener(), 'ahsok', 0, 2500).includes('done'), 'too slow');
   assert.ok(opens('Ahsok') && opens('ah sok ') && opens('oh ahsok') && !opens('ahsoka') && !opens('') && !opens('sok'));
 });
-test('nothing saved, or nonsense saved, is the normal game', () => {
-  for (const s of [null, '', '{', '7', 'null', '[]', '{"unlocked":"yes","set":{"harm":"9","noMoney":1}}', '{"unlocked":true,"set":{"weather":"snow","noRides":"no"}}', '{"set":{"noMoney":true,"harm":"0"}}']) { const c = new Cheats(s); assert.deepEqual(c.now, NORMAL, `${s}`); }
+test('every load starts locked, in the normal game, and nothing is read back or written', () => {
+  const c = new Cheats(); assert.equal(c.unlocked, false); assert.deepEqual(c.now, NORMAL); assert.ok(!('save' in c)); const main = fs.readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8'); assert.equal(main.match(/new Cheats\(/g)?.length, 1); assert.match(main, /new Cheats\(\)/); assert.match(main, /saved\?\.boat && newToBoats/, 'a borrowed boat is not kept by reloading');
 });
-test('choices count only while the page is unlocked and switched on, and are remembered', () => {
+test('choices count only while the page is unlocked and switched on', () => {
   const c = new Cheats(); c.pick('noMoney', true); c.pick('harm', '0.5'); assert.deepEqual(c.now, NORMAL); c.unlocked = true; assert.equal(c.now.noMoney, true); assert.equal(c.now.harm, '0.5');
-  c.on = false; assert.deepEqual(c.now, NORMAL); const d = new Cheats(c.save()); assert.deepEqual(d.now, NORMAL); assert.ok(d.unlocked); d.on = true; assert.deepEqual(d.now, { ...NORMAL, noMoney: true, harm: '0.5' }); assert.equal(NORMAL.noMoney, false, 'the normal game is never written to');
+  c.on = false; assert.deepEqual(c.now, NORMAL); c.on = true; assert.deepEqual(c.now, { ...NORMAL, noMoney: true, harm: '0.5' }); assert.deepEqual(new Cheats().now, NORMAL); assert.equal(NORMAL.noMoney, false, 'the normal game is never written to');
 });
 test('an easy setting from before is back to normal, and is still there if the page is found', () => {
   const c = new Cheats(); assert.deepEqual(c.carry({ harm: '1', money: '1', police: null }), []); assert.equal(c.carry({ harm: '0', money: '0', police: '0' }).length, 3); assert.deepEqual(c.now, NORMAL); c.unlocked = true; assert.deepEqual([c.now.harm, c.now.noMoney, c.now.noPatrol], ['0', true, true]);

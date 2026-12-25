@@ -41,9 +41,11 @@ export const moonAt = (hour: number): [number, number, number] => { const [e, u,
 export class Sharpness {
   scale: number; private best: number; private floor: number; private avg = 0.016; private n = 0; private total = 0; private long = 0; private wait = 900; private raised = false; private misses = 0; private from: { scale: number; avg: number } | null = null; private cap = 0.0182; /* seconds a frame may take, about 55 a second: a few late frames in a hundred already look choppy */
   /** Asked for something else to give up before sharpness goes; `last` when there is no sharpness left to give, or none that helps. True if it found something. */
-  relief: ((last: boolean) => boolean) | null = null; private beat = 1;
+  relief: ((last: boolean) => boolean) | null = null; private beat: 1 | 2 = 1;
   /** Settles for an even 30 a second, which leaves twice the time for each picture. */
-  halve() { this.beat = 2; this.cap = 0.0364; this.wait = 480; this.from = null; this.misses = this.n = 0; }
+  halve() { this.every(2); }
+  /** How many sixtieths of a second a picture lasts, when something else sets the pace. */
+  every(beat: 1 | 2) { if (beat === this.beat) return; this.beat = beat; this.cap = beat === 2 ? 0.0364 : 0.0182; this.wait = 480; this.from = null; this.misses = this.n = 0; }
   /** Starts at `from`, works up to `best` while there is time to spare, and never goes under `floor`. */
   constructor(best: number, from = best, floor = 0.75) { this.best = best; this.scale = from; this.floor = Math.min(floor, from); if (from < best) this.wait = 480; }
   /** New bounds, for a window that has changed size. */
