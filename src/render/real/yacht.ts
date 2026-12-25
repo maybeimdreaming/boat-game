@@ -22,45 +22,41 @@ const FM = new THREE.Matrix4(), FS = new THREE.Vector3();
 const planar = (g: THREE.BufferGeometry, sx: number, sz: number) => { const p = g.attributes.position, uv = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) { uv[i * 2] = p.getX(i) / sx; uv[i * 2 + 1] = p.getZ(i) / sz; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); return g; };
 const swapUV = (g: THREE.BufferGeometry) => { const u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getY(i), u.getX(i)); return g; };
 
-/** Where people sit, in the boat's own frame: hips, and the way they face. Index 0 is the helm; 1..8 are passenger seats. */
-export const SEATS: [number, number, number, number][] = [
-  [0.56, 1.47, 0.15, 0],
-  [-0.55, 1.18, 5.50, -0.3],
-  [1.26, 1.18, 4.55, Math.PI / 2 + 0.2],
-  [0.55, 1.18, 5.50, 0.25],
-  [-1.26, 1.18, 4.55, -Math.PI / 2 - 0.2],
-  [1.26, 1.18, 3.75, Math.PI / 2],
-  [-1.26, 1.18, 3.75, -Math.PI / 2],
-  [0.0, 1.18, 5.50, 0],
-  [-0.48, 1.47, 0.15, 0],
-];
-
-const BOAT_SEATS: Record<BoatId, [number, number, number, number][]> = {
-  yacht: SEATS,
+/** Cushion top in hull coordinates and facing angle. Seat zero belongs to the skipper. */
+export const BOAT_SEATS: Record<BoatId, [number, number, number, number][]> = {
+  yacht: [
+    [0.56, 1.465, 0.15, 0],
+    [-0.39, 1.175, 5.38, -0.3],
+    [1.26, 1.175, 4.55, Math.PI / 2 + 0.2],
+    [0.39, 1.175, 5.38, 0.25],
+    [-1.26, 1.175, 4.55, -Math.PI / 2 - 0.2],
+    [1.26, 1.175, 3.75, Math.PI / 2],
+    [-1.26, 1.175, 3.75, -Math.PI / 2],
+  ],
   runabout: [
-    [0.54, 1.18, 0.40, 0],
-    [-0.54, 1.18, 0.40, 0],
-    [0.86, 1.05, 1.95, Math.PI / 2 + 0.15],
-    [-0.86, 1.05, 1.95, -Math.PI / 2 - 0.15],
-    [0.0, 1.05, 2.75, 0],
+    [0.54, 1.225, 0.40, 0],
+    [-0.54, 1.225, 0.40, 0],
+    [0.96, 1.015, 2.0, Math.PI / 2 + 0.15],
+    [-0.96, 1.015, 2.0, -Math.PI / 2 - 0.15],
+    [0.0, 1.04, 2.86, 0],
   ],
   catamaran: [
-    [0.65, 2.02, -1.65, 0],
-    [1.42, 1.94, 1.65, Math.PI / 2],
-    [-1.42, 1.94, 1.65, -Math.PI / 2],
-    [1.42, 1.94, 3.10, Math.PI / 2],
-    [-1.42, 1.94, 3.10, -Math.PI / 2],
-    [1.42, 1.94, 4.50, Math.PI / 2 + 0.15],
-    [-1.42, 1.94, 4.50, -Math.PI / 2 - 0.15],
+    [0.65, 2.095, -1.65, 0],
+    [1.50, 1.94, 1.65, Math.PI / 2],
+    [-1.50, 1.94, 1.65, -Math.PI / 2],
+    [1.50, 1.94, 3.10, Math.PI / 2],
+    [-1.50, 1.94, 3.10, -Math.PI / 2],
+    [1.50, 1.94, 4.50, Math.PI / 2 + 0.15],
+    [-1.50, 1.94, 4.50, -Math.PI / 2 - 0.15],
     [0.52, 1.94, 4.82, 0.15],
     [-0.52, 1.94, 4.82, -0.15],
   ],
   launch: [
-    [0.56, 1.62, -1.25, 0],
-    [-0.56, 1.62, -1.25, 0],
-    [1.46, 1.44, 2.55, Math.PI / 2],
-    [-1.46, 1.44, 2.55, -Math.PI / 2],
-    [1.46, 1.44, 3.55, Math.PI / 2],
+    [0.56, 1.685, -1.25, 0],
+    [-0.56, 1.685, -1.25, 0],
+    [1.48, 1.51, 2.55, Math.PI / 2],
+    [-1.48, 1.51, 2.55, -Math.PI / 2],
+    [1.48, 1.51, 3.55, Math.PI / 2],
   ],
 };
 
@@ -519,7 +515,7 @@ export class Yacht {
       cabinPos: [0, 1.95, 1.65],
       lamps: running(H.half(0.78) + 0.06, D(0.78) - 0.095, H.z(0.78), [0, archY + 0.65, archZ + 0.12], [0, D(0) - 0.05, H.z(0) + 0.15], 0.72),
       helmEye: [-0.08, 2.02, 0.72],
-      platform: [0, 1.06, 3.62],
+      platform: [0, 1.12, 3.62],
       wheelPos,
     };
   }
@@ -565,8 +561,12 @@ export class Yacht {
     // Forward trampoline / slatted deck lounge between bows + bow sunpad cushions
     k.add(dark, at(box(3.26, 0.04, 1.98, 0.02), 0, 1.37, -4.35));
     for (const s of [1, -1]) cush(hide, 1.32, 0.14, 1.50, s * 0.74, 1.46, -4.32);
-    // Side bulwarks & stern bridge transom wall
-    k.add(pearl, ...pair(at(box(0.24, 0.60, 7.6, 0.08), 2.38, 1.72, 1.85)), at(box(3.50, 0.56, 0.22, 0.06), 0, 1.70, 5.52));
+    // Leave a boarding gate on either side ahead of the first bench.
+    k.add(pearl, pair(at(box(0.24, 0.60, 2.48, 0.08), 2.38, 1.72, -0.71)),
+      pair(at(box(0.24, 0.60, 4.44, 0.08), 2.38, 1.72, 3.43)),
+      at(box(3.50, 0.56, 0.22, 0.06), 0, 1.70, 5.52));
+    k.add(pearl, at(box(2.66, 0.20, 0.92, 0.06), 0, 1.15, 5.99));
+    k.add(teak, teakUV(at(box(2.52, 0.03, 0.80, 0.015), 0, 1.265, 5.99)));
     k.add(led, at(box(3.10, 0.022, 0.02, 0.005), 0, 1.42, 5.64));
     // Stainless forward bow railings
     const catRail: P3[] = [[2.38, 2.02, -1.75], [2.36, 2.04, -3.70], [2.16, 2.08, -5.65], [1.45, 2.06, -5.92], [0.40, 2.04, -5.58]];
@@ -580,9 +580,10 @@ export class Yacht {
       const q = t / 0.42, th = (1 - q) * Math.PI * 0.5;
       return [Math.sign(a) * (1.94 + grow) * Math.pow(Math.cos(th), 0.68), z1 + 1.05 - (1.05 + grow) * Math.pow(Math.sin(th), 0.9)];
     };
+    const topY = 3.60, posts = topY - SOLE;
     const cPt = (s: number, y: number, grow = 0): P3 => {
       const [x, z] = cPlan(s, grow), f = Math.max(0, Math.min(1, (-0.8 - z) / 2.6));
-      return [x * (1 - y * 0.07), SOLE + 0.02 + y * 1.56, z + y * (0.20 + 0.95 * f * f)];
+      return [x * (1 - y * 0.07), SOLE + 0.02 + y * (posts - 0.06), z + y * (0.20 + 0.95 * f * f)];
     };
     k.add(pearl, surf(76, 4, (s, v) => cPt(s, v * 0.22, 0.05 * (1 - v)), true));
     k.add(led, surf(76, 1, (s, v) => cPt(s, 0.225 + v * 0.012, 0.010), true));
@@ -591,7 +592,6 @@ export class Yacht {
     const wind = new THREE.Mesh(surf(76, 7, (s, v) => cPt(s, 0.23 + v * 0.74), true), this.pane);
 
     // Full-width cantilevered solar hardtop + swept aft & mid pillars + 6 solar panels
-    const topY = 3.06;
     k.add(pearl, at(box(4.42, 0.18, 7.80, 0.11), 0, topY, 0.85));
     k.add(warm, at(box(4.06, 0.015, 7.36, 0.008), 0, topY - 0.095, 0.85));
     k.add(dark, at(box(3.86, 0.03, 6.45, 0.02), 0, topY + 0.095, 0.90));
@@ -599,7 +599,7 @@ export class Yacht {
       for (const s of [1, -1]) k.add(solar, met(at(box(1.76, 0.035, 1.88, 0.015), s * 0.96, topY + 0.105, z)));
     }
     for (const s of [1, -1]) {
-      k.add(dark, at(box(0.11, 1.56, 0.36, 0.04), s * 2.04, 2.24, 4.22, -0.18), at(box(0.11, 1.56, 0.28, 0.04), s * 2.04, 2.24, 1.95, -0.08));
+      k.add(dark, at(box(0.11, posts, 0.36, 0.04), s * 2.04, SOLE + posts / 2, 4.22, -0.18), at(box(0.11, posts, 0.28, 0.04), s * 2.04, SOLE + posts / 2, 1.95, -0.08));
       k.add(steel, tube([[s * 2.02, topY + 0.12, -2.5], [s * 2.02, topY + 0.24, -2.35], [s * 2.02, topY + 0.24, 4.15], [s * 2.02, topY + 0.12, 4.30]], 0.015, 22));
     }
     // Roof radar mast, nav lights & 7 perimeter sensor pods
@@ -667,7 +667,7 @@ export class Yacht {
       cabinPos: [0, topY - 0.24, 2.25],
       lamps: running(sep + H.half(0.78) + 0.08, D(0.78) - 0.10, H.z(0.78), [0, topY + 0.94, -1.96], [0, 1.92, 5.70], 0.78),
       helmEye: [0.0, 2.86, -1.25],
-      platform: [0, 1.46, 5.10],
+      platform: [0, 1.28, 5.99],
       wheelPos,
     };
   }
@@ -705,7 +705,14 @@ export class Yacht {
     k.add(shell, both(24, 1, (u, v) => { const q = u * CO; return [inner(q) - 0.02 * v, D(q) + (SOLE - D(q)) * v, H.z(q)]; }, true), at(box(3.85, 0.56, 0.24, 0.05), 0, SOLE + 0.28, 5.56));
     k.add(warm, both(18, 1, (u, v) => { const q = 0.03 + u * (CO - 0.06); return [inner(q) - 0.03, SOLE + 0.09 + v * 0.018, H.z(q)]; }, true));
     k.add(teak, teakUV(surf(18, 6, (u, v) => { const q = u * (CO + 0.02), w = inner(q) - 0.02; return [w * (v * 2 - 1), SOLE, H.z(q)]; })));
-    k.add(teak, teakUV(surf(24, 6, (u, v) => { const q = CO + u * (0.98 - CO), w = inner(q), x = v * 2 - 1; return [w * x, D(q) + 0.02 + 0.05 * (1 - x * x), H.z(q)]; })));
+    // The raised foredeck stops at the wheelhouse, with narrow walkways beside it.
+    const front = 0.77;
+    k.add(teak, teakUV(surf(16, 6, (u, v) => { const q = front + u * (0.98 - front), w = inner(q), x = v * 2 - 1; return [w * x, D(q) + 0.02 + 0.05 * (1 - x * x), H.z(q)]; })));
+    k.add(teak, pair(teakUV(surf(12, 2, (u, v) => {
+      const q = CO + u * (front - CO), w = inner(q);
+      return [w - Math.max(0, w - 1.40) * v, D(q) + 0.02, H.z(q)];
+    }))));
+    k.add(teak, teakUV(at(box(2.84, 0.06, 3.16, 0.02), 0, SOLE - 0.03, -1.56)));
     // Heavy towing bitt + side gear locker benches on working aft deck
     k.add(steel, at(cyl(0.14, 0.16, 0.80, 14), 0, SOLE + 0.40, 3.65), at(box(0.70, 0.12, 0.14, 0.04), 0, SOLE + 0.66, 3.65), at(cyl(0.18, 0.22, 0.42, 14), 0, D(0.88) + 0.22, -4.35));
     for (const s of [1, -1]) {
@@ -719,11 +726,16 @@ export class Yacht {
 
     // Upright forward-raked pilothouse wheelhouse + heavy overhanging brow visor
     const phY0 = 1.48, phY1 = 2.12, phY2 = 3.04;
-    k.add(pearl, at(slopedBlock(2.96, 1.05, 4.15, -0.10, 0.14, 0.04), 0, 1.66, -1.08));
-    k.add(dark, at(box(2.98, 0.06, 4.16, 0.02), 0, phY1, -1.08), at(box(2.96, 0.07, 4.16, 0.02), 0, phY2 - 0.03, -1.16));
-    // Forward-leaning pilothouse windows (negative rake!) using translucent `this.pane`
-    const wBox = slopedBlock(2.82, phY2 - phY1, 3.88, -0.52, 0.08, 0.06);
-    wBox.translate(0, (phY1 + phY2) * 0.5, -1.08);
+    // Open aft entry and hollow sides keep the suspension seats and dash accessible.
+    const wall = phY1 - SOLE, middle = SOLE + wall / 2;
+    k.add(pearl, pair(at(box(0.12, wall, 4.15, 0.045), 1.42, middle, -1.08)),
+      at(box(2.84, wall, 0.14, 0.04), 0, middle, -3.09));
+    k.add(dark, pair(at(box(0.16, 0.06, 4.16, 0.02), 1.41, phY1, -1.08)),
+      at(box(2.96, 0.06, 0.18, 0.02), 0, phY1, -3.0), at(box(2.96, 0.07, 4.16, 0.02), 0, phY2 - 0.03, -1.16));
+    const wBox = surf(3, 1, (u, v) => {
+      const x = u < 0.5 ? -1.38 : 1.38;
+      return [x, phY1 + v * (phY2 - phY1), u === 0 || u === 1 ? 0.84 : -2.90 - v * 0.48];
+    });
     const wind = new THREE.Mesh(wBox, this.pane);
     // Heavy window mullions around pilothouse
     for (const x of [-1.36, -0.45, 0.45, 1.36]) k.add(dark, at(box(0.07, 0.94, 0.07, 0.015), x, (phY1 + phY2) * 0.5, -3.14, -0.48));

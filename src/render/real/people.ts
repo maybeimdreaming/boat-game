@@ -29,6 +29,9 @@ function sockHead(b: Body, o: Look) {
   const P = new THREE.Vector3(), T = new THREE.Vector3(), X = new THREE.Vector3(), Y = new THREE.Vector3();
   const R = [0.054, 0.064, 0.095, 0.104, 0.089, 0.066, 0.058, 0.053], len = c.getLength(), FRONT = -Math.PI / 2;
   const skin = (t: number, a: number, puff = 0): P3 => {
+    // Tuck the floppy toe under headwear above the brows. Keep the same curve for the face.
+    const tuck = o.hat !== 'none' && t > 0.53 ? (t - 0.53) / 0.47 : 0;
+    if (tuck) t = 0.53;
     c.getPointAt(t, P); c.getTangentAt(t, T);
     X.set(1, 0, 0).addScaledVector(T, -T.x).normalize(); Y.crossVectors(X, T);
     const w = c.getUtoTmapping(t, 0) * (R.length - 1), j = Math.min(R.length - 2, Math.floor(w));
@@ -41,6 +44,11 @@ function sockHead(b: Body, o: Look) {
     const fold = 0.0042 * Math.sin(t * 36 + a * 1.2) * Math.exp(-(((t - 0.63) / 0.085) ** 2));
     const seam = t > 0.96 ? 0.0022 * Math.abs(Math.sin(a)) * ((t - 0.96) / 0.04) : 0;
     r += puff + cuffRib + cuffLip + heel + fold + seam;
+    if (tuck) {
+      const angle = tuck * Math.PI / 2;
+      r *= Math.cos(angle);
+      P.y += 0.085 * Math.sin(angle);
+    }
     return [P.x + (X.x * Math.cos(a) + Y.x * Math.sin(a)) * r, P.y + (X.y * Math.cos(a) + Y.y * Math.sin(a)) * r, P.z + (X.z * Math.cos(a) + Y.z * Math.sin(a)) * r];
   };
   const patch = (t0: number, t1: number, a0: number, a1: number, col: number, n: number, m: number, puff = 0) => {
@@ -139,7 +147,7 @@ function personHead(b: Body, o: Look) {
       // Subtle styled top-front volume sweep so short hair reads crisply from side & 3/4 angles.
       b.add(hr, limb([[-0.052, cy + 0.095, -0.048], [0.006, cy + 0.118, -0.055], [0.056, cy + 0.096, -0.036]], [0.018, 0.026, 0.016], 0.65, 10, 10), 'head');
     }
-    if (o.style === 'long') {
+    if (o.style === 'long' && o.hat !== 'hood') {
       b.add(hr, [
         limb([[0, cy + 0.035, 0.064], [0, cy - 0.085, 0.094], [0, cy - 0.225, 0.096], [0, cy - 0.32, 0.082]], [0.078, 0.094, 0.088, 0.034], 0.48, 16, 16),
         ...[1, -1].flatMap((s) => [
@@ -148,16 +156,16 @@ function personHead(b: Body, o: Look) {
         ]),
       ], 'head');
     }
-    if (o.style === 'bun') {
+    if (o.style === 'bun' && !hat) {
       b.add(hr, ball(0.049, 0, cy + 0.088, 0.084, 1.02, 0.92, 0.96, 16), 'head');
       b.add({ c: o.stripe, r: 0.8 }, at(new THREE.TorusGeometry(0.034, 0.006, 6, 20), 0, cy + 0.075, 0.066, 0.85), 'head');
     }
-    if (o.beard) {
-      b.add(hr, surf(10, 32, (u, v) => {
-        const a = (v - 0.5) * 3.3;
-        return face(0.59 + u * 0.41 - 0.06 * Math.abs(a) + (Math.abs(a) < 0.34 ? 0.065 * (1 - u) : 0), a, 0.0085 * Math.sin(Math.min(1, u * 4) * 1.57));
-      }, false), 'head');
-    }
+  }
+  if (o.beard) {
+    b.add(hr, surf(10, 32, (u, v) => {
+      const a = (v - 0.5) * 3.3;
+      return face(0.59 + u * 0.41 - 0.06 * Math.abs(a) + (Math.abs(a) < 0.34 ? 0.065 * (1 - u) : 0), a, 0.0085 * Math.sin(Math.min(1, u * 4) * 1.57));
+    }, false), 'head');
   }
 
   // Crisp sunglasses: sculpted outer frame rims, recessed glossy dark lenses, bridge, brow bar & hooked temples.
@@ -182,9 +190,9 @@ function personHead(b: Body, o: Look) {
 
 /** A hood pulled up round the head, open at the front, with a rolled edge, and the rest of what makes a hoodie: long sleeves with cuffs, a pocket, a hem and two cords. */
 function hoodie(b: Body, o: Look) {
-  const f: Finish = { c: o.top, r: 0.94 }, band: Finish = { c: shade(o.top, 0.80), r: 0.96 }, pale: Finish = { c: 0xd8d6cf, r: 0.9 }, metal: Finish = { c: 0xbac2c8, r: 0.25, m: 0.85 }, w = o.build, cy = 1.626;
+  const f: Finish = { c: o.top, r: 0.94 }, band: Finish = { c: shade(o.top, 0.80), r: 0.96 }, pale: Finish = { c: 0xd8d6cf, r: 0.9 }, metal: Finish = { c: 0xbac2c8, r: 0.25, m: 0.85 }, w = o.build, sock = o.head === 'sock', cy = sock ? 1.667 : 1.626;
   const skin = (u: number, v: number, puff = 0): P3 => { // u from the edge of the opening to the back of the head, v round it
-    const a = v * 6.28318, up = Math.sin(a), side = Math.cos(a), from = 0.98 + 0.10 * up, t = from + (Math.PI - from) * u, q = Math.sin(t), low = Math.max(0, -up), k = 1 + puff, fold = 0.0038 * Math.sin(u * 13 + side * 4) * Math.sin(u * 3.1);
+    const a = v * 6.28318, up = Math.sin(a), side = Math.cos(a), from = 0.98 + 0.10 * up, t = from + (Math.PI - from) * u, q = Math.sin(t), low = Math.max(0, -up), k = (1 + puff) * (sock ? 1.23 : 1), fold = 0.0038 * Math.sin(u * 13 + side * 4) * Math.sin(u * 3.1);
     return [side * q * (0.114 + fold) * k * (1 - 0.10 * Math.max(0, up)), Math.max(1.442 + 0.018 * u, cy + up * q * (0.160 + 0.045 * low + fold) * k + 0.012 * u * Math.max(0, up)), 0.012 - Math.cos(t) * 0.133 * k - 0.022 * Math.max(0, up) * (1 - u) ** 2 + 0.012 * u * Math.max(0, up)];
   };
   b.add(f, surf(22, 44, (u, v) => skin(u, v), true), 'head', 'chest', 1.475, 0.035);
@@ -206,7 +214,7 @@ function hoodie(b: Body, o: Look) {
 function hat(b: Body, o: Look) {
   if (o.hat === 'none') return;
   if (o.hat === 'hood') { hoodie(b, o); return; }
-  const sock = o.head === 'sock', y = sock ? 1.728 : 1.668, z = sock ? 0.004 : 0.006, tilt = sock ? 0.05 : 0, k = sock ? 1.08 : 1;
+  const sock = o.head === 'sock', y = sock ? 1.798 : 1.685, z = sock ? 0.011 : 0.006, tilt = sock ? 0.05 : 0, k = sock ? 1.20 : 1.06;
   const on = (g: THREE.BufferGeometry, up = 0, fwd = 0) => { g.scale(k, k, k); return at(g, 0, y + up, z + fwd, tilt); };
   const dome = (r: number, h: number) => { const g = new THREE.SphereGeometry(r, 28, 13, 0, 6.2832, 0, 1.57); g.scale(0.90, h / r, 1.05); return g; };
 
@@ -360,8 +368,9 @@ export class Person {
     const dir = v2.copy(t).normalize(), pole = v3.set(s * 0.45, -1, 0.25).addScaledVector(dir, -v3.dot(dir)).normalize(), c = clamp((a * a + d * d - l * l) / (2 * a * d), -1, 1), e = v4.copy(dir).multiplyScalar(a * c).addScaledVector(pole, a * Math.sqrt(1 - c * c));
     q1.setFromUnitVectors(v5.set(UP.x * s, UP.y, UP.z).normalize(), v6.copy(e).normalize()); v5.set(LOW.x * s, LOW.y, LOW.z).normalize(); q2.setFromUnitVectors(v5, v6.copy(t).sub(e).normalize()).multiply(q3.setFromAxisAngle(v5, -s * roll)).premultiply(q3.copy(q1).invert()); arm.quaternion.slerp(q1, w); fore.quaternion.slerp(q2, w);
   }
+  seatedY(y: number) { return y + (0.075 - HIP) * this.look.height; }
   /** Puts the hips on a seat at this spot, facing `turn`. */
-  seat(x: number, y: number, z: number, turn: number) { this.mesh.position.set(x, y + (0.075 - HIP) * this.look.height, z); this.mesh.rotation.y = turn; }
+  seat(x: number, y: number, z: number, turn: number) { this.mesh.position.set(x, this.seatedY(y), z); this.mesh.rotation.y = turn; }
   /** Moves the joints on by `dt`; `speed` in m/s sets the pace of a walk, `steer` turns the wheel, `sway` leans against the sea. */
   update(dt: number, speed = 0, steer = 0, sway = 0) {
     this.t += dt; const g = REST[this.stance], k = this.first ? 1 : 1 - Math.exp(-dt * 6), n = this.now; this.hold += ((this.stance === 'sit' || (this.stance === 'steer' && this.grips) ? 1 : 0) - this.hold) * k; this.first = false; for (let i = 0; i < n.length; i++) n[i] += (g[i] - n[i]) * k; this.stride += (speed / 0.74) * Math.PI * dt;

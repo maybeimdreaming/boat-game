@@ -140,7 +140,7 @@ export class RealView implements View {
     this.dockLife = new DockLife(w);
     this.flash = new Dots(200, true); const fm = this.flash.pts.material as THREE.ShaderMaterial; fm.uniforms.uEx = uOver.uEx; fm.uniforms.uPx = this.flash.px; fm.blending = THREE.AdditiveBlending; fm.fragmentShader = 'varying vec4 vC; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vC.rgb * 3.0, vC.a * exp(-r * r * 6.0)); }';
     this.bagMat = air(new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.32 }), 'plain');
-    this.moor = new Moorings(this.yacht.cleats, this.yacht.bow, w); this.yacht.group.add(this.moor.anchor); this.riders = new Riders(this.yacht.group, (q, b) => this.moor.deck(q, b)); this.scene.add(this.riders.group); this.bags = new Bags(this.bagMat, this.yacht.group); this.scene.add(this.bags.group);
+    this.moor = new Moorings(this.yacht.cleats, this.yacht.bow, w); this.yacht.group.add(this.moor.anchor); this.riders = new Riders(this.yacht, (q, b) => this.moor.deck(q, b)); this.scene.add(this.riders.group); this.bags = new Bags(this.bagMat, this.yacht.group); this.scene.add(this.bags.group);
     { const m = (color: number, roughness: number, metalness = 0) => air(new THREE.MeshStandardMaterial({ color, roughness, metalness }), 'plain'); if (sim.bridges.list.length) { const skin = { steel: m(0x5f7f8c, 0.5, 0.35), road: m(0x3a3d40, 0.95), stone: m(0x9b9a92, 0.9), glass: m(0x0d141a, 0.1, 0.3), stripe: m(0xe9e6da, 0.7) }; this.spans = sim.bridges.list.map((b) => new BridgeModel(b, skin)); for (const s of this.spans) this.scene.add(s.group); } }
     // Gulls: two bent wings, flapped in the vertex shader.
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.32, 0.62, 0.1, 0, 0, 0, 0.22, 0.62, 0.1, 0, 1.15, 0, 0.18, 0, 0, 0.22, 0, 0, -0.32, 0, 0, 0.22, -0.62, 0.1, 0, -0.62, 0.1, 0, 0, 0, 0.22, -1.15, 0, 0.18], 3)); gg.computeVertexNormals(); const gm = new THREE.MeshLambertMaterial({ color: 0xf2f2f0, side: THREE.DoubleSide }); gm.onBeforeCompile = (q) => { q.uniforms.uT = U.uT; q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;').replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat ph = float(gl_InstanceID); transformed.y += abs(position.x) * 0.5 * sin(uT * (6.0 + mod(ph, 3.0)) + ph) * smoothstep(-0.3, 0.5, sin(uT * 0.4 + ph * 2.0));'); }; this.gulls = new THREE.InstancedMesh(gg, gm, 16); this.gulls.frustumCulled = false;
@@ -157,13 +157,14 @@ export class RealView implements View {
     const prev = this.yacht;
     prev.group.remove(this.splash.mesh, this.moor.anchor);
     this.scene.remove(prev.group, this.moor.group, this.riders.group, this.bags.group);
+    this.riders.dispose();
     prev.dispose();
 
     const next = new Yacht(id);
-    next.skipper.dress(look);
     this.yacht = next;
+    this.dress(look);
     this.moor = new Moorings(next.cleats, next.bow, this.sim.world);
-    this.riders = new Riders(next.group, (q, b) => this.moor.deck(q, b));
+    this.riders = new Riders(next, (q, b) => this.moor.deck(q, b));
     this.bags = new Bags(this.bagMat, next.group);
     next.group.add(this.moor.anchor, this.splash.mesh);
     this.scene.add(next.group, this.moor.group, this.riders.group, this.bags.group);
@@ -175,7 +176,7 @@ export class RealView implements View {
   setHour(h: number, instant = false) { this.atmo.setHour(h, instant || this.first); }
   private shake = 0;
   /** Changes what the skipper looks like. */
-  dress(l: Look) { this.yacht.skipper.dress(l); }
+  dress(l: Look) { this.yacht.skipper.dress(l); if (!this.posing) this.yacht.skipper.seat(...this.yacht.seats[0]); }
   artifact(found: boolean, now = false) { this.yacht.artifact.set(found, now); }
   jolt(x: number, y: number, k: number) { this.shake = Math.max(this.shake, k); this.spatter(x, y, k); }
   /** Water thrown up at a spot. */
