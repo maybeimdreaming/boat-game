@@ -117,10 +117,16 @@ export class Police {
   }
   /** The next point to make for on the way to a place, round whatever is in between. */
   private toward(sim: Sim, u: Vessel, x: number, y: number): [number, number] { if (this.open(sim, u.x, u.y, x, y)) return [x, y]; let best: [number, number] = [x, y], score = Infinity; const L = 260; for (let k = -6; k <= 6; k++) { const a = Math.atan2(x - u.x, y - u.y) + k * 0.4, px = u.x + Math.sin(a) * L, py = u.y + Math.cos(a) * L; if (!this.open(sim, u.x, u.y, px, py)) continue; const s = Math.hypot(x - px, y - py) + 60 * Math.abs(wrap(a - u.h)); if (s < score) { score = s; best = [px, py]; } } return best; }
+  /** The boats anywhere near one of them, listed afresh once a second: most of what is out there never matters to it. */
+  private crowd = new Map<Vessel, { t: number; n: number; list: Vessel[] }>();
+  private around(sim: Sim, v: Vessel): Vessel[] {
+    const all = sim.traffic.list, c = this.crowd.get(v); if (c && sim.t >= c.t && sim.t < c.t + 1 && c.n === all.length) return c.list; const list: Vessel[] = []; for (const o of all) if (Math.abs(o.x - v.x) < 480 && Math.abs(o.y - v.y) < 480) list.push(o);
+    this.crowd.set(v, { t: sim.t - (c ? 0 : (v.id % 8) / 8), n: all.length, list }); return list; // not all in the same step
+  }
   private drive(sim: Sim, tx: number, ty: number, want: number, dt: number, v = this.v, push = 1) {
     let aim = Math.atan2(tx - v.x, ty - v.y); if (want <= 0.1) aim = v.h;
     // Round other boats rather than through them.
-    for (const o of sim.traffic.list) { const dx = o.x - v.x, dy = o.y - v.y, near = o.len / 2 + 25 + v.spd * 4; if (dx > near || dx < -near || dy > near || dy < -near || o === v || dx * dx + dy * dy > near * near) continue; const off = wrap(Math.atan2(dx, dy) - aim); if (Math.abs(off) < 0.7) aim -= (off < 0 ? -1 : 1) * (0.8 - Math.abs(off)); }
+    for (const o of this.around(sim, v)) { const dx = o.x - v.x, dy = o.y - v.y, near = o.len / 2 + 25 + v.spd * 4; if (dx > near || dx < -near || dy > near || dy < -near || o === v || dx * dx + dy * dy > near * near) continue; const off = wrap(Math.atan2(dx, dy) - aim); if (Math.abs(off) < 0.7) aim -= (off < 0 ? -1 : 1) * (0.8 - Math.abs(off)); }
     // Room ahead comes first: with the shore close under the bow, turn for the most open water on offer.
     const W = sim.world, room = (a: number) => Math.min(W.clearance(v.x + Math.sin(a) * 12, v.y + Math.cos(a) * 12), W.clearance(v.x + Math.sin(a) * 26, v.y + Math.cos(a) * 26)); if (want > 0.1 && room(aim) < 7) { let best = -Infinity, to = aim; for (let k = -7; k <= 8; k++) { const a = aim + (k * Math.PI) / 8, s = Math.min(30, room(a)) - Math.abs(k) * 1.2; if (s > best) { best = s; to = a; } } aim = to; }
     // Off duty with her, they give her room like anyone else.
