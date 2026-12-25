@@ -1,4 +1,4 @@
-// What the land is made of: the aerial photo sets the colour from afar, and close up it gives way to grass, scrub, paving, rock and sand.
+// What the land is made of: the painted picture of it sets the colour from afar, and close up it gives way to grass, scrub, paving, rock and sand.
 import * as THREE from 'three';
 import { air } from './atmosphere.ts';
 import type { CityData } from './land.ts';
@@ -23,7 +23,7 @@ export function groundMaterial(uLand: Record<string, THREE.IUniform>, low: boole
       vec2 gp = vec2(vWp.x, -vWp.z), guv = vec2(gp.x / (2.0 * uSize.x) + 0.5, 0.5 - gp.y / (2.0 * uSize.y)); float gd = length(vWp - cameraPosition), near = exp(-gd / 420.0), mid = exp(-gd / 1500.0), hgt = vWp.y, slope = 1.0 - normalize(vGn).y;
       vec3 ph = texture2D(uPhoto, guv).rgb; vec4 t1 = texture2D(uNoise, gp / 31.0), t2 = texture2D(uNoise, gp / 7.3); float n1 = t1.g, n2 = t2.g, n3 = texture2D(uNoise, gp / 260.0).r, n4 = texture2D(uNoise, gp / 90.0).r;
       vec4 cv = texture2D(uCover, guv + (vec2(t1.r, n4) - 0.5) * 0.0011); float lum = dot(ph, vec3(0.30, 0.55, 0.15)), sat = (max(ph.r, max(ph.g, ph.b)) - min(ph.r, min(ph.g, ph.b))) / (lum + 0.02), wild = clamp(1.0 - cv.b * 1.25, 0.0, 1.0);
-      // Paving: the photo is overexposed, so deepen it, then patch and grain it close by.
+      // Paving: the painted ground is pale here, so deepen it, then patch and grain it close by.
       vec3 town = mix(vec3(lum), ph, mix(0.75, 1.25, smoothstep(0.02, 0.12, ph.g - ph.b))) * vec3(0.95, 0.965, 0.90) * mix(0.34, 0.66, smoothstep(0.10, 0.62, lum));
       if (cv.b > 0.02 && gd < 1800.0) { // slabs and patches of different ages, joints, parking bays and oil stains
         vec2 bq = gp / vec2(23.0, 17.0) + (n4 - 0.5) * 0.35, bc = floor(bq); float age = texture2D(uNoise, (bc + 0.5) * vec2(0.137, 0.271)).a; vec3 lot = mix(vec3(0.075, 0.077, 0.082), vec3(0.205, 0.195, 0.175), smoothstep(0.25, 0.95, age)) * (0.70 + 0.60 * n2) * (0.80 + 0.40 * n1);

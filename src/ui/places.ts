@@ -13,7 +13,7 @@ export function choosePlace(open: HTMLElement, box: HTMLElement, here: PlaceInfo
   const close = () => { box.hidden = true; open.focus({ preventScroll: true }); }, h = document.createElement('h2'); h.textContent = 'Where to sail'; box.replaceChildren(h);
   for (const p of list) {
     const b = document.createElement('button'), n = document.createElement('b'), s = document.createElement('span'); n.textContent = p.name; s.textContent = p === here ? 'You are here' : p.about; b.append(n, s); b.classList.toggle('on', p === here); box.append(b);
-    b.onclick = () => { tap(); if (p === here) { close(); return; } try { localStorage.setItem('place', p.id); } catch { /* private mode: the link carries it */ } const u = new URL(location.href); for (const k of ['from', 'to', 'go', 'place']) u.searchParams.delete(k); if (!p.ready) u.searchParams.set('place', p.id); location.href = u.href; if (u.href === location.href) location.reload(); };
+    b.onclick = () => { tap(); if (p === here) { close(); return; } let kept = true; try { localStorage.setItem('place', p.id); } catch { kept = false; /* private mode: the link carries it */ } const u = new URL(location.href); for (const k of ['from', 'to', 'go', 'place']) u.searchParams.delete(k); if (!p.ready || !kept) u.searchParams.set('place', p.id); location.href = u.href; if (u.href === location.href) location.reload(); };
   }
   const x = document.createElement('button'); x.className = 'close'; x.textContent = 'Close'; x.onclick = close; box.append(x); box.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); e.stopPropagation(); });
   open.onclick = () => { tap(); box.hidden = false; box.querySelector<HTMLElement>('button')!.focus({ preventScroll: true }); };

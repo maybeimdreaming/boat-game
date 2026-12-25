@@ -1,5 +1,5 @@
-// One material for every building in the region. Storeys, windows, bays, shops, roofs and lit rooms are worked out from
-// position in the shader, so 127,000 buildings cost one program and no textures.
+// One material for every building in a place. Storeys, windows, bays, shops, roofs and lit rooms are worked out from
+// position in the shader, so 100,000 buildings cost one program and no textures.
 import * as THREE from 'three';
 import { air } from './atmosphere.ts';
 

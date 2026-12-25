@@ -1,4 +1,4 @@
-// The water's edge: sea walls and promenades where the city meets the bay, boulders along rocky shores.
+// The water's edge: sea walls and promenades where the city meets the water, boulders along rocky shores.
 // Everything stands on or behind the zero contour, so nothing here reaches into water a boat can use.
 import * as THREE from 'three';
 import type { World } from '../../sim/world.ts';

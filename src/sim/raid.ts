@@ -18,7 +18,8 @@ export class Raid {
     const b = sim.boat, w = sim.world; this.posts = units.slice(0, BOATS).map((v, i) => ({ v, a: wrap(b.h - Math.PI / 2 + (i * Math.PI) / 2), r: i ? RING : BESIDE }));
     for (const { v, a } of this.posts) {
       const out = (s: number) => [b.x + Math.sin(a) * s, b.y + Math.cos(a) * s] as const; let s = 40; while (s < from && w.clearance(...out(s + 20)) > 20) s += 20; // as far off as there is open water
-      const [x, y] = out(s); Object.assign(v, { x, y, h: wrap(a + Math.PI), spd: Math.min(quiet ? 18 : 24, s / 12), vx: 0, vy: 0, turn: 0, px: 0, py: 0, halt: 0 });
+      let [x, y] = out(s); if (w.clearance(x, y) <= 8) search: for (let r = 60; r <= from; r += 30) for (let k = 1; k < 16; k++) { const q = a + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.39, X = b.x + Math.sin(q) * r, Y = b.y + Math.cos(q) * r; if (w.clearance(X, Y) > 20 && w.reachable(X, Y)) { x = X; y = Y; s = r; break search; } } // never on a pier or the shore
+      Object.assign(v, { x, y, h: wrap(Math.atan2(b.x - x, b.y - y)), spd: Math.min(quiet ? 18 : 24, s / 12), vx: 0, vy: 0, turn: 0, px: 0, py: 0, halt: 0 });
     }
   }
   has(v: Vessel) { return this.posts.some((p) => p.v === v); }

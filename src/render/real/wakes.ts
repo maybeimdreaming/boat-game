@@ -36,7 +36,7 @@ export class Wakes {
             float sn = sin(A.z), cs = cos(A.z), sp = A.w, k = clamp(sp / 9.0, 0.0, 1.0); vec2 l = vec2(dot(d, vec2(sn, cs)), dot(d, vec2(cs, -sn)));
             press = max(press, foot(l, h) * C.z);
             // The screws leave ropes of froth: each streak keeps its place across the wake, so it draws out into long lines astern.
-            float str = textureLod(uNoise, vec2(l.y * 0.105 + 0.31, uT * 0.035 + float(i) * 0.37), 0.0).r * 0.6 + textureLod(uNoise, vec2(l.y * 0.031, uT * 0.31 + float(i) * 0.7), 0.0).g * 0.4, jets = exp(-pow((abs(l.y) - h.y * 0.42) / (h.y * 0.34), 2.0));
+            float str = textureLod(uNoise, vec2(l.y * 0.105 + 0.31, uT * 0.035 + float(i) * 0.37), 0.0).r * 0.6 + textureLod(uNoise, vec2(l.y * 0.031, uT * 0.31 + float(i) * 0.7), 0.0).g * 0.4, rope = (abs(l.y) - h.y * 0.42) / (h.y * 0.34), jets = exp(-rope * rope);
             float wash = (0.16 + 0.95 * pow(k, 0.8)) * smoothstep(0.06, 0.22, k) * mix(jets, 1.0, 0.35 + 0.5 * k) * smoothstep(0.20, 0.62, str + 0.10 + 0.25 * k) * smoothstep(h.y * (1.0 + 0.25 * k), h.y * 0.55, abs(l.y)) * smoothstep(1.7, 0.2, abs(l.x + h.x + 0.9));
             float bow = clamp(l.x / h.x, 0.0, 1.0), side = abs(l.y) - h.y * (1.0 - pow(bow, 2.0)), peel = k * k * smoothstep(0.9, 0.0, abs(side - 0.35 - 0.5 * k)) * smoothstep(h.x * 0.80, h.x * 0.15, abs(l.x)) * (0.35 + 0.75 * str);
             foam += (max(foam, max(wash, peel)) - foam) * (1.0 - exp(-uDt * 13.0));

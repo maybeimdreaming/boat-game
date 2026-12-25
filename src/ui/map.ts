@@ -34,10 +34,10 @@ export class ChartMap {
   zoomAt(f: number, px: number, py: number) { const [wx, wy] = this.world(px, py); this.scale = clamp(this.scale * f, 0.025, 3); if (!this.follow) { const [nx, ny] = this.world(px, py); this.x += wx - nx; this.y += wy - ny; } this.rebuildAt = performance.now() + 90; }
   zoomBy(f: number) { this.zoomAt(f, this.w / 2, (this.h - this.pad) / 2); }
   private world(px: number, py: number): [number, number] { return [this.x + (px - this.w / 2) / this.scale, this.y - (py - (this.h - this.pad) / 2) / this.scale]; }
-  /** Real aerial photography for the land, covering the whole chart. */
+  /** The painted picture of the ground from above, covering the whole chart. */
   setPhoto(p: CanvasImageSource | null, on: boolean) { this.photo = p; this.sat = on && !!p; this.stale = true; }
   private night = false;
-  theme(n: 'day' | 'night') { this.night = n === 'night'; this.pal = PAL[n]; this.stale = true; }
+  theme(n: 'day' | 'night') { if (this.pal === PAL[n]) return; /* working the picture out again takes a while */ this.night = n === 'night'; this.pal = PAL[n]; this.stale = true; }
   resize(w: number, h: number, dpr: number) { if (w < 2 || h < 2) return; this.w = w; this.h = h; this.dpr = dpr; this.c.width = Math.round(w * dpr); this.c.height = Math.round(h * dpr); this.stale = true; if (!this.fitted) { this.fitted = true; this.scale = this.mini ? 0.07 : clamp(Math.max(w, h) / 13000, 0.03, 0.2); } }
   redraw() { this.stale = true; }
   /** Where a point on the chart falls on screen. */

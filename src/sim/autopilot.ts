@@ -51,7 +51,7 @@ export function paceLimit(profile: ProfileName, clear: number): number {
 
 export class Autopilot {
   engaged = false; phase: Phase = 'idle'; goal: Goal | null = null; path: Path | null = null;
-  profile: ProfileName = 'Standard'; maxKn: number | null = null; // manual cap set from the UI
+  private mode: ProfileName = 'Standard'; get profile() { return this.mode; } set profile(p: ProfileName) { if (p === this.mode) return; this.mode = p; if (this.path) this.setPace(); } maxKn: number | null = null; // manual cap set from the UI
   status = 'Ready'; detail = ''; focus: Vessel | null = null; target = 0; limitKn = 40;
   s = 0; offset = 0; ribbon: number[] = []; ribbonSpeed: number[] = [];
   controls: Controls = idle();
@@ -78,7 +78,7 @@ export class Autopilot {
     return t + (this.goal?.mode === 'dock' ? 60 : 30);
   }
 
-  setGoal(g: Goal | null) { this.goal = g; this.path = null; this.ribbon = []; this.replans = 0; if (this.engaged && g) this.start(); else this.preview(); }
+  setGoal(g: Goal | null) { this.seq++; /* a route still being worked out was for the old one */ this.goal = g; this.path = null; this.ribbon = []; this.replans = 0; if (this.engaged && g) this.start(); else this.preview(); }
   setSpeedCap(kn: number | null) { this.maxKn = kn; }
 
   private routeEnd(): [number, number] {
@@ -136,12 +136,15 @@ export class Autopilot {
     // How to arrive: decided once, from the wind and current at the berth.
     this.hand = HAND_DOCK.handOver; this.endV = HAND_DOCK.endSpeed; if (this.brain && this.goal?.mode === 'dock') { const D = this.feelDock(1, 20, 0, this.goal.berth, 0); this.hand = D.handOver; this.endV = D.endSpeed; }
     this.pc = this.feelPace();
-    this.path = new Path(this.clearOf(p)); this.s = this.path.project(this.host.boat.x, this.host.boat.y)[0]; this.lastD = 0; this.draws = this.host.bridges.along(this.path); this.waiting = null; this.blew = 0;
+    this.path = new Path(this.clearOf(p)); this.s = this.path.project(this.host.boat.x, this.host.boat.y)[0]; this.lastD = 0; this.draws = this.host.bridges.along(this.path); this.waiting = null; this.blew = 0; this.setPace();
+  }
+  /** Works out how fast each part of the route may be taken, by the profile she is in. Done again when that changes. */
+  private setPace() {
     // Speed the whole route allows: zone limits, corner speed, then a backward pass so braking starts in time.
-    const n = Math.ceil(this.path.length / 10) + 1, v = new Float32Array(n), w = this.host.world, brake = PROFILES[this.profile].brake;
+    const path = this.path!, n = Math.ceil(path.length / 10) + 1, v = new Float32Array(n), w = this.host.world, brake = PROFILES[this.profile].brake;
     for (let i = 0; i < n; i++) {
-      const s = Math.min(i * 10, this.path.length), [x, y] = this.path.at(s);
-      v[i] = Math.min(paceLimit(this.profile, w.clearance(x, y)) * KN, Math.sqrt(this.pc.corner / Math.max(1e-4, this.path.curvature(clamp(s, 15, Math.max(15, this.path.length - 15))))));
+      const s = Math.min(i * 10, path.length), [x, y] = path.at(s);
+      v[i] = Math.min(paceLimit(this.profile, w.clearance(x, y)) * KN, Math.sqrt(this.pc.corner / Math.max(1e-4, path.curvature(clamp(s, 15, Math.max(15, path.length - 15))))));
     }
     v[n - 1] = this.endV;
     for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * brake * Math.min(this.pc.brake, HAND_PACE.brake) * 10));

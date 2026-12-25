@@ -10,7 +10,7 @@ import { clamp, wrap } from './world.ts';
 /** One thing found in one picture, in metres on the water, with how sure each way is: `along` the line of sight and `across` it. */
 export interface Find { cam: number; x: number; y: number; d: number; dir: number; along: number; across: number; wide: number; tall: number; /** Direction its near side lies in, when it is big enough to tell. */ lie: number | null; edge: boolean; c: [number, number, number]; box: [number, number, number, number] }
 /** What has been found is numbered from here, clear of the game's own numbers. */
-export const FOUND = 20_000;
+export const FOUND = 1_000_000;
 const LEAST = 0.45, AIRS = [120, 200, 320, 500, 800, 1300, 2200, 4000, 9000], EYES = new WeakMap<Picture, { ref: Float32Array; thr: Float32Array; n: number; sea: number[] | null; odd: number; far: Float32Array }>();
 
 /** What each camera last made of the sky. They all look at the same one, so the middle view of the seven is used, and a ship that fills a picture to the top is not taken for it. */

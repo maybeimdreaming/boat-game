@@ -14,7 +14,7 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 - [x] **Tie up and anchor by hand,** with a button or T, so charging does not need self-driving.
 - [x] **Trips are saved.** A reload carries on from the same spot, with the same damage, charge, bills and tickets.
 - [x] **Self-driving subscription.** $35 for each game day, about what one passenger or small group pays, after three free ones, in game money only and never on credit. If it cannot be paid she finishes the trip or the ride she is on, then self-driving switches off until it can be; steering, tying up and the free slow charge always work.
-- [x] **Police who are really out there.** Patrols, other boats and people on shore notice speeding (rarely), a lot of speeding (more often) and dangerous driving, by how near they are and what they can see. Bystanders call it in, the nearest patrols answer, and a stop can fail. Twelve patrols each mind a harbor, so Hurry is a gamble. The player always pays the ticket, even when the boat was driving.
+- [x] **Police who are really out there.** Patrols, other boats and people on shore notice speeding (rarely), a lot of speeding (more often) and dangerous driving, by how near they are and what they can see. Bystanders call it in, the nearest patrols answer, and a stop can fail. Twelve or more patrols each mind a harbor, so Hurry is a gamble. The player always pays the ticket, even when the boat was driving.
 
 ## 2. The way in
 

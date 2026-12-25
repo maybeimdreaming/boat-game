@@ -93,6 +93,7 @@ export class Deckster {
       rides.carryOn(sim, r, o.spot); return null;
     }
     if (o.stage === 'dump') {
+      if (m || d > NEAR * 2) { this.turn(o, 'out'); o.said = 2; return null; } // wandered off before the last of it: back to the spot first
       if (this.due(sim) && o.t < 900) sim.police!.shadow(sim); // they creep up while he is busy
       r.say = 'Hold her still a minute'; if (sp > SLOW * 1.4) { o.t -= dt; return null; } // not while she is rushing along
       if (o.gone < o.bags && o.t > HEAVE + EACH * o.gone) { this.toss(sim, o); return 'bag'; } if (o.gone && !o.said) { o.said = 1; return this.send(rides, this.pick(DUMP)); }
@@ -101,7 +102,7 @@ export class Deckster {
       this.home(sim, r, o); rides.sail(sim, o.home); return null;
     }
     if (o.stage === 'bust') {
-      if (!sim.police) { r.drive = this.drove; this.home(sim, r, o); rides.sail(sim, o.home); return null; } // called off half way
+      if (!sim.police?.raid) { r.drive = this.drove; this.home(sim, r, o); rides.sail(sim, o.home); return null; } // called off half way
       r.say = 'Stay where you are'; const raid = sim.police?.raid; if (raid?.holds) { if (raid.phase === 'aboard' && o.said < 2) { o.said = 2; return this.send(rides, ALONGSIDE); } if (!o.said && o.t > 2) { o.said = 1; return this.send(rides, COPS); } return null; }
       if (raid) raid.prisoner = r.parties[0].people[0]; this.caught = true; rides.ride = null; rides.rest = 90; this.news = { title: `${REAL} is in custody`, sub: `No fare, no tip, and ${Math.round(sim.charge * 100)}% battery to get home on`, tone: 'blue', ms: 9000 }; rides.text({ who: REAL, text: CUSTODY, after: 20 }); return 'taken';
     }
