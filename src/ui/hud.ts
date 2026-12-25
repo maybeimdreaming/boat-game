@@ -65,3 +65,181 @@ export function weatherSymbol(
     ? { icon: 'moon', label: 'Clear', detail: 'Clear night', tone: 'plain' }
     : { icon: 'sun', label: 'Clear', detail: 'Fair weather', tone: 'plain' };
 }
+
+export type FsdWheelState = 'engaged' | 'learning' | 'hidden';
+
+/**
+ * Mirrors real FSD wheel status logic on the HUD:
+ * - `'engaged'`: blue helm wheel emerges when Self-Driving is actively driving.
+ * - `'learning'`: greyed-out wheel displays when disengaged while background learning is active.
+ * - `'hidden'`: wheel icon is absent otherwise.
+ */
+export function fsdWheelState(engaged: boolean, learning: boolean): FsdWheelState {
+  if (engaged) return 'engaged';
+  if (learning) return 'learning';
+  return 'hidden';
+}
+
+export interface FsdReason {
+  title: string;
+  detail: string;
+  tone: 'amber' | 'blue';
+}
+
+export interface FsdFault {
+  id: string;
+  severity: 'warn' | 'err';
+  title: string;
+  detail: string;
+  tab: 'Cameras' | 'Boat' | 'Dock';
+}
+
+export interface FsdDiagnosticInput {
+  engaged: boolean;
+  normalCapKn: number;
+  limpKn: number;
+  skyLimitKn: number;
+  damageLimitKn: number;
+  harm: number;
+  moored: boolean;
+  charge: number;
+  fouled: number;
+  sight: number;
+  weather: { rain: number; fog: number; sea: number; sight: number; squall: number } | null | undefined;
+  body: { hull: number; motors: number; steering: number; bow: number; water: number };
+}
+
+/**
+ * Returns the Tesla-FSD-style inline slowdown reason when Self-Driving is actively limiting speed
+ * (e.g. "Poor Weather Detected", "Conserving Charge", "Speed Limited").
+ */
+export function fsdSlowReason(d: FsdDiagnosticInput): FsdReason | null {
+  if (!d.engaged) return null;
+  if (d.fouled > 0) {
+    return { title: 'Propulsion Restricted', detail: 'Clearing fouled propeller', tone: 'amber' };
+  }
+  const slowed = d.limpKn < d.normalCapKn - 0.5;
+  const w = d.weather;
+  const poorWeather = !!w && (w.squall > 0.25 || w.rain > 0.35 || w.fog > 0.35 || w.sight <= 520 || w.sea > 1.45);
+  if (slowed && d.skyLimitKn <= d.damageLimitKn && d.limpKn >= d.skyLimitKn - 0.5) {
+    const lowVis = (w?.sight ?? d.sight) <= 520;
+    return {
+      title: 'Poor Weather Detected',
+      detail: lowVis ? `Reduced visibility \u00b7 Max ${d.limpKn} kn` : `Speed limited to ${d.limpKn} kn`,
+      tone: 'amber',
+    };
+  }
+  if (slowed && d.limpKn < Math.min(d.skyLimitKn, d.damageLimitKn) - 0.5) {
+    return {
+      title: 'Conserving Charge',
+      detail: `Speed limited to ${d.limpKn} kn`,
+      tone: 'blue',
+    };
+  }
+  if (slowed && d.damageLimitKn < d.normalCapKn - 0.5) {
+    return {
+      title: 'Speed Limited',
+      detail: `Vessel damage \u00b7 Max ${d.limpKn} kn`,
+      tone: 'amber',
+    };
+  }
+  if (poorWeather && d.skyLimitKn < 99) {
+    return {
+      title: 'Poor Weather Detected',
+      detail: `Speed capped at ${d.skyLimitKn} kn`,
+      tone: 'amber',
+    };
+  }
+  return null;
+}
+
+/**
+ * Returns active Tesla-FSD-style lower-end system fault notifications (camera visibility/damage,
+ * drive/steering faults, water ingress, fouled prop, critical power limit), sorted by severity.
+ */
+export function fsdFaults(d: FsdDiagnosticInput): FsdFault[] {
+  const out: FsdFault[] = [];
+  const sight = Math.min(d.sight, d.weather?.sight ?? Infinity);
+  const fog = d.weather?.fog ?? 0;
+
+  if (sight < 250) {
+    out.push({
+      id: 'cam-blind',
+      severity: 'err',
+      title: 'No Camera Visibility',
+      detail: 'Self-Driving degraded \u00b7 Dense fog or heavy spray',
+      tab: 'Cameras',
+    });
+  } else if (sight < 460 || (fog > 0.45 && sight < 650)) {
+    out.push({
+      id: 'cam-vis',
+      severity: 'warn',
+      title: 'Camera Visibility Limited',
+      detail: 'Self-Driving speed limited in low visibility',
+      tab: 'Cameras',
+    });
+  }
+
+  if (d.harm > 0 && (d.body.bow > 0.42 || d.body.hull < 0.58)) {
+    out.push({
+      id: 'cam-dmg',
+      severity: d.body.bow > 0.65 || d.body.hull < 0.38 ? 'err' : 'warn',
+      title: 'Camera System Degraded',
+      detail: 'Hull impact affected mast cameras \u00b7 Repair at Marina',
+      tab: 'Cameras',
+    });
+  }
+
+  if (d.harm > 0 && d.body.water > 0.08) {
+    out.push({
+      id: 'bilge',
+      severity: d.body.water > 0.35 ? 'err' : 'warn',
+      title: 'Water Ingress Detected',
+      detail: 'Self-Driving degraded \u00b7 Head to nearest dock',
+      tab: 'Boat',
+    });
+  }
+
+  if (d.harm > 0 && (d.body.motors < 0.7 || d.body.steering < 0.7)) {
+    if (d.body.motors <= d.body.steering) {
+      out.push({
+        id: 'motor',
+        severity: d.body.motors < 0.4 ? 'err' : 'warn',
+        title: 'Drive Motor Fault',
+        detail: 'Propulsion reduced \u00b7 Dock for repairs',
+        tab: 'Boat',
+      });
+    } else {
+      out.push({
+        id: 'steer',
+        severity: d.body.steering < 0.4 ? 'err' : 'warn',
+        title: 'Steering Actuator Fault',
+        detail: 'Steering authority reduced \u00b7 Dock for repairs',
+        tab: 'Boat',
+      });
+    }
+  }
+
+  if (d.fouled > 0) {
+    out.push({
+      id: 'foul',
+      severity: 'warn',
+      title: 'Propeller Fouled',
+      detail: 'Reduced thrust until line clears',
+      tab: 'Boat',
+    });
+  }
+
+  if (d.harm > 0 && !d.moored && d.charge < 0.12) {
+    out.push({
+      id: 'batt',
+      severity: d.charge < 0.06 ? 'err' : 'warn',
+      title: 'Battery Power Limited',
+      detail: 'Self-Driving speed capped \u00b7 Charge at nearest dock',
+      tab: 'Dock',
+    });
+  }
+
+  out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'err' ? -1 : 1));
+  return out;
+}

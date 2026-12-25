@@ -703,7 +703,7 @@ export class SimpleView implements View {
   /** Greys the sky and draws the distance in, as far as the weather has. */
   private weather(dt: number, wx: number, wy: number) {
     const w = this.sim.weather; if (!w) return;
-    const l = w.here, k = 1 - Math.exp(-dt * 0.9), day = this.th.name === 'day';
+    const l = w.here, k = this.first ? 1 : 1 - Math.exp(-dt * 0.9), day = this.th.name === 'day';
     this.murk += (Math.max(l.cloud > 0.35 ? (l.cloud - 0.35) / 0.65 : 0, l.fog) - this.murk) * k;
     this.sight += (l.sight - this.sight) * k;
     const f = this.scene.fog as THREE.Fog, g = this.murk;
@@ -831,16 +831,17 @@ export class SimpleView implements View {
     const { sim, th } = this, b = sim.boat, ap = sim.ap, w = sim.world, t = sim.t, env = sim.env(), sea = env.sea;
     const H = (x: number, y: number) => waveHeight(x, y, t, sea * w.shelter(x, y));
     const sp = Math.hypot(b.vx, b.vy), sh = Math.sin(pose.h), ch = Math.cos(pose.h), night = th.name === 'night' ? 1 : 0;
-    this.clock += dt;
+    const wdt = rate > 0 ? dt : 0, wasFirst = this.first;
+    this.clock += wdt;
 
-    this.weather(dt, env.wx, env.wy);
+    this.weather(wdt, env.wx, env.wy);
     this.water.update(pose.x, pose.y, t, sea);
     this.terrain.update(pose.x, pose.y, this.first ? 2000 : 3);
     this.own.position.set(pose.x, pose.z + 0.05, -pose.y);
     this.own.rotation.set(pose.pitch, -pose.h, -pose.roll, 'YXZ');
 
     // Update camera first so tag screen projections and 3D billboards are frame-accurate.
-    this.updateCamera(pose, dt, sp, H);
+    this.updateCamera(pose, wdt, sp, H);
     this.first = false;
 
     const dc = this.decals;
@@ -953,7 +954,7 @@ export class SimpleView implements View {
     near.length = far.length = pts.length = 0;
     let nearLen = 0;
     const stopping = ap.engaged && (ap.target < 0.3 || ap.braking);
-    this.yieldK += ((stopping ? 1 : 0) - this.yieldK) * (1 - Math.exp(-dt * 4.5));
+    this.yieldK += ((stopping ? 1 : 0) - this.yieldK) * (1 - Math.exp(-wdt * 4.5));
     if (rb.length > 4) {
       let acc = 0;
       pts.push([pose.x, pose.y]);
@@ -1039,7 +1040,7 @@ export class SimpleView implements View {
 
     const slowing = rate > 0 && dt > 0 ? clamp((this.wasSp - sp) / (dt * rate) / 0.5, 0, 1) : 0;
     this.wasSp = sp;
-    this.glow += ((sp > 0.6 || ap.phase === 'dock' ? Math.max(slowing, clamp(-b.throttle * 2.4, 0, 1)) : 0) - this.glow) * (1 - Math.exp(-dt * 3));
+    this.glow += ((sp > 0.6 || ap.phase === 'dock' ? Math.max(slowing, clamp(-b.throttle * 2.4, 0, 1)) : 0) - this.glow) * (1 - Math.exp(-wdt * 3));
     if (this.glow > 0.02) {
       dc.put(DK.Glow, pose.x - sh * (this.spec.length * 0.92), pose.y - ch * (this.spec.length * 0.92), pose.h, this.spec.beam * 3.5, 13, C_RED, this.glow * (0.42 + 0.38 * night));
     }
@@ -1067,7 +1068,7 @@ export class SimpleView implements View {
     }
 
     // ---- close-range occupancy / LiDAR sensing points ----
-    if ((this.lidarT -= dt) < 0) {
+    if (wasFirst || (wdt > 0 && (this.lidarT -= wdt) < 0)) {
       this.lidarT = 0.12;
       const L = this.lidar;
       L.begin();

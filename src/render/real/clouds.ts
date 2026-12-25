@@ -47,6 +47,7 @@ export class Clouds {
   }
   /** Draws the next piece, spreading catch-up smoothly across frames during high time-rates or jumps so the GPU never stalls on a full 32-tile rebuild mid-play. */
   update(r: THREE.WebGLRenderer, x: number, z: number, all: boolean, rate = 1) {
+    if (rate <= 0 && this.ready && !all) return;
     const n = TX * TY, U = this.U, k = U.uKey.value as THREE.Vector3;
     const dist = Math.hypot(x - this.at.x, z - this.at.y), sunDot = k.dot(this.sunWas);
     const jump = dist > 1500 || sunDot < 0.93;

@@ -18,6 +18,8 @@ export class Artifact {
     this.to = new THREE.Vector3(-0.88, 0.215 + TALL / 2, 0.30); face.add(this.slab); this.to.z -= face.position.z;
   }
   private paint(t: number) { paintTablet(this.c, 512, t); this.tex.needsUpdate = true; this.painted = t; }
+  /** True while the compartment open/rise reveal cutscene is actively playing. */
+  get revealing() { return this.t >= 0 && this.t < 90; }
   /** Shut, standing on the dash, or on its way from one to the other. */
   set(found: boolean, now = false) { this.t = !found ? -1 : now ? 99 : this.t < 0 ? 0 : this.t; }
   update(clock: number, dt: number) {

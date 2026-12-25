@@ -28,7 +28,7 @@ export class HuntPages {
   tick() {
     const t = this.o.sim.t; if (t - this.last < 0.3 && t >= this.last) return; this.last = t; const e = this.hunt.step(this.o.sim); if (!e) return; this.keep(); this.dot();
     if (e.type === 'rattle') { chime.rattle(); this.o.alerts.show('Something rattles', this.hunt.complete ? 'It\u2019s coming from under the dash' : 'It stops when you slow down', 'plain', 4200); return; }
-    if (e.type === 'card') { chime.notice(); this.o.alerts.show('Somebody left you a card', 'It mentions an artifact. It\u2019s on the Artifact page', 'blue', 8000); return; }
+    if (e.type === 'card') { const p = this.o.panel(); if (p.isOpen && p.tab === 'Artifact') p.redraw(); return; }
     this.hint = ''; chime.notice(); this.o.alerts.show('You found a note', this.hunt.next(e.clue) ? 'It\u2019s in the Artifact log' : 'That\u2019s the last one here. The riddle is in the Artifact log', 'blue', 6500); const p = this.o.panel(); if (p.isOpen && p.tab === 'Artifact') p.redraw();
   }
 

@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { Sim } from '../src/sim/sim.ts';
 import { stations } from '../src/sim/stations.ts';
-import { RATES, filterPlaces, nextRate, weatherSymbol } from '../src/ui/hud.ts';
+import { RATES, filterPlaces, fsdFaults, fsdSlowReason, fsdWheelState, nextRate, weatherSymbol } from '../src/ui/hud.ts';
+import { Alerts } from '../src/ui/alerts.ts';
 import { ChartMap } from '../src/ui/map.ts';
 import { loadWorld } from './load.ts';
 
@@ -203,4 +204,106 @@ test('standalone Marina UI, FSD weather symbols, and UI logic invariants hold', 
   }
   assert.ok(main.includes('new PauseMenu('), 'main.ts must wire PauseMenu');
   assert.ok(main.includes('setOwnedBoats('), 'main.ts must restrict StartScreen showcase to owned boats');
+
+  // Learning tab removed in favor of real-FSD wheel icon; slowdown reason & lower-end fault notifications wired.
+  assert.ok(!main.includes("name: 'Learning'"), 'dedicated Learning tab must be removed from Controls');
+  for (const id of ['fsd-wheel', 'fsd-reason', 'fsd-faults', 'i-warn']) {
+    assert.ok(html.includes(`id="${id}"`), `missing #${id} in index.html`);
+  }
+
+  // Total freeze on pause invariants across main loop, CSS, and renderers.
+  const style = fs.readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  const realSrc = fs.readFileSync(new URL('../src/render/real/real.ts', import.meta.url), 'utf8');
+  const simpleSrc = fs.readFileSync(new URL('../src/render/simple.ts', import.meta.url), 'utf8');
+  const huntSrc = fs.readFileSync(new URL('../src/ui/hunt.ts', import.meta.url), 'utf8');
+  assert.ok(style.includes('body.paused'), 'CSS must pause HUD/world animations when body.paused is set');
+  assert.ok(main.includes('pauseTimers('), 'main loop must freeze wall-clock UI timers while paused');
+  assert.ok(main.includes('!paused && !asleep && !posing'), 'hunt.tick() must be gated by !paused');
+  assert.ok(main.includes('!paused && !document.hidden'), 'background learner practise() must rest while paused');
+  assert.ok(realSrc.includes('const active = rate > 0 || this.posing, wdt = active ? dt : 0'), 'RealView must freeze world clock & dt when rate === 0');
+  assert.ok(simpleSrc.includes('const wdt = rate > 0 ? dt : 0'), 'SimpleView must freeze world clock & dt when rate === 0');
+  assert.ok(!huntSrc.includes('Somebody left you a card'), 'Artifact card discovery must rely on subtle blue dot, not giant alert');
+});
+
+test('fsdWheelState follows real FSD wheel visibility logic', () => {
+  assert.equal(fsdWheelState(true, false), 'engaged');
+  assert.equal(fsdWheelState(true, true), 'engaged');
+  assert.equal(fsdWheelState(false, true), 'learning');
+  assert.equal(fsdWheelState(false, false), 'hidden');
+});
+
+test('fsdSlowReason and fsdFaults report Poor Weather Detected and lower-end FSD faults accurately', () => {
+  const nominal = {
+    engaged: true,
+    normalCapKn: 21,
+    limpKn: 99,
+    skyLimitKn: 99,
+    damageLimitKn: 99,
+    harm: 1,
+    moored: false,
+    charge: 0.85,
+    fouled: 0,
+    sight: 14_000,
+    weather: { rain: 0, fog: 0, sea: 0.5, sight: 14_000, squall: 0 },
+    body: { hull: 1, motors: 1, steering: 1, bow: 0, water: 0 },
+  };
+
+  assert.equal(fsdSlowReason(nominal), null);
+  assert.deepEqual(fsdFaults(nominal), []);
+  assert.equal(fsdSlowReason({ ...nominal, engaged: false, limpKn: 12, skyLimitKn: 12 }), null);
+
+  // Weather slowdown -> Poor Weather Detected
+  const wxSlow = fsdSlowReason({
+    ...nominal,
+    limpKn: 12,
+    skyLimitKn: 12,
+    weather: { rain: 0.65, fog: 0.3, sea: 1.5, sight: 300, squall: 0.4 },
+    sight: 300,
+  });
+  assert.equal(wxSlow?.title, 'Poor Weather Detected');
+  assert.equal(wxSlow?.tone, 'amber');
+
+  // Battery conservation slowdown
+  const battSlow = fsdSlowReason({ ...nominal, limpKn: 15, skyLimitKn: 99, damageLimitKn: 99 });
+  assert.equal(battSlow?.title, 'Conserving Charge');
+  assert.equal(battSlow?.tone, 'blue');
+
+  // Camera blind + bow damage faults sort critical errors before warnings
+  const faults = fsdFaults({
+    ...nominal,
+    sight: 180,
+    weather: { rain: 0.2, fog: 0.9, sea: 0.6, sight: 180, squall: 0 },
+    body: { hull: 0.5, motors: 0.62, steering: 0.9, bow: 0.5, water: 0.2 },
+    fouled: 5,
+  });
+  assert.ok(faults.some((f) => f.id === 'cam-blind' && f.severity === 'err' && f.title === 'No Camera Visibility'));
+  assert.ok(faults.some((f) => f.id === 'cam-dmg' && f.tab === 'Cameras'));
+  assert.ok(faults.some((f) => f.id === 'motor' && f.title === 'Drive Motor Fault'));
+  assert.ok(faults.some((f) => f.id === 'bilge'));
+  assert.ok(faults.some((f) => f.id === 'foul'));
+  assert.equal(faults[0].severity, 'err', 'error-severity faults must sort ahead of warnings');
+});
+
+test('Alerts.freeze and tick(paused) freeze active alert expiration while paused', () => {
+  const b = { textContent: '' };
+  const s = { textContent: '' };
+  const classes = new Set<string>();
+  const box = {
+    querySelector: (sel: string) => (sel === 'b' ? b : s),
+    classList: {
+      add: (c: string) => classes.add(c),
+      remove: (c: string) => classes.delete(c),
+      toggle: (c: string, v: boolean) => (v ? classes.add(c) : classes.delete(c)),
+    },
+  } as unknown as HTMLElement;
+  const glow = { className: '', offsetWidth: 0 } as unknown as HTMLElement;
+  const alerts = new Alerts(box, glow);
+
+  alerts.show('Test Alert', 'Sub', 'blue', 50);
+  assert.ok(classes.has('show'));
+  alerts.freeze(10_000);
+  alerts.tick(true);
+  assert.ok(classes.has('show'), 'alert must not clear while paused');
+  alerts.tick(false);
+  assert.ok(classes.has('show'), 'frozen deadline should keep alert visible immediately after unpause');
 });

@@ -16,7 +16,9 @@ export class Chats {
     face.style.background = tint(t.who); face.setAttribute('aria-hidden', 'true'); if (t.stars !== undefined) top.append(put('em', `${t.stars.toFixed(1)} \u2605`)); words.append(top, put('span', t.text)); if (small) words.append(put('small', small)); e.append(face, words); e.onclick = () => { this.o.open(t.stars !== undefined); this.clear(); };
     if (t.stars === undefined) this.o.ping(); /* a review comes with the sound of being paid */ this.box.append(e); this.live.push({ e, until: performance.now() + stay(t) }); while (this.live.length > MOST) this.live.shift()!.e.remove();
   }
+  /** Shifts queued and visible chat deadlines forward while the game is paused. */
+  freeze(ms: number) { if (ms <= 0) return; for (const q of this.late) q.at += ms; for (const q of this.live) q.until += ms; }
   /** Called with the readouts, so nothing has to be animated in between. */
-  tick() { const now = performance.now(); if (this.late.length) { const due = this.late.filter((q) => q.at <= now); if (due.length) { this.late = this.late.filter((q) => q.at > now); for (const q of due) this.add(q.t); } } if (this.live.length) this.live = this.live.filter((q) => { if (q.until < now) { q.e.remove(); return false; } return true; }); }
+  tick(paused = false) { if (paused) return; const now = performance.now(); if (this.late.length) { const due = this.late.filter((q) => q.at <= now); if (due.length) { this.late = this.late.filter((q) => q.at > now); for (const q of due) this.add(q.t); } } if (this.live.length) this.live = this.live.filter((q) => { if (q.until < now) { q.e.remove(); return false; } return true; }); }
   clear() { for (const q of this.live) q.e.remove(); this.live = []; }
 }
