@@ -3,7 +3,7 @@ import * as THREE from 'three';
 
 const VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 export class Post {
-  readonly main: THREE.WebGLRenderTarget; private mips: THREE.WebGLRenderTarget[] = []; private ups: THREE.WebGLRenderTarget[] = []; private scene = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private quad: THREE.Mesh; private down: THREE.ShaderMaterial; private up: THREE.ShaderMaterial; private out: THREE.ShaderMaterial; bloom = true; private ao: THREE.WebGLRenderTarget | null = null; private aoB: THREE.WebGLRenderTarget | null = null; private occ!: THREE.ShaderMaterial; private soft!: THREE.ShaderMaterial; private rays: THREE.WebGLRenderTarget | null = null; private beam!: THREE.ShaderMaterial; private sunAt = new THREE.Vector4(); private blank = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  readonly main: THREE.WebGLRenderTarget; private mips: THREE.WebGLRenderTarget[] = []; private ups: THREE.WebGLRenderTarget[] = []; private scene = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private quad: THREE.Mesh; private down: THREE.ShaderMaterial; private up: THREE.ShaderMaterial; private out: THREE.ShaderMaterial; private ao: THREE.WebGLRenderTarget | null = null; private aoB: THREE.WebGLRenderTarget | null = null; private occ!: THREE.ShaderMaterial; private soft!: THREE.ShaderMaterial; private rays: THREE.WebGLRenderTarget | null = null; private beam!: THREE.ShaderMaterial; private sunAt = new THREE.Vector4(); private blank = new THREE.DataTexture(new Uint8Array(4), 1, 1);
 
   constructor(samples: number, levels: number, corners: boolean) {
     const o = { type: THREE.HalfFloatType, depthBuffer: false } as const; this.main = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples, resolveDepthBuffer: corners, storeMultisampledDepthBuffer: corners }); for (let i = 0; i < levels; i++) { this.mips.push(new THREE.WebGLRenderTarget(4, 4, o)); if (i < levels - 1) this.ups.push(new THREE.WebGLRenderTarget(4, 4, o)); }
@@ -21,14 +21,19 @@ export class Post {
         c = mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); float n = fract(sin(dot(gl_FragCoord.xy + fract(time) * 61.0, vec2(12.9898, 78.233))) * 43758.5453); gl_FragColor = vec4(c + (n - 0.5) / 160.0, 1.0); }`);
     // Soft shadow where surfaces meet: compares each point with its neighbourhood in the depth buffer, near the camera only.
     if (corners) {
-      this.main.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); this.ao = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false }); this.aoB = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
+      this.main.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); this.ao = new THREE.WebGLRenderTarget(4, 4, { format: THREE.RedFormat, depthBuffer: false }); this.aoB = new THREE.WebGLRenderTarget(4, 4, { format: THREE.RedFormat, depthBuffer: false });
       this.occ = m({ d: { value: this.main.depthTexture }, pi: { value: new THREE.Matrix4() }, px: { value: new THREE.Vector2() }, f: { value: 1 } }, `uniform sampler2D d; uniform mat4 pi; uniform vec2 px; uniform float f; vec3 P(vec2 u) { vec4 v = pi * vec4(u * 2.0 - 1.0, texture2D(d, u).r * 2.0 - 1.0, 1.0); return v.xyz / v.w; }
         void main() { vec3 p = P(vUv); float z = -p.z; if (z > 95.0) { gl_FragColor = vec4(1.0); return; }
           vec3 a = P(vUv + vec2(px.x, 0.0)) - p, b = p - P(vUv - vec2(px.x, 0.0)), c = P(vUv + vec2(0.0, px.y)) - p, e = p - P(vUv - vec2(0.0, px.y)); vec3 cr = cross(abs(a.z) < abs(b.z) ? a : b, abs(c.z) < abs(e.z) ? c : e); float cl = length(cr); vec3 n = cl > 1e-6 ? cr / cl : vec3(0.0, 0.0, 1.0);
           vec2 g = mod(gl_FragCoord.xy, 4.0); float t0 = (g.x * 4.0 + g.y) * 0.3927 + mod(g.x + g.y, 2.0) * 1.3, o = 0.0;
           for (int i = 0; i < 12; i++) { float r = (float(i) + 0.6) / 12.0, t = t0 + float(i) * 2.3999, R = mix(0.35, 1.25, step(6.0, float(i))); vec2 q = vec2(cos(t), sin(t)) * r * min(R * f / z, 0.16) * vec2(px.x / px.y, 1.0); vec3 v = P(vUv + q) - p; float L = dot(v, v); o += max(0.0, dot(v, n) - 0.012 - z * 0.0012) / (L + 0.03) * smoothstep(R * R * 2.2, R * R * 0.4, L) * R; }
           gl_FragColor = vec4(mix(clamp(1.0 - o / 12.0 * 1.25, 0.0, 1.0), 1.0, smoothstep(45.0, 95.0, z)), 0.0, 0.0, 1.0); }`);
-      this.soft = m({ t: { value: null }, px: { value: new THREE.Vector2() } }, 'uniform sampler2D t; uniform vec2 px; void main() { float a = (texture2D(t, vUv + vec2(-1.0, -1.0) * px).r + texture2D(t, vUv + vec2(1.0, -1.0) * px).r + texture2D(t, vUv + vec2(-1.0, 1.0) * px).r + texture2D(t, vUv + vec2(1.0, 1.0) * px).r) * 0.25; gl_FragColor = vec4(a, 0.0, 0.0, 1.0); }');
+      // Depth-aware bilateral blur: smooths AO without leaking dark halos across foreground edges onto sky or distant water.
+      this.soft = m({ t: { value: null }, d: { value: this.main.depthTexture }, px: { value: new THREE.Vector2() } }, `uniform sampler2D t, d; uniform vec2 px;
+        float lin(vec2 u) { return 1.0 / max(1.0 - texture2D(d, u).r, 1e-4); }
+        void main() { float z0 = lin(vUv), a0 = texture2D(t, vUv).r, acc = a0 * 0.4, wsum = 0.4;
+          for (int i = 0; i < 4; i++) { vec2 o = vec2(i == 0 || i == 2 ? -1.0 : 1.0, i < 2 ? -1.0 : 1.0) * px; vec2 u = vUv + o; float zn = lin(u), dz = abs(zn - z0) / (0.04 * z0 + 0.08), w = exp(-dz * dz); acc += texture2D(t, u).r * w; wsum += w; }
+          gl_FragColor = vec4(acc / wsum, 0.0, 0.0, 1.0); }`);
     }
     // Shafts of light: how much open, bright sky lies between each point and a low sun. What stands in the way leaves a dark streak.
     this.blank.needsUpdate = true; if (corners) { this.rays = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, format: THREE.RedFormat, depthBuffer: false });

@@ -89,7 +89,7 @@ export class Water {
     });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false;
   }
-  theme(t: Theme) { const u = this.mat.uniforms; u.cW.value.set(t.water); u.cS.value.set(t.shallow); u.cL.value.set(t.line); u.cF.value.set(t.sky); u.uNight.value = t.name === 'night' ? 1 : 0; }
+  theme(t: Theme) { const u = this.mat.uniforms; u.cW.value.set(t.water); u.cS.value.set(t.shallow); u.cL.value.set(t.line); u.cF.value.set(t.sky); u.uNight.value = t.night ?? (t.name === 'night' ? 1 : 0); }
   /** The colour of the distance and how far off everything fades into it. */
   haze(c: THREE.Color, far: number) { this.mat.uniforms.cF.value.copy(c); this.mat.uniforms.uFar.value = far; }
   update(x: number, y: number, t: number, sea: number) {

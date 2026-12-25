@@ -13,9 +13,11 @@ export class Rain {
       fragmentShader: 'uniform vec3 uC; uniform float uA; varying float vA; void main() { gl_FragColor = vec4(uC, vA * uA); }' }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 6; this.mesh.visible = false;
   }
-  /** `rain` 0..1, wind in m/s east and north, and the colour the streaks catch from the sky. */
-  update(dt: number, cam: THREE.Vector3, rain: number, wx: number, wy: number, light: number) {
+  /** `rain` 0..1, wind in m/s east and north, sky tint `light`, and optional HDR `exposure` compensation for Reality View. */
+  update(dt: number, cam: THREE.Vector3, rain: number, wx: number, wy: number, light: number, exposure = 0) {
     this.mesh.visible = rain > 0.03; if (!this.mesh.visible) return; const v = 11, o = this.u.uOff.value, wrapped = (a: number, s: number) => ((a % s) + s) % s;
-    o.set(wrapped(o.x + wx * 0.8 * dt, SIZE.x), wrapped(o.y - v * dt, SIZE.y), wrapped(o.z - wy * 0.8 * dt, SIZE.z)); this.u.uFall.value.set(wx * 0.8, -v, -wy * 0.8).multiplyScalar(0.055); this.u.uCam.value.copy(cam); this.u.uA.value = 0.42 * Math.min(1, rain * 1.2); this.u.uC.value.setRGB(0.78 * light, 0.84 * light, 0.92 * light);
+    o.set(wrapped(o.x + wx * 0.8 * dt, SIZE.x), wrapped(o.y - v * dt, SIZE.y), wrapped(o.z - wy * 0.8 * dt, SIZE.z)); this.u.uFall.value.set(wx * 0.8, -v, -wy * 0.8).multiplyScalar(0.055); this.u.uCam.value.copy(cam); this.u.uA.value = 0.42 * Math.min(1, rain * 1.2);
+    const k = exposure > 0 ? light / Math.max(0.35, exposure * 1.45) : light;
+    this.u.uC.value.setRGB(0.78 * k, 0.84 * k, 0.92 * k);
   }
 }

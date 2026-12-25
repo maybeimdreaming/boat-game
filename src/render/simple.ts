@@ -10,8 +10,9 @@ import { boatById } from '../sim/boats.ts';
 import type { BoatId, BoatSpec } from '../sim/boats.ts';
 import { isSmall, isThing, label } from '../sim/traffic.ts';
 import type { Vessel } from '../sim/traffic.ts';
-import { DAY, NIGHT } from './theme.ts';
+import { DAY, themeAt } from './theme.ts';
 import type { Theme } from './theme.ts';
+import type { Seg } from '../sim/world.ts';
 import { SIMPLE_WAVE_GLSL, SIMPLE_WAVE_HEAD, Water } from './simple-water.ts';
 import type { WaveUniforms } from './simple-water.ts';
 import { Terrain, batch, buildBridges, buildStructures } from './terrain.ts';
@@ -368,7 +369,7 @@ class PerceptionFan {
 
   theme(t: Theme) {
     this.mat.uniforms.uC.value.set(t.path);
-    this.mat.uniforms.uNight.value = t.name === 'night' ? 1 : 0;
+    this.mat.uniforms.uNight.value = t.night ?? (t.name === 'night' ? 1 : 0);
   }
 
   update(x: number, y: number, h: number, time: number, alpha: number) {
@@ -506,6 +507,14 @@ export class SimpleView implements View {
   private tmpTo = new THREE.Vector3();
   private tmpAt = new THREE.Vector3();
   private tmpV = new THREE.Vector3();
+  private tmpC = new THREE.Color();
+  private terrainMode: 'day' | 'night' | null = null;
+  private lastHour = NaN;
+  private nearBuf: number[][] = [];
+  private farBuf: number[][] = [];
+  private ptsBuf: number[][] = [];
+  private wakeBuf: number[][] = [];
+  private lidarSeen = new Set<Seg>();
 
   constructor(renderer: THREE.WebGLRenderer, sim: Sim, low: boolean, boatId: BoatId = 'yacht') {
     this.sim = sim; this.renderer = renderer; this.pr = Math.min(devicePixelRatio, low ? 1.5 : 2);
@@ -600,32 +609,44 @@ export class SimpleView implements View {
     this.bags.dispose();
     this.bags = new Bags(this.m.glass, this.own, id);
     this.scene.add(this.bags.group);
+    this.applyBoatTint();
+  }
+
+  /** Blends a subtle hull-color accent into Simple View's clay boat body so all four vessels stay visually distinct. */
+  private applyBoatTint() {
+    this.m.body.color.set(this.th.own).lerp(this.tmpC.set(this.spec.hullColor), 0.22);
   }
 
   theme(t: Theme) {
-    this.th = t; const m = this.m; const day = t.name === 'day';
+    this.th = t; const m = this.m; const night = t.night ?? (t.name === 'night' ? 1 : 0); const day = night < 0.55;
     this.domeU.a.value.set(t.sky); this.domeU.b.value.set(t.zen);
     (this.scene.fog as THREE.Fog).color.set(t.sky);
-    this.water.theme(t); this.terrain.theme(t); this.fan.theme(t);
-    m.body.color.set(t.own); m.ghost.color.set(t.ghost); m.ghostD.color.set(t.ghost).multiplyScalar(day ? 0.5 : 0.36);
+    this.water.theme(t); this.fan.theme(t);
+    if (this.terrainMode !== t.name) { this.terrainMode = t.name; this.terrain.theme(t); this.first = true; }
+    (this.terrain.mat as THREE.MeshLambertMaterial).color.set(t.landTint ?? 0xffffff);
+    this.applyBoatTint(); m.ghost.color.set(t.ghost); m.ghostD.color.set(t.ghost).multiplyScalar(day ? 0.5 : 0.36);
     m.focus.color.set(t.focus); m.focusD.color.set(t.focus).multiplyScalar(0.45);
     m.pier.color.set(t.pier); m.bridge.color.set(t.bridge); m.gate.color.set(t.gate);
     this.bridgeLine.color.set(t.bridge); this.gateLine.color.set(t.gate);
     m.amber.color.set(t.amber); m.rock.color.set(t.pier).multiplyScalar(0.7);
     this.ringMat.color.set(t.amber); this.blueMat.color.set(t.path);
     this.cPath.set(t.path);
-    this.cTrack.set(day ? 0x45586c : 0x9cb4cc);
-    this.cSpot.set(day ? 0x2467f4 : 0xffffff);
+    this.cTrack.set(0x45586c).lerp(this.tmpC.set(0x9cb4cc), night);
+    this.cSpot.set(0x2467f4).lerp(this.tmpC.set(0xffffff), night);
     this.pathNear.stopColor.set(t.amber);
-    this.wake.color.set(day ? 0xffffff : 0x8fa3b2);
+    this.wake.color.set(0xffffff).lerp(this.tmpC.set(0x8fa3b2), night);
     (this.beam.material as THREE.ShaderMaterial).uniforms.uC.value.set(t.path);
-    (this.beam.material as THREE.ShaderMaterial).uniforms.uNight.value = day ? 0 : 1;
+    (this.beam.material as THREE.ShaderMaterial).uniforms.uNight.value = night;
     (this.sign.material as THREE.ShaderMaterial).uniforms.uC.value.set(t.path);
-    (this.chain.material as THREE.LineBasicMaterial).color.set(day ? 0x5c6770 : 0x8c9aa8);
-    this.hemi.intensity = t.amb; this.sun.intensity = t.sun; this.first = true;
+    (this.chain.material as THREE.LineBasicMaterial).color.set(0x5c6770).lerp(this.tmpC.set(0x8c9aa8), night);
+    this.hemi.intensity = t.amb; this.sun.intensity = t.sun;
   }
 
-  setHour(h: number) { const t = sunAt(h)[1] > 0.1 ? DAY : NIGHT; if (t !== this.th) this.theme(t); }
+  setHour(h: number) {
+    if (Number.isFinite(this.lastHour) && Math.abs(h - this.lastHour) < 0.02) return;
+    this.lastHour = h;
+    this.theme(themeAt(h, sunAt(h)[1]));
+  }
   jolt(_x: number, _y: number, k: number) { this.shake = Math.max(this.shake, k); }
   artifact() { /* her cabin is solid here, so there is nothing to see */ }
   setCam(m: CamMode) { if (m === this.mode) return; this.mode = m; this.orbit = this.tilt = 0; this.zoom = 1; this.blend = 0; }
@@ -889,24 +910,29 @@ export class SimpleView implements View {
     }
     this.bags.update(this.rides, t, H);
 
-    // ---- GPU-displaced path ribbons & wake ----
-    const near: number[][] = [], far: number[][] = [], rb = ap.ribbon;
+    // ---- GPU-displaced path ribbons & wake (reusable scratch buffers, seamless near→far join) ----
+    const near = this.nearBuf, far = this.farBuf, pts = this.ptsBuf, rb = ap.ribbon;
+    near.length = far.length = pts.length = 0;
+    let nearLen = 0;
     const stopping = ap.engaged && (ap.target < 0.3 || ap.braking);
     this.yieldK += ((stopping ? 1 : 0) - this.yieldK) * (1 - Math.exp(-dt * 4.5));
     if (rb.length > 4) {
-      let acc = 0; const pts: number[][] = [[pose.x, pose.y]];
+      let acc = 0;
+      pts.push([pose.x, pose.y]);
       for (let i = 2; i < rb.length; i += 2) if ((rb[i] - pose.x) * sh + (rb[i + 1] - pose.y) * ch > 5 || i > 12) pts.push([rb[i], rb[i + 1]]);
       for (let i = 1; i < pts.length && near.length < 148; i++) {
         const [ax, ay] = pts[i - 1], [bx, by] = pts[i], L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.ceil(L / 3.5));
         for (let k = i === 1 ? 0 : 1; k <= n && near.length < 148; k++) {
           const s = acc + (L * k) / n;
+          nearLen = s;
           near.push([ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n, 1.9, clamp(1.15 - s / 330, 0, 1) * clamp((s - 5) / 4, 0, 1) * 0.96]);
         }
         acc += L;
       }
     }
     if (ap.path && (ap.engaged ? ap.phase === 'cruise' || ap.phase === 'undock' : true)) {
-      for (let s = ap.s + (near.length ? 48 : 0), k = 0; s < ap.path.length && k < 148; s += 9, k++) {
+      const farStart = ap.s + (near.length ? Math.max(12, nearLen - 12) : 0);
+      for (let s = farStart, k = 0; s < ap.path.length && k < 148; s += 9, k++) {
         const [x, y] = ap.path.at(s);
         far.push([x, y, 0.72 + k * 0.008, 0.70 * clamp(1 - k / 148, 0, 1) * clamp(k / 8, 0.12, 1)]);
       }
@@ -917,16 +943,21 @@ export class SimpleView implements View {
     this.pathFar.set(far, ap.s, this.clock * 4.2 + ap.s, 0, this.clock);
 
     const tr = this.trail, sternOff = this.spec.length * 0.45;
-    const stern = [pose.x - sh * sternOff, pose.y - ch * sternOff];
-    if (tr.length && Math.hypot(tr.at(-1)![0] - stern[0], tr.at(-1)![1] - stern[1]) > 60) tr.length = 0;
-    const last = tr.at(-1);
-    if (!last || Math.hypot(last[0] - stern[0], last[1] - stern[1]) > 2.5) tr.push([...stern, t, sp]);
+    const sx = pose.x - sh * sternOff, sy = pose.y - ch * sternOff;
+    if (tr.length && Math.hypot(tr[tr.length - 1][0] - sx, tr[tr.length - 1][1] - sy) > 60) tr.length = 0;
+    const last = tr.length ? tr[tr.length - 1] : null;
+    if (!last || Math.hypot(last[0] - sx, last[1] - sy) > 2.5) tr.push([sx, sy, t, sp]);
     while (tr.length > 88 || (tr[0] && t - tr[0][2] > 26)) tr.shift();
-    const wakeW = Math.max(1.0, this.spec.beam * 0.30);
-    this.wake.set([
-      ...tr.map((p) => [p[0], p[1], wakeW + (t - p[2]) * 0.42, clamp(1 - (t - p[2]) / 24, 0, 1) ** 1.6 * clamp(p[3] / 9, 0, 0.6)]),
-      [stern[0], stern[1], wakeW, clamp(sp / 9, 0, 0.6)],
-    ]);
+    const wakeW = Math.max(1.0, this.spec.beam * 0.30), wb = this.wakeBuf;
+    wb.length = tr.length + 1;
+    for (let i = 0; i < tr.length; i++) {
+      const p = tr[i], age = t - p[2];
+      const slot = wb[i] ?? (wb[i] = [0, 0, 0, 0]);
+      slot[0] = p[0]; slot[1] = p[1]; slot[2] = wakeW + age * 0.42; slot[3] = clamp(1 - age / 24, 0, 1) ** 1.6 * clamp(p[3] / 9, 0, 0.6);
+    }
+    const tail = wb[tr.length] ?? (wb[tr.length] = [0, 0, 0, 0]);
+    tail[0] = sx; tail[1] = sy; tail[2] = wakeW; tail[3] = clamp(sp / 9, 0, 0.6);
+    this.wake.set(wb);
 
     // ---- destination beacon, docking ghost & berth brackets ----
     const goal = ap.goal;
@@ -1011,7 +1042,10 @@ export class SimpleView implements View {
       const c = this.grey; // reuse scratch Color
       const halfB = this.spec.beam * 0.5, halfL = this.spec.length * 0.5;
       if (this.show.sensing && sp < 5.5 && !(sim.moored && !ap.engaged)) {
-        for (const g of new Set(w.near(pose.x, pose.y, 48))) {
+        const seen = this.lidarSeen; seen.clear();
+        for (const g of w.near(pose.x, pose.y, 48)) {
+          if (seen.has(g)) continue;
+          seen.add(g);
           if (g.s.k === 'ruin') continue;
           const len = Math.hypot(g.bx - g.ax, g.by - g.ay), nx = (g.by - g.ay) / (len || 1), ny = -(g.bx - g.ax) / (len || 1);
           for (let s = 0; s <= len; s += 0.85) {

@@ -2,6 +2,7 @@
 // with café tables and warm dusk string lights, grouped per dock and distance-culled beyond 360 m.
 import * as THREE from 'three';
 import type { Seg, World } from '../../sim/world.ts';
+import { stations } from '../../sim/stations.ts';
 import { rng } from '../../sim/traffic.ts';
 import { air } from './atmosphere.ts';
 import { Fused, S, glowSet, halos } from './finish.ts';
@@ -288,6 +289,9 @@ interface Angler {
   rod: THREE.Mesh;
   line: THREE.Mesh;
   bobber: THREE.Mesh;
+  wx: number;
+  wy: number;
+  ry: number;
   handY: number;
   handZ: number;
   rodLen: number;
@@ -391,6 +395,9 @@ function createAngler(
     rod,
     line,
     bobber,
+    wx,
+    wy,
+    ry,
     handY,
     handZ,
     rodLen,
@@ -402,13 +409,20 @@ function createAngler(
   return angler;
 }
 
-function updateAngler(a: Angler, t: number) {
+function updateAngler(a: Angler, t: number, seaH?: (x: number, y: number) => number) {
   const nibble = Math.pow(Math.max(0, Math.sin(t * 0.38 + a.phase * 2.7)), 14) * 0.085;
   const pitch = a.basePitch + Math.sin(t * 1.35 + a.phase) * 0.024 - nibble;
   a.rod.rotation.x = pitch;
   const tipY = a.handY + Math.sin(pitch) * a.rodLen - Math.cos(pitch) * 0.04;
   const tipZ = a.handZ - Math.cos(pitch) * a.rodLen - Math.sin(pitch) * 0.04;
-  const waterY = -a.deckY + 0.02 + Math.sin(t * 2.1 + a.phase) * 0.025;
+  let wave = 0;
+  if (seaH) {
+    const cr = Math.cos(a.ry), sr = Math.sin(a.ry);
+    const bx = a.wx + 0.04 * cr + tipZ * sr;
+    const by = a.wy + 0.04 * sr - tipZ * cr;
+    wave = seaH(bx, by);
+  }
+  const waterY = -a.deckY + wave + 0.02 + Math.sin(t * 2.1 + a.phase) * 0.02;
   const lineH = Math.max(0.15, tipY - waterY);
   a.line.position.set(0.04, tipY, tipZ);
   a.line.scale.set(1, lineH, 1);
@@ -655,6 +669,14 @@ export class DockLife {
     const places = world.meta.places.filter((p) => p.mode === 'dock');
     const usedSegs = new Set<Seg>();
     const globalSpots: Spot[] = [];
+    // Reserve charging-post and Schlooper-boarding zones at every station berth so props/anglers never collide with them.
+    for (const st of stations(world)) {
+      for (const b of st.berths) {
+        const sh = Math.sin(b.h), ch = Math.cos(b.h);
+        globalSpots.push({ x: b.x - b.ox * 3.55 - sh * 1.2, y: b.y - b.oy * 3.55 - ch * 1.2, r: 2.6 });
+        globalSpots.push({ x: b.x - b.ox * 3.75, y: b.y - b.oy * 3.75, r: 3.2 });
+      }
+    }
 
     for (let pi = 0; pi < places.length; pi++) {
       const placeInfo = places[pi];
@@ -909,7 +931,7 @@ export class DockLife {
   }
 
   /** Animates nearby docks (<= 360 m from boat) and glows warm kiosk string lights at dusk/night. */
-  update(t: number, dt: number, px: number, py: number, night: number): void {
+  update(t: number, dt: number, px: number, py: number, night: number, seaH?: (x: number, y: number) => number): void {
     const twinkle = 0.96 + 0.04 * Math.sin(t * 2.3);
     this.glow[S.warm].set(1.0, 0.68, 0.30).multiplyScalar((0.06 + night * 2.55) * twinkle);
 
@@ -960,9 +982,9 @@ export class DockLife {
         st.body.rotation.y = sw * 0.05;
       }
 
-      // Bob fishing rods & keep taut lines anchored to the waterline
+      // Bob fishing rods & keep taut lines anchored to the live wave surface
       for (let i = 0; i < d.anglers.length; i++) {
-        updateAngler(d.anglers[i], t);
+        updateAngler(d.anglers[i], t, seaH);
       }
     }
 
