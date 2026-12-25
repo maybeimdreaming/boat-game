@@ -18,7 +18,7 @@ export async function clipFor(shape: Shape, level: Level): Promise<string> {
   const plain = `./title/${shape}.mp4`;
   if (level === 'light' || typeof navigator === 'undefined' || !navigator.mediaCapabilities) return plain;
   try {
-    const can = await navigator.mediaCapabilities.decodingInfo({ type: 'file', video: { contentType: 'video/webm; codecs="av01.0.08M.08"', framerate: 30, ...CLIPS[shape].av1 } });
+    const can = await navigator.mediaCapabilities.decodingInfo({ type: 'file', video: { contentType: 'video/webm; codecs="av01.0.08M.10"', framerate: 30, ...CLIPS[shape].av1 } });
     return can.supported && (can.powerEfficient || (level === 'full' && can.smooth)) ? `./title/${shape}.webm` : plain;
   } catch { return plain; }
 }
