@@ -294,7 +294,9 @@ class SimpleDots {
       vertexShader: `uniform float uPx; attribute vec4 aP, aC; varying vec4 vC;
         void main() { vec4 p = viewMatrix * vec4(aP.xyz, 1.0); vC = aC; gl_PointSize = clamp(aP.w * uPx / max(-p.z, 0.5), 1.5, 48.0); gl_Position = projectionMatrix * p; }`,
       fragmentShader: `varying vec4 vC;
-        void main() { float r = length(gl_PointCoord - 0.5) * 2.0; float m = smoothstep(1.0, 0.45, r); gl_FragColor = vec4(vC.rgb, vC.a * m); #include <colorspace_fragment> }`,
+        void main() { float r = length(gl_PointCoord - 0.5) * 2.0; float m = smoothstep(1.0, 0.45, r); gl_FragColor = vec4(vC.rgb, vC.a * m);
+          #include <colorspace_fragment>
+        }`,
     });
     this.pts = new THREE.Points(this.g, mat);
     this.pts.frustumCulled = false;

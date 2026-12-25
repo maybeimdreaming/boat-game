@@ -374,6 +374,12 @@ export class Traffic {
       for (let s = 20; s <= d; s += 20) if (this.w.clearance(v.x + Math.sin(a) * s, v.y + Math.cos(a) * s) < lo) { ok = false; break; }
       if (ok) return [gx, gy];
     }
-    return [v.x - Math.sin(v.h) * 40, v.y - Math.cos(v.h) * 40];
+    // Close in, by a pier say: head for the most open water that can be reached without crossing anything shallow.
+    let best = -1, to: [number, number] = [v.x - Math.sin(v.h) * 40, v.y - Math.cos(v.h) * 40];
+    for (let i = 0; i < 24; i++) for (let s = 10, a = v.h + (i * Math.PI) / 12, x = v.x, y = v.y; s <= 240; s += 10) {
+      x = v.x + Math.sin(a) * s; y = v.y + Math.cos(a) * s; const c = this.w.clearance(x, y); if (c < 6 || this.w.depth(x, y) < 1) break;
+      if (s >= 40 && c - s * 0.05 > best) { best = c - s * 0.05; to = [x, y]; }
+    }
+    return to;
   }
 }

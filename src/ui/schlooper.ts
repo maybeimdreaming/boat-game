@@ -3,6 +3,7 @@ import './schlooper.css';
 import type { Sim } from '../sim/sim.ts';
 import { OFFER, heads, listed, partyName, reachOf, waiting, worth, type Party, type Rides } from '../sim/rides.ts';
 import type { Place } from '../sim/world.ts';
+import { unmanned } from '../sim/gigs.ts';
 import { KEPT, advice, spread, standing } from '../sim/reviews.ts';
 import { icon } from './controls.ts';
 
@@ -36,7 +37,7 @@ export class Schlooper {
   /** Everything the page shows, as text. */
   private key(): string {
     const { rides, sim } = this.o, r = rides.ride; if (this.page === 'Reviews') return `R${rides.count}|${rides.rating}|${rides.reviews.length}|${rides.reviews[0]?.text}`; if (this.page === 'Money') return `M${rides.total}|${rides.count}|${this.o.fee()}|${this.o.paid()}`;
-    return [rides.on, rides.count, this.sure, r?.leg, r?.void, !!rides.call, rides.call?.party.name, r && this.status(), r?.way.map((p) => p.n), r && waiting(r).map((p) => [p.name, p.on, this.mood(p)[0]]), r && this.o.away(rides.call?.party.from ?? r.from), sim.selfDriving, this.o.paid(), rides.astray(sim)?.n].join('|');
+    return [rides.on, rides.count, this.sure, r?.leg, r?.void, !!rides.call, rides.call?.party.name, r && this.status(), r?.way.map((p) => p.n), r && waiting(r).map((p) => [p.name, p.on, this.mood(p)[0]]), r && this.o.away(rides.call?.party.from ?? r.from), sim.selfDriving, this.o.paid(), rides.astray(sim)?.n, r?.gig?.stage, rides.gigs?.surge?.at.n].join('|');
   }
   private cash(n: number) { return this.o.paid() ? this.o.usd(n) : ''; }
   private row(p: Party, i: number, line: string, late = false, right = this.cash(p.fare)) { const a = el('i', '', p.name[0]), s = el('small', late ? 'late' : '', line); a.style.setProperty('--c', TINT[i % TINT.length]); a.setAttribute('aria-hidden', 'true'); return el('li', '', a, el('b', '', partyName(p)), el('em', '', right), s); }
@@ -48,23 +49,24 @@ export class Schlooper {
     const left = p.due - r.clock; return [`To ${p.to.n}, ${left > 0 ? `${m(left)} to go by the estimate` : left > -60 ? 'due about now' : `${m(-left)} late`}`, left <= -60];
   }
   private status(): string {
-    const { rides, sim, mins } = this.o, r = rides.ride!; if (r.void) return 'Ride cancelled'; if (r.say) return r.say; if (rides.topUp) return `Charging to ${Math.round(rides.topUp * 100)}%, leaving in ${mins(Math.max(30, (rides.topUp - sim.charge) * sim.chargeSeconds(sim.shore.fast)))}`;
-    return r.leg === 'pickup' ? `On the way to ${r.from.n}` : r.leg === 'board' ? 'Mind the gap, people getting on' : r.leg === 'leave' ? 'People getting off' : `Schlooping to ${r.to.n}`;
+    const { rides, sim, mins } = this.o, r = rides.ride!, job = rides.gigs?.card(r); if (r.void) return 'Ride cancelled'; if (r.say) return r.say; if (rides.topUp) return `Charging to ${Math.round(rides.topUp * 100)}%, leaving in ${mins(Math.max(30, (rides.topUp - sim.charge) * sim.chargeSeconds(sim.shore.fast)))}`;
+    if (job?.title && r.leg !== 'leave') return job.title; return r.leg === 'pickup' ? `On the way to ${r.from.n}` : r.leg === 'board' ? 'Mind the gap, people getting on' : r.leg === 'leave' ? 'People getting off' : `Schlooping to ${r.to.n}`;
   }
   private now(): Node[] {
     const { rides, sim } = this.o, r = rides.ride, c = rides.call, out: Node[] = [];
     if (c || r?.leg === 'offer') { const l = c ? [c.party] : waiting(r!), n = heads(l), from = c ? c.party.from : r!.from; this.fuse = el('i', 'fuse');
-      out.push(el('section', 'sbox ask', el('div', 'top', el('h3', '', n > 1 ? `${n} people need schlooping` : `${l[0].name} needs schlooping`), el('b', '', this.cash(worth(l)))), el('p', '', `${this.o.away(from)}. ${c ? `You have room, and it adds about ${this.o.mins(c.extra / 5.6 + 90)}.` : `They\u2019ll be told ${this.o.mins(l[0].eta)}.`}${!c && r!.busy > 1 ? ` Busy just now, ${r!.busy.toFixed(1)}\u00d7 fares.` : ''}`),
-        el('ul', 'sgrp', ...l.map((p, i) => this.row(p, i, `To ${p.to.n}, ${p.nmi.toFixed(1)} nmi`))), el('div', 'sbtn', this.btn('yes', n > 1 ? 'Schloop them' : `Schloop ${l[0].name}`, () => this.o.yes()), this.btn('', 'Not today', () => this.o.no())), this.fuse)); }
+      out.push(el('section', 'sbox ask', el('div', 'top', el('h3', '', !c && r!.gig ? rides.gigs!.card(r!)!.title : n > 1 ? `${n} people need schlooping` : `${l[0].name} needs schlooping`), el('b', '', this.cash(worth(l)))), el('p', '', !c && r!.gig?.kind === 'salvage' ? `${rides.gigs!.card(r!)!.way}, ${this.o.away(from).split(', ').pop()}.` : `${this.o.away(from)}. ${c ? `You have room, and it adds about ${this.o.mins(c.extra / 5.6 + 90)}.` : `They\u2019ll be told ${this.o.mins(l[0].eta)}.`}${!c && r!.busy > 1 ? ` Busy just now, ${r!.busy.toFixed(1)}\u00d7 fares.` : ''}`),
+        el('ul', 'sgrp', ...l.map((p, i) => this.row(p, i, !c && r!.gig ? rides.gigs!.card(r!)!.sub.split('\n').join('. ') : `To ${p.to.n}, ${p.nmi.toFixed(1)} nmi`))), el('div', 'sbtn', this.btn('yes', !c && r!.gig ? 'Take the job' : n > 1 ? 'Schloop them' : `Schloop ${l[0].name}`, () => this.o.yes()), this.btn('', 'Not today', () => this.o.no())), this.fuse)); }
     if (r?.leg === 'leave' && !r.void && !waiting(r).length) { const p = rides.last!; out.push(el('section', 'sbox', el('div', 'top', el('h3', '', 'That\u2019s everybody. Nicely schlooped.'), el('b', '', this.cash(p.fare + p.tip))), el('p', '', `\u201c${p.said}\u201d`), el('p', 'dim', `${p.name}, ${stars(p.stars)}`))); }
     else if (r && r.leg !== 'offer') {
       const l = waiting(r), lost = rides.astray(sim), names = (q: Party[]) => listed(q.map(partyName)); out.push(el('section', 'sbox', el('div', 'top', el('h3', '', this.status()), el('b', '', r.void ? '' : this.cash(worth(l)))), ...(lost && !c ? [el('div', 'sbtn', this.btn('yes', `Go to ${lost.n}`, () => this.o.yes()))] : []),
         ...(r.void ? [el('p', '', 'They\u2019ll get off at the next dock. Not a word was said.')] : [el('ul', 'sway', ...(r.leg === 'pickup' ? [r.from, ...r.way] : r.way).map((s, i) => { const on = l.filter((p) => !p.on && p.from === s && !(r.leg !== 'pickup' && i === 0 && r.leg !== 'ride')), off = l.filter((p) => p.to === s); return el('li', '', el('b', '', s.n), el('small', '', [...(on.length ? [`Pick up ${names(on)}`] : []), ...(off.length ? [`Drop off ${names(off)}`] : [])].join('. '))); }))])));
       if (l.length && !r.void) out.push(el('ul', 'sgrp', ...l.map((p, i) => { const [t, late] = this.mood(p); return this.row(p, i, t, late, p.on ? stars(Math.round(p.stars * 2) / 2) : ''); })));
-      if (!r.void && r.leg !== 'leave' && r.odd?.stage !== 'bust') { const on = l.some((p) => p.on); out.push(this.sure ? el('div', 'sbox', el('p', '', on ? 'Cancel now and they get off at the next dock, pay nothing, and leave one star.' : 'They haven\u2019t got on yet, so nobody will mind much.'), el('div', 'sbtn', this.btn('no', 'Cancel it', () => { this.sure = 0; this.o.cancel(); }), this.btn('', 'Keep going', () => { this.sure = 0; }))) : el('div', 'sbtn', this.btn('', 'Cancel this ride', () => { this.sure = 1; }))); }
+      if (!r.void && r.leg !== 'leave' && r.odd?.stage !== 'bust') { const crew = unmanned(r.gig), on = !crew && l.some((p) => p.on); out.push(this.sure ? el('div', 'sbox', el('p', '', on ? 'Cancel now and they get off at the next dock, pay nothing, and leave one star.' : crew && r.leg === 'ride' ? 'Cancel now and somebody else gets the job. They\u2019ll remember.' : 'They haven\u2019t got on yet, so nobody will mind much.'), el('div', 'sbtn', this.btn('no', 'Cancel it', () => { this.sure = 0; this.o.cancel(); }), this.btn('', 'Keep going', () => { this.sure = 0; }))) : el('div', 'sbtn', this.btn('', 'Cancel this ride', () => { this.sure = 1; }))); }
     }
     if (!out.length) { const reach = reachOf(rides.count), left = rides.count < 3 ? 3 - rides.count : 6 - rides.count; out.push(el('section', 'sidle', art(), el('h3', '', rides.on ? 'Nobody needs schlooping this second' : 'The docks are suspiciously quiet'), el('p', 'dim', rides.on ? 'Requests come from your dock and the ones nearby. Stay put or go for a sail, they\u2019ll find you.' : 'Requests are switched off on the cheats page.')));
       if (rides.on && Number.isFinite(reach)) out.push(el('p', 'dim', `You\u2019re new, so trips are short for now. ${left} more until people ask to go ${rides.count < 3 ? 'further' : 'anywhere on the map'}.`)); }
+    const hot = rides.gigs?.surge; if (hot && !(r && r.leg !== 'offer')) out.push(el('p', 'dim', `Busy at ${hot.at.n}: ${hot.mult.toFixed(1)}\u00d7 fares from there for now.`));
     return out;
   }
   private said(): Node[] {

@@ -118,7 +118,7 @@ export class Painter {
   }
   /** One hull: where each column's line of sight first meets her, and how high she stands there. */
   private hull(pic: Picture, z0: number, x0: number, v: Vessel, h: number, mix: (c: C, d: number, k?: number) => C, lit: number, eye: number) {
-    const { f, px } = pic, s = Math.sin(h), c = Math.cos(h), L = v.len / 2, B = v.beam / 2, [low, high] = HULL[v.kind], paint = PAINT[v.kind], tone = paint[v.id % paint.length], glow = DARK[v.kind] ? lit : Math.max(lit, 0.42), near = Math.max(1, z0 - L - B), wide = ((L * Math.abs(s) + B * Math.abs(c)) / near) * f + 2, mid = z0 > 1 ? (x0 / z0) * f : 0, i0 = z0 > L ? Math.max(0, Math.floor(WIDE / 2 + mid - wide)) : 0, i1 = z0 > L ? Math.min(WIDE - 1, Math.ceil(WIDE / 2 + mid + wide)) : WIDE - 1;
+    const { f, px } = pic, s = Math.sin(h), c = Math.cos(h), L = v.len / 2, B = v.beam / 2, [low, high] = HULL[v.kind], paint = PAINT[v.kind], tone = paint[Math.abs(v.id) % paint.length], glow = DARK[v.kind] ? lit : Math.max(lit, 0.42), near = Math.max(1, z0 - L - B), wide = ((L * Math.abs(s) + B * Math.abs(c)) / near) * f + 2, mid = z0 > 1 ? (x0 / z0) * f : 0, i0 = z0 > L ? Math.max(0, Math.floor(WIDE / 2 + mid - wide)) : 0, i1 = z0 > L ? Math.min(WIDE - 1, Math.ceil(WIDE / 2 + mid + wide)) : WIDE - 1;
     const body = mix(tone, z0, glow), shade = mix([tone[0] * 0.72, tone[1] * 0.72, tone[2] * 0.74], z0, glow), sail = mix([246, 246, 242], z0, glow), badge = v.kind === 'patrol' ? mix([32, 96, 212], z0, glow) : shade, sub = z0 > 150 ? 4 : 2; // samples across a pixel, so far-off edges are soft and not jagged
     const p0 = -x0 * s - z0 * c, q0 = -x0 * c + z0 * s;
     for (let i = i0; i <= i1; i++) {
