@@ -1,0 +1,15 @@
+// The montage, shot by shot, in the order they are cut together. Offsets are metres from the boat as [starboard, ahead, up]; `aboard` ones are from the
+// skipper's seat (or from where he stands, for `wave`) and move with the hull. `from` is where the camera starts and ends up, `to` what it looks at.
+// `h` is a compass heading, `kn` the speed. `tall` changes a shot for upright screens. Wide pictures keep the subject right of centre, clear of the menu.
+export const SHOTS = [
+  { id: 'sock', place: 'foghorn', boat: 'runabout', hour: 18.0, x: 3300, y: 2900, h: 330, kn: 20, secs: 4.4, aboard: true, from: [[-0.95, 1.0, 0.98], [-0.72, 1.06, 0.94]], to: [[0, 0, 0.8], [0, 0, 0.82]], fov: 42, tall: { fov: 62, to: [[0.02, 0, 0.7], [0.02, 0, 0.72]] } },
+  { id: 'cape', place: 'flamingo', boat: 'yacht', hour: 8.6, x: 1080, y: -9000, h: 2, kn: 22, secs: 3.8, from: [[24, 12, 2.6], [22, -8, 4]], to: [[0, 0, 2], [0, 2, 3]], fov: 42, tall: { fov: 52, from: [[18, 18, 2.6], [21, 8, 4]], to: [[0, 0, 2], [0, 0, 2.6]] } },
+  { id: 'hero', place: 'flamingo', boat: 'runabout', hour: 9.2, x: 1700, y: -7900, h: 5, kn: 22, secs: 3.4, aboard: true, from: [[-0.8, 1.1, 1.22], [-0.95, 0.9, 1.1]], to: [[0, 0, 0.78], [0, 0, 0.8]], fov: 42, tall: { fov: 62, to: [[0.02, 0, 0.7], [0.02, 0, 0.72]] } },
+  { id: 'beach', place: 'flamingo', boat: 'runabout', hour: 9.5, x: 1700, y: -7900, h: 2, kn: 30, secs: 3.8, from: [[11, -14, 4.5], [15, -24, 11]], to: [[-3, 12, 2], [-5, 22, 2]], fov: 46, off: [0.06, 0.02], tall: { fov: 62, from: [[7, -16, 5], [10, -28, 13]], to: [[-1, 8, 2], [-3, 20, 2]] } },
+  { id: 'wick', place: 'great-leaks', boat: 'launch', hour: 17.6, x: 120, y: 660, h: 0, kn: 14, secs: 3.8, from: [[-20, 6, 2.2], [-23, -4, 3.2]], to: [[0, 1, 3.6], [0, 3, 5]], fov: 46, tall: { fov: 58, off: [-0.07, -0.04], from: [[-21, 9, 2.4], [-24, 3, 3.4]] } },
+  { id: 'shoulder', place: 'foghorn', boat: 'runabout', hour: 18.35, x: 5540, y: 1960, h: 289, kn: 20, secs: 3.6, aboard: true, from: [[-0.62, -1.5, 1.25], [-0.5, -1.2, 1.15]], to: [[0.0, 3, 0.8], [0.05, 4, 0.8]], fov: 44, off: [0.05, 0.02], tall: { fov: 68, from: [[-0.35, -1.5, 1.25], [-0.25, -1.25, 1.15]] } },
+  { id: 'bridge', place: 'empire-harbor', boat: 'catamaran', hour: 18.6, x: 3000, y: 1500, h: 180, kn: 18, secs: 3.8, from: [[6, 24, 2.2], [-3, 23, 3.4]], to: [[0, 0, 5], [0, 0, 7]], fov: 46, tall: { fov: 58 } },
+  { id: 'battery', place: 'empire-harbor', boat: 'yacht', hour: 19.0, x: 500, y: 60, h: 95, kn: 20, secs: 3.8, from: [[26, 8, 2.6], [29, -4, 4]], to: [[0, -1, 6], [0, 1, 8]], fov: 46, tall: { fov: 60, from: [[21, 13, 2.6], [25, 5, 4]] } },
+  { id: 'light', place: 'foghorn', boat: 'runabout', hour: 19.35, x: 2420, y: -3650, h: 0, kn: 20, secs: 3.6, from: [[18, 4, 2.4], [20, -8, 4]], to: [[0, 0, 4], [0, 2, 6]], fov: 48, tall: { fov: 60, from: [[15, 9, 2.4], [18, 1, 4]], to: [[0, 0, 4], [0, 1, 5]] } },
+  { id: 'wave', place: 'foghorn', boat: 'yacht', hour: 17.7, x: 3300, y: 2900, h: 110, kn: 6, secs: 4.4, wave: true, aboard: true, from: [[-1.1, -3.0, 1.5], [-0.8, -3.6, 1.7]], to: [[0, 0, 1.2], [0, 0, 1.3]], fov: 42, tall: { fov: 56 } },
+];

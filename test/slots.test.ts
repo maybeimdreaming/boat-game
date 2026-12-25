@@ -125,6 +125,11 @@ test('hasLegacyCareer detects pre-slot saves and readSlot rejects corrupt payloa
   const legacy = memStorage({ cash: '190', story: '1' });
   assert.equal(hasLegacyCareer(legacy), true);
 
+  // What the game writes by itself on a first visit is not a career, so nobody starts out with a save.
+  const untouched = memStorage({ trip: '{"v":1}', garage: '{"v":1}', ride: '', plan: '4320', reviews: '{"people":0}', eggs: '{}', gigs: '{}', deckster: '0|3|0|-2', credit: '', ridden: '', odo: '0' });
+  assert.equal(hasLegacyCareer(untouched), false);
+  for (const [k, v] of [['story', '1'], ['ridden', '3|41|4.9'], ['odo', '2.1'], ['last', 'Argyle Pier'], ['recent', 'Argyle Pier']]) assert.equal(hasLegacyCareer(memStorage({ trip: '{"v":1}', [k]: v })), true, k);
+
   // Once a slot exists, legacy migration does not re-trigger.
   writeSlot(legacy, 1, {
     placeId: 'foghorn',

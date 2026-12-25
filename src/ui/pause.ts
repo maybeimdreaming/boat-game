@@ -320,7 +320,7 @@ export class PauseMenu {
         dot.style.background = hexCss(spec.accentColor);
         dot.setAttribute('aria-hidden', 'true');
         titleRow.append(dot, el('b', '', m.boatName), el('span', 'srank', m.rank));
-        card.append(titleRow);
+        card.append(titleRow, el('small', 'sspec', [m.boatName === spec.name ? '' : spec.name, ...spec.traits].filter(Boolean).join(' \u00b7 ')));
 
         const placeLine = el('p', 'splace', `${m.placeName}${m.dockName ? ` \u00b7 ${m.dockName}` : ''}`);
         card.append(placeLine);

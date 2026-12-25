@@ -99,15 +99,15 @@ if (isNewGame) {
   try { const u = new URL(location.href); u.searchParams.delete('newgame'); history.replaceState(null, '', u.href); } catch { /* ignore */ }
 }
 
-$('lmsg').textContent = `Loading ${here.name}`; $('lcredit').textContent = `${here.credit} Not for navigation.`;
 // The knitted name greets you while the place loads and stays for the title screen. Links that already say where to go skip it.
-const titled = q.get('title') !== '0' && !q.has('to') && !isNewGame, wordmark = () => { const wide = innerWidth > innerHeight; knit($<HTMLCanvasElement>('knit'), wide ? [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT ADVENTURE', rows: 10 }] : [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT', rows: 13 }, { text: 'ADVENTURE', rows: 13 }], Math.min(innerWidth - 32, wide ? Math.min(760, innerHeight * 1.05) : 460)); };
+const titled = q.get('title') !== '0' && !q.has('to') && !isNewGame, wordmark = () => { const wide = innerWidth > innerHeight; knit($<HTMLCanvasElement>('knit'), wide ? [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT ADVENTURE', rows: 10 }] : [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT', rows: 13 }, { text: 'ADVENTURE', rows: 13 }], Math.min(innerWidth - 32, wide ? Math.min(620, innerWidth * 0.46, innerHeight * 0.95) : 460)); };
+if (!titled) { $('lmsg').textContent = `Loading ${here.name}`; $('lcredit').textContent = `${here.credit} Not for navigation.`; } // the title belongs to the whole game, so it names no place
 wordmark(); void document.fonts.load("850 40px 'Inter Variable'").then(wordmark); addEventListener('resize', () => { if (!$('load').classList.contains('done')) wordmark(); });
 
 // How much to draw, settled before anything is: a weak machine starts light instead of stuttering first.
 const graphics = readSaved(store.get('graphics')); { const asked = readSaved(JSON.stringify({ choice: q.get('graphics') })).choice; if (asked !== 'auto') graphics.choice = asked; drawing.level = startLevel(graphics, graphics.choice === 'auto' ? probe(needsTest(graphics)) : { gpu: '', touch: false, cores: 0, memory: 0 }); }
 const lower = () => drawing.level !== 'full'; document.documentElement.dataset.gfx = drawing.level;
-// FSD boat showcase & craft selector, showing ONLY owned boats right from first paint.
+// The film behind the title, and the boat you were last in, if she is still yours.
 const initGarage = new Garage(store.get('garage'));
 const initCheats = new Cheats(store.get('cheats'));
 const initFree = initCheats.now.noMoney || initCheats.now.allBoats;
@@ -116,13 +116,11 @@ let chosenBoat: BoatId = boatById(q.get('boat') ?? store.get('boat') ?? STARTER_
 if (!q.has('boat') && !initOwned.includes(chosenBoat)) chosenBoat = initOwned[0] ?? STARTER_BOAT;
 let startScreen: StartScreen | null = null, onBoatPick: ((id: BoatId) => void) | null = null;
 if (titled) {
-  startScreen = new StartScreen($<HTMLCanvasElement>('fsd-start'), $('boatpick'), chosenBoat, (id) => {
-    chosenBoat = id;
-    chime.tap();
-    onBoatPick?.(id);
-  }, initOwned);
-  startScreen.setOwnedBoats(initOwned, initGarage.cosmeticsFor(chosenBoat));
+  startScreen = new StartScreen($<HTMLVideoElement>('film'), drawing.level);
   startScreen.start();
+  const hold = $('tfilm'), show = (held: boolean) => { hold.setAttribute('aria-pressed', String(held)); hold.querySelector('use')!.setAttribute('href', held ? '#i-play' : '#i-pause'); };
+  hold.hidden = !startScreen.moves; if (store.get('film') === '0') show(startScreen.hold(true));
+  hold.onclick = () => { if (!startScreen) return; const held = startScreen.hold(); store.set('film', held ? '0' : '1'); show(held); };
 }
 
 const phone = matchMedia('(pointer: coarse)').matches, wantReal = () => (q.get('view') ?? store.get('view') ?? 'real') !== 'simple';
@@ -133,7 +131,7 @@ let sceneryP: Promise<Scenery> | null = null, mapP: ReturnType<typeof load> | nu
 const scenery = () => (sceneryP ??= (async () => {
   const get = async (f: string) => { const r = await fetch(`./data/${f}`); if (!r.ok) throw new Error(`${f} ${r.status}`); return r; };
   const code = import('./render/real/real.ts'), prep: Promise<Prep> = code.then((m) => new m.Prep(renderer(), startHour(), lower(), chosenBoat)); void Promise.all([mapP, prep]).then(([w, p]) => { if (w) p.sea(w.world); }).catch(() => { /* the main load reports it */ }); const [m, p, city, photo] = await Promise.all([code, prep, get(here.city).then((r) => r.arrayBuffer()).then(gunzip).then(async (b) => (await code).unpackCity(b)), get(lower() ? here.landSmall : here.land).then((r) => r.blob()).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then(async (i) => { const pr = await prep, maxTex = pr.r.capabilities.maxTextureSize || 4096, fit = fitImageSize(i.width, i.height, lower() ? Math.min(4096, maxTex) : maxTex); let img = i; if (fit) { img = await createImageBitmap(i, { resizeWidth: fit[0], resizeHeight: fit[1], resizeQuality: 'high' }); i.close(); } const t = new THREE.Texture(img); pr.photo(t, lower()); return t; })]);
-  const warm = async () => { startScreen?.pause(); try { await p.warm(); } finally { startScreen?.resume(); } };
+  const warm = () => p.warm();
   void warm(); return { city, photo, make: async (sim: Sim) => { p.sea(sim.world); await warm(); const v = new m.RealView(renderer(), sim, city, photo, lower(), p); v.setBoat(sim.spec.id); const box = $('stage').getBoundingClientRect(); await v.ready(box.width, box.height); return v; } };
 })().catch((e) => { sceneryP = null; throw e; }));
 
@@ -178,7 +176,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const home = world.meta.places.find((p) => p.n === (q.get('from') ?? store.get('last') ?? here.start) && p.mode === 'dock') ?? world.meta.places[0]; sim.startAtBerth(berthAt(world, home.x, home.y, 450, sim.berthBlockers(), sim.spec) ?? findBerths(world, home.x, home.y, 450, 1)[0]);
   if (!garage.homePort) { garage.setHomePort(home.n); store.set('garage', garage.save()); }
   // The trip carries on where it was left. A link that sets up a trip of its own neither reads the saved one nor writes over it.
-  const law = new Police(), keep = !['from', 'to', 'seed'].some((k) => q.has(k)), saved = keep ? read(store.get('trip'), world) : null; if (keep && !saved) carry(sim, store.get('trip'), PLACES.map((p) => p.name), law); let resume = !!saved && restore(sim, saved, law); if (!q.has('boat') && sim.spec.id !== chosenBoat) { chosenBoat = sim.spec.id; startScreen?.select(chosenBoat); } else if (q.has('boat')) { sim.setBoat(chosenBoat); } if (saved?.boat) { garage.grantBoat(sim.spec.id); store.set('garage', garage.save()); } let asleep = titled && !!saved && !sim.moored && !sim.over; // out on the water, she waits for the title screen
+  const law = new Police(), keep = !['from', 'to', 'seed'].some((k) => q.has(k)), saved = keep ? read(store.get('trip'), world) : null; if (keep && !saved) carry(sim, store.get('trip'), PLACES.map((p) => p.name), law); let resume = !!saved && restore(sim, saved, law); if (!q.has('boat') && sim.spec.id !== chosenBoat) { chosenBoat = sim.spec.id;  } else if (q.has('boat')) { sim.setBoat(chosenBoat); } if (saved?.boat) { garage.grantBoat(sim.spec.id); store.set('garage', garage.save()); } let asleep = titled && !!saved && !sim.moored && !sim.over; // out on the water, she waits for the title screen
   const sky = sim.weather!, link = WISHES.find((w) => w === q.get('weather')) ?? 'changing'; let bolts = sky.flashes; if (link !== 'changing') sky.ask(link, sim.boat.x, sim.boat.y, true);
   const touch = phone, vizC = $<HTMLCanvasElement>('viz'), mapC = $<HTMLCanvasElement>('map'), stage = $('stage'), map = new ChartMap(mapC, sim), miniC = $<HTMLCanvasElement>('mini'), mini = new ChartMap(miniC, sim, true);
   let real: RealView | null = null, simple: SimpleView | null = null, Simple: Awaited<ReturnType<typeof simpleCode>> | null = null, viz!: View, camMode: CamMode = 'chase', loadingReal: Promise<void> | null = null;
@@ -404,19 +402,10 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const useCheats = (first = false) => {
     const c = cheats.now, soft = !sim.harm || !sim.drain; sim.harm = Number(c.harm); sim.drain = c.endless ? 0 : 1; if (c.endless) sim.charge = 1; else if (soft && sim.harm && !sim.moored) sim.charge = Math.max(sim.charge, 0.3); /* enough to get home, now that it counts again */
     purse.on = !c.noMoney; purse.freePower = c.freePower; purse.freeWork = c.freeRepairs; purse.sync(sim); sub.free = c.freeDriving || garage.hasLifetimeFsd(); garage.allBoats = c.allBoats; if (!c.noPatrol) sim.police = law; else if (sim.police) { law.clear(); sim.police = null; } rides.on = !c.noRides; { const w = c.weather === 'changing' ? link : c.weather; if (sky.wish !== w) sky.ask(w, sim.boat.x, sim.boat.y, first && !saved); } $('bsky').hidden = !cheats.active; store.set('cheats', cheats.save());
-    if (!first) syncTitleFleet();
   }; useCheats(true);
   const usd = (v: number) => { const n = Math.abs(v); return `${v < -0.004 ? '\u2212' : ''}$${n < 100 && n % 1 > 0.004 ? n.toFixed(2) : Math.round(n).toLocaleString('en-US')}`; }, dock = () => (sim.moored ? stationAt(world, sim.moored.x, sim.moored.y) : null), bank = (force = false) => { if (force || purse.cash !== cashKept) { cashKept = purse.cash; store.set('cash', cashKept.toFixed(2)); store.set('debts', String(purse.level)); } sim.tough = law.strict = purse.on ? purse.hard : 1; };
-  const ownedBoatIds = (): BoatId[] => BOATS.filter((b) => garage.canUseBoat(b.id, !purse.on)).map((b) => b.id);
-  const syncTitleFleet = () => {
-    const owned = ownedBoatIds();
-    startScreen?.setOwnedBoats(owned, garage.cosmeticsFor(sim.spec.id));
-    text('tregion', here.name);
-    text('tfleet', `${owned.length}/4 Vessels Owned`);
-  };
   // In Career mode (money on, no URL override), make sure starting craft is an owned boat (defaulting to STARTER_BOAT).
-  if (!q.has('boat') && !garage.canUseBoat(sim.spec.id, !purse.on)) { chosenBoat = STARTER_BOAT; store.set('boat', STARTER_BOAT); sim.setBoat(STARTER_BOAT); setBoatSound(STARTER_BOAT); startScreen?.select(STARTER_BOAT); real?.setBoat(STARTER_BOAT); }
-  syncTitleFleet();
+  if (!q.has('boat') && !garage.canUseBoat(sim.spec.id, !purse.on)) { chosenBoat = STARTER_BOAT; store.set('boat', STARTER_BOAT); sim.setBoat(STARTER_BOAT); setBoatSound(STARTER_BOAT); real?.setBoat(STARTER_BOAT); }
   /** Nobody should have to wonder whether it worked: a fanfare, a wash of light, a buzz where the phone has one, and the page itself. */
   const unlock = () => { cheats.unlocked = true; useCheats(); closeOverlays('panel'); panel.open('Cheats'); chime.fanfare(); alerts.clear(); alerts.sweep(); alerts.show('Cheats unlocked', '', 'plain', 5000); navigator.vibrate?.([60, 50, 60, 50, 180]); };
   /** One more direction, by swipe or controller. Past half way each right one answers, so whoever knows it can tell they are being heard. */
@@ -498,13 +487,12 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   onBoatPick = (id) => {
     const next = boatById(id), needed = rides.ride && !rides.ride.void ? heads(waiting(rides.ride)) : 0;
     if (!garage.canUseBoat(next.id, !purse.on)) {
-      if (document.body.classList.contains('titled')) return; // let players preview all 4 vessels on the title screen showcase
-      chosenBoat = sim.spec.id; store.set('boat', chosenBoat); startScreen?.select(chosenBoat);
+      chosenBoat = sim.spec.id; store.set('boat', chosenBoat);
       alerts.show('Available at a Marina', `Buy ${next.name} (${usd(Math.round(BOAT_PRICES[next.id] * purse.hard))}) at any full-service Marina`, 'blue', 3800);
       return;
     }
     if (needed > next.seats) {
-      chosenBoat = sim.spec.id; store.set('boat', chosenBoat); startScreen?.select(chosenBoat);
+      chosenBoat = sim.spec.id; store.set('boat', chosenBoat);
       alerts.show('Not enough seats', `${next.name} only seats ${next.seats}; finish the current ride first`, 'blue', 3600);
       return;
     }
@@ -796,7 +784,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   };
   const up = (e: PointerEvent) => { const had = vp.delete(e.pointerId); if (had && e.type === 'pointerup' && fingers === 1 && travel <= 6 && performance.now() - downT < 450) { const r = vizC.getBoundingClientRect(); tap(e.clientX - r.left, e.clientY - r.top); } };
   vizC.onpointerdown = down; vizC.onpointermove = move; vizC.onpointerup = vizC.onpointercancel = up;
-  const swipes = new Swipes(), OWN = '#controls, #marina, #marina-btn, #pause-menu, #photobar, #schlooper, #search, #stick, #thr, #arrive, #load, #boatpick, #me, #over, #debt, #places2, #tablet, #fsd-wheel, #fsd-faults, input'; // places where a swipe scrolls, steers or means nothing
+  const swipes = new Swipes(), OWN = '#controls, #marina, #marina-btn, #pause-menu, #photobar, #schlooper, #search, #stick, #thr, #arrive, #load, #me, #over, #debt, #places2, #tablet, #fsd-wheel, #fsd-faults, input'; // places where a swipe scrolls, steers or means nothing
   addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') swipes.start(e.pointerId, e.clientX, e.clientY, performance.now(), mode !== 'calm' && !posing && !document.body.classList.contains('titled') && !(e.target as Element).closest?.(OWN), e.isPrimary); }, true);
   addEventListener('pointermove', (e) => swipes.move(e.pointerId, e.clientX, e.clientY), true); for (const k of ['pointerup', 'pointercancel'] as const) addEventListener(k, (e) => { const d = swipes.end(e.pointerId, performance.now()); if (d) oneStep(d); }, true);
   vizC.addEventListener('wheel', (e) => { e.preventDefault(); if (paused && !posing) return; if (mode === 'reality') viz.zoom = clamp(viz.zoom * Math.exp(e.deltaY * 0.001), 0.5, 5); }, { passive: false });
@@ -988,7 +976,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     else if (sim.over.kind === 'police') garage.incidents.impounds++;
     saveGarage();
     const n = sim.restart();
-    chosenBoat = bSpec.id; store.set('boat', bSpec.id); startScreen?.select(bSpec.id); onBoatPick?.(bSpec.id);
+    chosenBoat = bSpec.id; store.set('boat', bSpec.id);  onBoatPick?.(bSpec.id);
     closeOver(`Switched to ${bSpec.name}`, `Launched from ${n || home.n} with no claim fee`);
   };
   $('oload').onclick = () => {
@@ -1352,7 +1340,6 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   }
 
   const refreshTitleMenu = () => {
-    syncTitleFleet();
     const allSlots = listSlots(rawStorage);
     const used = allSlots.filter(Boolean).length;
     const cont = mostRecentSlot(rawStorage);
@@ -1362,7 +1349,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     newBtn.classList.toggle('tprimary', !cont);
     if (cont) {
       const m = cont.meta;
-      text('tcont-sub', `Slot ${m.slot} \u00b7 ${m.boatName} \u00b7 ${m.placeName}${m.moneyOn ? ` \u00b7 ${usd(Math.floor(m.cash))}` : ''}`);
+      text('tcont-sub', `Slot ${m.slot} \u00b7 ${m.placeName}${m.moneyOn ? ` \u00b7 ${usd(Math.floor(m.cash))}` : ''}`);
     }
     text('tnew-sub', used >= 3 ? 'Choose region & overwrite a slot' : 'Pick waters & start fresh');
     text('tload-sub', used ? `${used} of 3 slots saved` : 'No saved slots yet');
@@ -1372,8 +1359,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     document.body.classList.add('titled');
     viz.setCam('orbit');
     $('load').classList.add('title');
-    $('tkicker').hidden = false;
     $('tmenu').hidden = false;
+    startScreen?.loaded();
     refreshTitleMenu();
     fit();
   };
@@ -1429,7 +1416,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   else carryOn();
   mini.draw(prev); hud(); requestAnimationFrame(frame);
   if (q.get('to')) { const p = world.meta.places.find((v) => v.n === q.get('to')); if (p) { go(p.x, p.y, p.n, p.mode); if (q.has('go')) engage(); } }
-  Object.assign(window, { game: { sim, map, get view() { return viz; }, setHour, setCam, setView, setMode, setBoat: (id: BoatId) => { chosenBoat = id; store.set('boat', id); startScreen?.select(id); onBoatPick?.(id); }, alerts, panel, marinaModal, pauseMenu, trips, learner, rides, schloop, purse, garage, hunt, cheats } }); // handy from the console
+  Object.assign(window, { game: { sim, map, get view() { return viz; }, setHour, setCam, setView, setMode, setBoat: (id: BoatId) => { chosenBoat = id; store.set('boat', id);  onBoatPick?.(id); }, alerts, panel, marinaModal, pauseMenu, trips, learner, rides, schloop, purse, garage, hunt, cheats } }); // handy from the console
 }
 
 let startedAt = 0; // when the game began (0: still loading) - see the update check below

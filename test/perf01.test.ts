@@ -11,7 +11,6 @@ import { Terrain, terrainCapacities } from '../src/render/terrain.ts';
 import { Sharpness } from '../src/render/view.ts';
 import { Sim } from '../src/sim/sim.ts';
 import { ChartMap } from '../src/ui/map.ts';
-import { StartScreen, startRendererOptions } from '../src/ui/start.ts';
 import { loadWorld } from './load.ts';
 
 test('mobile Sharpness floor is lowered to 0.85 while desktop floor stays 0.75', () => {
@@ -154,104 +153,6 @@ test('DockLife lazily builds on approach, batches to <= 3 draw calls per dock, a
   if (st0) {
     assert.equal(st0.s, sBefore, 'culled dock stroller must not advance');
     assert.equal(st0.phase, phaseBefore, 'culled dock stroller phase must not advance');
-  }
-});
-
-test('StartScreen disables mobile AA, supports pause/resume, and calls dispose + forceContextLoss cleanly', () => {
-  assert.equal(startRendererOptions(true).antialias, false);
-  assert.equal(startRendererOptions(false).antialias, true);
-
-  const prevDoc = globalThis.document;
-  const prevWin = globalThis.window;
-  const prevRaf = globalThis.requestAnimationFrame;
-  const prevCancel = globalThis.cancelAnimationFrame;
-
-  const listeners = new Map<string, Set<(...a: unknown[]) => void>>();
-  const makeEl = () => ({
-    type: '',
-    className: '',
-    dataset: {} as Record<string, string>,
-    hidden: false,
-    textContent: '',
-    width: 640,
-    height: 480,
-    clientWidth: 640,
-    clientHeight: 480,
-    style: { setProperty() {} },
-    classList: { toggle() {} },
-    setAttribute() {},
-    replaceChildren() {},
-    append() {},
-    focus() {},
-    addEventListener(k: string, fn: (...a: unknown[]) => void) {
-      let s = listeners.get(k);
-      if (!s) listeners.set(k, (s = new Set()));
-      s.add(fn);
-    },
-    removeEventListener(k: string, fn: (...a: unknown[]) => void) {
-      listeners.get(k)?.delete(fn);
-    },
-  });
-
-  let nextRafId = 1;
-  const activeRafs = new Set<number>();
-  (globalThis as unknown as { document: unknown }).document = { createElement: () => makeEl() };
-  (globalThis as unknown as { window: unknown }).window = { devicePixelRatio: 2, innerWidth: 640, innerHeight: 480 };
-  (globalThis as unknown as { requestAnimationFrame: unknown }).requestAnimationFrame = () => {
-    const id = nextRafId++;
-    activeRafs.add(id);
-    return id;
-  };
-  (globalThis as unknown as { cancelAnimationFrame: unknown }).cancelAnimationFrame = (id: number) => {
-    activeRafs.delete(id);
-  };
-
-  try {
-    const canvas = makeEl();
-    const picker = makeEl();
-    const screen = new StartScreen(
-      canvas as unknown as HTMLCanvasElement,
-      picker as unknown as HTMLElement,
-      'yacht',
-      () => {},
-    );
-
-    const calls: string[] = [];
-    const mockRenderer = {
-      render() { calls.push('render'); },
-      setSize() {},
-      dispose() { calls.push('dispose'); },
-      forceContextLoss() { calls.push('forceContextLoss'); },
-    };
-    (screen as unknown as { renderer: unknown }).renderer = mockRenderer;
-
-    screen.start();
-    assert.equal(activeRafs.size, 1, 'start() should schedule rAF');
-
-    screen.pause();
-    assert.equal(activeRafs.size, 0, 'pause() should cancel rAF');
-    screen.start();
-    assert.equal(activeRafs.size, 0, 'start() should stay halted while paused');
-
-    screen.resume();
-    assert.equal(activeRafs.size, 1, 'resume() should restart rAF');
-
-    screen.dispose();
-    assert.equal(activeRafs.size, 0, 'dispose() should stop rAF');
-    assert.deepEqual(calls, ['dispose', 'forceContextLoss']);
-    assert.equal(canvas.width, 0);
-    assert.equal(canvas.height, 0);
-
-    // Calling resume() or dispose() again after disposal must be a safe no-op.
-    screen.resume();
-    screen.dispose();
-    assert.equal(activeRafs.size, 0);
-    assert.deepEqual(calls, ['dispose', 'forceContextLoss']);
-  } finally {
-    (globalThis as unknown as { document: unknown }).document = prevDoc;
-    (globalThis as unknown as { window: unknown }).window = prevWin;
-    (globalThis as unknown as { requestAnimationFrame: unknown }).requestAnimationFrame = prevRaf;
-    (globalThis as unknown as { cancelAnimationFrame: unknown }).cancelAnimationFrame = prevCancel;
   }
 });
 
