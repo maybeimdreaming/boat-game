@@ -40,7 +40,7 @@ Handy when testing: `?seed=3&from=Pepperwood&to=Argyle%20Pier&go&view=real&hour=
 
 Pause to save or load one of three careers. Continue resumes the active career. The Captain’s Log can export a `SOCK1:` code for another device. It carries portable career data, including boat registrations, upgrades, incidents and gigs. A fresh device uses the original slot number. A device with existing saves keeps its current slot. Export each career separately.
 
-At a full-service marina you can charge, repair and visit the boatyard. Switch owned boats while docked between rides. The posts supporting the canopy are solid. Allow room for the swim platform as you slide between them. The pilot centers the entire hull in the opening before easing back to the tie-up point.
+Every dock charges the boat, but only a full-service marina can repair her. That's also where a tow ends, and where the boatyard is. Switch owned boats while docked between rides. The posts supporting the canopy are solid. Allow room for the swim platform as you slide between them. The pilot centers the entire hull in the opening before easing back to the tie-up point.
 
 Watch the throttle levers move at the helm, look for dolphins and follow the lighthouse beams after dark. Mooring lines use Verlet integration to sag, catch on pilings and retract at cast-off. A towline connects the boats during a recovery.
 
