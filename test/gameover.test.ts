@@ -3,7 +3,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { boatById } from '../src/sim/boats.ts';
-import { buildIncidentDossier, computeClaimFee, emptyIncidents, pickBackupBoat, RARE_INCIDENTS } from '../src/sim/incidents.ts';
+import { buildIncidentDossier, computeClaimFee, emptyIncidents, pickBackupBoat, pickRareQuirk, radioFor, RARE_INCIDENTS } from '../src/sim/incidents.ts';
+import type { IncidentContext } from '../src/sim/incidents.ts';
+import { BOATS } from '../src/sim/boats.ts';
+import { PLACES } from '../src/places.ts';
 import { Police } from '../src/sim/police.ts';
 import { Garage } from '../src/sim/upgrades.ts';
 import { fsdSlowReason } from '../src/ui/hud.ts';
@@ -144,4 +147,23 @@ test('Patrol Radar & Stealth Suite Mk I/II shrink detection, persist incident le
   });
   assert.equal(reason?.title, 'Patrol Radar Active');
   assert.equal(reason?.tone, 'blue');
+});
+
+const KINDS = ['sunk', 'charge', 'aground', 'disabled', 'incident', 'police', 'broke'] as const;
+const scene = (o: Partial<IncidentContext> & { kind: (typeof KINDS)[number] }): IncidentContext => ({ failure: { kind: o.kind, title: '', detail: '', t: 0 }, spec: boatById('runabout'), nearestDockDist: 900, nearestDockName: 'Pepperwood', nearestIsMarina: false, hadPassenger: false, daylight: 0.5, placeId: 'foghorn', record: emptyIncidents(), ownedBoats: ['runabout'], baseExcess: 50, policeFine: 40, hard: 1, rollSeed: 1, ...o });
+
+test('every rare consequence can really come up, and every place has some of its own', () => {
+  assert.equal(new Set(RARE_INCIDENTS.map((q) => q.id)).size, RARE_INCIDENTS.length); const got = new Set<string>(), local = new Map<string, Set<string>>();
+  for (const kind of KINDS) for (const { id: placeId } of PLACES) for (const spec of BOATS) for (const hadPassenger of [false, true]) for (const daylight of [0, 0.5, 1]) for (const nearestDockDist of [100, 900, 4000]) for (const n of [0, 3]) {
+    const c = scene({ kind, placeId, spec, hadPassenger, daylight, nearestDockDist, nearestIsMarina: nearestDockDist < 200, record: { claims: n, tows: n, impounds: n, sinks: n } }); for (const q of RARE_INCIDENTS) if (q.match(c)) { const at = local.get(q.id) ?? new Set(); at.add(placeId); local.set(q.id, at); }
+    for (let i = 0; i < 6; i++) { const q = pickRareQuirk({ ...c, rollSeed: i * 31.7 + daylight + nearestDockDist }); if (q) { assert.ok(q.match(c)); got.add(q.id); } }
+  }
+  assert.deepEqual(RARE_INCIDENTS.map((q) => q.id).filter((id) => !got.has(id)), []); for (const p of PLACES.filter((v) => v.ready)) assert.ok([...local.values()].filter((s) => s.size === 1 && s.has(p.id)).length >= 3, p.id);
+});
+test('the same consequence is not shown again while there are others to show, and hitting somebody is never a joke', () => {
+  const seen = new Set<string>(), order: string[] = []; for (let i = 0; i < 40; i++) { const q = pickRareQuirk(scene({ kind: 'broke', seen, rollSeed: i * 7.3 })); if (q) { order.push(q.id); seen.add(q.id); } } const n = seen.size; assert.ok(n >= 4); assert.ok(new Set(order.slice(0, 3)).size === 3, order.join());
+  for (let i = 0; i < 60; i++) assert.equal(pickRareQuirk(scene({ kind: 'incident', rollSeed: i * 3.1, spec: boatById('launch'), hadPassenger: true, record: { claims: 4, tows: 4, impounds: 4, sinks: 4 } })), null);
+});
+test('every failure but going broke has its radio call, the same each time it is asked', () => {
+  for (const kind of KINDS) for (const { id: placeId } of PLACES) for (let i = 0; i < 12; i++) { const c = scene({ kind, placeId, rollSeed: i * 9.1, nearestDockName: i % 3 ? 'Pepperwood' : '' }), l = radioFor(c); assert.deepEqual(l, radioFor(c)); if (kind === 'broke') assert.equal(l.length, 0); else { assert.ok(l.length >= 3 && l.length <= 4); for (const r of l) assert.ok(r.who && r.text && !/undefined|\boff \.|from \./.test(r.text), r.text); } }
 });
