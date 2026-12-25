@@ -18,6 +18,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 
 | ID | Pri | Status | Owner | Scope | Done when |
 | --- | --- | --- | --- | --- | --- |
+| UI-COPY | P2 | In progress | Codex | Remove the repeated fictional-place and navigation disclaimer in index.html, main.ts, style.css and README. | Map and loading screens are clear and About describes the selected map. |
 | MAP-01 | — | Done | Codex | The Great Leaks, map selector, chart and artifact hunt | All five lakes connect, destinations resolve and the tested trips finish safely. See handoff below. |
 | CREW-01 | — | Done | Codex | `feat/first-playable` character models and rider placement | Check every hull at capacity, including boarding and seated poses. See handoff below. |
 | SIM-01 | P0 | Done | Gemini (`feat/first-playable`) | Make `Sim.chargeFor`, `Autopilot`, `Contact`, `Berths`, `Bridges` fully `BoatSpec`-aware (fixes `launch` >2× range bug, `catamaran` half-beam/berth/headroom, `runabout` bridge waits); fix `save.ts` (`fouled`, `boat`, seat guard) & `stations.ts` (`!st` free charge). | All 4 boats pass full `runLeg`, docking, low-bridge, shallow-water & battery tests in `test/boats.test.ts`; `test/save.test.ts` & `test/economy.test.ts` cover fixes; `npm test` green. See handoff below. |
