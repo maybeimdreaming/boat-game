@@ -1,6 +1,7 @@
 /* The boat's own screen, and what is left on the driving view without it. */
 #veil { position: absolute; inset: 0; background: #070a11; pointer-events: none; } #veil[hidden] { display: none; }
 #glass { position: absolute; inset: 0; background: #070a11; display: none; } [data-screen='lay'] #glass { display: block; opacity: var(--fade); }
+#take { position: absolute; left: calc(16px + var(--sl)); bottom: calc(14px + var(--sb)); height: 64px; padding: 0 24px; border-radius: 12px; background: var(--card); font-size: 19px; font-weight: 600; text-shadow: none; } #take[hidden], :is([data-screen='on'], [data-screen='lay']) #take { display: none; } [data-screen='go'] #take { opacity: var(--fade); pointer-events: none; }
 #menu, #drive { position: absolute; display: flex; align-items: center; justify-content: center; gap: 11px; font-weight: 600; text-shadow: none; }
 #menu { right: calc(16px + var(--sr)); bottom: calc(14px + max(var(--sb), 0px)); height: 64px; padding: 0 24px 0 20px; border-radius: 12px; background: var(--card); font-size: 19px; animation: fade .3s; } #menu svg { width: 28px; height: 28px; }
 #menu.news::after { content: ''; position: absolute; right: 9px; top: 9px; width: 11px; height: 11px; border-radius: 50%; background: #3d8bff; }
@@ -52,6 +53,7 @@
 
 /* ---- phones, upright ---- */
 @media (max-width: 700px) and (orientation: portrait) {
+  #take { left: calc(10px + var(--sl)); bottom: calc(12px + var(--sb)); height: 58px; padding: 0 20px; font-size: 17px; }
   #menu { right: calc(10px + var(--sr)); bottom: calc(12px + var(--sb)); height: 58px; padding: 0 20px 0 16px; font-size: 17px; } #menu svg { width: 25px; height: 25px; }
   #drive { right: calc(10px + var(--sr)); top: calc(10px + var(--st)); height: 44px; font-size: 16px; padding: 0 15px 0 10px; } #bound { font-size: 14px; max-width: 200px; }
   :is([data-screen='off'], [data-screen='go']) #alert { top: calc(172px + var(--st)); } :is([data-screen='off'], [data-screen='go']) #stage { --drop: 160px; } :is([data-screen='off'], [data-screen='go']) #stage:has(#alert.show) { --drop: 236px; }
@@ -66,14 +68,21 @@
 }
 /* ---- phones, sideways ---- */
 @media (max-height: 520px) and (orientation: landscape) {
+  [data-screen='on'][data-page='open'] :is(#left, #right, #drive) { visibility: hidden; }
+  #take { height: 50px; font-size: 16px; padding: 0 18px; left: calc(12px + var(--sl)); bottom: calc(10px + var(--sb)); }
   #menu { height: 50px; font-size: 16px; padding: 0 18px 0 14px; right: calc(12px + var(--sr)); bottom: calc(10px + var(--sb)); } #menu svg { width: 23px; height: 23px; } #drive { height: 40px; top: calc(6px + var(--st)); right: calc(10px + var(--sr)); font-size: 15px; padding: 0 13px 0 9px; } [data-screen='on'] #right { right: calc(114px + var(--sr)); } #bound { font-size: 13px; max-width: 190px; }
   :is([data-screen='off'], [data-screen='go']) #alert { top: calc(8px + var(--st)); } :is([data-screen='off'], [data-screen='go']) #stage { --drop: -10px; } :is([data-screen='off'], [data-screen='go']) #stage:has(#alert.show) { --drop: 50px; }
   :is([data-screen='off'], [data-screen='go']) #ride { width: min(330px, calc(100% - 340px)); } :is([data-screen='off'], [data-screen='go']) #cards #chats { width: min(330px, calc(100% - 340px)) !important; }
   :is([data-screen='off'], [data-screen='go']) #trip { width: 300px; min-width: 0; bottom: calc(10px + var(--sb)); } :is([data-screen='off'], [data-screen='go']) #side.ask #trip { display: none; }
-  :is([data-screen='off'], [data-screen='go']) #touch { bottom: calc(72px + var(--sb)); } :is([data-screen='off'], [data-screen='go']) #stick { top: 62px; } :is([data-screen='off'], [data-screen='go']) #fsd-faults { left: calc(128px + var(--sl)); bottom: calc(10px + var(--sb)); }
+  :is([data-screen='off'], [data-screen='go']) #touch { bottom: calc(72px + var(--sb)); } :is([data-screen='off'], [data-screen='go']) #stick { top: 62px; } :is([data-screen='off'], [data-screen='go']) #fsd-faults { left: calc(142px + var(--sl)); bottom: calc(10px + var(--sb)); }
   [data-screen='on'] #marina-btn { display: none; }
   [data-screen='on'] #mapbtn { top: calc(52px + var(--st)); } #points button { min-height: 42px; padding: 4px 11px 4px 8px; gap: 8px; } #points button svg { width: 20px; height: 20px; } #points b { font-size: 13.5px; } #points small { font-size: 11.5px; }
 }
+
+@media (min-height: 521px) and (min-width: 701px) { :is([data-screen='off'], [data-screen='go']) #stage:has(#take:not([hidden])) #fsd-faults { bottom: calc(92px + var(--sb)); } }
+/* A notice or a rider needs the room the boatyard button has on small windows. */
+@media (max-width: 1100px) { :is([data-screen='off'], [data-screen='go']) #stage:is(:has(#alert.show), :has(#ride:not([hidden])), :has(#chats > *)) #marina-btn { display: none; } }
+@media (max-height: 520px) { [data-screen='on'] #stage:has(#ride:not([hidden])) #points { display: none; } }
 
 /* ---- something loose under the dash ---- */
 #rattle { position: absolute; left: 0; top: 0; pointer-events: none; font: italic 900 25px/1 'Inter Variable', sans-serif; letter-spacing: -.5px; color: #ffe27a; -webkit-text-stroke: 5px #161a22; paint-order: stroke fill; } #rattle[hidden] { display: none; }

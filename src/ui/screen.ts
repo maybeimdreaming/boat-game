@@ -1,6 +1,5 @@
 // The boat's own screen. The driving view keeps only what you need at a glance; everything else lives here. Opening it flies the
 // camera down to the display at the helm, with the page laid on the glass, until the glass is all there is to see.
-import './screen.css';
 import type { BoatSpec } from '../sim/boats.ts';
 import { layOn } from '../render/dive.ts';
 import type { Glass } from '../render/dive.ts';
