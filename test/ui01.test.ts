@@ -311,7 +311,8 @@ test('sideways phones keep the stick, Marina, search and rider texts apart', () 
   const style = fs.readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
   const block = style.slice(style.indexOf('/* ---- phones, sideways: nothing you press'));
   assert.ok(block.length < style.length, 'the sideways phone rules must exist');
-  assert.match(block, /#left :is\(#tie, #marina-btn\) \{ position: absolute;/, 'Tie up and Marina sit beside Start, clear of the stick');
+  const screen = fs.readFileSync(new URL('../src/ui/screen.css', import.meta.url), 'utf8');
+  assert.match(screen, /#stage #left :is\(#tie, #marina-btn\) \{ position: static;/, 'Tie up and Marina sit under Start, clear of a ride offer beside them');
   assert.match(block, /#search \{ left: calc\(10px \+ var\(--sl\)\); right: auto;/, '"Where to?" opens on the left, away from a ride offer');
   assert.match(block, /#search\[hidden\] \{ display: none; \}/, 'a closed search must stay closed');
   assert.match(block, /#stage:has\(#chats button\) #fsd-faults \.warn \{ display: none; \}/, 'a plain warning gives way to a rider\u2019s text');
