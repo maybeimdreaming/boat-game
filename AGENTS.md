@@ -118,11 +118,12 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 
 - **Where** — RTX 3060 Ti, headless Chrome on Linux, production build, full graphics.
 - **Fixed** — The tow line was always drawn 5% too long, so more than half of it lay under water. `towLength()` in `src/render/view.ts` keeps it slack while she waits and pulls it tight under load, in both views. New test in `test/gfx04.test.ts`.
-- **GFX-04** — Tow played from the offer to a hard turn: the line meets stern and bow in Reality View. In Simple View it was played before the fix, not looked at since. Crates show on deck after loading. Not checked: the crates coming off at delivery, and the skipper's wave close up.
-- **MAP-02** — Beacon Quay and Whistle Bowl in the Twinfin at 1920 by 1080: 5.4 s to load from a local server, 60 fps with no slow frames over 6 s, no errors, nothing wrong seen. Not checked: a full Twinfin pickup, and any phone.
+- **GFX-04** — Tow played from the offer to a hard turn: the line meets stern and bow in Reality View. In Simple View it was played before the fix, not looked at since. Crates show on deck after loading. A parcel run was played to the end: paid, and the crates gone from the deck. Not checked: the skipper's wave close up.
+- **MAP-02** — Beacon Quay and Whistle Bowl in the Twinfin at 1920 by 1080: 5.4 s to load from a local server, 60 fps with no slow frames over 6 s, no errors, nothing wrong seen. Six riders boarded a Twinfin at Beacon Quay and took their seats cleanly. Not checked: all eight seats, a pickup at Whistle Bowl, and any phone.
 - **QA-01** — A new career at desktop and phone-sized windows reaches the dock and a first offer in about 20 s when the story is clicked straight through, with no errors. `SOAK=4 npm test`, typecheck and build pass.
-- **Found, not fixed** — At 1280 by 720 the "Where to?" box covers part of a ride offer, Decline included.
-- **Next** — The parcel delivery and Twinfin pickup, the search box, then the owner on a real phone.
+- **Layout, fixed** — On sideways phones a ride offer collapsed to a strip at the edge, so it could not be accepted, and it pushed the stick up. The "Where to?" box covered offers on desktop, and the camera warning lay over the cards. `--ride` (the height of an offer) is now set on every device, not only touch. Looked at in browser windows from 390 by 844 to 1920 by 1080.
+- **Found, not fixed** — On sideways phones: the stick covers part of the Marina button while docked, the search box covers an offer until closed, and at 667 by 375 a rider's text can overlap the camera warning.
+- **Next** — The owner on a real phone, upright and sideways.
 
 ### AI-04 · Claude · 2026-12-26
 
