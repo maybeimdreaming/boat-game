@@ -21,7 +21,7 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 - [x] **Title screen:** "Sock Boy's Boat Adventure".
 - [x] **Story intro** after "Set sail", and from Story on the title screen: Sock Boy is broke, owns a very good boat that bills by the day, drives for Schlooper, and hopes to find the lost artifact. Each page has its own camera angle ([src/ui/story.ts](src/ui/story.ts)); prices come from the game's own numbers.
 - [x] **The Artifact.** A small tablet, hidden on Sock Boy's own boat the whole time. Each place has a trail of notes and a riddle, each riddle is worth three digits, and the whole code opens a compartment from the Boat page. Foghorn Bay, Flamingo Coast and The Great Leaks have their clues; the others add theirs when they open.
-- [x] **Start screen.** The FSD visualization page, before the world, where you choose from four different boat types (`Solstice 41`, `Skipjack 30`, `Twinfin 44`, `Ironclad 38`), each with its own 3D model, handling, battery pack, and seating capacity.
+- [x] **Title screen film.** A film of Sock Boy, the boats and the four places plays behind Continue, New Game and Load Game. A new career starts in the `Skipjack 30`, and the other three boats are bought at a marina.
 - [x] **Player character creation** (simple). The default option for the character's head is a sock.
 
 - [x] **Career saves.** Three slots and portable `SOCK1:` transfers preserve vessel registrations, incident counts, radar upgrades and gig progress.
@@ -29,8 +29,9 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 
 ## 3. Looks
 
+- [x] **The boat's own screen.** Menu flies the camera to the display at the helm, where everything but the essentials now lives, around a 360 view from the boat's cameras.
 - [x] **GFX-03.** Animated helm throttles, sweeping lighthouse beams, dolphin pods and towline hooks.
-- [ ] **GFX-04.** Verify the salvage tow and parcel cargo on a real GPU. The disabled boat now lists, the skipper waves, and both views attach the line to the bow. Check the line through a turn and watch the crates at pickup and delivery.
+- [x] **GFX-04.** The salvage tow and parcel cargo: the disabled boat lists, the skipper waves, the line meets the bow in both views, and crates show on deck until delivery.
 - [x] **Mooring.** Verlet ropes drape over dock edges, clear pilings and retract as the boat casts off.
 
 - [x] **Better docking and anchoring visuals:** proper ties to a dock, an actual anchor, and so on.

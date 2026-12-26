@@ -56,13 +56,13 @@
   #take { left: calc(10px + var(--sl)); bottom: calc(12px + var(--sb)); height: 58px; padding: 0 20px; font-size: 17px; }
   #menu { right: calc(10px + var(--sr)); bottom: calc(12px + var(--sb)); height: 58px; padding: 0 20px 0 16px; font-size: 17px; } #menu svg { width: 25px; height: 25px; }
   #drive { right: calc(10px + var(--sr)); top: calc(10px + var(--st)); height: 44px; font-size: 16px; padding: 0 15px 0 10px; } #bound { font-size: 14px; max-width: 200px; }
-  :is([data-screen='off'], [data-screen='go']) #alert { top: calc(172px + var(--st)); } :is([data-screen='off'], [data-screen='go']) #stage { --drop: 160px; } :is([data-screen='off'], [data-screen='go']) #stage:has(#alert.show) { --drop: 236px; }
+  :is([data-screen='off'], [data-screen='go']) #alert { top: calc(172px + var(--st)); }
   :is([data-screen='off'], [data-screen='go']) :is(#ride, #cards #chats) { left: calc(10px + var(--sl)) !important; right: calc(10px + var(--sr)) !important; width: auto !important; translate: none; }
   :is([data-screen='off'], [data-screen='go']) #trip { left: calc(10px + var(--sl)); right: calc(10px + var(--sr)); bottom: calc(80px + var(--sb)); width: auto; min-width: 0; translate: none; height: 112px; grid-template-rows: 54px 3px 1fr; } :is([data-screen='off'], [data-screen='go']) #tmore { display: none; }
-  :is([data-screen='off'], [data-screen='go']) #touch { inset: auto calc(16px + var(--sr)) calc(206px + var(--sb)) calc(16px + var(--sl)); } .underway :is([data-screen='off'], [data-screen='go']) #touch { bottom: calc(86px + var(--sb)); } .underway :is([data-screen='off'], [data-screen='go']) #stick { position: relative; top: 66px; }
+  :is([data-screen='off'], [data-screen='go']) #touch { inset: auto calc(16px + var(--sr)) calc(198px + var(--sb)) calc(16px + var(--sl)); } .underway :is([data-screen='off'], [data-screen='go']) #touch { bottom: calc(86px + var(--sb)); } .underway :is([data-screen='off'], [data-screen='go']) #stick { position: relative; top: 66px; }
   :is([data-screen='off'], [data-screen='go']) #fsd-faults { bottom: calc(82px + var(--sb)); }
   [data-screen='on'] :is(#controls, #schlooper) { top: 32%; bottom: 8px; } [data-screen='on'][data-page='open'] :is(#now, #trip, #corner, #right) { opacity: 0; visibility: hidden; pointer-events: none; }
-  [data-screen='on'] #right { right: calc(10px + var(--sr)); } [data-screen='on'] #alert { top: calc(172px + var(--st)); }
+  [data-screen='on'] #right { right: calc(10px + var(--sr)); } [data-screen='on'] #alert { top: calc(188px + var(--st)); }
   [data-screen='on'] :is(#zone, #streak, #marina-btn, #lamps), [data-screen='on'][data-page='open'] :is(#start, #mode, #tie, #fsd-reason), [data-screen='on'] #stage:has(#side.ask) #right { display: none !important; /* the pages have the boatyard too */ }
   #points button { min-height: 46px; padding: 5px 12px 5px 9px; gap: 8px; } #points button svg { width: 21px; height: 21px; } #points b { font-size: 14px; } #points small { font-size: 12px; }
 }
@@ -71,17 +71,51 @@
   [data-screen='on'][data-page='open'] :is(#left, #right, #drive) { visibility: hidden; }
   #take { height: 50px; font-size: 16px; padding: 0 18px; left: calc(12px + var(--sl)); bottom: calc(10px + var(--sb)); }
   #menu { height: 50px; font-size: 16px; padding: 0 18px 0 14px; right: calc(12px + var(--sr)); bottom: calc(10px + var(--sb)); } #menu svg { width: 23px; height: 23px; } #drive { height: 40px; top: calc(6px + var(--st)); right: calc(10px + var(--sr)); font-size: 15px; padding: 0 13px 0 9px; } [data-screen='on'] #right { right: calc(114px + var(--sr)); } #bound { font-size: 13px; max-width: 190px; }
-  :is([data-screen='off'], [data-screen='go']) #alert { top: calc(8px + var(--st)); } :is([data-screen='off'], [data-screen='go']) #stage { --drop: -10px; } :is([data-screen='off'], [data-screen='go']) #stage:has(#alert.show) { --drop: 50px; }
+  :is([data-screen='off'], [data-screen='go']) #alert { top: calc(8px + var(--st)); }
   :is([data-screen='off'], [data-screen='go']) #ride { width: min(330px, calc(100% - 340px)); } :is([data-screen='off'], [data-screen='go']) #cards #chats { width: min(330px, calc(100% - 340px)) !important; }
   :is([data-screen='off'], [data-screen='go']) #trip { width: 300px; min-width: 0; bottom: calc(10px + var(--sb)); } :is([data-screen='off'], [data-screen='go']) #side.ask #trip { display: none; }
   :is([data-screen='off'], [data-screen='go']) #touch { bottom: calc(72px + var(--sb)); } :is([data-screen='off'], [data-screen='go']) #stick { top: 62px; } :is([data-screen='off'], [data-screen='go']) #fsd-faults { left: calc(142px + var(--sl)); bottom: calc(10px + var(--sb)); }
   [data-screen='on'] #marina-btn { display: none; }
-  body.engaged :is([data-screen='off'], [data-screen='go']) #limit { left: 0; top: 118px; }
   [data-screen='on'] #mapbtn { top: calc(52px + var(--st)); } #points button { min-height: 42px; padding: 4px 11px 4px 8px; gap: 8px; } #points button svg { width: 20px; height: 20px; } #points b { font-size: 13.5px; } #points small { font-size: 11.5px; }
 }
 
 @media (min-height: 521px) and (min-width: 701px) { :is([data-screen='off'], [data-screen='go']) #stage:has(#take:not([hidden])) #fsd-faults { bottom: calc(92px + var(--sb)); } }
 [data-screen='on'] #stage:has(#alert.show) #points { opacity: 0; pointer-events: none; } #points { transition: opacity .25s; }
+/* ---- phones: everything that can come up has a place of its own ----
+   Notices, faults, offers and texts are one stack from the top, each below the last, and the stick keeps the bottom corner. */
+@media (max-width: 700px) and (orientation: portrait), (max-height: 520px) and (orientation: landscape) {
+  :is([data-screen='off'], [data-screen='go']) #stage#stage#stage { --drop: calc(var(--base) + var(--tied, 0px) + var(--why, 0px) + var(--told, 0px) + var(--fault, 0px)); }
+  :is([data-screen='off'], [data-screen='go']) #stage:has(#alert.show) { --told: 62px; } :is([data-screen='off'], [data-screen='go']) #stage:has(#fsd-faults:not([hidden])) { --fault: 42px; }
+  :is([data-screen='off'], [data-screen='go']) #thr { margin: 0; } :is([data-screen='off'], [data-screen='go']) #stage #cards #chats { width: auto; }
+  :is([data-screen='off'], [data-screen='go']) #stage #fsd-faults { top: calc(20px + var(--st) + var(--drop) - 42px); bottom: auto; }
+  :is([data-screen='off'], [data-screen='go']) #fsd-faults .ffault { padding: 7px 10px; } :is([data-screen='off'], [data-screen='go']) #fsd-faults .ffault small, :is([data-screen='off'], [data-screen='go']) #fsd-faults .ffault + .ffault, :is([data-screen='off'], [data-screen='go']) #fsd-faults:has(.err) .warn { display: none; } :is([data-screen='off'], [data-screen='go']) #fsd-faults:has(.err) .warn + .err { display: flex; }
+}
+@media (max-width: 700px) and (orientation: portrait) {
+  :is([data-screen='off'], [data-screen='go']) #stage { --base: 160px; } :is([data-screen='off'], [data-screen='go']) #stage:has(#tie:not([hidden])) { --tied: 56px; } :is([data-screen='off'], [data-screen='go']) #stage:has(#fsd-reason:not([hidden])) { --why: 46px; }
+  :is([data-screen='off'], [data-screen='go']) #stage #alert { top: calc(18px + var(--st) + var(--base) + var(--tied, 0px) + var(--why, 0px)); }
+  #left #limit { position: absolute; left: 182px; top: 98px; margin: 0; } [data-screen='on'] #left #limit { top: 118px; } #left:has(#tie:not([hidden])) #limit { display: none; /* she is all but stopped */ } #left #bound { max-width: 160px; }
+  /* An offer or a text takes the place of "Where to?", and the stick moves down out of its way. */
+  :is([data-screen='off'], [data-screen='go']) #side.ask #trip { display: none; } :is([data-screen='off'], [data-screen='go']) #stage:has(#side.ask) #touch { bottom: calc(86px + var(--sb)); } :is([data-screen='off'], [data-screen='go']) #stage:has(#side.ask) #stick { position: relative; top: 66px; }
+  [data-screen='on'] #next { margin-top: 30px; } [data-screen='on'] #fsd-wheel { margin-top: 28px; }
+}
+@media (max-width: 700px) and (max-height: 620px) and (orientation: portrait) {
+  :is([data-screen='off'], [data-screen='go']) #stage:is(:has(#ride:not([hidden])), :has(#chats > *)) #trip { display: none; } :is([data-screen='off'], [data-screen='go']) #stage:is(:has(#ride:not([hidden])), :has(#chats > *)) #touch { bottom: calc(86px + var(--sb)); } :is([data-screen='off'], [data-screen='go']) #stage:is(:has(#ride:not([hidden])), :has(#chats > *)) #stick { position: relative; top: 66px; }
+  :is([data-screen='off'], [data-screen='go']) #stage:has(#side.ask):is(:has(#alert.show), :has(#tie:not([hidden]))) { --base: 104px; } :is([data-screen='off'], [data-screen='go']) #stage:has(#side.ask):is(:has(#alert.show), :has(#tie:not([hidden]))) #start { display: none; /* until the offer is answered */ }
+  [data-screen='on'] #stage:has(#side.ask) :is(#corner, #mapbtn), [data-screen='on'] #stage:has(#alert.show) :is(#corner, #right) { display: none; }
+}
+@media (max-width: 380px) and (orientation: portrait) { #row { gap: 9px; font-size: 14px; } [data-screen='on'] #right { font-size: 10.5px; gap: 5px; } [data-screen='on'] #wx { display: none; } #drive { padding: 0 11px 0 6px; gap: 5px; } }
+@media (max-width: 340px) and (orientation: portrait) { [data-screen='on'] #right small { display: none; } #row { gap: 7px; font-size: 13px; } #bar button { min-width: 36px; } #alert b { font-size: 20px; } #alert span { font-size: 16px; } }
+@media (max-height: 520px) and (orientation: landscape) {
+  :is([data-screen='off'], [data-screen='go']) #stage { --base: -10px; }
+  #stage #left #start { margin: 5px 0 2px; } #stage #left :is(#tie, #marina-btn) { position: static; margin-top: 6px; } #stage #left #tie { max-width: 142px; height: auto; min-height: 44px; padding: 5px 12px; font-size: 13px; line-height: 1.2; white-space: normal; } #stage #left #marina-btn b { font-size: 12.5px; }
+  #stage #left #limit { left: 0; top: 131px; } [data-screen='on'] #stage #left #limit { top: 148px; } :is([data-screen='off'], [data-screen='go']) #stage:has(#fsd-reason:not([hidden])) #left #limit { top: 164px; }
+  :is([data-screen='off'], [data-screen='go']) :is(#ride, #trip) { left: calc(50% + 14px); } :is([data-screen='off'], [data-screen='go']) #stage #cards #chats { left: calc(50% + 14px) !important; } :is([data-screen='off'], [data-screen='go']) #trip { width: min(300px, calc(100% - 300px)); height: 100px; }
+  :is([data-screen='off'], [data-screen='go']) #stage #fsd-faults { left: calc(50% + 14px); translate: -50% 0; width: min(330px, calc(100% - 340px)); }
+  :is([data-screen='off'], [data-screen='go']) #stage:is(:has(#alert.show), :has(#ride:not([hidden])), :has(#chats > *), :has(#fsd-faults:not([hidden]))) #next { display: none; }
+  [data-screen='on'] #mapbtn { display: none; } [data-screen='on'][data-mode='map'] #mapbtn { display: flex; }
+  [data-screen='on'] :is(#next, #zone) { display: none; /* the trip card has it */ } [data-screen='on'] #right .cur-l { display: none; } [data-screen='on'] #right .cur-s { display: inline; }
+}
+@media (max-width: 600px) and (max-height: 520px) and (orientation: landscape) { [data-screen='on'] #right small { display: none; } }
 /* A notice or a rider needs the room the boatyard button has on small windows. */
 @media (max-width: 1100px) { :is([data-screen='off'], [data-screen='go']) #stage:is(:has(#alert.show), :has(#ride:not([hidden])), :has(#chats > *)) #marina-btn { display: none; } }
 @media (max-height: 520px) { [data-screen='on'] #stage:has(#ride:not([hidden])) #points { display: none; } }

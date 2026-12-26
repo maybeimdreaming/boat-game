@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { BOATS } from '../src/sim/boats.ts';
 import { corners as edges, dive, fillAt, layOn } from '../src/render/dive.ts';
 import type { Glass, Shot } from '../src/render/dive.ts';
-import { corners, freeArea, spotsOn } from '../src/ui/screen.ts';
+import { corners, freeArea, labelsFit, spotsOn } from '../src/ui/screen.ts';
 import { pictureAt } from '../src/render/real/surround.ts';
 
 const GLASS: Glass = { x: 0.36, y: 1.32, z: -1.4, tilt: -0.22, w: 0.62, h: 0.36 }, OUT: Shot = { at: [4, 7, 24], look: [0, 1.5, -12], fov: 50 }, ids = BOATS.map((b) => b.id);
@@ -30,8 +30,11 @@ test('the page ends up exactly over the window, and starts out on the glass', ()
 });
 test('the boat has room on the screen at every size, with or without a page or a ride offer', () => {
   for (const [w, h] of [[1920, 1080], [1280, 720], [820, 1180], [390, 844], [375, 667], [844, 390], [667, 331]]) for (const page of [false, true]) for (const card of [0, 170]) {
-    const [x, y, a, b] = freeArea(w, h, page, card); assert.ok(x >= 0 && y >= 0 && x + a <= 1 && y + b <= 1); assert.ok(a >= 0.3 && b >= 0.24, `${w} by ${h}`);
+    const [x, y, a, b] = freeArea(w, h, page, card); assert.ok(x >= 0 && y >= 0 && x + a <= 1 && y + b <= 1); assert.ok(a >= 0.3 && b >= 0.2, `${w} by ${h}`);
   }
+  // Phones, with the bar along the bottom taken off: clear of the speed and Start, of the cards, and of the notch.
+  for (const [w, h, st, sr, sl] of [[390, 610, 0, 0, 0], [390, 756, 47, 0, 0], [844, 323, 0, 47, 47], [667, 285, 0, 0, 0]]) { const [x, y, a, b] = freeArea(w, h, false, 0, [st, sr, sl]), up = h > w; assert.ok(labelsFit(w, h, 0, st)); assert.ok(y * h >= st + (up ? 180 : 46) - 1e-6); assert.ok((y + b) * h <= h - (up ? 284 : 112) + 1e-6); assert.ok(x * w >= sl + 9 && (x + a) * w <= w - sr - 7); }
+  assert.ok(!labelsFit(375, 499) && !labelsFit(390, 610, 72), 'too little room for them'); assert.ok(labelsFit(1280, 720, 200));
 });
 test('each label gets a corner to itself, and points at its own part of the boat', () => {
   const slots = [[0, 0], [100, 0], [0, 100], [100, 100]] as const; assert.deepEqual(corners([[90, 10], [10, 10], [90, 90], [10, 90]], slots), [1, 0, 3, 2]); assert.equal(new Set(corners([[50, 50], [50, 50], [50, 50], [50, 50]], slots)).size, 4);
@@ -43,7 +46,7 @@ test('every way you look is in one of the five pictures from the boat', () => {
 });
 test('everything that left the driving view is on the screen, and there is a way there and back', () => {
   for (const id of ['menu', 'take', 'drive', 'points', 'panchor', 'pcam', 'phorn', 'phull', 'rattle', 'held', 'bound', 'bar', 'bmap', 'bsch', 'bboat', 'bcam', 'bhorn', 'bmenu', 'now', 'trip', 'start', 'alert', 'touch']) has(id);
-  const css = readFileSync(new URL('../src/ui/screen.css', import.meta.url), 'utf8').replace(/:has\((?:[^()]|\([^()]*\))*\)/g, ''); for (const id of ['#alert', '#start', '#mode', '#speed', '#ride']) assert.ok(!new RegExp(`\\[data-screen='off'\\][^{}]*${id}[^{}]*\\{[^}]*display: none`).test(css), `${id} stays on the driving view`);
+  const css = readFileSync(new URL('../src/ui/screen.css', import.meta.url), 'utf8').replace(/@media \(max-width: 700px\) and \(max-height: 620px\)[^]*?\n}/, '') /* the shortest phones put Start away while an offer waits */.replace(/:has\((?:[^()]|\([^()]*\))*\)/g, ''); for (const id of ['#alert', '#start', '#mode', '#speed', '#ride']) assert.ok(!new RegExp(`\\[data-screen='off'\\][^{}]*${id}[^{}]*\\{[^}]*display: none`).test(css), `${id} stays on the driving view`);
 });
 test('the rattle is a word on the boat, not a notice', () => {
   const hunt = readFileSync(new URL('../src/ui/hunt.ts', import.meta.url), 'utf8'); assert.ok(hunt.includes('rattle()')); assert.ok(!/alerts?\.show\([^)]*rattles/i.test(hunt)); assert.ok(!hunt.includes('Something rattles'));

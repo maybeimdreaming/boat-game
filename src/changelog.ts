@@ -4,6 +4,11 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.10.1', date: '2026-12-26', name: 'Phones, tidied up', changes: [
+    'On phones, the stick, ride offers, notices, warnings and texts each keep to their own place, upright and sideways',
+    'The labels around your boat on her screen stay clear of the speed, the buttons and the notch',
+    'Start Self-Driving, Tie up and the speed limit no longer cover each other on small screens',
+  ] },
   { v: '0.10', date: '2026-12-26', name: 'The boat\u2019s own screen', changes: [
     'A clearer view while you drive: your speed, self-driving, notices, riders and texts, and a Menu button',
     'Menu flies the camera down to the display at the helm, where the map, Schlooper, controls and everything else now live',

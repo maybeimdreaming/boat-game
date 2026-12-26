@@ -12,12 +12,16 @@ export const IN = 1.5, OUT = 1.05, LAID = 0.45;
 const smooth = (t: number) => t * t * (3 - 2 * t), PIECES = ['glass', 'left', 'right', 'cards', 'bar', 'drive'];
 
 /** The part of the picture that nothing covers, as shares of it, for the boat to sit in. */
-export function freeArea(w: number, h: number, page: boolean, card = 0): Free {
+export function freeArea(w: number, h: number, page: boolean, card = 0, [st, sr, sl]: readonly [number, number, number] = [0, 0, 0]): Free {
+  // Phones have so little room that it is counted in pixels: below the speed and Start, above the cards, and inside the notch.
+  const between = (x: number, y: number, r: number, b: number): Free => { const high = Math.max(0.2, (b - y) / h); return [x / w, Math.min(y / h, 1 - high), Math.max(0.3, (r - x) / w), high]; };
   const under = (f: Free): Free => [f[0], f[1], f[2], Math.max(0.24, f[3] - card / h)]; // a ride offer stands on the cards along the bottom
-  if (w < 700 && h > w) return page ? [0.3, 0.05, 0.66, 0.24] : under([0.04, 0.23, 0.92, 0.33]);
-  if (h < 520) return under([0.2, 0.12, 0.6, 0.48]);
+  if (w < 700 && h > w) return page ? [0.3, 0.05, 0.66, 0.24] : between(sl + 10, st + 180, w - sr - 10, h - 284 - card);
+  if (h < 520) return between(sl + 168, st + 46, w - sr - 8, h - 112 - card);
   return page ? [0.03, 0.3, 0.38, 0.58] : under([0.2, 0.1, 0.6, 0.62]);
 }
+/** Whether two rows of labels fit between what is above the boat on a phone and what is below her. */
+export const labelsFit = (w: number, h: number, card = 0, st = 0) => (w < 700 && h > w ? h - 464 : h < 520 ? h - 158 : Infinity) - st - card > 100;
 /** Puts each label in a corner of its own so that its line runs the shortest way: which corner each of them gets. */
 export function corners(at: readonly (readonly [number, number])[], slots: readonly (readonly [number, number])[], was: readonly number[] = []): number[] {
   let best = Infinity, out: number[] = []; const go = (i: number, got: number[], sum: number) => {
@@ -42,6 +46,7 @@ export interface ScreenHost {
 export class BoatScreen {
   stage: Stage = 'off'; private u = 0; private way: -1 | 0 | 1 = 0; private busy = false; private veil = 0; private hold = 0; private queue: (() => void)[] = [];
   private app = document.getElementById('app')!; private shade = document.getElementById('veil')!; private pieces = PIECES.map((id) => ({ el: document.getElementById(id)!, x: 0, y: 0 })); private free: Free | null = null; private o: ScreenHost;
+  private stageEl = document.getElementById('stage')!; private size = ''; private notch: [number, number, number] = [0, 0, 0];
   private points = document.getElementById('points')!; private labels = [...this.points.querySelectorAll<HTMLElement>('button')]; private lines = [...this.points.querySelectorAll('path')]; private slot: number[] = []; private put: [number, number][] = [];
   constructor(o: ScreenHost) { this.o = o; }
   /** Open, or on its way there. */
@@ -66,7 +71,10 @@ export class BoatScreen {
   }
   /** The view was changed while the screen was up: shows the boat in it the same way. */
   refit() { if (this.stage === 'on') { this.free = this.want(); this.o.view().survey(this.free); this.slot = []; } }
-  private want(): Free { return freeArea(innerWidth, innerHeight, this.o.page(), this.o.card()); }
+  private want(): Free {
+    const w = this.stageEl.clientWidth || innerWidth, h = this.stageEl.clientHeight || innerHeight, size = `${w} ${h}`; if (size !== this.size) { this.size = size; const c = getComputedStyle(document.documentElement), n = (v: string) => parseFloat(c.getPropertyValue(v)) || 0; this.notch = [n('--st'), n('--sr'), n('--sl')]; }
+    return freeArea(w, h, this.o.page(), this.o.card(), this.notch);
+  }
   private draw() { const k = Math.min(1, this.veil); this.shade.style.opacity = String(k); this.shade.hidden = k <= 0; this.app.style.setProperty('--fade', String(this.stage === 'lay' ? smooth(Math.min(1, Math.max(0, (this.u - 0.5) / 0.2))) : this.stage === 'go' ? Math.max(0, 1 - this.u / 0.2) : 1)); }
   /** Before each picture. `dt` is in real seconds, whatever the game is doing. */
   tick(dt: number) {
@@ -82,8 +90,8 @@ export class BoatScreen {
   /** After each picture, when it is known where things came out. */
   place(dt: number) {
     if (this.stage === 'lay') { const g = this.o.view().glass?.() as { q: [number, number][]; g: Glass } | null | undefined; if (g) { const t = layOn(g.q, g.g, innerWidth, innerHeight, this.u); for (const p of this.pieces) p.el.style.transform = t; } return; }
-    const show = this.stage === 'on' && !!this.free && !this.o.page() && this.o.shown(); if (this.points.hidden === show) { this.points.hidden = !show; this.slot = []; } if (!show) return;
-    const v = this.o.view(), W = this.points.clientWidth, H = this.points.clientHeight, [x, y, w, h] = this.free!, L = (x + 0.02) * W, R = (x + w - 0.02) * W, T = (y + 0.03) * H, B = (y + h - 0.03) * H, slots = [[L, T], [R, T], [L, B], [R, B]] as const;
+    const show = this.stage === 'on' && !!this.free && !this.o.page() && this.o.shown() && labelsFit(this.stageEl.clientWidth, this.stageEl.clientHeight, this.o.card(), this.notch[0]); if (this.points.hidden === show) { this.points.hidden = !show; this.slot = []; } if (!show) return;
+    const v = this.o.view(), W = this.points.clientWidth, H = this.points.clientHeight, [x, y, w, h] = this.free!, L = (x + 0.02) * W, R = (x + w - 0.02) * W, edge = W < 701 || H < 521 ? 3 : 0.03 * H, T = y * H + edge, B = (y + h) * H - edge, slots = [[L, T], [R, T], [L, B], [R, B]] as const;
     const at = spotsOn(this.o.spec()).map((s) => v.onBoard(...s) ?? [W / 2, H / 2] as [number, number]), fresh = !this.slot.length; this.slot = corners(at, slots, this.slot); const k = fresh ? 1 : 1 - Math.exp(-dt * 9);
     this.labels.forEach((el, i) => {
       const s = this.slot[i], bw = el.offsetWidth, bh = el.offsetHeight, to: [number, number] = [s % 2 ? slots[s][0] - bw : slots[s][0], s > 1 ? slots[s][1] - bh : slots[s][1]], p = fresh ? (this.put[i] = to) : this.put[i]; p[0] += (to[0] - p[0]) * k; p[1] += (to[1] - p[1]) * k;

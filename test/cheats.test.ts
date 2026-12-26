@@ -86,5 +86,5 @@ test('taps, slow drags, two fingers and lists are not swipes', () => {
   s.start(1, 100, 100, 0, true); s.move(1, 105, 103); assert.equal(s.end(1, 90), null); s.start(1, 100, 100, 0, true); s.move(1, 300, 100); assert.equal(s.end(1, 1500), null); assert.equal(swipeOf(60, 58, 200), null); assert.equal(swipeOf(60, 40, 200), 'right');
 });
 test('nothing players read gives the page away', () => {
-  for (const f of ['README.md', 'ROADMAP.md', 'index.html']) assert.doesNotMatch(fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), /cheat|ahsok|hidden (page|menu)|right, right|secret (sequence|swipe)/i, f);
+  for (const f of ['README.md', 'ROADMAP.md', 'docs/HOW-IT-WORKS.md', 'docs/SELF-DRIVING.md', 'docs/PLACES.md', 'index.html']) assert.doesNotMatch(fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), /cheat|ahsok|hidden (page|menu)|right, right|secret (sequence|swipe)/i, f);
 });

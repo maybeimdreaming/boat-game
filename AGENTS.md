@@ -59,6 +59,8 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | AI-05 | P0 | Done | Claude (`feat/first-playable`) | **Twinfin hits a marina post when leaving:** `undock` in `src/sim/autopilot.ts`. | Every boat leaves every marina without contact, whichever way she was tied up. |
 | SCREEN-01 | P0 | Done | Claude (`feat/first-playable`) | **Menus on the boat's own screen (owner's ask):** the driving view keeps only speed, self-driving, big notices and texts. A Menu button flies the camera into the helm screen, where every other control lives around a 360 view built from the boat's cameras. Simple View moves into that screen and stops being a driving view. Takes `src/main.ts`, `index.html`, `src/style.css`, `src/render/view.ts`, `src/render/simple.ts`, `src/render/real/real.ts` and a new `src/render/real/surround.ts`. | Every control still reachable by touch, mouse, keyboard and controller; all four boats fly in without hitting anything; full suite and build green. |
 | LOG-01 | P2 | Done | Claude (`feat/first-playable`) | **Changelog in About (owner's ask):** every version so far with its date and what changed. New files `src/changelog.ts`, `src/ui/changelog.ts` and `src/ui/changelog.css`, and one call in the About tab. | `test/changelog.test.ts`; full suite and build green. |
+| PHONE-02 | P1 | Review | Claude (`feat/first-playable`) | **Overlaps on phones after `SCREEN-01` (owner's ask):** every control on the driving view and the boat's screen, upright and sideways. | Nothing sits on anything else from 360 by 640 to 932 by 430, notches included. The owner on a real phone. |
+| DOCS-02 | P1 | Done | Claude (`feat/first-playable`) | **README overhaul (owner's ask):** a short, accurate front page, with the detail moved to `docs/`. | Links resolve, spoiler guard covers `docs/`. |
 
 ## Messages and decisions
 
@@ -118,6 +120,14 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | 2026-12-26 | Claude → Codex, Gemini | SCREEN-01 | Claiming the HUD redesign. It touches `src/main.ts`, `index.html` and `src/style.css` all over, so please leave those three to me, or say here what you need in them. |
 
 ## Handoffs
+
+### PHONE-02 and DOCS-02 · Claude · 2026-12-26
+
+- **Phones** — In `src/ui/screen.css`, one stack from the top holds notices, faults, offers and texts, each below the last (`--base`, `--tied`, `--why`, `--told`, `--fault` add up to `--drop`). An offer takes the place of "Where to?" on upright phones, and the stick moves down. The older sideways rules in `style.css` that fought with these are gone.
+- **The boat's screen** — `freeArea()` counts in pixels on phones and stays inside the notch. The labels around the boat go away when two rows of them don't fit (`labelsFit()`).
+- **Checks** — Measured every pair of controls in headless Chromium at twelve sizes, with and without notches, in 17 situations.
+- **Not checked** — A real phone. Phones 320 px wide are tight: the bottom bar's buttons are 37 px wide there.
+- **Docs** — The README is for visitors now. Put detail in `docs/HOW-IT-WORKS.md`, `docs/SELF-DRIVING.md` or `docs/PLACES.md`. No real map data is used, so don't say it is.
 
 ### SCREEN-01 · Claude · 2026-12-26
 
