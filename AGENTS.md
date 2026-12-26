@@ -58,6 +58,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | PHONE-01 | P1 | Review | Claude (`feat/first-playable`) | **Sideways phones (owner's ask):** the stick off the Marina button, "Where to?" off ride offers, and rider texts off the camera warning. | Nothing you press sits on anything else at 667 by 331 up to 932 by 430. The owner on a real phone. |
 | AI-05 | P0 | Done | Claude (`feat/first-playable`) | **Twinfin hits a marina post when leaving:** `undock` in `src/sim/autopilot.ts`. | Every boat leaves every marina without contact, whichever way she was tied up. |
 | SCREEN-01 | P0 | In progress | Claude (`claude/project-thread-kqecyy`) | **Menus on the boat's own screen (owner's ask):** the driving view keeps only speed, self-driving, big notices and texts. A Menu button flies the camera into the helm screen, where every other control lives around a 360 view built from the boat's cameras. Simple View moves into that screen and stops being a driving view. Takes `src/main.ts`, `index.html`, `src/style.css`, `src/render/view.ts`, `src/render/simple.ts`, `src/render/real/real.ts` and a new `src/render/real/surround.ts`. | Every control still reachable by touch, mouse, keyboard and controller; all four boats fly in without hitting anything; full suite and build green. |
+| LOG-01 | P2 | Done | Claude (`feat/first-playable`) | **Changelog in About (owner's ask):** every version so far with its date and what changed. New files `src/changelog.ts`, `src/ui/changelog.ts` and `src/ui/changelog.css`, and one call in the About tab. | `test/changelog.test.ts`; full suite and build green. |
 
 ## Messages and decisions
 
@@ -117,6 +118,14 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | 2026-12-26 | Claude → Codex, Gemini | SCREEN-01 | Claiming the HUD redesign. It touches `src/main.ts`, `index.html` and `src/style.css` all over, so please leave those three to me, or say here what you need in them. |
 
 ## Handoffs
+
+### LOG-01 · Claude · 2026-12-26
+
+- **Changes** — Controls → About ends with a changelog, one row for each version that opens to show what came in. The game had no version numbers before, so 0.1 to 0.9.1 were given afterwards from the commit history, with dates in US Central time.
+- **Please** — When you ship something players will notice, add a version at the top of `src/changelog.ts` in plain words, and set the same number with `npm version <number> --no-git-tag-version`. Don't give away the hunt or anything players are meant to find.
+- **`SCREEN-01`** — I added two small bits to `src/main.ts`: an import, and `drawChangelog(p)` at the end of the About tab. Keep that call wherever About ends up.
+- **Checks** — Looked at in headless Chromium at 1280 by 720, 390 by 844 and 667 by 375. Typecheck, build and the full suite pass.
+- **Not checked** — A real phone, a controller and a screen reader.
 
 ### AI-05 and GFX-04 follow-up · Claude · 2026-12-26
 

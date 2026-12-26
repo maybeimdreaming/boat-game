@@ -75,6 +75,7 @@ import { Lockdown } from './ui/lockdown.ts';
 import { Alerts } from './ui/alerts.ts';
 import { Chats } from './ui/chats.ts';
 import { Quiet } from './ui/quiet.ts';
+import { drawChangelog } from './ui/changelog.ts';
 import { Panel, icon } from './ui/controls.ts';
 import { Pads, arrowTo, pagesOf } from './ui/pad.ts'; import type { Scope } from './ui/pad.ts';
 import { B, brandOf, doing, readPrefs } from './ui/padmap.ts'; import type { Action } from './ui/padmap.ts'; import { Prompts, drawPad, notAsking } from './ui/padhints.ts'; import type { Hint, PadPage } from './ui/padhints.ts';
@@ -723,7 +724,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     { icon: 'info', name: 'About', draw: (p: Panel) => {
       p.head('Sock Boy\u2019s Boat Adventure'); p.note(`A boat that drives itself. You are sailing ${here.name}.`); if (prompt) p.button('Install app', () => void install());
       p.head('Keyboard'); p.stats([['Start self-driving or take over', 'Space'], ['Throttle and rudder', 'W A S D'], ['Side thrusters', 'Q E'], ['Tie up or drop anchor', 'T'], ['Map, Calm Mode', 'M, K'], ['Camera, view', 'C, V'], ['Horn, and ask a drawbridge to open', 'H'], ['Pause, slower, faster', 'P , .']]);
-      p.head('The map'); p.note(here.about); p.link('Licenses for the code and lettering used here', './licenses.txt');
+      p.head('The map'); p.note(here.about); p.link('Licenses for the code and lettering used here', './licenses.txt'); drawChangelog(p);
     } },
     { icon: 'key', name: 'Cheats', hidden: () => !cheats.unlocked, draw: (p: Panel) => drawCheats(p, { cheats, use: useCheats, clock: drawClock, hide: () => { cheats.unlocked = false; useCheats(); panel.open('Self-Driving'); chime.tap(); alerts.show('Back to the normal game', '', 'plain', 3000); }, sky: () => sky.name, cash: (n) => { purse.earn(n); bank(); chime.tap(); alerts.show('Wallet', usd(purse.cash), 'plain', 1600); } }) },
   ]).map((t) => ({ ...t, draw: (p: Panel) => { live = null; t.draw(p); } })));
