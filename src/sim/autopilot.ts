@@ -388,8 +388,8 @@ export class Autopilot {
     if (this.brain) {
       // Waiting is only safe while nothing is bearing down on the spot: if something is, get out of its way.
       if (this.evade(sp)) { this.still = null; this.braking = sp > 0.8 && this.blocked(sp); if (this.braking) this.controls.throttle = this.controls.throttle > 0 ? -0.6 : 0.4; return; }
-      // Waiting for a clear way: hold this spot rather than drifting onto something.
-      if ((this.factor === 0 || held) && sp < 0.8) { this.still ??= [boat.x, boat.y, boat.h]; const [x, y, h] = this.still; if (Math.hypot(x - boat.x, y - boat.y) > 25) this.still = [boat.x, boat.y, boat.h]; if (held) this.sayBridge(); this.target = 0; const t = this.target; this.pose(x, y, h, 0.6); this.target = t; return; }
+      // Waiting for a clear way: hold this spot rather than drifting onto something. In a strong current she is still moving over the ground long after she has stopped in the water.
+      if ((this.factor === 0 || held) && (sp < 0.8 || Math.hypot(boat.vx - e.cx, boat.vy - e.cy) < 1.2)) { this.still ??= [boat.x, boat.y, boat.h]; const [x, y, h] = this.still; if (Math.hypot(x - boat.x, y - boat.y) > 25) this.still = [boat.x, boat.y, boat.h]; if (held) this.sayBridge(); this.target = 0; const t = this.target; this.pose(x, y, h, 0.6); this.target = t; return; }
       if (this.still) { this.still = null; this.ix = this.iy = 0; }
     }
     // Passengers feel anything over about a metre a second squared. A swing onto a new line is no reason for that, so she eases off unless she means to stop.
