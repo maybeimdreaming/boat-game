@@ -306,3 +306,14 @@ test('Alerts.freeze and tick(paused) freeze active alert expiration while paused
   alerts.tick(false);
   assert.ok(classes.has('show'), 'frozen deadline should keep alert visible immediately after unpause');
 });
+
+test('sideways phones keep the stick, Marina, search and rider texts apart', () => {
+  const style = fs.readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  const block = style.slice(style.indexOf('/* ---- phones, sideways: nothing you press'));
+  assert.ok(block.length < style.length, 'the sideways phone rules must exist');
+  assert.match(block, /#left :is\(#tie, #marina-btn\) \{ position: absolute;/, 'Tie up and Marina sit beside Start, clear of the stick');
+  assert.match(block, /#search \{ left: calc\(10px \+ var\(--sl\)\); right: auto;/, '"Where to?" opens on the left, away from a ride offer');
+  assert.match(block, /#search\[hidden\] \{ display: none; \}/, 'a closed search must stay closed');
+  assert.match(block, /#stage:has\(#chats button\) #fsd-faults \.warn \{ display: none; \}/, 'a plain warning gives way to a rider\u2019s text');
+  assert.ok(!/#fsd-faults \.err[^{]*\{ display: none/.test(block), 'a red warning is never hidden');
+});

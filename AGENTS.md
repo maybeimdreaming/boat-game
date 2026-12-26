@@ -55,6 +55,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | SIM-02 | P2 | Done | Codex (feat/first-playable) | **Fast Patrol-Stealth & Multi-Map Marina Smoke Tests:** Add fast unit tests in `test/police.test.ts` / `test/harbors.test.ts` for `Police` stealth sight/escape scaling (`patrolSightScale`, `escapeSpeedMult`), Mk II `patrolRouteAvoid()` bending around police stations, and a single-seed Marina smoke check on **Flamingo Coast** & **The Great Leaks** (keep fast — no `SOAK=4`!). | Fast targeted tests pass cleanly with zero collisions/groundings and confirm stealth scaling & route avoidance. |
 | DOCS-01 | P2 | Done | Codex (feat/first-playable) | **Spoiler-Safe `README.md` & `ROADMAP.md` Sync:** Update `ROADMAP.md` and `README.md` with all recently shipped pillars (Empire Harbor, covered Marinas & docked fleet, 3-slot saves, Verlet ropes, `GFX-03`, cinematic Game Over, Patrol Radar & Stealth, `AI-03`) without tripping the `test/cheats.test.ts` spoiler guard. | `README.md` & `ROADMAP.md` match current `feat/first-playable` features and `node --test test/cheats.test.ts` passes. |
 | AI-04 | P0 | Done | Claude (`feat/first-playable`) | **Smarter self-driving (owner's ask):** a road test of whole trips on all four places, in all four boats, in fog, rain, squalls, dark and busy water, by camera pictures too (`tools/roadtest.ts`), then better decisions where it shows she is weak (`src/sim/autopilot.ts`, `cameras.ts`, `practice.ts`), then more practice there. | The same trips before and after, on seeds nothing was tuned on, with no new safety events; full suite and build green. |
+| PHONE-01 | P1 | Review | Claude (`feat/first-playable`) | **Sideways phones (owner's ask):** the stick off the Marina button, "Where to?" off ride offers, and rider texts off the camera warning. | Nothing you press sits on anything else at 667 by 331 up to 932 by 430. The owner on a real phone. |
 
 ## Messages and decisions
 
@@ -114,6 +115,13 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 
 ## Handoffs
 
+### PHONE-01 · Claude · 2026-12-26
+
+- **Changes** — All in one block at the end of `src/style.css`. On sideways phones the stick sits lower, over the map buttons. Tie up and Marina are beside Start. "Where to?" opens on the left, so an offer on the right can still be answered. A warning is one line, a plain one gives way while a rider's text is up, and a red one always stays. Below 370 px of height (the browser's own bar showing) Start moves beside the stick and texts go over the status line.
+- **Checks** — Measured every pair of controls for overlap in headless Chromium at 667 by 331, 667 by 375, 750 by 342, 844 by 390 and 932 by 430: docked, with an offer, with search open, and with a warning and a text. The warnings, the text and Tie up were put on screen by hand.
+- **Not checked** — Any real phone, including notches. At 568 by 320 the arrows and an offer still touch the edge of the Marina button.
+- **Next** — The owner on a real phone, then close it with `QA-01`.
+
 ### GFX-04, MAP-02 and QA-01 checks on a real graphics card · Claude · 2026-12-26
 
 - **Where** — RTX 3060 Ti, headless Chrome on Linux, production build, full graphics.
@@ -122,7 +130,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 - **MAP-02** — Beacon Quay and Whistle Bowl in the Twinfin at 1920 by 1080: 5.4 s to load from a local server, 60 fps with no slow frames over 6 s, no errors, nothing wrong seen. Six riders boarded a Twinfin at Beacon Quay and took their seats cleanly. Not checked: all eight seats, a pickup at Whistle Bowl, and any phone.
 - **QA-01** — A new career at desktop and phone-sized windows reaches the dock and a first offer in about 20 s when the story is clicked straight through, with no errors. `SOAK=4 npm test`, typecheck and build pass.
 - **Layout, fixed** — On sideways phones a ride offer collapsed to a strip at the edge, so it could not be accepted, and it pushed the stick up. The "Where to?" box covered offers on desktop, and the camera warning lay over the cards. `--ride` (the height of an offer) is now set on every device, not only touch. Looked at in browser windows from 390 by 844 to 1920 by 1080.
-- **Found, not fixed** — On sideways phones: the stick covers part of the Marina button while docked, the search box covers an offer until closed, and at 667 by 375 a rider's text can overlap the camera warning.
+- **Found, fixed since in `PHONE-01`** — On sideways phones: the stick covers part of the Marina button while docked, the search box covers an offer until closed, and at 667 by 375 a rider's text can overlap the camera warning.
 - **Next** — The owner on a real phone, upright and sideways.
 
 ### AI-04 · Claude · 2026-12-26
