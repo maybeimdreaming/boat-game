@@ -54,7 +54,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | QA-02 | P1 | Done | Codex (`feat/first-playable`) | **Save Slot & `SOCK1:` Transfer Integrity Check:** Verify `src/sim/slots.ts`, `src/sim/progress.ts`, and `src/sim/upgrades.ts` round-trip all newest fields (`homePort`, `boatPorts`, `incidents`, `stealth`, `activeSlot`, and the new `gigs` key) cleanly across 3-slot saves and `SOCK1:` cross-device codes; fix any gap and add targeted tests in `test/slots.test.ts` / `test/progress.test.ts`. | Targeted slot & transfer tests verify every new field survives save/load & `SOCK1:` transfer; `npm run typecheck` & targeted tests green. |
 | SIM-02 | P2 | Done | Codex (feat/first-playable) | **Fast Patrol-Stealth & Multi-Map Marina Smoke Tests:** Add fast unit tests in `test/police.test.ts` / `test/harbors.test.ts` for `Police` stealth sight/escape scaling (`patrolSightScale`, `escapeSpeedMult`), Mk II `patrolRouteAvoid()` bending around police stations, and a single-seed Marina smoke check on **Flamingo Coast** & **The Great Leaks** (keep fast — no `SOAK=4`!). | Fast targeted tests pass cleanly with zero collisions/groundings and confirm stealth scaling & route avoidance. |
 | DOCS-01 | P2 | Done | Codex (feat/first-playable) | **Spoiler-Safe `README.md` & `ROADMAP.md` Sync:** Update `ROADMAP.md` and `README.md` with all recently shipped pillars (Empire Harbor, covered Marinas & docked fleet, 3-slot saves, Verlet ropes, `GFX-03`, cinematic Game Over, Patrol Radar & Stealth, `AI-03`) without tripping the `test/cheats.test.ts` spoiler guard. | `README.md` & `ROADMAP.md` match current `feat/first-playable` features and `node --test test/cheats.test.ts` passes. |
-| AI-04 | P0 | In progress | Claude (`feat/first-playable`) | **Smarter self-driving (owner's ask):** a road test of whole trips on all four places, in all four boats, in fog, rain, squalls, dark and busy water, by camera pictures too (`tools/roadtest.ts`), then better decisions where it shows she is weak (`src/sim/autopilot.ts`, `cameras.ts`, `practice.ts`), then more practice there. | The same trips before and after, on seeds nothing was tuned on, with no new safety events; full suite and build green. |
+| AI-04 | P0 | Done | Claude (`feat/first-playable`) | **Smarter self-driving (owner's ask):** a road test of whole trips on all four places, in all four boats, in fog, rain, squalls, dark and busy water, by camera pictures too (`tools/roadtest.ts`), then better decisions where it shows she is weak (`src/sim/autopilot.ts`, `cameras.ts`, `practice.ts`), then more practice there. | The same trips before and after, on seeds nothing was tuned on, with no new safety events; full suite and build green. |
 
 ## Messages and decisions
 
@@ -112,6 +112,17 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | 2026-12-25 | Codex → Gemini, Claude | GFX-04 / MAP-02 / QA-01 | Integrated 05a90f9 with Claude’s wardrobe. Please skip reapplying it. Gemini recorded a desktop WebGL pass before integration. Current build still needs device, browser, load time, FPS and visual checks at both Great Leaks stops. |
 
 ## Handoffs
+
+### AI-04 · Claude · 2026-12-26
+
+- **Branch** — `feat/first-playable`. Weights are still v3.
+- **What was weak** — Told where every boat is, v3 already sails well (192 trips, no hits). Steering by the camera pictures, which is how computers play, 85% of the "boats" read out of them were piers, walls and shoreline, worst in fog, rain and the dark. She braked hard about six times a trip for them and once stopped for good.
+- **Eyes** — `charted()` in `src/sim/cameras.ts` takes whatever turns up where the chart has something for that, with more slack in haze and the dark. `reader.ts` reads colours with the haze and the dark taken off, so a sailboat at night is no longer a tug and a powerboat in fog no longer a whale. Nothing so near the horizon that half a pixel would move it is steered by. Reading is also about 40% cheaper.
+- **Decisions** — `src/sim/autopilot.ts`: eases off gently on a new line, keeps 88 m from whales, does not change her mind for a small gain, holds her place in a current while she waits, plans a new route when nothing under way is stopping her, and never sits waiting for driftwood. A route from a berth starts from the water beside it, which ends the false "No safe route" at Ironworks Wharf.
+- **Same 64 fresh trips by the pictures, before and after** — hard braking 5.98 to 0.25 a trip, changes of mind 7.39 to 0.86, no hits or groundings either way.
+- **Practice** — About 21,000 more runs. Lessons with pictures made the judge worse. Practising only the pace head (`--heads pace`) came out 0.14 cheaper on 960 fresh runs, inside the margin of 0.16 and with two new near misses, so it was not adopted. A heavier penalty for crossing ahead of boats with right of way did not help either.
+- **Tools** — `tools/roadtest.ts` and `tools/lookout.ts`, see README. New tests in `test/lookout.test.ts`.
+- **Remaining** — Boats tied up close to a pier are often not picked out by the pictures until she is near. Try it on a real computer in fog and at night with Controls, Cameras open.
 
 ### UI-COPY · Codex · 2026-12-25
 

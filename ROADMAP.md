@@ -62,6 +62,7 @@ At least four big places, each based on a real one but not a copy: far more deta
 - [x] **Cameras, further.** Camera pictures now render nearby piers, sea walls, bridge pylons, and shut drawbridges, extract per-column visual shore/pier clearance (`Eyes.shoreDist`, `Eyes.shoreAhead`), and distinguish more vessel types (`sailboat`, `powerboat`, `jetski`, `kayak`, `swimmer`, `patrol`, `barge`, `log`, `container`, `whale`, `mark`) by silhouette and motion.
 - [x] **Speed limits as people treat them.** The slower profiles mostly keep to the limit, Standard goes a little over, and Hurry goes as fast as it safely can where it is.
 - [x] **More intense model learning,** trained the way FSD is trained (v3 residual scoring, disengagement clips, shadow mode, multi-map/multi-boat/weather fleet rotation, hard-case replay, and resumable endurance training).
+- [x] **Eyes that check the chart:** the cameras no longer take piers and shoreline for boats, so she brakes far less when she steers by them, and road tests cover every place, boat, weather and light.
 
 ## 6. Marinas, Upgrades & Progression (Approved Complete-Game Expansion)
 
