@@ -125,7 +125,9 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 - **Code** — `src/ui/screen.ts` and `screen.css` (stages `off`, `go`, `lay`, `on` in `data-screen` on `#app`), `src/render/dive.ts` (the camera's path for each boat, and laying the page on the glass), `src/render/real/surround.ts` (the 360 view). Views have `survey()`, `dive()`, `glass()` and `onBoard()`.
 - **Adding something to the HUD?** — It belongs on the boat's screen unless you need it at a glance. Hide it in the "driving" block of `screen.css`. A page that opens there should count in `pageOpen()`.
 - **Owner's rules** — Opening the screen pauses while the player steers, never while she drives herself. If playtesters dislike the pause, drop the controls instead: `hold()` in `src/main.ts`. Notices keep their look. The rattle is a word drawn on the boat, not a notice.
-- **Not checked** — A real phone, a real controller, a screen reader.
+- **Checked on an RTX 3060 Ti** — About 135 fps on the boat's screen at 1920 by 1080. As a new player the first flight in takes 1.8 s with a worst frame of 0.2 s (it was 3.2 s). The first load is about 4 s longer (10.5 to 14.3 s), because the shaders for the 360 view are now built then: `prepareAround()` in `real.ts`.
+- **Seen, not fixed** — In the 360 view: bright city streaks on far water at night at speed, streaks behind the piers, jagged edges beside a pier, and pieces of the pier cut away by the bow. On the way in, the page fades in over the driver's seat for a moment. On upright phones a label can cover the stern.
+- **Not checked** — A real phone, a real controller, a screen reader, and load times for returning players.
 
 ### LOG-01 · Claude · 2026-12-26
 
