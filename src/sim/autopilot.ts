@@ -44,6 +44,8 @@ export interface Host {
 
 const DT_ROLL = 1.5, N_ROLL = 30, OFFSETS = [0, 12, -12, 25, -25, 45, -45, 75, -75, 115, -115, 170, -170], FACTORS = [1, 0.7, 0.4, 0];
 const OWN_R = 6.8;
+/** How far off the pier she lines up with a canopy's posts before going out between them, in metres. */
+const CANOPY_LINE = 2.5;
 const PACES = [1, 0.85, 0.7, 0.4, 0], NC = PACES.length * OFFSETS.length, NF = JUDGE.length, MAX_OBS = 200;
 /** Steps in each candidate trajectory, 1.5 s apart. */
 export const STEPS = N_ROLL;
@@ -258,8 +260,14 @@ export class Autopilot {
     switch (this.phase) {
       case 'planning': this.pose(this.ax, this.ay, this.hd, 0.5); break;
       case 'undock': {
-        const g = this.ax, k = this.ay, d = Math.hypot(g - boat.x, k - boat.y);
-        const D = this.feelDock(0, d, 0); this.pose(g, k, this.hd, 1.1, D); this.status = 'Casting off'; this.detail = `${d.toFixed(0)} m to clear water`;
+        const g = this.ax, k = this.ay, d = Math.hypot(g - boat.x, k - boat.y), b = this.berth;
+        const D = this.feelDock(0, d, 0); let tx = g, ty = k;
+        // Under a canopy she lines up between the posts first, just off the pier, and only then goes out through them.
+        if (this.shift && b && this.tPhase < 40) {
+          const out = (boat.x - b.x) * b.ox + (boat.y - b.y) * b.oy, side = (g - boat.x) * Math.sin(this.hd) + (k - boat.y) * Math.cos(this.hd);
+          if (out < CANOPY_LINE + 1 && Math.abs(side) > 0.35) { tx -= b.ox * (b.off - CANOPY_LINE); ty -= b.oy * (b.off - CANOPY_LINE); }
+        }
+        this.pose(tx, ty, this.hd, 1.1, D); this.status = 'Casting off'; this.detail = `${d.toFixed(0)} m to clear water`;
         if (d < Math.min(D.clear, this.berth ? Math.max(3, this.berth.off * 0.35) : 3) && this.path) { this.phase = 'cruise'; [this.s, this.offset] = this.path.project(boat.x, boat.y); this.host.emit('info', 'Clear of the dock'); }
         break;
       }

@@ -1,5 +1,7 @@
 // Everything else afloat, in full colour, each hull a single draw call, with the lights the law asks for after dark. Bow toward -Z.
 import * as THREE from 'three';
+import { addHead, addOrganicTorso } from './docklife.ts';
+import type { Appearance } from './docklife.ts';
 import { rng } from '../../sim/traffic.ts';
 import type { Kind } from '../../sim/traffic.ts';
 import { air } from './atmosphere.ts';
@@ -345,18 +347,20 @@ export function realVessel(kind: Kind, len: number, beam: number, id: number): T
           limb([[sx - 0.09, sy + 0.86, sz], [sx - 0.10, sy + 0.43, sz], [sx - 0.10, sy, sz]], [0.08, 0.06, 0.05], 1, 5, 6),
           limb([[sx + 0.09, sy + 0.86, sz], [sx + 0.10, sy + 0.43, sz], [sx + 0.10, sy, sz]], [0.08, 0.06, 0.05], 1, 5, 6),
         );
-        k.add(F.orange, limb([[sx, sy + 0.84, sz], [sx, sy + 1.15, sz + 0.02], [sx, sy + 1.41, sz + 0.02]], [0.15, 0.19, 0.10], 0.72, 6, 8));
-        k.add({ c: 0xdba984, r: 0.72 }, at(new THREE.SphereGeometry(0.11, 9, 7), sx, sy + 1.58, sz + 0.01));
-        k.add(F.yellow, at(new THREE.SphereGeometry(0.118, 9, 5, 0, 6.3, 0, 1.55), sx, sy + 1.60, sz + 0.02, 0.3));
-        k.add(F.orange, limb([[sx - 0.19, sy + 1.33, sz + 0.02], [sx - 0.26, sy + 1.08, sz - 0.04], [sx - 0.18, sy + 1.00, sz - 0.20]], [0.05, 0.042, 0.032], 1, 4, 5));
+        // The same head, neck and body as the people on the docks.
+        const look: Appearance = { skin: 0xdba984, hair: 0x4a3526, top: 0xe8622a, bottom: 0x2c3542, hat: 'cap', hatColor: 0xf2c230, height: 1 }, put = (g: THREE.BufferGeometry) => g.translate(sx, 0, sz), skin: Finish = { c: look.skin, r: 0.72 }, ball = (r: number, x: number, y: number, z: number) => at(new THREE.SphereGeometry(r, 9, 7), x, y, z);
+        addOrganicTorso(k, look, sy + 0.86, 1, put); addHead(k, look, sy + 1.59, 0, 1, put);
+        k.add(F.orange, ball(0.060, sx - 0.165, sy + 1.33, sz + 0.01), limb([[sx - 0.17, sy + 1.36, sz + 0.01], [sx - 0.25, sy + 1.08, sz - 0.03], [sx - 0.19, sy + 0.90, sz - 0.16]], [0.056, 0.048, 0.040], 1, 6, 8));
+        k.add(skin, ball(0.046, sx - 0.195, sy + 0.92, sz - 0.145));
         // Animated waving right arm pivoted at shoulder so the skipper signals for rescue while adrift.
         const armF = new Fused();
-        armF.add(F.orange, limb([[0, 0, 0], [0.05, 0.24, -0.02], [0.08, 0.48, -0.04]], [0.052, 0.044, 0.034], 1, 5, 6));
-        armF.add({ c: 0xdba984, r: 0.72 }, at(new THREE.SphereGeometry(0.046, 7, 6), 0.08, 0.52, -0.04));
+        armF.add(F.orange, ball(0.060, 0, 0, 0), limb([[0, -0.03, 0], [0.05, 0.24, -0.02], [0.08, 0.50, -0.04]], [0.056, 0.048, 0.040], 1, 6, 8));
+        armF.add({ c: 0xdba984, r: 0.72 }, ball(0.050, 0.08, 0.48, -0.04));
         const waveArm = armF.build(vesselFinish(), false);
-        waveArm.position.set(sx + 0.18, sy + 1.33 - 0.12, sz + 0.02);
+        waveArm.position.set(sx + 0.165, sy + 1.33, sz + 0.01);
         out.add(waveArm);
         out.userData.waveArm = waveArm;
+        k.add(F.steel, at(cyl(0.016, 0.020, 0.20, 6), 0, 2.27, -0.52)); // the masthead light stands on this
         L = running(H.half(0.8), D(0.8) - 0.05, H.z(0.8), [0, 2.35, -0.52], [0, 1.15, l * 0.48], 0.65);
         lampsOf(k, L, 0.048);
         break;

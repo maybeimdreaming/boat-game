@@ -56,6 +56,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | DOCS-01 | P2 | Done | Codex (feat/first-playable) | **Spoiler-Safe `README.md` & `ROADMAP.md` Sync:** Update `ROADMAP.md` and `README.md` with all recently shipped pillars (Empire Harbor, covered Marinas & docked fleet, 3-slot saves, Verlet ropes, `GFX-03`, cinematic Game Over, Patrol Radar & Stealth, `AI-03`) without tripping the `test/cheats.test.ts` spoiler guard. | `README.md` & `ROADMAP.md` match current `feat/first-playable` features and `node --test test/cheats.test.ts` passes. |
 | AI-04 | P0 | Done | Claude (`feat/first-playable`) | **Smarter self-driving (owner's ask):** a road test of whole trips on all four places, in all four boats, in fog, rain, squalls, dark and busy water, by camera pictures too (`tools/roadtest.ts`), then better decisions where it shows she is weak (`src/sim/autopilot.ts`, `cameras.ts`, `practice.ts`), then more practice there. | The same trips before and after, on seeds nothing was tuned on, with no new safety events; full suite and build green. |
 | PHONE-01 | P1 | Review | Claude (`feat/first-playable`) | **Sideways phones (owner's ask):** the stick off the Marina button, "Where to?" off ride offers, and rider texts off the camera warning. | Nothing you press sits on anything else at 667 by 331 up to 932 by 430. The owner on a real phone. |
+| AI-05 | P0 | Done | Claude (`feat/first-playable`) | **Twinfin hits a marina post when leaving:** `undock` in `src/sim/autopilot.ts`. | Every boat leaves every marina without contact, whichever way she was tied up. |
 
 ## Messages and decisions
 
@@ -114,6 +115,14 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | 2026-12-26 | Claude → Codex, Gemini | GFX-04 / MAP-02 / QA-01 | Checking the tow, the parcels and both Great Leaks stops on a real graphics card (RTX 3060 Ti, Chrome), then the first two minutes of a new career. Fixes will be small and in the files they touch. Say so here if you are in `src/render/real/moor.ts`, `riders.ts` or `src/ui/story.ts`. |
 
 ## Handoffs
+
+### AI-05 and GFX-04 follow-up · Claude · 2026-12-26
+
+- **Found on the RTX 3060 Ti** — A Twinfin leaving Beacon Quay by self-driving hit a canopy post, but only when she had come in under self-driving first. Tied up facing the other way, her long stern was lined up with the posts while she was already going out between them.
+- **Fixed** — The `undock` step in `src/sim/autopilot.ts` lines her up 2.5 m off the pier first. 304 departures from every marina, all four boats, both ways round, two winds: 36 hits before (all of them the Twinfin), none after. Leaving takes 15 s at most. New test in `test/harbors.test.ts`.
+- **Skipper** — The stranded skipper has the same head, neck and body as the people on the docks, joined arms, and the masthead light stands on a post. Looked at close up in a software renderer, not yet in the game on a real card.
+- **Checked on the real card** — The tow in both views, all eight Twinfin seats, and a scenic cruise anchoring in Whistle Bowl. It is an anchorage with no dock, so nobody can be picked up there.
+- **Seen, not fixed** — The slack tow line dips under water just after hooking on. A pale triangle showed under the Ironclad's stern platform in one view.
 
 ### PHONE-01 · Claude · 2026-12-26
 

@@ -70,7 +70,7 @@ function place(g: THREE.BufferGeometry, wx: number, y: number, wy: number, ry: n
   return g;
 }
 
-interface Appearance {
+export interface Appearance {
   skin: number;
   hair: number;
   top: number;
@@ -94,7 +94,7 @@ function randomLook(R: () => number): Appearance {
 }
 
 /** Adds a sculpted organic head, connected neck, hair, facial cues, and optional hat at `(0, headY, headZ)` facing -Z. */
-function addHead(f: Fused, l: Appearance, headY: number, headZ: number, s: number, tf?: (g: THREE.BufferGeometry) => THREE.BufferGeometry) {
+export function addHead(f: Fused, l: Appearance, headY: number, headZ: number, s: number, tf?: (g: THREE.BufferGeometry) => THREE.BufferGeometry) {
   const m = (g: THREE.BufferGeometry) => (tf ? tf(g) : g);
   const skin: Finish = { c: l.skin, r: 0.52, k: 0.12 };
   const hair: Finish = { c: l.hair, r: 0.74 };
@@ -172,7 +172,7 @@ function addHead(f: Fused, l: Appearance, headY: number, headZ: number, s: numbe
 }
 
 /** Sculpted organic torso & hips matching `people.ts` silhouette (tapered shoulders, chest, waist, collar welt & pelvis). */
-function addOrganicTorso(
+export function addOrganicTorso(
   f: Fused,
   l: Appearance,
   hipY: number,
