@@ -38,7 +38,7 @@ export class Surround {
     const u = { uPics: { value: this.pics.texture }, uDeep: { value: this.pics.depthTexture }, uEye: { value: this.eyes }, uDark: { value: new THREE.Vector3(0.012, 0.018, 0.03) }, uTexel: { value: 1 / size }, uMid: { value: new THREE.Vector4() } };
     this.paint = new THREE.ShaderMaterial({ uniforms: u, side: THREE.DoubleSide, vertexShader: `#include <common>\n#include <batching_pars_vertex>\nvarying vec3 vP; void main() {\n#include <batching_vertex>\nvec4 w = vec4(position, 1.0);\n#ifdef USE_BATCHING\nw = batchingMatrix * w;\n#endif\n#ifdef USE_INSTANCING\nw = instanceMatrix * w;\n#endif\nw = modelMatrix * w; vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`, fragmentShader: `varying vec3 vP; uniform vec4 uMid; ${PAINT} void main() {
       // Cut away whatever stands between you and the boat, or roofs her over.
-      vec3 a = uMid.xyz - cameraPosition, q = vP - cameraPosition; float L = length(a), t = dot(q, a) / L; if (vP.y > 0.45 && (t < L - 1.5 && length(q - a * t / L) < uMid.w * (0.25 + 0.75 * t / L) || vP.y > uMid.y + 4.0 && length(vP.xz - uMid.xz) < uMid.w * 2.2)) discard;
+      vec3 a = uMid.xyz - cameraPosition, q = vP - cameraPosition; float L = length(a), t = dot(q, a) / L; if (vP.y > 0.45 && (t < L - 1.5 && length(q - a * t / L) < uMid.w * (0.25 + 0.75 * t / L) || vP.y > uMid.y + 4.0 && length(vP.xz - uMid.xz) < uMid.w * 3.6)) discard;
       gl_FragColor = vec4(painted(vP), 1.0); }` });
     const pos: number[] = [0, 0, 0], idx: number[] = [], rings = 40, seg = 64; for (let i = 1; i <= rings; i++) for (let k = 0; k < seg; k++) { const a = (k / seg) * Math.PI * 2, R = 30 * (i / rings) + 25_000 * Math.pow(i / rings, 8); pos.push(Math.cos(a) * R, 0, Math.sin(a) * R); }
     for (let k = 0; k < seg; k++) idx.push(0, 1 + ((k + 1) % seg), 1 + k); for (let i = 0; i < rings - 1; i++) for (let k = 0; k < seg; k++) { const a = 1 + i * seg + k, b = 1 + i * seg + ((k + 1) % seg); idx.push(a, b, a + seg, b, b + seg, a + seg); }
@@ -51,9 +51,9 @@ export class Surround {
   fresh() { this.taken = 0; }
   /** True once there is a picture every way. */
   get ready() { return this.taken >= WAYS.length; }
-  /** Takes one picture, or all of them the first time. `before` gets the sea ready for each one. */
-  take(r: THREE.WebGLRenderer, x: number, y: number, z: number, before: (cam: THREE.PerspectiveCamera) => void, scene: THREE.Scene) {
-    const n = this.ready ? 1 : WAYS.length, t = this.pics, s = this.size, c = this.cam;
+  /** Takes one picture, or with `all` as many as are still missing. `before` gets the sea ready for each one. */
+  take(r: THREE.WebGLRenderer, x: number, y: number, z: number, before: (cam: THREE.PerspectiveCamera) => void, scene: THREE.Scene, all = true) {
+    const n = this.ready || !all ? 1 : WAYS.length - this.taken, t = this.pics, s = this.size, c = this.cam;
     for (let k = 0; k < n; k++) {
       const i = this.next; this.next = (i + 1) % WAYS.length; this.taken++; const [f, right, up] = WAYS[i]; this.eyes[i].set(x, y, z); c.position.set(x, y, z); c.quaternion.setFromRotationMatrix(this.m.makeBasis(right, up, this.back.copy(f).negate())); c.updateMatrixWorld();
       t.viewport.set((i % COLS) * s, Math.floor(i / COLS) * s, s, s); t.scissor.copy(t.viewport); before(c); r.setRenderTarget(t); r.clear(); r.render(scene, c);

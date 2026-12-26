@@ -8,7 +8,7 @@ export const B = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, back: 8, 
 export const ACTIONS = [
   ['drive', 'Start self-driving or take over'], ['horn', 'Horn, also asks drawbridges to open'], ['tie', 'Tie up or drop anchor'], ['cam', 'Camera'], ['map', 'Map'], ['find', 'Navigate'], ['hud', 'Pick a button on the screen'],
   ['slower', 'Game speed, slower'], ['faster', 'Game speed, faster'], ['capup', 'Top speed, up'], ['capdown', 'Top speed, down'],
-  ['rides', 'Schlooper'], ['controls', 'Controls'], ['calm', 'Calm Mode'], ['sky', 'Time of day'], ['stop', 'Freeze time'], ['photo', 'Photo Mode'], ['mute', 'Sound on or off'],
+  ['rides', 'Schlooper'], ['controls', 'The boat\u2019s screen'], ['calm', 'Calm Mode'], ['sky', 'Time of day'], ['stop', 'Freeze time'], ['photo', 'Photo Mode'], ['mute', 'Sound on or off'],
 ] as const;
 export type Action = (typeof ACTIONS)[number][0];
 export type Binds = Record<Action, number | null>;

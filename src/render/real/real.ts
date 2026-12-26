@@ -239,6 +239,7 @@ export class RealView implements View {
   /** What a phone that can't keep up gives away besides sharpness. First the shore's reflection and far-off trees and houses; then, if it still can't hold 60 frames a second, every other frame: an even 30 looks smoother than a wavering 45. */
   private lean = 0; pace: 60 | 30 = 60; /** Set once even the last of that was not enough, so that whoever built this view can build a lighter one. */ tired = false;
   private lighten(last: boolean): boolean {
+    if (this.free || this.deep) return false; // the boat's own screen takes more drawing than driving does, so it is no guide
     if (this.low && !this.lean) { this.lean = 1; if (this.tuning.water === 'auto') this.ocean.still = true; this.land.thin(); return true; }
     if (!last || this.seen < 300) return false;
     if (this.low && this.lean < 2) { this.lean = 2; this.pace = 30; this.sharp.halve(); return true; }
@@ -317,7 +318,7 @@ export class RealView implements View {
     const shift = this.shift() * (1 - ease(0, 0.6, this.deep)); c.setViewOffset(this.size[0], this.size[1], 0, shift, this.size[0], this.size[1]);
   }
   private _inv = new THREE.Matrix4();
-  dive(u: number) { if (u === this.deep) return; if (!this.deep) this.helmT = 0; if (u > 0 && this.post) this.around ??= this.surround(); if (!u) this.around?.fresh(); this.deep = u; if (!u) this.updateCameraOffset(...this.size); }
+  dive(u: number) { if (u === this.deep) return; if (!this.deep) this.helmT = 0; if (u > 0 && this.post) this.around ??= this.surround(); if (!u && !this.free) this.around?.fresh(); this.deep = u; if (!u) this.updateCameraOffset(...this.size); }
   survey(free: readonly [number, number, number, number] | null) { if (free && !this.free) this.turned = facing(this.sim); if (!!free !== !!this.free) this.near2 = [this.zoom, (this.zoom = this.near2)][0]; if (free && this.post) this.around ??= this.surround(); this.free = free; this.updateCameraOffset(...this.size); }
   /** Whether the light level is on, which has no pictures to paint with. */
   get plain() { return !this.post; }
@@ -330,7 +331,7 @@ export class RealView implements View {
   /** Takes the next picture of what is around her. */
   private snap(few: boolean) {
     const r = this.r, s = this.around!, o = this.yacht.group.position, off = this.unseen, hide = (q: THREE.Object3D) => { if (q.visible) { q.visible = false; off.push(q); } }; off.length = 0; for (const q of [...this.ours, ...this.marks, this.lidar.pts, this.beam, this.sign, this.spray.pts, this.rain.mesh]) hide(q); s.layers(this.cam.layers);
-    r.shadowMap.needsUpdate = this.tuning.shadows !== 'off'; s.take(r, o.x, Math.max(3.4, this.yacht.spec.airDraft) + o.y + 0.4, o.z, (c) => { this.land.mirror(true, few); this.ocean.reflect(r, this.scene, c); this.land.mirror(false, few); r.setClearColor(0, 1); }, this.scene); for (const q of off) q.visible = true; off.length = 0;
+    r.shadowMap.needsUpdate = this.tuning.shadows !== 'off'; s.take(r, o.x, Math.max(3.4, this.yacht.spec.airDraft) + o.y + 0.4, o.z, (c) => { this.land.mirror(true, few); this.ocean.reflect(r, this.scene, c); this.land.mirror(false, few); r.setClearColor(0, 1); }, this.scene, !!this.free); for (const q of off) q.visible = true; off.length = 0;
   }
   /** Draws the shapes around her with those pictures on them, and then the boat as she is. */
   private paintAround(at: Atmosphere) {
@@ -458,7 +459,7 @@ export class RealView implements View {
     r.shadowMap.enabled = true;
     r.shadowMap.autoUpdate = false;
     const few = this.wn === 384; this.ocean.every = this.tuning.water === 'full' ? 1 : few || this.tuning.water === 'half' ? 2 : 1; for (const o of tiny) o.visible = false; this.land.mirror(true, few); if (!this.free) this.ocean.reflect(r, this.scene, this.cam); this.land.mirror(false, few); for (const o of tiny) o.visible = true; /* specks in the water's reflection */
-    if (this.around && (this.free || (this.deep > 0 && active))) this.snap(few);
+    if (this.around && (this.free || (this.deep > 0 && !this.around.ready))) this.snap(few);
     if (this.free) this.paintAround(at); else {
     r.shadowMap.needsUpdate = this.tuning.shadows !== 'off';
     r.setRenderTarget(this.post.main); r.setClearColor(0, 1); r.clear(); r.render(this.scene, this.cam); } this.post.shafts(this.cam, U.uSun.value, this.v3.copy(U.uSunC.value).multiplyScalar(0.065), clamp((at.alt + 3) / 4, 0, 1) * clamp((26 - at.alt) / 16, 0, 1) * (1 - at.murk)); this.post.finish(r, this.cam, at.exposure, 0.055 + night * 0.06, this.clock); this.first = false;

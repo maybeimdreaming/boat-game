@@ -9,6 +9,7 @@ import { chatSheet, logSheet, postcard, showSheets, type Sheet } from './tablet.
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 export interface HuntHost {
+  /** Shows that something under the dash is loose. */ rattle(): void;
   sim: Sim; alerts: Alerts; get(k: string): string | null; set(k: string, v: string): void; panel(): Panel;
   /** Points a spot out on the map, ready to be sailed to. */
   show(x: number, y: number, dock: string | null): void;
@@ -25,12 +26,12 @@ export class HuntPages {
   private keep() { this.o.set('hunt', JSON.stringify(this.hunt.save())); }
 
   /** A dot on the boat button and the page's tab while there is something new to read. */
-  private dot() { const on = this.hunt.news, b = document.getElementById('bboat')!; b.classList.toggle('news', on); b.setAttribute('aria-label', on ? 'Controls, something new on the Artifact page' : 'Controls'); for (const t of document.querySelectorAll('#ctabs button')) if (t.textContent === 'Artifact') t.classList.toggle('news', on); }
+  private dot() { const on = this.hunt.news, b = document.getElementById('bboat')!; b.classList.toggle('news', on); document.getElementById('menu')?.classList.toggle('news', on); b.setAttribute('aria-label', on ? 'Controls, something new on the Artifact page' : 'Controls'); for (const t of document.querySelectorAll('#ctabs button')) if (t.textContent === 'Artifact') t.classList.toggle('news', on); }
 
   /** Called with the readouts, a few times a second. */
   tick() {
     const t = this.o.sim.t; if (t - this.last < 0.3 && t >= this.last) return; this.last = t; this.settle(); if (!this.busy && this.hunt.prize()) { this.keep(); this.o.alerts.show('The artifact woke up', `Self-driving is free from now on${this.o.prize()}`, 'blue', 7000); } const e = this.hunt.step(this.o.sim); if (!e) return; this.keep(); this.dot();
-    if (e.type === 'rattle') { chime.rattle(); this.o.alerts.show('Something rattles', this.hunt.complete ? 'It\u2019s coming from under the dash' : 'It stops when you slow down', 'plain', 4200); return; }
+    if (e.type === 'rattle') { chime.rattle(); this.o.rattle(); return; }
     if (e.type === 'card') { const p = this.o.panel(); if (p.isOpen && p.tab === 'Artifact') p.redraw(); return; }
     this.hint = ''; chime.notice(); this.o.alerts.show('You found a note', this.hunt.next(e.clue) ? 'It\u2019s in the Artifact log' : 'That\u2019s the last one here. The riddle is in the Artifact log', 'blue', 6500); const p = this.o.panel(); if (p.isOpen && p.tab === 'Artifact') p.redraw();
   }

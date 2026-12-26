@@ -54,9 +54,11 @@
     <symbol id="i-wx-squall" viewBox="0 0 24 24"><path d="M6.5 14h10.8a3.6 3.6 0 0 0 .5-7.1 5 5 0 0 0-9.6-1.4A3.8 3.8 0 0 0 6.5 14zM13 13.5l-2.5 4.2h3.2L11.5 22"/></symbol>
     <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5L2.8 19.5h18.4z"/><path d="M12 9.5v4.5M12 16.8h.01"/></symbol>
   </defs></svg>
-  <main id="app" data-mode="reality">
+  <main id="app" data-mode="reality" data-screen="off">
     <div id="stage">
       <canvas id="viz" aria-label="Driving view"></canvas>
+      <div id="veil" aria-hidden="true" hidden></div>
+      <div id="glass" aria-hidden="true"></div>
       <section id="nav" aria-label="Map" hidden><canvas id="map"></canvas></section>
       <div id="calm" aria-hidden="true"><i></i></div>
       <i id="aim" aria-hidden="true"></i>
@@ -71,7 +73,7 @@
           <div id="row"><div id="gear" aria-label="Gear"><b data-g="P">P</b><b data-g="R">R</b><b data-g="N">N</b><b data-g="D">D</b></div><div id="batt"><i><b id="bfill"></b></i><span id="bpct">100%</span></div><button id="cash" aria-label="Money, charging and repairs"></button><button id="cond" hidden aria-label="Boat condition"><b id="condv"></b></button></div>
           <div id="hero"><div id="spdbox"><div id="speed">0</div><div id="unit">KN</div></div><button id="fsd-wheel" data-state="hidden" hidden aria-label="Self-Driving status"><svg aria-hidden="true"><use href="#i-helm"/></svg></button><div id="next" hidden><svg id="nexti" viewBox="0 0 24 24"><path id="nextp" d="" /></svg><div><b id="nextd"></b><span id="nextn"></span></div></div></div>
           <button id="start">Start Self-Driving</button><button id="tie" hidden></button><button id="marina-btn" hidden><svg aria-hidden="true"><use href="#i-marina"/></svg><span><b>Marina &amp; Boatyard</b><small id="marina-sub"></small></span></button>
-          <button id="mode"><b id="sd">Self-Driving</b><span><u id="prof">Standard</u><svg><use href="#i-down"/></svg></span></button>
+          <button id="mode"><b id="sd">Self-Driving</b><span><u id="prof">Standard</u><svg><use href="#i-down"/></svg></span><em id="bound"></em></button>
           <div id="fsd-reason" data-tone="amber" hidden><b id="fsd-rt"></b><span id="fsd-rs"></span></div>
           <em id="zone">Harbor</em>
           <div id="streak"><b id="stv">0.0 nmi</b><span>Streak</span></div>
@@ -85,6 +87,11 @@
         <div id="search" hidden><div id="where"><svg><use href="#i-find"/></svg><input id="findin" type="search" placeholder="Where to?" aria-label="Search destinations" autocomplete="off" spellcheck="false" /><button id="wclose" aria-label="Close search"><svg><use href="#i-close"/></svg></button></div><div id="wfilt" role="group" aria-label="Filter destinations"><button data-f="all" class="on">All</button><button data-f="marina">Marinas</button><button data-f="dock">Docks</button><button data-f="anchor">Anchorages</button></div><ul id="places"></ul></div>
         <div id="mapbtn"><button id="recent" aria-label="Center on boat"><svg class="sm" viewBox="0 0 16 16"><path d="M8 1l5 13-5-3-5 3z"/></svg></button><button id="sat" aria-label="Satellite or chart">Sat</button><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">&minus;</button></div>
         <div id="fsd-faults" role="status" aria-live="polite" aria-label="Self-Driving system alerts" hidden></div>
+        <div id="points" hidden><svg aria-hidden="true"><path/><path/><path/><path/></svg><button id="panchor"><svg><use href="#i-anchor"/></svg><span><b>Anchor</b><small id="panchor-s"></small></span></button><button id="pcam"><svg><use href="#i-cam"/></svg><span><b>Camera</b><small id="pcam-s"></small></span></button><button id="phorn"><svg><use href="#i-horn"/></svg><span><b>Horn</b><small>Sound it</small></span></button><button id="phull"><svg><use href="#i-hull"/></svg><span><b>Hull and motors</b><small id="phull-s"></small></span></button></div>
+        <div id="rattle" aria-hidden="true" hidden><span>rattle</span><span>rattle</span><span>rattle!</span></div>
+        <b id="held">Paused</b>
+        <button id="menu" aria-label="Menu, on the boat’s screen"><svg><use href="#i-screen"/></svg>Menu</button>
+        <button id="drive" aria-label="Back to driving"><svg><use href="#i-left"/></svg>Drive</button>
         <div id="touch" hidden><div id="stick"><i></i></div><div id="thr"><button data-s="-1" aria-label="Thruster to port"><svg><use href="#i-left"/></svg></button><button data-s="1" aria-label="Thruster to starboard"><svg><use href="#i-right"/></svg></button></div></div>
       </section>
 
@@ -100,7 +107,7 @@
         <div id="side"><section id="ride" class="card" aria-label="Schlooper" hidden><header><button id="rapp" aria-label="Open Schlooper"><svg><use href="#i-schloop"/></svg></button><b id="rtitle" role="status"></b><strong id="rfare"></strong></header><p id="rway"></p><p id="rsub"></p><div id="rbtn"><button id="ryes" class="main">Accept</button><button id="rno">Decline</button></div><div class="line" id="rline"><i></i></div></section>
         <div id="trip" class="card">
           <div id="tinfo"><b id="tat"></b><b id="tleft"></b><span id="tname"></span><span id="tbat"></span></div>
-          <button id="tnav"><svg><use href="#i-find"/></svg><b>Navigate</b></button>
+          <button id="tnav"><svg><use href="#i-find"/></svg><b>Where to?</b></button>
           <div class="line" id="tline"><i></i><svg viewBox="0 0 12 12"><path d="M1 1l10 5-10 5z"/></svg></div>
           <div id="tbtn"><button id="tadd" aria-label="Change destination"><svg><use href="#i-pin"/></svg></button><button id="go"></button><button id="tend">End Trip</button><button id="tmore" aria-label="Arrival options"><svg><use href="#i-dots"/></svg></button></div>
           <div id="tfav"></div>

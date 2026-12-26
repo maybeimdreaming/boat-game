@@ -5,7 +5,7 @@ import type { Action, Brand, PadPrefs } from './padmap.ts';
 import type { Rows } from './controls.ts';
 
 /** The button on screen that does the same as each action. */
-const ON_SCREEN: Partial<Record<Action, string[]>> = { drive: ['start', 'go'], tie: ['tie'], cam: ['bcam'], horn: ['bhorn'], map: ['bmap'], find: ['tnav'], slower: ['slow'], faster: ['fast'], capup: ['capp'], capdown: ['capm'], rides: ['bsch'], controls: ['bboat'], calm: ['bcalm'], sky: ['bsky'], stop: ['pause'], mute: ['bvol'] };
+const ON_SCREEN: Partial<Record<Action, string[]>> = { drive: ['start', 'go'], tie: ['tie'], cam: ['bcam'], horn: ['bhorn'], map: ['bmap'], find: ['tnav'], slower: ['slow'], faster: ['fast'], capup: ['capp'], capdown: ['capm'], rides: ['bsch'], controls: ['menu', 'bboat'], calm: ['bcalm'], sky: ['bsky'], stop: ['pause'], mute: ['bvol'] };
 const key = (n: number, brand: Brand) => { const k = document.createElement('kbd'); k.textContent = short(n, brand); k.dataset.b = brand === 'xbox' ? ({ [B.a]: 'a', [B.b]: 'b', [B.x]: 'x', [B.y]: 'y' }[n] ?? '') : ''; return k; };
 export type Hint = [buttons: number[], text: string];
 export class Prompts {

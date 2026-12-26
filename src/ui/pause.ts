@@ -542,7 +542,7 @@ export class PauseMenu {
       this.body.append(b);
     };
 
-    addSeg('Visual Mode', [['real', 'Reality 3D'], ['simple', 'Simple FSD']] as const, () => o.getView(), (v) => o.setView(v));
+    addSeg('The boat\u2019s screen', [['real', '360 cameras'], ['simple', 'Simple']] as const, () => o.getView(), (v) => o.setView(v));
     const gfxBtn = el('button', 'sbtn', 'Graphics settings');
     gfxBtn.type = 'button';
     gfxBtn.onclick = () => this.into('graphics');
