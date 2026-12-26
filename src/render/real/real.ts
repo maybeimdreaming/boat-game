@@ -209,7 +209,7 @@ export class RealView implements View {
     else this.yacht.applyCosmetics(this.cosmetics);
   }
   /** Draws one hidden frame and resolves when it, and every shader it needs, is finished; or after a while regardless, so a slow driver can't hold up the start. */
-  async ready(w: number, h: number): Promise<void> { await Promise.race([this.prep.compile(), new Promise((ok) => setTimeout(ok, 6000))]); this.prep.touch(); const b = this.sim.boat; if (w > 1 && h > 1) this.resize(w, h); this.render({ x: b.x, y: b.y, h: b.h, z: b.heave, pitch: b.pitch, roll: b.roll }, 0, 0, 0); this.first = true; await this.prep.settled(); }
+  async ready(w: number, h: number): Promise<void> { await Promise.race([this.prep.compile(), new Promise((ok) => setTimeout(ok, 6000))]); this.prep.touch(); const b = this.sim.boat; if (w > 1 && h > 1) this.resize(w, h); this.render({ x: b.x, y: b.y, h: b.h, z: b.heave, pitch: b.pitch, roll: b.roll }, 0, 0, 0); this.first = true; await this.prepareAround(); await this.prep.settled(); }
   setHour(h: number, instant = false) { this.atmo.setHour(h, instant || this.first); }
   private shake = 0;
   setTowTarget(target: TowTarget | null) {
@@ -324,6 +324,16 @@ export class RealView implements View {
   get plain() { return !this.post; }
   glass() { const g = this.yacht.glassAt, q = corners(g).map((c) => this.onBoard(...c)); return q.every(Boolean) ? { q: q as [number, number][], g } : null; }
   onBoard(x: number, y: number, z: number): [number, number] | null { const v = this.v.set(x, y, z).applyMatrix4(this.yacht.group.matrixWorld).applyMatrix4(this.cam.matrixWorldInverse); if (v.z > -this.cam.near) return null; v.applyMatrix4(this.cam.projectionMatrix); return [((v.x + 1) / 2) * this.size[0], ((1 - v.y) / 2) * this.size[1]]; }
+  /** Builds what the all-round view needs and takes a first look, so that opening the boat's screen doesn't stop the game for it. */
+  private async prepareAround() {
+    if (!this.post || this.around) return; const s = (this.around = this.surround()), r = this.r, sc = this.scene, was = r.getRenderTarget(), seen = new Set<string>(), jobs: Promise<unknown>[] = [], off: THREE.Object3D[] = [], at = this.atmo; this.dulled = 0; this.dull();
+    for (const o of [at.sun, at.hemi]) if (o.visible) { o.visible = false; off.push(o); } r.setRenderTarget(this.post.main); s.water.visible = true; jobs.push(r.compileAsync(s.water, this.cam, sc)); s.water.visible = false;
+    sc.traverse((o) => { // one of each kind of shape, since each is a shader of its own
+      const m = o as THREE.InstancedMesh & THREE.BatchedMesh & THREE.SkinnedMesh; if (!m.isMesh || o === s.water || Array.isArray(m.material) || m.material.allowOverride === false) return; const kind = [m.isInstancedMesh && 'i', m.isInstancedMesh && m.instanceColor && 'c', m.isBatchedMesh && 'b', m.isSkinnedMesh && 's', Object.keys(m.geometry.morphAttributes).length, !!m.geometry.attributes.color, !!m.geometry.attributes.tangent].join(); if (seen.has(kind)) return; seen.add(kind);
+      const own = m.material; m.material = s.paint; try { jobs.push(r.compileAsync(m, this.cam, sc)); } finally { m.material = own; }
+    }); r.setRenderTarget(was); for (const o of off) o.visible = true;
+    await Promise.race([Promise.all(jobs), new Promise((ok) => setTimeout(ok, 5000))]); for (let i = 0; i < 5; i++) this.snap(false); this.paintAround(at); r.setRenderTarget(null); s.fresh();
+  }
   private surround() { const u = (this.ocean.mesh.material as THREE.ShaderMaterial).uniforms, s = new Surround(Math.min(this.wn === 384 ? 512 : 896, Math.floor(this.r.capabilities.maxTextureSize / 3)), { uShip: u.uShip, uAtt: u.uAtt, uHullScale: u.uHullScale, uHullMode: u.uHullMode }); this.scene.add(s.water); return s; }
   /** Things that are only there for the driver, and the boat herself: her cameras see neither. */
   private get ours(): THREE.Object3D[] { return [this.yacht.group, this.riders.group, this.bags.group, this.moor.group]; }

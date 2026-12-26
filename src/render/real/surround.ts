@@ -18,6 +18,7 @@ export function pictureAt(x: number, y: number, z: number): { way: number; u: nu
   return { way, u: d.dot(r) / k / 2 + 0.5, v: d.dot(up) / k / 2 + 0.5 };
 }
 
+/** `SEA` is defined for the water, which knows better what is hidden: anything seen that stands higher than the waves was in the way. */
 const PAINT = /* glsl */ `
 uniform sampler2D uPics, uDeep; uniform vec3 uEye[5], uDark; uniform float uTexel;
 // Colour from one picture, and in w how much that picture can be trusted here.
@@ -26,7 +27,15 @@ vec4 pic(int i, vec3 p) {
   float z = dot(d, f); if (z < 0.02) return vec4(0.0); vec2 q = vec2(dot(d, r), dot(d, u)) / (z * ${WIDER.toFixed(3)}); float e = max(abs(q.x), abs(q.y)); if (e > 1.0) return vec4(0.0);
   vec2 t = (clamp(q * 0.5 + 0.5, uTexel, 1.0 - uTexel) + vec2(float(i - (i / ${COLS}) * ${COLS}), float(i / ${COLS}))) / vec2(${COLS}.0, ${ROWS}.0);
   float s = textureLod(uDeep, t, 0.0).r, seen = ${(NEAR * FAR).toFixed(1)} / (${FAR.toFixed(1)} - s * ${(FAR - NEAR).toFixed(1)}); // how far off whatever the camera saw there was
+#ifdef SEA
+  float up = uEye[i].y * (1.0 - seen / z), hid = smoothstep(0.35, 0.8, up); vec3 c = textureLod(uPics, t, 0.0).rgb;
+  if (hid > 0.0) { // what was in the way gives its place to open water from the same picture, as far off as this is, or failing that from under the boat
+    vec4 a = vec4(0.0); for (int k = 0; k < 12; k++) { float o = (float(k / 2) + 1.0) * 0.045 * (k - (k / 2) * 2 == 0 ? 1.0 : -1.0), x = q.x * 0.5 + 0.5 + o; if (x < 0.02 || x > 0.98) continue; vec2 n = vec2(t.x + o / ${COLS}.0, t.y); float sn = textureLod(uDeep, n, 0.0).r, zn = ${(NEAR * FAR).toFixed(1)} / (${FAR.toFixed(1)} - sn * ${(FAR - NEAR).toFixed(1)}); float open = (1.0 - smoothstep(0.1, 0.35, uEye[i].y * (1.0 - zn / z))) / (1.0 + float(k / 2)) + 1e-5; a += vec4(textureLod(uPics, n, 0.0).rgb * open, open); }
+    vec3 under = textureLod(uPics, vec2(1.5 / ${COLS}.0, 1.5 / ${ROWS}.0), 0.0).rgb; c = mix(c, mix(under, a.rgb / a.a, smoothstep(0.0, 0.12, a.a)), hid); }
+  return vec4(c, smoothstep(1.0, ${(1 / WIDER).toFixed(4)}, e) + 1e-4); }
+#else
   float hid = smoothstep(0.0, 1.0, (z - seen * 1.05 - 0.9) / (1.2 + z * 0.05)) * (1.0 - smoothstep(150.0, 500.0, z)); return vec4(mix(textureLod(uPics, t, 0.0).rgb, uDark, hid * 0.86), smoothstep(1.0, ${(1 / WIDER).toFixed(4)}, e) + 1e-4); }
+#endif
 vec3 painted(vec3 p) { vec4 a = vec4(0.0); for (int i = 0; i < 5; i++) { vec4 c = pic(i, p); a += vec4(c.rgb * c.a, c.a); } return a.a > 0.0 ? a.rgb / a.a : uDark; }
 `;
 
@@ -44,7 +53,7 @@ export class Surround {
     for (let k = 0; k < seg; k++) idx.push(0, 1 + ((k + 1) % seg), 1 + k); for (let i = 0; i < rings - 1; i++) for (let k = 0; k < seg; k++) { const a = 1 + i * seg + k, b = 1 + i * seg + ((k + 1) % seg); idx.push(a, b, a + seg, b, b + seg, a + seg); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
     // The water she sits in is left out, as in the full view, or it would show inside the hull.
-    this.water = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { ...u, ...hull }, vertexShader: 'varying vec3 vP; varying vec2 vQ; varying float vD; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; vQ = vec2(w.x, -w.z); vD = length(position.xz); gl_Position = projectionMatrix * viewMatrix * w; }',
+    this.water = new THREE.Mesh(g, new THREE.ShaderMaterial({ defines: { SEA: '' }, uniforms: { ...u, ...hull }, vertexShader: 'varying vec3 vP; varying vec2 vQ; varying float vD; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; vQ = vec2(w.x, -w.z); vD = length(position.xz); gl_Position = projectionMatrix * viewMatrix * w; }',
       fragmentShader: `varying vec3 vP; varying vec2 vQ; varying float vD; uniform vec4 uShip; uniform vec3 uAtt; ${BOW_GLSL} ${HULL_GLSL} ${PAINT} void main() { ${CUT_GLSL} gl_FragColor = vec4(painted(vP), 1.0); }` })); (this.water.material as THREE.Material).allowOverride = false; this.water.frustumCulled = false; this.water.visible = false;
   }
   /** Forgets the old pictures, so the first look is all new. */
