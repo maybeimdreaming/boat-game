@@ -5,6 +5,8 @@ import { CAMERAS, Eyes } from '../src/sim/cameras.ts';
 import type { Kind, Vessel } from '../src/sim/traffic.ts';
 import { stations } from '../src/sim/stations.ts';
 import type { World } from '../src/sim/world.ts';
+import { PLACES } from '../src/places.ts';
+import { Gym } from '../src/sim/practice.ts';
 import { loadWorld, makeSim } from './load.ts';
 
 const world = loadWorld(), HAZE: [string, number, number][] = [['by day', 1, 14_000], ['in the dark', 0.03, 14_000], ['in rain', 1, 1300], ['in fog', 1, 285]];
@@ -36,4 +38,9 @@ test('a route from a berth starts from the water beside it, not from the far sid
 test('a whale on the route is given its hundred yards', () => {
   const sim = makeSim(world, { seed: 3, density: 0, tide: 0.25, wind: 5 }), p = world.meta.places.find((q) => q.n === 'Argyle Pier')!; sim.setDestination(sim.resolve(p.x, p.y, p.n, p.mode)); sim.engage(); while (sim.ap.phase !== 'cruise' || sim.ap.s < 1200) sim.step();
   const at = sim.ap.path!.at(sim.ap.s + 420), v = vessel('whale', at[0], at[1], 1); sim.traffic.list.push(v); let least = 1e9; const from = sim.ap.s; while (sim.ap.s < from + 900 && sim.t < 900) { sim.step(); least = Math.min(least, sim.separation(v)); } assert.ok(least > 80, `${least.toFixed(0)} m`); assert.equal(sim.stats.collisions, 0);
+});
+test('waiting, she holds her place against the current, and never waits long for something that is not going anywhere', () => {
+  const gym = Gym.fleet(PLACES.filter((p) => p.ready).map((p) => loadWorld(p.id))), run = (n: number) => { const { sim, from, dist, limit } = gym.setup('sail', n, true), g = sim.ap.goal; sim.ap.setGoal(g); let still = 0, most = 0; while (sim.t < limit && sim.ap.engaged && sim.ap.phase === 'cruise' && sim.ap.s - from < dist) { sim.step(); still = sim.speedKn < 0.8 && !sim.ap.waiting ? still + 1 / 30 : 0; most = Math.max(most, still); } return { sim, most }; };
+  assert.equal(run(8500184).sim.stats.collisions, 0, 'set down on a bridge pier'); // three knots of tide under a bridge
+  for (const n of [9100371, 9100849]) { const { sim, most } = run(n); assert.ok(most < 25, `${n}: ${most.toFixed(0)} s in front of driftwood`); assert.equal(sim.stats.collisions, 0); }
 });

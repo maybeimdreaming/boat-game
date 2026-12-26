@@ -52,7 +52,7 @@ To try either job, use [a salvage call](https://boatgame.maybe.rip/?gig=salvage)
   - `planner.ts`: long-range route (A*), run in a web worker in the browser
   - `autopilot.ts`: local planning around traffic, path following, docking, anchoring, emergency braking
   - `cameras.ts`: the seven cameras the self-driving sees with. Other vessels reach the autopilot only through them
-  - `picture.ts` and `reader.ts`: the picture each camera takes, and finding other vessels in it from the pixels alone. The pictures always show under Controls, Cameras, and on a computer she steers by them. On a phone, or a machine that draws the Light level, that waits until you turn it on there. Ships, ferries, tugs and dredgers in view broadcast their size and course, as real ones must, since a hull that fills a picture cannot be measured from it. Without the pictures, `cameras.ts` works out what each camera could make out
+  - `picture.ts` and `reader.ts`: the picture each camera takes, and finding other vessels in it from the pixels alone. The pictures always show under Controls, Cameras, and on a computer she steers by them. On a phone, or a machine that draws the Light level, that waits until you turn it on there. Ships, ferries, tugs and dredgers in view broadcast their size and course, as real ones must, since a hull that fills a picture cannot be measured from it. Whatever turns up where the chart has a pier or the shore is taken for that and not for a boat, more loosely in haze and in the dark. Without the pictures, `cameras.ts` works out what each camera could make out
   - `bridges.ts`: drawbridges, which open to a horn or a timetable; `weather.ts`: changing wind, sea, rain, fog and drifting squalls; `hazards.ts`: swimmers, crab pots, races, tows and the rest
   - `berths.ts`: finds places to dock or anchor from the charted piers and depths
 - `src/render/simple.ts` is the plain view. `src/render/real/` is the reality view:
@@ -159,6 +159,14 @@ Some rules are fixed and never learned: slow for the posted limit, stop for anyt
     nice node tools/eval.ts --trips 120 --split                             # old against new on runs never used in practice
 
 ### Covered marina checks
+
+To see how she does on whole trips, in every place, boat, pace, weather and light:
+
+    nice node tools/roadtest.ts --trips 64 --pictures --out .train/before.json --list all   # steering by the camera pictures, with a line for each bad moment
+    nice node tools/roadtest.ts --trips 64 --pictures --against .train/before.json --split  # the same trips again after a change
+    nice node tools/lookout.ts --runs 160 --list                                            # practice runs, told where everyone is against finding them in the pictures
+
+`--set 2` gives trips that nothing was tuned on. Computers steer by the pictures and phones do not, so check both. `node tools/train.ts --heads pace` practises only corner speed, braking, look-ahead and steering, and `--pictures 0.4` has her find everyone in the pictures in four runs of ten.
 
 Run `node tools/eval.ts --harbors --soak 4` for 40 round trips. Each hull leaves Battery Slip in Empire Harbor and Pepperwood in Foghorn Bay, reaches a holding point 220 metres out, then docks again. The Hurry profile has the Mk II patrol radar installed. Each run checks that the patrol speed cap engages and releases, the hull clears both posts in each direction, the boat returns to its berth below one knot, and no contact or grounding occurs. The same checks run in `SOAK=4 npm test`.
 

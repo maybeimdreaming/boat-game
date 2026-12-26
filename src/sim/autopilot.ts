@@ -141,7 +141,7 @@ export class Autopilot {
     this.engaged = false; this.phase = 'idle'; this.status = 'Manual control'; this.detail = ''; this.controls = idle(); this.ribbon = []; this.focus = null; this.seq++; }
 
   private start(moored: Berth | null = null, anchored = false) {
-    const { boat } = this.host; this.stuck = 0; this.ix = this.iy = 0; this.lastD = 0; this.still = null; this.clearS = this.slow = 0;
+    const { boat } = this.host; this.stuck = 0; this.ix = this.iy = 0; this.lastD = 0; this.still = null; this.clearS = this.slow = this.nudge = 0;
     if (moored) {
       this.phase = 'undock'; this.status = 'Casting off'; this.detail = 'Clearing the dock'; this.hd = boat.h; this.tPhase = 0;
       this.shift = this.canopyShift(moored, this.hd);
@@ -373,8 +373,8 @@ export class Autopilot {
     const was = this.stuck; this.stuck = sp < 0.5 && !held ? this.stuck + 0.1 : 0; if (was < 15 && this.stuck >= 15) this.host.emit('recommend', 'Boat is waiting for a clear way ahead');
     // A wide side-step takes a while at low speed, so the learned driver only counts itself lost when it stops getting closer.
     const astray = Math.abs(this.offset - this.lastD), closing = this.brain !== null && astray < this.kept - 0.02; this.kept = astray; this.lost = astray > 60 && !closing ? this.lost + 0.1 : 0; if (this.brain && this.s > this.clearS + 300) { this.clearS = this.s; this.replans = 0; }
-    // Nobody in the way, and still no way on from out here beside the route: a new route from this very spot is the answer, and there is nothing to wait for.
-    if (this.stuck > (this.brain && !this.focus && Math.abs(this.offset) > 12 ? 5 : 30) || this.lost > 12) {
+    // Nobody under way to wait for, and still no way on from out here beside the route: a new route from this very spot is the answer.
+    if (this.stuck > (this.brain && !(this.focus && this.focus.spd > 0.3) && Math.abs(this.offset) > 12 ? 5 : 30) || this.lost > 12) {
       this.stuck = this.lost = 0; if (++this.replans > 4) { this.host.emit('takeover', 'The way ahead is blocked'); this.disengage(); return; }
       this.host.emit('info', 'Rerouting'); this.request(boat.x, boat.y, null);
     }
@@ -483,7 +483,7 @@ export class Autopilot {
   }
   private rockDist(x: number, y: number, m: number): number { for (const q of this.rocks) { const d = Math.hypot(q.x - x, q.y - y) - q.r; if (d < m) m = d; } return m; }
   /** What the judge saw of each candidate at the last decision, JUDGE.length numbers each. */
-  readonly feats = new Float32Array(NC * NF); private roll = new Float64Array(N_ROLL * 7); private helm = new Float64Array(N_ROLL * 5); private span = new Int16Array(MAX_OBS * 2); private ob = new Float64Array(MAX_OBS * N_ROLL * 4); private still: [number, number, number] | null = null; private kept = 0; private hand = HAND_DOCK.handOver; private endV = HAND_DOCK.endSpeed; private clearS = 0; private slow = 0; private boxed = false; private away = 0;
+  readonly feats = new Float32Array(NC * NF); private roll = new Float64Array(N_ROLL * 7); private helm = new Float64Array(N_ROLL * 5); private span = new Int16Array(MAX_OBS * 2); private ob = new Float64Array(MAX_OBS * N_ROLL * 4); private still: [number, number, number] | null = null; private kept = 0; private hand = HAND_DOCK.handOver; private endV = HAND_DOCK.endSpeed; private clearS = 0; private slow = 0; private nudge = 0; private boxed = false; private away = 0;
   /** The learned local planner: rolls every side-step and speed 45 s ahead, throws out those that would hit something, and lets the brain pick from the rest. */
   private think(B: Brain) {
     this.pc = this.feelPace();
@@ -557,6 +557,8 @@ export class Autopilot {
     }
     // Once the route itself is clear again she is drawn back to it, more strongly the longer she has been away.
     this.away = !threat && Math.abs(this.lastD) > 5 ? this.away + 0.25 : 0; const home = clamp((this.away - 4) / 4, 0, 6); if (home) for (let i = 0; i < c; i++) D.score[i] += (home * Math.abs(D.offset[i])) / 25;
+    // Debris and boats at anchor will still be there however long she waits, so stopping for one is only ever for a moment.
+    this.nudge = threat && threat.spd < 0.3 && this.slow > 6 ? 20 : Math.max(0, this.nudge - 0.25); if (this.nudge && !(threat && threat.spd > 0.3)) for (let i = 0; i < c; i++) if (D.factor[i] === 0) D.score[i] += 25;
     // Hard rule, outside the network: a trajectory that hits something is out while any clear one exists. If none is clear, the hand-written cost decides.
     let best = -1; const cost = (i: number) => { if (anyClear) return D.blocked[i] ? Infinity : D.score[i]; const o = i * NF; return D.score[i] - B.score(F, o) + F[o] * 9 + F[o + 1] * 2.8 + F[o + 2] * 2 + F[o + 6] * 16 + F[o + 7] * 6; };
     let bc = Infinity; for (let i = 0; i < c; i++) { const q = cost(i); if (q < bc) { bc = q; best = i; } }
