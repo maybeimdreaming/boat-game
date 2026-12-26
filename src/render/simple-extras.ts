@@ -14,7 +14,7 @@ import { stationAt } from '../sim/stations.ts';
 import type { World } from '../sim/world.ts';
 import { ACCESS } from './real/riders.ts';
 import { BOAT_SEATS } from './real/yacht.ts';
-import { STERN_TOW, towBowPoint } from './view.ts';
+import { STERN_TOW, towBowPoint, towLength } from './view.ts';
 import type { Pose, TowTarget } from './view.ts';
 
 const P0 = new THREE.Vector3();
@@ -386,7 +386,7 @@ export class SimpleMoorings {
         P0.set(sx, sy, sz).applyMatrix4(own.matrixWorld);
         P1.set(bx, bowWaveY + bridleH, -by);
         const span = P0.distanceTo(P1);
-        const restLen = Math.max(span * 1.05, span + 1.0);
+        const restLen = towLength(span, Math.hypot(tow.x - pose.x, tow.y - pose.y));
         collider.sync(pose.x, pose.y, pose.h, pose.z, sim.spec, null, true);
         env.floorY = undefined;
         env.collide = collider.resolve;

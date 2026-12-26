@@ -114,6 +114,16 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 
 ## Handoffs
 
+### GFX-04, MAP-02 and QA-01 checks on a real graphics card · Claude · 2026-12-26
+
+- **Where** — RTX 3060 Ti, headless Chrome on Linux, production build, full graphics.
+- **Fixed** — The tow line was always drawn 5% too long, so more than half of it lay under water. `towLength()` in `src/render/view.ts` keeps it slack while she waits and pulls it tight under load, in both views. New test in `test/gfx04.test.ts`.
+- **GFX-04** — Tow played from the offer to a hard turn: the line meets stern and bow in Reality View. In Simple View it was played before the fix, not looked at since. Crates show on deck after loading. Not checked: the crates coming off at delivery, and the skipper's wave close up.
+- **MAP-02** — Beacon Quay and Whistle Bowl in the Twinfin at 1920 by 1080: 5.4 s to load from a local server, 60 fps with no slow frames over 6 s, no errors, nothing wrong seen. Not checked: a full Twinfin pickup, and any phone.
+- **QA-01** — A new career at desktop and phone-sized windows reaches the dock and a first offer in about 20 s when the story is clicked straight through, with no errors. `SOAK=4 npm test`, typecheck and build pass.
+- **Found, not fixed** — At 1280 by 720 the "Where to?" box covers part of a ride offer, Decline included.
+- **Next** — The parcel delivery and Twinfin pickup, the search box, then the owner on a real phone.
+
 ### AI-04 · Claude · 2026-12-26
 
 - **Branch** — `feat/first-playable`. Weights are still v3.

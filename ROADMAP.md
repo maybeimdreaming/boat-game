@@ -39,7 +39,7 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 
 ## 4. Places
 
-At least four big places, each based on a real one but not a copy: far more detail, drawbridges, more to avoid, and weather that pushes the boat around. Three are playable. The maps are drawn from scratch with no outside map data. They may join up into one huge world later, so nothing should assume a place stands alone.
+At least four big places, each based on a real one but not a copy: far more detail, drawbridges, more to avoid, and weather that pushes the boat around. Four are playable. The maps are drawn from scratch with no outside map data. They may join up into one huge world later, so nothing should assume a place stands alone.
 
 - [x] **Drawbridges.** Any place can have them (`drawbridges` in its map file). They open to the horn or keep a timetable, stay up for whoever is underneath, and the self-driving calls ahead, waits and goes through. Foghorn Bay has seven and Flamingo Coast 26.
 - [x] **Weather that changes on the way.** Fair, breezy, grey, rain and fog come and go, and squalls and fog banks drift across the map. It pushes the hull, builds the sea, and cuts how far people and the cameras can see, so the self-driving slows to suit. A place can set its own habits (`climate` in its map file). Pick one under Display, or let it change.
@@ -72,3 +72,10 @@ At least four big places, each based on a real one but not a copy: far more deta
 - [x] **Four Maritime Gig Types.** Beyond the usual Schlooper lifts (now with VIP charters & harbor surge hotspots): **Harbor Express / Parcel Runs** (fast island deliveries), **Scenic & Sunset Anchoring Cruises** (giving anchorages a real economic role), and **VHF Tow & Salvage Calls** (rough-weather rescues for Ironclad 38).
 - [x] **Location-Exclusive Easter Eggs & Artifact Payoff.** Sketchy Passenger (Deckster Moorgan) exclusive to Flamingo Coast, plus signature location-exclusive guests for Foghorn Bay, The Great Leaks, and New York's Harbors; world horn call-and-response; progressive clue milestones and a grand 4/4 Artifact climax payoff.
 - [x] **Captain's Log, Ranks, Photo Mode & Cross-Device Save Transfer.** Harbor discovery passport (`X/N` docks & anchorages per place with `+$25` first-visit bonuses), 6 Captain License ranks, clean manual docking bonus (`+$15`), HUD-free Photo Mode with PNG download, and copyable `SOCK1:` save transfer between phone and desktop.
+
+## 7. Future work
+
+Wanted, not started and not planned in detail yet.
+
+- [ ] **Multiplayer sessions.** Sail with other people in the same session.
+- [ ] **Unified Superworld.** Every place joined into one big world, so you can sail from one to the next.

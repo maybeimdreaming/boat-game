@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Berth } from '../sim/berths.ts';
 import type { BoatId } from '../sim/boats.ts';
+import { TOWLINE } from '../sim/sim.ts';
 export interface Pose { x: number; y: number; h: number; /** Height, nose-up and starboard-down angles, smoothed between steps. */ z: number; pitch: number; roll: number }
 export interface TowTarget {
   x: number;
@@ -25,6 +26,11 @@ export function towBowPoint(tow: TowTarget): [number, number] {
   if (tow.heading == null || tow.length == null) return [tow.x, tow.y];
   const off = tow.length * 0.46;
   return [tow.x + Math.sin(tow.heading) * off, tow.y + Math.cos(tow.heading) * off];
+}
+/** How long to draw the tow line across `span` metres: slack while she lies waiting, pulled tight and clear of the water as the tow takes the load. `gap` is between the two boats. */
+export function towLength(span: number, gap: number): number {
+  const load = Math.min(1, Math.max(0, (gap - TOWLINE) / 4)), slack = Math.max(span * 1.05, span + 1);
+  return slack + (span * 0.995 - slack) * load;
 }
 export type CamMode = 'chase' | 'helm' | 'orbit' | 'top';
 /** A way of drawing the simulation. Both views share one renderer and canvas. */

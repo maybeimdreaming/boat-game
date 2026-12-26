@@ -9,7 +9,9 @@ import { Rides } from '../src/sim/rides.ts';
 import { Garage } from '../src/sim/upgrades.ts';
 import { Bags, BAG_STOW, PARCEL_STOW } from '../src/render/bags.ts';
 import { CASTAWAY_ID, realVessel } from '../src/render/real/vessels.ts';
-import { STERN_TOW, towBowPoint } from '../src/render/view.ts';
+import { STERN_TOW, towBowPoint, towLength } from '../src/render/view.ts';
+import { RopeSim } from '../src/sim/rope.ts';
+import { TOWLINE } from '../src/sim/sim.ts';
 import { loadWorld, makeSim } from './load.ts';
 
 test('towBowPoint lands on the towed vessel bow bridle when heading & length are provided', () => {
@@ -25,6 +27,18 @@ test('towBowPoint lands on the towed vessel bow bridle when heading & length are
 
   // Fallback without heading/length returns world centre.
   assert.deepEqual(towBowPoint({ x: 12, y: 34, hooked: true }), [12, 34]);
+});
+
+test('the tow line hangs slack while she waits and stays out of the water under way', () => {
+  assert.ok(towLength(26, TOWLINE - 4) > 26.9, 'slack at rest');
+  const rope = new RopeSim({ segments: 20, gravity: 9.81, submergedGravity: -1.6, airDrag: 1.8, waterDrag: 8, windScale: 0.36, currentScale: 0.65, bendStiffness: 0.05, iterations: 9, radius: 0.036 });
+  const span = 32, long = towLength(span, TOWLINE + 8), at = (n: number) => (-8 * n) / 60;
+  rope.reset(0, 1.4, 0, 0, 1.3, span, long, 1.5);
+  for (let n = 0; n < 480; n++) {
+    rope.setEndpoints(0, 1.4, at(n), 0, 1.3, at(n) + span, long);
+    rope.step(1 / 60, { t: n / 60, wx: 5, wz: 3, waterY: () => 0 });
+    if (n > 240) for (let i = 1; i < 20; i++) assert.ok(rope.y[i] > 0.2, `dips to ${rope.y[i].toFixed(2)} m`);
+  }
 });
 
 test('STERN_TOW and PARCEL_STOW cover every playable boat cleanly within hull bounds', () => {

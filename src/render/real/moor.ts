@@ -12,7 +12,7 @@ import { stationAt, stations } from '../../sim/stations.ts';
 import { RopeSim } from '../../sim/rope.ts';
 import type { RopeStepEnv } from '../../sim/rope.ts';
 import { RopeWorldCollider } from '../../sim/rope-collide.ts';
-import { STERN_TOW, towBowPoint } from '../view.ts';
+import { STERN_TOW, towBowPoint, towLength } from '../view.ts';
 import type { Pose, TowTarget } from '../view.ts';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -775,7 +775,7 @@ export class Moorings {
         P0.set(sx, sy, sz).applyMatrix4(boat.matrixWorld);
         P1.set(bx, bowWaveY + bridleH, -by);
         const span = P0.distanceTo(P1);
-        const restLen = Math.max(span * 1.05, span + 1.0);
+        const restLen = towLength(span, Math.hypot(tow.x - p.x, tow.y - p.y));
         this.collider.sync(p.x, p.y, p.h, p.z, sim.spec, null, true);
         env.floorY = undefined;
         env.collide = this.collider.resolve;
