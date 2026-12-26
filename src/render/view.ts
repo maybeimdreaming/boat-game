@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { Berth } from '../sim/berths.ts';
 import type { BoatId } from '../sim/boats.ts';
+import type { Glass } from './dive.ts';
+import type { Sim } from '../sim/sim.ts';
 import { TOWLINE } from '../sim/sim.ts';
 export interface Pose { x: number; y: number; h: number; /** Height, nose-up and starboard-down angles, smoothed between steps. */ z: number; pitch: number; roll: number }
 export interface TowTarget {
@@ -48,6 +50,20 @@ export interface View {
   portrait?(on: boolean, x?: number, y?: number): void;
   /** Optional VHF Tow & Salvage visual hook: live Verlet towline and/or red distress flare at a world spot. */
   setTowTarget?(target: TowTarget | null): void;
+  /** Shows the boat for her own screen, seen from outside and turned by dragging. `free` is the part of the picture that nothing covers, as shares of it: left, top, width, height. Null goes back to driving. */
+  survey(free: readonly [number, number, number, number] | null): void;
+  /** Flies the camera in to the screen at the helm: 0 is where it was, 1 is right up against the glass. */
+  dive?(u: number): void;
+  /** Where the corners of that screen are in the last picture, clockwise from the top left. */
+  glass?(): { q: [number, number][]; g: Glass } | null;
+  /** Where a spot on the boat is in the last picture: metres to starboard, up and astern. */
+  onBoard(x: number, y: number, z: number): [number, number] | null;
+}
+/** Which way round the boat her own screen looks from at first: over the quarter, and from the water while she lies at a pier. */
+export function facing(sim: Sim): number {
+  const m = sim.moored; if (!m) return 0.62;
+  const off = Math.atan2(m.ox, m.oy) - sim.boat.h - Math.PI, side = Math.atan2(Math.sin(off), Math.cos(off)); // 0 is dead astern
+  return side - Math.sign(side) * 0.55;
 }
 const ray = new THREE.Raycaster(), p2 = new THREE.Vector2(), p3 = new THREE.Vector3(), sea = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 /** The point on the water under a screen position, or null when that is sky. */

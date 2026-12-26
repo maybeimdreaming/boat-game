@@ -20,7 +20,7 @@ import { Terrain, batch, buildBridges, buildStructures } from './terrain.ts';
 import { sights } from './sights.ts';
 import { spanDecks } from './spans.ts';
 import type { CamMode, Pose, TowTarget, View } from './view.ts';
-import { sunAt } from './view.ts';
+import { facing, sunAt } from './view.ts';
 import { clay, navaid, ownBoat, vessel } from './models.ts';
 import { round } from './real/shapes.ts';
 import { MarinaStructures } from './real/marina3d.ts';
@@ -697,12 +697,32 @@ export class SimpleView implements View {
       this.renderer.setSize(w, h, false);
     }
     this.cam.aspect = w / h;
-    this.cam.fov = w < h ? 58 : 46;
-    this.cam.setViewOffset(w, h, 0, Math.min(h * 0.1, 90), w, h); /* keeps the boat clear of the bottom cards */
+    this.cam.fov = this.free ? 34 : w < h ? 58 : 46;
+    const [x, y, fw, fh] = this.free ?? [0, 0, 1, 1];
+    this.cam.setViewOffset(w, h, (0.5 - x - fw / 2) * w, this.free ? (0.5 - y - fh / 2) * h : Math.min(h * 0.03, 30), w, h); /* keeps the boat clear of whatever is over the picture */
     this.lidar.px.value = (h * this.pr) / (2 * Math.tan((this.cam.fov * Math.PI) / 360));
   }
 
+  /** For the boat's own screen: the part of the picture nothing covers, and which way round her it looks. */
+  private free: readonly [number, number, number, number] | null = null;
+  private turned = 0.62;
+  private lean = 0.32;
+  private near = 1;
+  survey(free: readonly [number, number, number, number] | null) {
+    if (free && !this.free) this.turned = facing(this.sim);
+    if (!!free !== !!this.free) { const z = this.zoom; this.zoom = this.near; this.near = z; this.first = true; }
+    this.free = free;
+    this.resize(...this.size);
+  }
+  onBoard(x: number, y: number, z: number): [number, number] | null {
+    const v = this.tmpV.set(x, y, z).applyMatrix4(this.own.matrixWorld).applyMatrix4(this.cam.matrixWorldInverse);
+    if (v.z > -this.cam.near) return null;
+    v.applyMatrix4(this.cam.projectionMatrix);
+    return [((v.x + 1) / 2) * this.size[0], ((1 - v.y) / 2) * this.size[1]];
+  }
+
   drag(dx: number, dy: number) {
+    if (this.free) { this.turned = wrap(this.turned - dx * 0.006); this.lean = clamp(this.lean + dy * 0.004, 0.06, 1.35); return; }
     this.orbit = wrap(this.orbit - dx * 0.006);
     this.tilt = clamp(this.tilt + dy * 0.004, -0.35, 1.1);
     this.lastTouch = this.clock;
@@ -738,7 +758,12 @@ export class SimpleView implements View {
     const to = this.tmpTo, at = this.tmpAt, z = this.zoom;
     let rate = 2.6, roll = 0;
 
-    if (this.mode === 'helm') {
+    if (this.free) {
+      const t = Math.tan((this.cam.fov * Math.PI) / 360), L = this.spec.length, R = Math.max((L * 1.45) / (2 * t * this.cam.aspect * this.free[2]), (L * 0.95) / (2 * t * this.free[3])) * z, a = pose.h + Math.PI + this.turned, r = Math.cos(this.lean) * R;
+      to.set(pose.x + Math.sin(a) * r, 1.2 + Math.sin(this.lean) * R, -(pose.y + Math.cos(a) * r));
+      at.set(pose.x, 1.1, -pose.y);
+      rate = 0;
+    } else if (this.mode === 'helm') {
       this.own.updateMatrixWorld();
       const eyeY = Math.max(1.85, this.spec.airDraft * 0.48);
       to.set(0, eyeY, -this.spec.length * 0.04).applyMatrix4(this.own.matrixWorld);
@@ -775,7 +800,7 @@ export class SimpleView implements View {
       }
     }
 
-    if (this.mode !== 'helm') {
+    if (this.mode !== 'helm' && !this.free) {
       const g = sim.world.height(to.x, -to.z);
       to.y = Math.max(to.y, (g > 0 ? g + 3 : 0) + 2.0 + H(to.x, -to.z));
     }

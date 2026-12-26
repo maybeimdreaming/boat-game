@@ -1,6 +1,7 @@
 // The player's boat: supports Solstice 41 ('yacht'), Skipjack 30 ('runabout'), Twinfin 44 ('catamaran'),
 // and Ironclad 38 ('launch'). Bow toward -Z, starboard +X, waterline at y = 0.
 import * as THREE from 'three';
+import type { Glass } from '../dive.ts';
 import { Kit, at, both, box, cyl, limb, lines, pair, surf, tube } from './shapes.ts';
 import type { P3 } from './shapes.ts';
 import { U } from './atmosphere.ts';
@@ -108,6 +109,8 @@ export class Yacht {
   readonly seats: [number, number, number, number][];
   readonly helmEye: P3;
   readonly platform: P3;
+  /** The main screen at the helm. */
+  glassAt!: Glass;
   readonly group = new THREE.Group(); /** The locked compartment in the port end of the dash. */ readonly artifact: Artifact; /** The player's own character. */ readonly skipper = new Person(SOCK_BOY); readonly accent: THREE.Color; readonly outside = new THREE.Group(); readonly pane: THREE.MeshPhysicalMaterial;
   private glow = glowSet(); private screen: THREE.MeshBasicMaterial; private radar: THREE.Mesh; private cabin: THREE.PointLight; private wheel: THREE.Mesh; private throttles: THREE.Mesh; private flag: THREE.Group; private wind = { value: new THREE.Vector2(5, 0) };
   private fend: { x: number; y: number; z: number; s: number; k: number }[] = []; private fenders: THREE.InstancedMesh; /** Deck cleats on the starboard side, tip of the bow roller, and starboard shore-power inlet. */ readonly cleats: P3[] = []; bow: P3 = [0, 0, 0]; socket: P3 = [1.86, 1.12, 3.0]; private helm = document.createElement('canvas'); private helmTex: THREE.CanvasTexture;
@@ -259,6 +262,7 @@ export class Yacht {
   }
 
   private makeScreens(xR: number, xL: number, y: number, z: number, tilt = -0.35, w = 0.72, h = 0.4): THREE.Group {
+    this.glassAt = { x: xR, y, z, tilt, w, h };
     const a = new THREE.PlaneGeometry(w, h), b = a.clone();
     for (let i = 0; i < 4; i++) {
       a.attributes.uv.setX(i, a.attributes.uv.getX(i) / 2 + 0.5);
