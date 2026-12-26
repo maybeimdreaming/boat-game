@@ -21,7 +21,8 @@ Contributors can find current tasks, decisions and handoffs on the [shared team 
 | K | Calm Mode: just the water, the time and the arrival |
 | H | Horn, which also asks a drawbridge to open |
 | C | Change camera: chase, helm, cinematic, overhead |
-| V | Switch between the reality and simple views |
+| V | On the boat's screen: switch between the 360 cameras and Simple View |
+| Esc | Back from the boat's screen |
 | P, comma, period | Pause, slow time down, speed time up |
 
 A controller works too: left stick to steer, triggers for power and reverse, shoulder buttons for the thrusters, A to hand over or take the helm, D-pad left and right for game speed. Controls → Controller shows and changes what each button does, offers one-stick and left-handed layouts, and can turn on button hints ([src/ui/padmap.ts](src/ui/padmap.ts), [src/ui/pad.ts](src/ui/pad.ts)). If a Steam controller only moves the mouse pointer, pick a gamepad layout for the desktop in Steam's controller settings. Menus also work with the arrow keys, Enter and Escape.
@@ -30,7 +31,9 @@ Drag the view to look around; scroll or pinch to zoom. On a phone, a stick and t
 
 Tap the water, in the view or on the map, to send the boat there. Near a harbour, white arrows mark open berths: tap one to dock there instead.
 
-The boat button on the bottom bar opens Controls: speed profile, top speed, learning, view, camera, length of the day, sound, trips and shortcuts. The clock runs with the game, so the light changes as you travel. Tap the dots on the left-hand card for trip and energy figures.
+The driving view keeps only what you need at a glance. **Menu** flies the camera to the display at the helm ([src/ui/screen.ts](src/ui/screen.ts), [src/render/dive.ts](src/render/dive.ts)), where everything else is around a 360 view painted from the boat's cameras ([src/render/real/surround.ts](src/render/real/surround.ts)). Opening it pauses while you steer by hand, not while she drives herself.
+
+The boat button on the bottom bar there opens Controls: speed profile, top speed, learning, view, camera, length of the day, sound, trips and shortcuts. The clock runs with the game, so the light changes as you travel. Tap the dots on the left-hand card for trip and energy figures.
 
 Handy when testing: `?seed=3&from=Pepperwood&to=Argyle%20Pier&go&view=real&hour=18.4&cam=chase`
 
@@ -55,7 +58,7 @@ To try either job, use [a salvage call](https://boatgame.maybe.rip/?gig=salvage)
   - `picture.ts` and `reader.ts`: the picture each camera takes, and finding other vessels in it from the pixels alone. The pictures always show under Controls, Cameras, and on a computer she steers by them. On a phone, or a machine that draws the Light level, that waits until you turn it on there. Ships, ferries, tugs and dredgers in view broadcast their size and course, as real ones must, since a hull that fills a picture cannot be measured from it. Whatever turns up where the chart has a pier or the shore is taken for that and not for a boat, more loosely in haze and in the dark. Without the pictures, `cameras.ts` works out what each camera could make out
   - `bridges.ts`: drawbridges, which open to a horn or a timetable; `weather.ts`: changing wind, sea, rain, fog and drifting squalls; `hazards.ts`: swimmers, crab pots, races, tows and the rest
   - `berths.ts`: finds places to dock or anchor from the charted piers and depths
-- `src/render/simple.ts` is the plain view. `src/render/real/` is the reality view:
+- `src/render/simple.ts` is the plain view, only shown on the boat's screen. `src/render/real/` is the reality view:
   - `atmosphere.ts`: sky, clouds, sun, stars, haze and a place's fog bank, shared by every material
   - `ocean.ts`, `wakes.ts`, `splash.ts`: the sea, moved by the same waves the hull feels, plus a wave simulation on the GPU for wakes and foam, and the water the bow throws
   - `clouds.ts`: the clouds; `ripples.ts`: the fine detail of the water surface
