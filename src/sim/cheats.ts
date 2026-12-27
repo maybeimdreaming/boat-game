@@ -21,10 +21,11 @@ export const GIFT = 500;
 /** Nothing here is saved: every time the game loads, the page is hidden again and the game is the normal one. */
 export class Cheats {
   /** The word has been given since the page was loaded. */ unlocked = false; /** The one switch over all of them. The choices are remembered while it is off. */ on = true;
+  /** In a room with other players only what is fair to them still works. */ shared = false;
   private set: Choices = { ...NORMAL };
   get active() { return this.unlocked && this.on; }
   /** What the game goes by: the choices made, or the normal game while the page is locked or switched off. */
-  get now(): Readonly<Choices> { return this.active ? this.set : NORMAL; }
+  get now(): Readonly<Choices> { return !this.active ? NORMAL : this.shared ? { ...NORMAL, driveOnLand: this.set.driveOnLand } : this.set; }
   pick<K extends keyof Choices>(k: K, v: Choices[K]) { this.set[k] = v; }
   /** Three of these were once ordinary settings. Whoever had one easy finds it that way if they ever open the page. Returns what is back to normal until then. */
   carry(old: { harm: string | null; money: string | null; police: string | null }): string[] {
