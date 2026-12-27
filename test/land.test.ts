@@ -73,3 +73,12 @@ for (const id of IDS) test(`${id}: bridge railings hold her, and no tower or lan
   const solid = [...w.meta.sights!.flatMap((s) => standing(s).map((q) => ({ p: q.p, what: q.what }))), ...legs(w).map((q) => ({ p: q.p, what: 'a bridge tower' }))]; assert.ok(solid.length > 5);
   for (const b of solid) for (let i = 0; i < b.p.length; i += 2) { const j = (i + 2) % b.p.length, n = Math.ceil(Math.hypot(b.p[j] - b.p[i], b.p[j + 1] - b.p[i + 1]) / 2); for (let k = 0; k < n; k++) { const x = b.p[i] + ((b.p[j] - b.p[i]) * k) / n, y = b.p[i + 1] + ((b.p[j + 1] - b.p[i + 1]) * k) / n; for (const r of w.meta.roads!) for (let m = 0; m + 1 < r.h!.length; m++) { if (Math.abs(r.p[2 * m] - x) > 2000 || Math.abs(r.p[2 * m + 1] - y) > 2000) continue; const ax = r.p[2 * m], ay = r.p[2 * m + 1], ex = r.p[2 * m + 2] - ax, ey = r.p[2 * m + 3] - ay, t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey || 1))); assert.ok(Math.hypot(ax + ex * t - x, ay + ey * t - y) > r.half - 1, `${b.what} stands on ${r.n} at ${x | 0}, ${y | 0}`); } } }
 });
+
+test('she cannot slip off the corners where a great bridge narrows to the road that goes on from it', () => {
+  let tried = 0; for (const id of IDS) { const w = loadWorld(id), land = new Shore(w, null);
+    for (const [n, b] of w.meta.bridges.entries()) for (const last of [false, true]) for (const side of [-1, 1]) {
+      const d = last ? [...b.deck].reverse() : b.deck, [ex, ey, ez] = d[0]; if (ez - w.height(ex, ey) < 4) continue; const l = Math.hypot(ex - d[1][0], ey - d[1][1]), sh = (ex - d[1][0]) / l, ch = (ey - d[1][1]) / l, s = makeSim(w, { boat: BOATS[(n + tried) % 4], density: 0, seed: 3 }); s.setLand(land);
+      const o = side * (b.w / 2 - s.spec.beam / 2 - 1), z = ez + ((d[1][2] - ez) * 45) / l, h = (Math.atan2(sh, ch) + 2 * Math.PI) % (2 * Math.PI); put(s, ex - sh * 45 + ch * o, ey - ch * 45 - sh * o, h, z + rideOf(s.spec) + 0.2); s.boat.vx = sh * 14; s.boat.vy = ch * 14;
+      for (let t = 0; t < 120; t++) { s.manual = { throttle: 0.7, rudder: 0, sway: 0, yaw: 0 }; s.step(); if ((s.boat.x - ex) * sh + (s.boat.y - ey) * ch > 8) break; } assert.ok(s.wheels.on && s.boat.heave - rideOf(s.spec) > ez - 2.5, `${s.spec.id} fell off the end of ${b.n}`); tried++;
+    } } assert.ok(tried > 20, `${tried} corners tried`);
+});

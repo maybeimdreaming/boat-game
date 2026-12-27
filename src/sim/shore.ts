@@ -76,16 +76,16 @@ export class Shore {
       const r = w.meta.roads![n], ax = r.p[2 * i], ay = r.p[2 * i + 1], dx = r.p[2 * i + 2] - ax, dy = r.p[2 * i + 3] - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
       if (Math.hypot(x - ax - dx * t, y - ay - dy * t) > r.half + 0.5 || (r.gate !== undefined && !this.flat(r.gate))) continue; const a = r.h?.[i] ?? 2; up(a + ((r.h?.[i + 1] ?? 2) - a) * t + TAR);
     }
-    for (const d of this.decks.get(key(Math.floor(x / CELL), Math.floor(y / CELL))) ?? []) { if (d.gate !== undefined && !this.flat(d.gate)) continue; const [t, o] = across(d, x, y); if (t >= 0 && t <= 1 && Math.abs(o) < d.half) up(d.ah + (d.bh - d.ah) * t + TAR); }
+    for (const d of this.decks.get(key(Math.floor(x / CELL), Math.floor(y / CELL))) ?? []) { if (d.gate !== undefined && !this.flat(d.gate)) continue; const [t, o] = across(d, x, y); if (t >= 0 && t <= 1 && Math.abs(o) < d.half + (d.then - d.half) * t) up(d.ah + (d.bh - d.ah) * t + TAR); }
     for (const s of w.near(x, y, 0.1)) if ((s.s.k === 'pier' || s.s.k === 'wall') && segDist(x, y, s.ax, s.ay, s.bx, s.by) < s.r) up(s.s.h);
     if (!g.paved && this.streets?.(x, y)) { g.paved = true; g.z += TAR; } return g;
   }
   /** The railing of a bridge that a wheel at (x, y), `z` high, has run into, with the middle of the boat at (mx, my): how far in, and the way back out. */
   rail(x: number, y: number, z: number, mx: number, my: number): Touch | null {
     let hit: Touch | null = null; for (const d of this.decks.get(key(Math.floor(x / CELL), Math.floor(y / CELL))) ?? []) {
-      if (d.gate !== undefined && !this.flat(d.gate)) continue; const [t, o, nx, ny] = across(d, x, y); if (t < 0 || t > 1) continue; const h = d.ah + (d.bh - d.ah) * t; if (z < h - 0.8 || z > h + RAIL) continue; const side = o < 0 ? -1 : 1, m = along(d, mx, my)[1] * side; if (d.open & (side < 0 ? 1 : 2)) continue;
+      if (d.gate !== undefined && !this.flat(d.gate)) continue; const [t, o, nx, ny] = across(d, x, y); if (t < 0 || t > 1) continue; const h = d.ah + (d.bh - d.ah) * t, half = d.half + (d.then - d.half) * t; if (z < h - 0.8 || z > h + RAIL) continue; const side = o < 0 ? -1 : 1, m = along(d, mx, my)[1] * side; if (d.open & (side < 0 ? 1 : 2)) continue;
       // Whichever side of the railing the middle of her is on, that is where the wheel belongs.
-      const deep = m < d.half ? Math.abs(o) + TYRE - d.half : d.half + 0.4 + TYRE - Math.abs(o), way = m < d.half ? -side : side; if (deep > 0 && deep < 2 && (!hit || -deep < hit.gap)) hit = { gap: -deep, nx: nx * way, ny: ny * way, x, y };
+      const deep = m < half ? Math.abs(o) + TYRE - half : half + 0.4 + TYRE - Math.abs(o), way = m < half ? -side : side; if (deep > 0 && deep < 2 && (!hit || -deep < hit.gap)) hit = { gap: -deep, nx: nx * way, ny: ny * way, x, y };
     } return hit;
   }
   /** How much of the way from one point to another is clear of buildings, 0 to 1. Points are east, north, up. */
