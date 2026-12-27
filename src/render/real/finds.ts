@@ -11,7 +11,7 @@ import type { Level } from '../level.ts';
 import { GLASS, GREY, IRON, PALE, WOOD, box, part, rod } from './townkit.ts';
 import type { Paint } from './townkit.ts';
 import { FLAT, MOVERS, ONE_OFFS } from './oneoffs.ts';
-import type { Bit, Guest, Mover, Pose } from './oneoffs.ts';
+import type { Bit, Guest, Mover, Pose } from './findkit.ts';
 
 /** How far off they are built, in metres. The big ones stand out from a good way off. */
 export const SEEN: Record<Level, number> = { full: 1000, balanced: 650, light: 380 };
