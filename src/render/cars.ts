@@ -9,7 +9,7 @@ export interface Turn { a: Lane; b: Lane; p: Float32Array; s: Float32Array; len:
 export interface Car { x: number; y: number; h: number; /** The way it faces, along the ground and up it. */ dx: number; dy: number; dh: number; v: number; s: number; on: Lane | Turn; next: Turn | null; look: number; idle: number }
 /** Something that drives where cars do. `s` and `c` are the way it faces, `vx` and `vy` how it moves, `floor` how high the ground is under a car. */
 export interface Block { x: number; y: number; h: number; long: number; wide: number; s: number; c: number; vx: number; vy: number; floor: (x: number, y: number, h: number) => number }
-export interface Loose { x: number; y: number; h: number; dx: number; dy: number; dh: number; look: number; vx: number; vy: number; vh: number; spin: number; t: number }
+export interface Loose { x: number; y: number; h: number; dx: number; dy: number; dh: number; look: number; vx: number; vy: number; vh: number; spin: number; t: number; /** Where it is pulling over to, if it was asked and not shoved. */ to?: [x: number, y: number] }
 interface Junction { x: number; y: number; arms: number[]; into: number[]; turns: Turn[]; inside: Car[]; green: number; t: number; round: number }
 
 const HALF = 2.4, GAP = 1.4, SPACE = 2 * HALF + GAP, WIDE = 2.3; // half a car, the least gap between two, and how far apart two lanes have to be
@@ -40,11 +40,17 @@ export class Cars {
   }
   /** Where a car stands against the thing in the road, if they touch: metres to its right and ahead of its middle. */
   private touch(c: { x: number; y: number; h: number }): [number, number] | null { const b = this.block!, dx = c.x - b.x, dy = c.y - b.y, f = dx * b.s + dy * b.c, a = dx * b.c - dy * b.s; return Math.abs(f) < b.long + 1.2 && Math.abs(a) < b.wide + 1.1 && Math.abs(c.h - b.h) < 3.5 ? [a, f] : null; }
+  /** Has a car pull over to a spot, to let her by. Without one it is taken off the road. */
+  aside(c: object, to: [number, number] | null) {
+    const l = this.loose.find((q) => q === c); if (l) { if (to) { l.to = to; l.t = 0; } else this.loose.splice(this.loose.indexOf(l), 1); return; }
+    const i = this.list.findIndex((q) => q === c), k = this.list[i]; if (!k) return; this.drop(i); if (to) this.loose.push({ x: k.x, y: k.y, h: k.h, dx: k.dx, dy: k.dy, dh: 0, look: k.look, vx: 0, vy: 0, vh: 0, spin: 0, t: 0, to });
+  }
   /** Sends whatever she runs into out of her way. Returns how fast the hardest of them was hit. */
   private shove(dt: number): number {
     const b = this.block; let hard = 0; if (b) for (let i = this.list.length - 1; i >= 0; i--) { const c = this.list[i], at = this.touch(c); if (!at) continue; const v = Math.hypot(b.vx - c.dx * c.v, b.vy - c.dy * c.v); if (v < 0.5) continue; hard = Math.max(hard, v); this.drop(i); const side = (Math.sign(at[0]) || 1) * (1 + v * 0.3); this.loose.push({ x: c.x, y: c.y, h: c.h, dx: c.dx, dy: c.dy, dh: 0, look: c.look, vx: b.vx * 1.15 + b.c * side, vy: b.vy * 1.15 - b.s * side, vh: Math.min(4, v * 0.28), spin: (Math.sign(at[0]) || 1) * Math.min(5, v * 0.35), t: 0 }); }
     for (let i = this.loose.length - 1; i >= 0; i--) {
       const c = this.loose[i]; c.t += dt; if ((c.t > 12 && Math.hypot(c.x - this.bx, c.y - this.by) > 160) || this.loose.length > 24) { this.loose.splice(i, 1); continue; }
+      if (c.to) { const dx = c.to[0] - c.x, dy = c.to[1] - c.y, d = Math.hypot(dx, dy), v = Math.min(2.6, d * 1.6 + 0.2); if (d < 0.1) c.to = undefined; else { c.x += (dx / d) * Math.min(d, v * dt); c.y += (dy / d) * Math.min(d, v * dt); } }
       const at = b && this.touch(c); if (at) { const side = Math.sign(at[0]) || 1, out = b.wide + 1.15 - Math.abs(at[0]); c.x += b.c * side * out * Math.min(1, dt * 8); c.y -= b.s * side * out * Math.min(1, dt * 8); c.vx = b.vx + b.c * side * 2; c.vy = b.vy - b.s * side * 2; }
       const floor = b ? b.floor(c.x, c.y, c.h) : c.h; c.vh -= 9.81 * dt; c.h += c.vh * dt; if (c.h <= floor) { c.h = Math.min(floor, c.h + 6 * dt); c.vh = c.vh < -2 ? -c.vh * 0.25 : 0; const v = Math.hypot(c.vx, c.vy), k = v > 0 ? Math.max(0, 1 - (7 * dt) / v) : 0; c.vx *= k; c.vy *= k; c.spin *= Math.exp(-dt * 2.2) * (k ? 1 : 0); }
       c.x += c.vx * dt; c.y += c.vy * dt; const s = Math.sin(c.spin * dt), k = Math.cos(c.spin * dt), dx = c.dx * k + c.dy * s; c.dy = c.dy * k - c.dx * s; c.dx = dx; const m = Math.hypot(c.dx, c.dy) || 1; c.dx /= m; c.dy /= m; c.dh = 0;

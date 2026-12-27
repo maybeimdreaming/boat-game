@@ -5,6 +5,8 @@ import type { Shape } from './contact.ts';
 import type { Boat, Controls } from './physics.ts';
 import { clamp, segDist } from './world.ts';
 import type { World } from './world.ts';
+import { Roads } from './roadpilot.ts';
+import type { OnRoad } from './roadpilot.ts';
 
 /** The buildings of a place, as `unpackCity` in render/real/land.ts reads them. */
 export interface Town { n: number; x: Int16Array; y: Int16Array; w: Uint8Array; l: Uint8Array; a: Uint8Array; h: Uint8Array; polys: Int16Array; /** Steps per metre. */ k: number }
@@ -28,8 +30,10 @@ const within = (p: Shape, x: number, y: number) => { for (let i = 0, n = p.lengt
 export class Shore {
   readonly world: World; readonly blocks: Block[] = []; private grid = new Map<number, Block[]>(); private roads = new Map<number, [road: number, i: number][]>();
   /** Trees and posts within `rad` of a point. Only whoever draws them knows where they stand, so that is where this comes from. */ stems: ((x: number, y: number, rad: number) => Stem[]) | null = null;
+  /** The cars about just now, from whoever moves them. */ cars: (() => readonly OnRoad[]) | null = null; /** Asks one of them to pull over to a spot, or to be gone if there is no room. */ aside: ((c: OnRoad, to: [number, number] | null) => void) | null = null; private net: Roads | null = null;
+  /** The roads as something to find a way along. */ get roadmap(): Roads { return (this.net ??= new Roads(this.world)); }
   /** Whether an opening span can be driven on just now, by its place in `drawbridges`. */
-  private shut: (gate: number) => boolean;
+  readonly shut: (gate: number) => boolean;
   constructor(world: World, town: Town | null = null, shut: (gate: number) => boolean = () => true) {
     this.world = world; this.shut = shut;
     (world.meta.roads ?? []).forEach((r, n) => { for (let i = 0; i + 3 < r.p.length; i += 2) this.cells(Math.min(r.p[i], r.p[i + 2]) - r.half, Math.min(r.p[i + 1], r.p[i + 3]) - r.half, Math.max(r.p[i], r.p[i + 2]) + r.half, Math.max(r.p[i + 1], r.p[i + 3]) + r.half, (k) => { const l = this.roads.get(k); if (l) l.push([n, i / 2]); else this.roads.set(k, [[n, i / 2]]); }); });
@@ -94,7 +98,7 @@ export function roll(b: Boat, c: Controls, s: BoatSpec, z: number[], paved: numb
   // Up and down. A wheel with no ground under it is held up by the water, if she gets that low.
   const q = z.map((v) => Math.max(v, 0)), [[a, f]] = wheelAt(s).map(([u, v]) => [-u, v]), mean = (q[0] + q[1] + q[2] + q[3]) / 4, steep = (q[0] + q[1] - q[2] - q[3]) / (4 * f), tip = clamp(steep, -0.7, 0.7), lean = clamp((q[0] + q[2] - q[1] - q[3]) / (4 * a), -0.45, 0.45), rate = 1 - Math.exp(-dt * 11);
   let thump = 0; const over = b.heave - mean; W.air = over > 0.35;
-  if (over > 0.06) { b.heaveV -= 9.81 * dt; b.heave += b.heaveV * dt; if (b.heave < mean) { thump = Math.max(0, -b.heaveV - 1.5); b.heave = mean; b.heaveV *= -0.12; } }
+  if (over > 0.06) { b.heaveV -= 9.81 * dt; b.heave += b.heaveV * dt; if (b.heave < mean) { thump = Math.max(0, (b.vx * Math.sin(b.h) + b.vy * Math.cos(b.h)) * steep - b.heaveV - 1.5); b.heave = mean; b.heaveV *= -0.12; } }
   else { const was = b.heave; b.heave += (mean - b.heave) * (1 - Math.exp(-dt * 16)); b.heave = Math.max(b.heave, mean - 0.3); b.heaveV = clamp((b.heave - was) / dt, -12, 7); }
   if (!W.air) { b.pitch += (tip - b.pitch) * rate; b.roll += (lean - b.roll) * rate; } else { b.pitch += (clamp(b.heaveV * 0.02, -0.4, 0.2) - b.pitch) * dt; b.roll *= 1 - dt * 0.6; }
   b.pitchV = b.rollV = b.slam = b.uWas = b.ax = 0; b.wet.fill(0);
