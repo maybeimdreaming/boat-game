@@ -4,6 +4,12 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.18.0', date: '2026-12-27', name: 'Nowhere in particular', changes: [
+    'Self-driving no longer needs a destination. Press Start, or pick No destination under Where to?, and she sails around until you stop her',
+    'With no destination she still looks after herself: low on battery or damaged, she heads for a dock',
+    'Every road on all four maps has been tidied up: no more loose ends, odd loops or roads that miss each other',
+    'Bridge columns no longer stand in the middle of a road',
+  ] },
   { v: '0.17.2', date: '2026-12-27', name: 'Keep talking', changes: [
     'In a multiplayer room, a chatbox under the map always shows the latest messages. Press it to write or read back',
     'On unfolded phones and other mid-sized screens, riders and alerts come up between the speed and the map, clear of your boat',

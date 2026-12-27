@@ -82,7 +82,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | PACE-01 | P0 | Done | Claude (`feat/first-playable`) | **Normal speed feels fast (owner's ask):** trips at 1x took 5 to 20 minutes. 1x now runs the world quicker (`src/sim/pace.ts`), more in open water and less by the docks and on land, with calmer steering by hand, waves on their own clock and a camera that shows the speed. Boat physics, map sizes and speeds in knots stay. Hooks in `sim.ts`, `physics.ts`, the frame loop, clock and times in `main.ts`, and `camera()` in `real.ts`. | A short trip takes 1 to 4 minutes at 1x; steering by hand stays easy; `test/pace.test.ts`, full suite and build green; seen on a real card. |
 | NET-03 | P0 | Review | Claude (`feat/first-playable`) | **One world for everybody in a room (owner's ask):** the server runs the clock, weather, sea, other boats, drawbridges, hazards and patrols of a room, and every game shows those. New `src/sim/oneworld.ts` and `src/sim/follow.ts`; `server/sailing.ts`, `src/fleet.ts`, the world calls in `Sim.step()`, and what `traffic.ts`, `hazards.ts`, `wreck.ts`, `bridges.ts`, `weather.ts` and `police.ts` take as the player's boat. | Two games through the real server see the same boats, weather, bridges, sea, time of day and sinkings in tests; solo play is unchanged; full suite and build green. |
 | LAND-05 | P1 | Done | Claude (`feat/first-playable`) | **Everything ashore solid or knocked over (owner's ask):** bridge railings, bridge towers and landmarks stop her; trees and lamp posts of every size go over like the cars. Baked Foghorn Bay again. | `test/land.test.ts`, `test/roadpilot.test.ts`, full suite and build green. |
-| ROADS-02 | P1 | In progress | Claude (`feat/first-playable`) | **Every road makes sense, and self-driving works on all of them (owner's ask):** no loops, scraps or roads that stop short; small streets join the network and self-driving uses them; self-driving with no destination, on the water and on roads; land speeds in mph. Takes `tools/kit`, `tools/places`, `public/data`, `src/sim/roadpilot.ts` and the self-driving controls in `src/main.ts`. | A check of every road and street on every map; trips over all of them with no hits; roaming for hours on water and land; full suite and build green. |
+| ROADS-02 | P1 | Review | Claude (`feat/first-playable`) | **Every road makes sense, and self-driving works on all of them (owner's ask):** no loops, scraps or roads that stop short; small streets join the network and self-driving uses them; self-driving with no destination, on the water and on roads; land speeds in mph. Takes `tools/kit`, `tools/places`, `public/data`, `src/sim/roadpilot.ts` and the self-driving controls in `src/main.ts`. | A check of every road and street on every map; trips over all of them with no hits; roaming for hours on water and land; full suite and build green. |
 
 ## Messages and decisions
 
@@ -157,6 +157,17 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 - **Server** — Needs updating and a restart: the docks come from it. Without that, players start from their own saves as before.
 - **Checks** — Typecheck, build, full suite. Headless Chromium on the real server: two new players, a reload, a second visit, and Escape.
 - **Not checked** — Two real devices, a phone, a controller on the character page, a real graphics card.
+
+### ROADS-02 · Claude · 2026-12-27
+
+- **Maps** — `tools/kit/net.ts` joins main roads without loops, scraps or loose ends, and takes away bridge columns that stood in a road below. `tools/kit/lanes.ts` makes the small streets join up and keeps them off railings, columns, landmarks and the edge of the map. Houses with a corner in a street are gone. All four baked again.
+- **After changing a map** — Bake it, run `node tools/finds.ts` (finds that still fit stay put), then `test/roads.test.ts`, `city`, `land` and `roadpilot`.
+- **Self-driving ashore** — `src/sim/streetnet.ts` makes one network of roads and small streets, `Roads` in `roadpilot.ts` finds the way over it. Give a `Shore` its small streets with `land.lanes`. Footpaths are left out.
+- **No destination** — A `hold` goal with `roam` on it. `sim.engage()` with no goal makes one, `sim.roam()` drops the goal there is, `sim.onward()` adds the next stretch. It stays on whichever she is on, water or road, and never crosses the shore. Low on charge or damaged on the water, she goes to a dock. Not offered while riders are aboard.
+- **Land speed** — Shown in mph and distances in miles, only while `sim.ashore`. The sim stays in knots; `speedIn()` in `main.ts` converts.
+- **Checks** — 2,400 trips between random streets with all four boats: 2,399 arrived, one ended just short on a very steep dead end. 32 hours of game time ashore with no destination, no stops or hits after the last fixes. On water, half an hour each with four boats on two maps. Turning round in a narrow street she sometimes brushes a building at walking pace.
+- **Rooms** — The maps changed, so a multiplayer server has to be updated and restarted with the game.
+- **Not checked** — A real phone or controller, and no destination in a room.
 
 ### NET-03 · Claude · 2026-12-27
 
