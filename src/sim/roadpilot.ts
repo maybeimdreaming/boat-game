@@ -41,7 +41,7 @@ export class Roads {
   /** Those of a list of places that have a road near them which joins up with the roads near here. */
   linked<T extends { x: number; y: number }>(x: number, y: number, z: number, list: T[]): T[] { const on = this.joined(this.spots(x, y, REACH, z).slice(0, 3)); return list.filter((p) => this.spots(p.x, p.y, NEAR).some((q) => on.has(this.world.meta.roads![q.road].e![0]))); }
   /** How far right of the middle of a road she keeps: in the outside lane, with all four wheels on the tarmac and clear of what stands in the middle. */
-  private keep(i: number, s: BoatSpec) { const r = this.world.meta.roads![i], w = s.beam / 2 + 0.7, lane = Math.max(0, ...r.lanes.map(Math.abs)); return Math.max(0, Math.min(r.half - w - 0.1, Math.max(lane, r.half > 7 ? w + 0.5 : w))); }
+  private keep(i: number, s: BoatSpec) { const r = this.world.meta.roads![i], w = s.beam / 2 + 0.7, lane = Math.max(0, ...r.lanes.map(Math.abs)); return Math.max(0, Math.min(r.half - w - (lane > 5 ? 0.9 : 0.1) /* off the edge line, where there is a lane to spare on her left */, Math.max(lane, r.half > 7 ? w + 0.5 : w))); }
   /** The way from where she is, facing `h`, to a spot near `to`. Null if there is no way by road. */
   route(x: number, y: number, h: number, z: number, to: readonly [number, number], spec: BoatSpec, open: (x: number, y: number) => boolean = () => true): RoadRoute | null {
     const R = this.world.meta.roads ?? [], all = this.spots(x, y, REACH, z), on = all.filter((q) => q.d < R[q.road].half + 1), from = (on.length ? on : all.filter((q) => open(q.x, q.y))).slice(0, 3); /* already on a road, she does not cut across to another */ if (!from.length) return null;

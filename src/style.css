@@ -52,7 +52,7 @@ b { font-weight: 600; }
 @keyframes wheel-in { from { opacity: 0; transform: scale(.72); } to { opacity: 1; transform: scale(1); } }
 #next { display: flex; gap: 16px; align-items: flex-start; margin-top: 15px; } #next svg { width: 34px; height: 34px; stroke-width: 2.4; }
 #next b, #next span { display: block; font-size: 19px; font-weight: 600; line-height: 1.25; } #next span { color: var(--dim); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#mode { display: block; margin-top: 15px; } #sd { display: block; font-size: 21px; color: var(--blue); }
+#mode { display: block; margin-top: 15px; text-shadow: inherit; } #sd { display: block; font-size: 21px; color: var(--blue); }
 #mode span { display: flex; align-items: center; gap: 3px; font-size: 16px; font-weight: 600; margin-top: 1px; } #mode u { text-decoration: none; } #mode svg { width: 17px; height: 17px; }
 #fsd-reason { margin-top: 7px; padding: 6px 10px; max-width: 248px; border-radius: 8px; background: rgba(46, 33, 12, .74); border: 1px solid rgba(255, 176, 46, .48); text-shadow: none; animation: fade .24s; }
 #fsd-reason b { display: block; font-size: 13px; font-weight: 700; color: #ffca63; letter-spacing: -.05px; }
