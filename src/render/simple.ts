@@ -1065,7 +1065,7 @@ export class SimpleView implements View {
     this.wake.set(wb);
 
     // ---- destination beacon, docking ghost & berth brackets ----
-    const goal = ap.goal;
+    const goal = ap.goal?.mode === 'hold' && ap.goal.roam ? null : ap.goal;
     this.beam.visible = false;
     if (goal) {
       const d = Math.hypot(goal.x - pose.x, goal.y - pose.y);

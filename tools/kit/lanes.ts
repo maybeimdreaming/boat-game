@@ -1,5 +1,7 @@
 // The small streets of a place, tidied up for the game: what the drawing lays down twice is kept once, and nothing runs under a main road or through a house.
 import { Net } from '../../src/sim/streetnet.ts';
+import { decks, standing } from '../../src/sim/fixtures.ts';
+import { segDist } from '../../src/sim/world.ts';
 import type { World } from '../../src/sim/world.ts';
 import type { Builder } from './build.ts';
 import type { Pt } from './shape.ts';
@@ -28,6 +30,11 @@ export function lanesOf(b: Builder, w: World): Lane[] {
   // In a house: corners and all, for the few that were put up by force.
   const homes = new Near<{ x: number; y: number; c: number; s: number; w: number; l: number }>(); let big = 0; for (const q of b.buildings) { homes.add({ x: q.x, y: q.y, c: Math.cos(q.a), s: Math.sin(q.a), w: q.w / 2, l: q.l / 2 }); big = Math.max(big, Math.hypot(q.w, q.l) / 2); }
   const housed = (x: number, y: number, m: number) => homes.some(x, y, big + m, (q) => { const dx = x - q.x, dy = y - q.y; return Math.abs(dx * q.c + dy * q.s) < q.w + m && Math.abs(dy * q.c - dx * q.s) < q.l + m; });
+  // Beside a bridge that is too low to drive under there is a railing in the way, and landmarks stand where they stand.
+  const rails = new Near<{ x: number; y: number; d: { ax: number; ay: number; bx: number; by: number; half: number; then: number } }>(); let span = 0; for (const d of decks(w)) { const x = (d.ax + d.bx) / 2, y = (d.ay + d.by) / 2; if (Math.min(d.ah, d.bh) - w.height(x, y) > 5.5) continue; rails.add({ x, y, d }); span = Math.max(span, Math.hypot(d.bx - d.ax, d.by - d.ay) / 2 + Math.max(d.half, d.then)); }
+  // No street runs into the columns of a bridge overhead, or off the edge of the map.
+  const posts = new Near<{ x: number; y: number; r: number }>(); let thick = 0; for (const q of b.structures) if (q.k === 'pylon') for (let i = 0; i + 3 < q.p.length; i += 2) { const L = Math.hypot(q.p[i + 2] - q.p[i], q.p[i + 3] - q.p[i + 1]), n = Math.max(1, Math.ceil(L / 2)); for (let k = 0; k <= n; k++) posts.add({ x: q.p[i] + ((q.p[i + 2] - q.p[i]) * k) / n, y: q.p[i + 1] + ((q.p[i + 3] - q.p[i + 1]) * k) / n, r: q.r }); thick = Math.max(thick, q.r); }
+  const marks = b.sights.flatMap((q) => standing(q).filter((o) => o.p.length > 5).map((o) => o.p)), barred = (x: number, y: number, m: number) => rails.some(x, y, span + m + 5, (r) => segDist(x, y, r.d.ax, r.d.ay, r.d.bx, r.d.by) < Math.max(r.d.half, r.d.then) + m + 4.5) || Math.abs(x) > w.halfX - 70 || Math.abs(y) > w.halfY - 70 || posts.some(x, y, thick + m + 1, (q, d) => d < q.r + Math.min(m, 4.1)) || marks.some((p) => { let pos = 0, neg = 0; for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length; if (segDist(x, y, p[i], p[i + 1], p[j], p[j + 1]) < m + 1.5) return true; if ((p[j] - p[i]) * (y - p[i + 1]) - (p[j + 1] - p[i + 1]) * (x - p[i]) > 0) pos++; else neg++; } return !pos || !neg; });
   // The widest first, so that where two run side by side the better one stays.
   for (const { p, half } of [...b.lanes].sort((a, c) => c.half - a.half)) {
     let run: Dot[] = []; const fresh: Dot[] = [], end = () => {
@@ -35,13 +42,18 @@ export function lanesOf(b: Builder, w: World): Lane[] {
       out.push({ p: thin(a.map((q): Pt => [q.x, q.y]), 0.25), half, kind: half < 4 ? 2 : town > a.length / 2 ? 1 : 0 }); fresh.push(...a); };
     for (const q of dots(p, half)) {
       const on = roads.some(q.x, q.y, 24, (r, d) => d < r.half + 1.5), twin = !on && done.some(q.x, q.y, 16, (r, d) => d < (r.half + half) * 0.85 && Math.abs(r.tx * q.tx + r.ty * q.ty) > 0.93), steep = w.height(q.x, q.y) < 0.6 || Math.hypot(w.height(q.x + 8, q.y) - w.height(q.x - 8, q.y), w.height(q.x, q.y + 8) - w.height(q.x, q.y - 8)) / 16 > 0.4;
+      if (barred(q.x, q.y, half)) { end(); continue; }
       if (on || twin || steep || housed(q.x, q.y, half * 0.8)) { if (on && run.length) run.push(q); end(); if (on) run = [q]; } else run.push(q);
     }
     end(); for (const q of fresh) done.add(q);
   }
   /** Whether a street can go straight from one spot to another: on dry land, not up a wall, through no house. */
-  const clear = (a: Pt, z: Pt, half: number) => { const L = Math.hypot(z[0] - a[0], z[1] - a[1]), n = Math.ceil(L / 4); for (let i = 1; i <= n; i++) { const x = a[0] + ((z[0] - a[0]) * i) / n, y = a[1] + ((z[1] - a[1]) * i) / n; if (w.height(x, y) < 0.8 || Math.hypot(w.height(x + 8, y) - w.height(x - 8, y), w.height(x, y + 8) - w.height(x, y - 8)) / 16 > 0.4 || housed(x, y, half * 0.7) || b.sights.some((s) => Math.hypot(s.x - x, s.y - y) < 25)) return false; } return true; };
-  return weave(b, w, out, clear);
+  const clear = (a: Pt, z: Pt, half: number) => { const L = Math.hypot(z[0] - a[0], z[1] - a[1]), n = Math.ceil(L / 4); for (let i = 1; i <= n; i++) { const x = a[0] + ((z[0] - a[0]) * i) / n, y = a[1] + ((z[1] - a[1]) * i) / n; if (w.height(x, y) < 0.8 || Math.hypot(w.height(x + 8, y) - w.height(x - 8, y), w.height(x, y + 8) - w.height(x, y - 8)) / 16 > 0.4 || housed(x, y, half * 0.7) || barred(x, y, half) || b.sights.some((s) => Math.hypot(s.x - x, s.y - y) < 25)) return false; } return true; };
+  const lanes = weave(b, w, out, clear);
+  // A house that still has a corner in a street makes way.
+  const cells = new Near<Dot>(); let broad = 0; for (const l of lanes) if (l.kind !== 2) { broad = Math.max(broad, l.half); for (const q of dots(l.p, l.half)) cells.add(q); }
+  const kept = b.buildings.filter((q) => { const c = Math.cos(q.a), s = Math.sin(q.a); return !cells.some(q.x, q.y, Math.hypot(q.w, q.l) / 2 + broad + 1, (d) => { const dx = d.x - q.x, dy = d.y - q.y; return Math.hypot(Math.max(0, Math.abs(dx * c + dy * s) - q.w / 2), Math.max(0, Math.abs(dy * c - dx * s) - q.l / 2)) < d.half + 0.2; }); }), gone = b.buildings.length - kept.length; if (gone) { b.buildings.length = 0; for (const q of kept) b.buildings.push(q); console.log(`${gone} buildings made way for streets`); }
+  return lanes;
 }
 
 const REACH = 48, TAIL = 26, SCRAP = 60;
