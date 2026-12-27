@@ -10,7 +10,7 @@
 #held { display: none; position: absolute; left: 50%; bottom: 34%; transform: translateX(-50%); padding: 10px 22px; border-radius: 10px; background: var(--card); font-size: 20px; text-shadow: none; } body.paused:not(.titled) [data-screen='off'][data-mode='reality'] #held { display: block; }
 
 /* ---- driving: how fast, who is driving, what has just happened, and the way to everything else ---- */
-:is([data-screen='off'], [data-screen='go']) :is(#row, #zone, #streak, #lamps, #right, #corner, #now, #meter, #drive, #points) { display: none !important; }
+:is([data-screen='off'], [data-screen='go']) :is(#zone, #streak, #lamps, #corner, #meter, #drive, #points) { display: none !important; }
 :is([data-screen='off'], [data-screen='go']) #bar { display: none; } [data-screen='go'] :is(#left, #cards, #menu, #touch, #fsd-faults) { opacity: var(--fade); pointer-events: none; } [data-screen='go'] :is(#hud, #cards) * { pointer-events: none !important; }
 :is([data-screen='on'], [data-screen='lay']) :is(#menu, #touch) { display: none; }
 [data-mode='calm'] :is(#drive, #points, #held) { display: none !important; }
@@ -19,7 +19,7 @@
 :is([data-screen='off'], [data-screen='go'])[data-mode='calm'] #side { display: none; }
 :is([data-screen='off'], [data-screen='go']) #ride { position: absolute; left: 50%; top: calc(20px + var(--st) + var(--drop, 0px)); width: min(430px, calc(100% - 32px)); min-width: 0; translate: -50% 0; transition: top .25s; }
 :is([data-screen='off'], [data-screen='go']) #stage:has(#alert.show) { --drop: 142px; }
-:is([data-screen='off'], [data-screen='go']) #cards #chats { left: 50% !important; right: auto; top: calc(20px + var(--st) + var(--drop, 0px) + var(--ride, 0px)); bottom: auto !important; margin: 0 !important; width: min(430px, calc(100% - 32px)) !important; translate: -50% 0; align-items: center; transition: top .25s; }
+:is([data-screen='off'], [data-screen='go']) #cards #chats { left: 50% !important; right: auto; top: calc(20px + var(--st) + var(--drop, 0px) + var(--ride, 0px) + 5px); bottom: auto !important; margin: 0 !important; width: min(430px, calc(100% - 32px)) !important; translate: -50% 0; align-items: center; transition: top .25s; }
 :is([data-screen='off'], [data-screen='go']) #alert { top: calc(24px + var(--st)); }
 :is([data-screen='off'], [data-screen='go']) #trip { position: absolute; left: 50%; bottom: calc(14px + var(--sb)); translate: -50% 0; width: min(420px, calc(100% - 340px)); min-width: 300px; animation: fade .3s; }
 .underway :is([data-screen='off'], [data-screen='go']) #trip { display: none; }
@@ -91,22 +91,22 @@
   :is([data-screen='off'], [data-screen='go']) #fsd-faults .ffault { padding: 7px 10px; } :is([data-screen='off'], [data-screen='go']) #fsd-faults .ffault small, :is([data-screen='off'], [data-screen='go']) #fsd-faults .ffault + .ffault, :is([data-screen='off'], [data-screen='go']) #fsd-faults:has(.err) .warn { display: none; } :is([data-screen='off'], [data-screen='go']) #fsd-faults:has(.err) .warn + .err { display: flex; }
 }
 @media (max-width: 700px) and (orientation: portrait) {
-  :is([data-screen='off'], [data-screen='go']) #stage { --base: 160px; } :is([data-screen='off'], [data-screen='go']) #stage:has(#tie:not([hidden])) { --tied: 56px; } :is([data-screen='off'], [data-screen='go']) #stage:has(#fsd-reason:not([hidden])) { --why: 46px; }
+  :is([data-screen='off'], [data-screen='go']) #stage { --base: 180px; } :is([data-screen='off'], [data-screen='go']) #stage:has(#tie:not([hidden])) { --tied: 56px; } :is([data-screen='off'], [data-screen='go']) #stage:has(#fsd-reason:not([hidden])) { --why: 46px; }
   :is([data-screen='off'], [data-screen='go']) #stage #alert { top: calc(18px + var(--st) + var(--base) + var(--tied, 0px) + var(--why, 0px)); }
-  #left #limit { position: absolute; left: 182px; top: 98px; margin: 0; } [data-screen='on'] #left #limit { top: 118px; } #left:has(#tie:not([hidden])) #limit { display: none; /* she is all but stopped */ } #left #bound { max-width: 160px; }
+  #left #limit { position: absolute; left: 140px; top: 38px; margin: 0; } [data-screen='on'] #left #limit { left: 182px; top: 118px; } #left:has(#tie:not([hidden])) #limit { display: none; /* she is all but stopped */ } #left #bound { max-width: 160px; }
   /* An offer or a text takes the place of "Where to?", and the stick moves down out of its way. */
   :is([data-screen='off'], [data-screen='go']) #side.ask #trip { display: none; } :is([data-screen='off'], [data-screen='go']) #stage:has(#side.ask) #touch { bottom: calc(86px + var(--sb)); } :is([data-screen='off'], [data-screen='go']) #stage:has(#side.ask) #stick { position: relative; top: 66px; }
   [data-screen='on'] #next { margin-top: 30px; } [data-screen='on'] #fsd-wheel { margin-top: 28px; }
 }
 @media (max-width: 700px) and (max-height: 620px) and (orientation: portrait) {
   :is([data-screen='off'], [data-screen='go']) #stage:is(:has(#ride:not([hidden])), :has(#chats > *)) #trip { display: none; } :is([data-screen='off'], [data-screen='go']) #stage:is(:has(#ride:not([hidden])), :has(#chats > *)) #touch { bottom: calc(86px + var(--sb)); } :is([data-screen='off'], [data-screen='go']) #stage:is(:has(#ride:not([hidden])), :has(#chats > *)) #stick { position: relative; top: 66px; }
-  :is([data-screen='off'], [data-screen='go']) #stage:has(#side.ask):is(:has(#alert.show), :has(#tie:not([hidden]))) { --base: 104px; } :is([data-screen='off'], [data-screen='go']) #stage:has(#side.ask):is(:has(#alert.show), :has(#tie:not([hidden]))) #start { display: none; /* until the offer is answered */ }
+  :is([data-screen='off'], [data-screen='go']) #stage:has(#side.ask) { --base: 104px; } :is([data-screen='off'], [data-screen='go']) #stage:has(#side.ask) :is(#thumb, #flip) { display: none !important; } :is([data-screen='off'], [data-screen='go']) #stage:has(#side.ask) #start { display: none; /* until the offer is answered */ }
   [data-screen='on'] #stage:has(#side.ask) :is(#corner, #mapbtn), [data-screen='on'] #stage:has(#alert.show) :is(#corner, #right) { display: none; }
 }
 @media (max-width: 380px) and (orientation: portrait) { #row { gap: 9px; font-size: 14px; } [data-screen='on'] #right { font-size: 10.5px; gap: 5px; } [data-screen='on'] #wx { display: none; } #drive { padding: 0 11px 0 6px; gap: 5px; } }
 @media (max-width: 340px) and (orientation: portrait) { [data-screen='on'] #right small { display: none; } #row { gap: 7px; font-size: 13px; } #bar button { min-width: 36px; } #alert b { font-size: 20px; } #alert span { font-size: 16px; } }
 @media (max-height: 520px) and (orientation: landscape) {
-  :is([data-screen='off'], [data-screen='go']) #stage { --base: -10px; }
+  :is([data-screen='off'], [data-screen='go']) #stage { --base: 10px; }
   #stage #left #start { margin: 5px 0 2px; } #stage #left :is(#tie, #marina-btn) { position: static; margin-top: 6px; } #stage #left #tie { max-width: 142px; height: auto; min-height: 44px; padding: 5px 12px; font-size: 13px; line-height: 1.2; white-space: normal; } #stage #left #marina-btn b { font-size: 12.5px; }
   #stage #left #limit { left: 0; top: 131px; } [data-screen='on'] #stage #left #limit { top: 148px; } :is([data-screen='off'], [data-screen='go']) #stage:has(#fsd-reason:not([hidden])) #left #limit { top: 164px; }
   :is([data-screen='off'], [data-screen='go']) :is(#ride, #trip) { left: calc(50% + 14px); } :is([data-screen='off'], [data-screen='go']) #stage #cards #chats { left: calc(50% + 14px) !important; } :is([data-screen='off'], [data-screen='go']) #trip { width: min(300px, calc(100% - 300px)); height: 100px; }

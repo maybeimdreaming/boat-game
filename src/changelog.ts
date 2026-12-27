@@ -4,8 +4,13 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
-  { v: '0.11.1', date: '2026-12-26', name: 'Washed ashore', changes: [
+  { v: '0.12.1', date: '2026-12-26', name: 'Washed ashore', changes: [
     'A big white coast guard cutter has run aground on every map: rusted through, plates torn open and her mast snapped. One on each, if you can find her',
+  ] },
+  { v: '0.12', date: '2026-12-26', name: 'Back at your fingertips', changes: [
+    'A small live picture of what the self-driving sees stays in the corner while you drive or lie at a dock. One tap changes it to the map',
+    'Battery, money, depth, pause, time speed, anchor, camera and horn are back on the driving view, on computers and phones',
+    'On a wide window the boat\u2019s screen has a live map beside your boat, and pages open over it',
   ] },
   { v: '0.11', date: '2026-12-26', name: 'A world of sound', changes: [
     'Rain you can hear landing, drumming louder under a marina roof, with gusts that howl in the rigging and thunder that cracks close by or rolls in from far away',
