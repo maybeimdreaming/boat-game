@@ -9,11 +9,12 @@ import { BOW_GLSL, CUT_GLSL, HULL_GLSL, WAVE_GLSL, WAVE_HEAD, seaMaps, uWave4 } 
 import type { Ocean } from './ocean.ts';
 
 /** What the view asks of a sea, whichever one it is. */
-export type Sea = Pick<Ocean, 'mesh' | 'still' | 'every' | 'setHull' | 'resize' | 'hideInReflection' | 'update' | 'reflect'>;
+export type Sea = Pick<Ocean, 'mesh' | 'dry' | 'still' | 'every' | 'setHull' | 'resize' | 'hideInReflection' | 'update' | 'reflect'>;
 export const LIGHT_SEA = { rings: 54, seg: 84 };
 const TRAIL = 40, STEP = 3.2;
 
 export class LightSea implements Sea {
+  /** She is up on land, so the water keeps its place where she would be. */ dry = false;
   readonly mesh: THREE.Mesh; still = true; every = 1; private mat: THREE.ShaderMaterial; private uni: Record<string, THREE.IUniform>;
   /** Where the stern has been, newest first: x, y, and how fast she went. */ private been: number[][] = []; private wake: THREE.Mesh; private wp = new Float32Array((TRAIL + 1) * 3 * 3); private wa = new Float32Array((TRAIL + 1) * 3 * 3); private len = 12.5; private beam = 4;
 
@@ -58,7 +59,7 @@ export class LightSea implements Sea {
   setHull(s: BoatSpec) { this.len = s.length; this.beam = s.beam; (this.uni.uHullScale.value as THREE.Vector2).set(s.length / 12.5, s.beam / 4); this.uni.uHullMode.value = s.id === 'catamaran' ? 1 : 0; }
   resize() { /* nothing is mirrored */ } hideInReflection() { /* nothing is mirrored */ } reflect() { /* nothing is mirrored */ }
   update(x: number, y: number, h: number, t: number, _wk: unknown, _wn: number, acc: THREE.Color, att: [number, number, number], speed: number) {
-    const u = this.uni, w1 = (v: number) => ((v % 1) + 1) % 1; this.mesh.position.set(x, 0, -y); u.uO.value.set(x, y); u.uSimT.value = t % 3600; u.uShip.value.set(x, y, h, speed); u.uAtt.value.set(...att); u.uAcc.value.set(acc.r, acc.g, acc.b); u.uDrift.value.set(w1(t * 0.021), w1(-t * 0.013), w1(-t * 0.034), w1(t * 0.047));
+    const u = this.uni, w1 = (v: number) => ((v % 1) + 1) % 1; this.mesh.position.set(x, 0, -y); u.uO.value.set(x, y); u.uSimT.value = t % 3600; u.uShip.value.set(this.dry ? x + 1e5 : x, y, h, speed); u.uAtt.value.set(...att); u.uAcc.value.set(acc.r, acc.g, acc.b); u.uDrift.value.set(w1(t * 0.021), w1(-t * 0.013), w1(-t * 0.034), w1(t * 0.047));
     this.trail(x, y, h, speed);
   }
   private trail(x: number, y: number, h: number, speed: number) {

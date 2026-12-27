@@ -156,6 +156,9 @@ export class Land {
     this.group.add(this.points(lights, () => 0.5 + R() * 0.45));
   }
 
+  private under = false;
+  /** Lets her shadow fall on open ground and on the great bridges, which costs nothing until she can drive on them. */
+  shaded(on: boolean) { if (on === this.under) return; this.under = on; for (const g of [this.terrain.group, this.bridges]) g.traverse((o) => { if (o instanceof THREE.Mesh) o.receiveShadow = on; }); }
   private bridge(br: Bridge, road: number[], R: () => number) {
     const harp = br.k === 'harp', d = br.deck, tint = br.tint ?? 0x9aa3a8, top = br.towers.length ? Math.max(...br.towers.map((t) => t[2])) : Math.max(60, ...d.map((p) => p[2]));
     const mat = air(new THREE.MeshStandardMaterial({ color: tint, roughness: 0.55, metalness: 0.1 }), `br${harp}-${Math.round(top)}`, (s) => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.9, 0.78) * uNight * (0.08 + 0.42 * smoothstep(${(top + 10).toFixed(1)}, 60.0, vWp.y) * smoothstep(36.0, 70.0, vWp.y));`); }), asphalt = air(new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.9 }), 'plain'), stone = air(new THREE.MeshStandardMaterial({ color: 0x8f8b82, roughness: 0.95 }), 'plain'), K = new Kit(), V = (x: number, y: number, h: number) => new THREE.Vector3(x, h, -y);

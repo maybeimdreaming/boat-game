@@ -1112,7 +1112,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       }
       if (panel.tab === 'Boat' || panel.tab === 'Dock' || panel.tab === 'Cameras' || panel.tab === 'Self-Driving' || panel.tab === 'Display') live?.();
     }
-    $('cash').hidden = !purse.on; text('cash', usd(Math.floor(purse.cash))); $('cash').classList.toggle('red', purse.cash < 0); bank(); if (!paused && overAt && performance.now() > overAt && $('over').hidden) showOver(); $('start').classList.toggle('ready', !!ap.goal);
+    $('cash').hidden = !purse.on; text('cash', usd(Math.floor(purse.cash))); $('cash').classList.toggle('red', purse.cash < 0); bank(); if (!paused && overAt && performance.now() > overAt && $('over').hidden) showOver(); $('start').classList.toggle('ready', !!ap.goal); document.body.classList.toggle('ashore', sim.ashore);
     text('zone', sim.ashore ? 'Ashore' : lim <= 5 ? 'Harbor' : lim <= 8 ? 'Near shore' : lim <= 14 ? 'Coastal' : 'Open water'); text('stv', `${(sim.streak / 1852).toFixed(1)} nmi`); $('limit').hidden = parked || lim >= 40 || sim.ashore; text('limitv', String(lim)); $('limit').classList.toggle('over', !ap.engaged && sim.speedKn > lim + 3); if ((law.state === 'chase' || law.raid?.phase === 'closing') && !paused && performance.now() > wail) { wail = performance.now() + 2050; chime.siren(clamp(1 - law.gap / (law.raid ? 900 : 450), 0, 1)); } $('lnav').classList.toggle('on', dark && !parked); $('lanc').classList.toggle('on', !!sim.anchor);
     passTime(); sim.eyes.pictures = reading && rate <= 2; law.light = sim.eyes.light = clamp((sunAt(hour)[1] + 0.1) / 0.3, 0, 1);
     {
