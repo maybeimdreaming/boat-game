@@ -4,6 +4,13 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.16.0', date: '2026-12-27', name: 'Get a move on', changes: [
+    'Normal speed is much quicker: open water goes by five times faster, and trips that took ten minutes take about two',
+    'She eases off near docks, so there is still time to line up and tie up',
+    'The picture opens up and the camera drops closer to the water as she gathers speed',
+    'Steering by hand is steadier at speed, and the waves roll at their own pace',
+    'Arrival times are in your own minutes, and the time buttons now go 1\u00d7, 2\u00d7 and 4\u00d7',
+  ] },
   { v: '0.15.1', date: '2026-12-27', name: 'Into the rafts', changes: [
     'When a boat goes down, her crew wave from an orange life raft',
     'Planks, drums, cushions and life rings bob up where she sank, drift with the wind and tide, and slide out of your way',

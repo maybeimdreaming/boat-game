@@ -9,7 +9,7 @@ import { KEPT, advice, spread, standing } from '../sim/reviews.ts';
 import { icon } from './controls.ts';
 
 export interface AppHost {
-  rides: Rides; sim: Sim; /** Whether money counts at all. */ paid(): boolean; usd(n: number): string; mins(s: number): string; /** How far off a place is, in words. */ away(p: Place): string; /** What a day of self-driving costs just now, or 0. */ fee(): number;
+  rides: Rides; sim: Sim; /** Whether money counts at all. */ paid(): boolean; usd(n: number): string; mins(s: number): string; /** The same for time spent tied up. */ stay(s: number): string; /** How far off a place is, in words. */ away(p: Place): string; /** What a day of self-driving costs just now, or 0. */ fee(): number;
   /** Takes or turns down whatever is being asked, just as the card on the driving view does. */ yes(): void; no(): void; cancel(): void; opened(): void;
 }
 type Page = 'Rides' | 'Reviews' | 'Money';
@@ -50,7 +50,7 @@ export class Schlooper {
     const left = p.due - r.clock; return [`To ${p.to.n}, ${left > 0 ? `${m(left)} to go by the estimate` : left > -60 ? 'due about now' : `${m(-left)} late`}`, left <= -60];
   }
   private status(): string {
-    const { rides, sim, mins } = this.o, r = rides.ride!, job = rides.gigs?.card(r); if (r.void) return 'Ride cancelled'; if (r.say) return r.say; if (rides.topUp) return `Charging to ${Math.round(rides.topUp * 100)}%, leaving in ${mins(Math.max(30, (rides.topUp - sim.charge) * sim.chargeSeconds(sim.shore.fast)))}`;
+    const { rides, sim } = this.o, r = rides.ride!, job = rides.gigs?.card(r); if (r.void) return 'Ride cancelled'; if (r.say) return r.say; if (rides.topUp) return `Charging to ${Math.round(rides.topUp * 100)}%, leaving in ${this.o.stay(Math.max(30, (rides.topUp - sim.charge) * sim.chargeSeconds(sim.shore.fast)))}`;
     if (job?.title && r.leg !== 'leave') return job.title; return r.leg === 'pickup' ? `On the way to ${r.from.n}` : r.leg === 'board' ? 'Mind the gap, people getting on' : r.leg === 'leave' ? 'People getting off' : `Schlooping to ${r.to.n}`;
   }
   private now(): Node[] {

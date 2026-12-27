@@ -8,7 +8,7 @@ export class Trips {
   constructor(sim: Sim, get: (k: string) => string | null, save: (k: string, v: string) => void) {
     this.sim = sim; this.save = save; this.odo0 = this.odo = Number(get('odo')) || 0; this.best = Number(get('best')) || 0; this.last = { d: sim.stats.distance, c: sim.charge }; this.mark = { d: this.last.d, c: 0 }; this.start(); this.charge = { ...this.trip };
   }
-  private now(): Leg { const s = this.sim.stats; return { d: s.distance, t: this.sim.t, e: this.used, self: s.selfDriven }; }
+  private now(): Leg { const s = this.sim.stats; return { d: s.distance, t: this.sim.swell /* the player's time, not the sim's */, e: this.used, self: s.selfDriven }; }
   start() { this.trip = this.now(); }
   since(l: Leg): Leg { const n = this.now(); return { d: n.d - l.d, t: n.t - l.t, e: n.e - l.e, self: n.self - l.self }; }
   tick() {

@@ -1,8 +1,8 @@
 // Pure HUD helpers for simulation speed stepping and destination search filtering.
 
-export const RATES = [1, 2, 5, 10, 20] as const;
+export const RATES = [1, 2, 4] as const; // on top of the normal pace, see sim/pace.ts
 
-/** Advances or rewinds the simulation speed multiplier. When `wrap` is true (single-button portrait mode), stepping past 20x loops back to 1x. */
+/** Advances or rewinds the simulation speed multiplier. When `wrap` is true (single-button portrait mode), stepping past the last loops back to 1x. */
 export function nextRate(rate: number, delta: number, wrap = false): number {
   let idx = RATES.findIndex((r) => r >= rate);
   if (idx < 0) idx = RATES.length - 1;
