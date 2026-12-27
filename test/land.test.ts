@@ -6,6 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { Cars } from '../src/render/cars.ts';
 import { unpackCity } from '../src/render/real/land.ts';
 import { Shore, rideOf } from '../src/sim/shore.ts';
+import type { Stem } from '../src/sim/shore.ts';
 import type { Sim } from '../src/sim/sim.ts';
 import type { World } from '../src/sim/world.ts';
 import { loadWorld, makeSim } from './load.ts';
@@ -48,4 +49,15 @@ test('cars stop for her, and get shoved aside if she runs into them', () => {
   const r = cars.list.filter((c) => 'edge' in c.on && c.v > 6 && c.on.len - c.s > 90)[0]; assert.ok(r); const f = Math.hypot(r.dx, r.dy), x = r.x + (r.dx / f) * 45, y = r.y + (r.dy / f) * 45, floor = (_x: number, _y: number, h: number) => h;
   cars.block = { x, y, h: r.h + r.dh * 45, long: 5, wide: 2.4, s: r.dy / f, c: -r.dx / f, vx: 0, vy: 0, floor }; for (let i = 0; i < 600; i++) { cars.step(1 / 30, x, y, down); if (i > 30) for (const c of cars.list) assert.ok(Math.hypot(c.x - x, c.y - y) > 2.4 || Math.abs(c.h - cars.block.h) > 3, 'a car drove into her'); } assert.ok(cars.list.some((c) => c.v < 0.3 && Math.hypot(c.x - x, c.y - y) < 30), 'somebody is waiting');
   const c = cars.list.find((q) => Math.hypot(q.x - x, q.y - y) < 30 && q.v < 0.3)!; cars.block = { ...cars.block, x: c.x, y: c.y, h: c.h, vx: 12, vy: 0 }; assert.ok(cars.step(1 / 30, x, y, down) > 5); assert.ok(cars.loose.length); assert.ok(!cars.list.includes(c)); cars.block = null; for (let i = 0; i < 400; i++) cars.step(1 / 30, x, y, down); assert.ok(cars.loose.every((q) => Math.hypot(q.vx, q.vy) < 0.1 && Number.isFinite(q.x)), 'they come to rest');
+});
+
+test('a small tree breaks off, a big one stops her, and one already down is out of the way', () => {
+  const w = loadWorld('empire-harbor'), land = new Shore(w, null), r = w.meta.roads!.filter((q) => q.half > 9 && q.gate === undefined && !q.own).sort((a, b) => b.p.length - a.p.length)[0], i = r.h!.length >> 1, h = Math.atan2(r.p[2 * i + 2] - r.p[2 * i], r.p[2 * i + 3] - r.p[2 * i + 1]), at = [r.p[2 * i], r.p[2 * i + 1]];
+  for (const firm of [false, true]) {
+    const s = makeSim(w, { boat: 'yacht', density: 0, seed: 3 }); s.setLand(land); const z = land.ground(at[0], at[1], r.h![i] + 0.5).z, d = 18, tree: Stem = { x: at[0] + Math.sin(h) * d, y: at[1] + Math.cos(h) * d, base: z, r: 0.3, h: firm ? 20 : 8, firm, what: 'a tree', fell: null }; land.stems = () => [tree];
+    put(s, at[0], at[1], (h + 2 * Math.PI) % (2 * Math.PI), z + rideOf(s.spec)); let snaps = 0; for (let t = 0; t < 4 * 30; t++) { s.manual = { throttle: 1, rudder: 0, sway: 0, yaw: 0 }; s.step(); snaps += s.events.filter((e) => e.type === 'snap').length; s.events.length = 0; }
+    const gone = (s.boat.x - at[0]) * Math.sin(h) + (s.boat.y - at[1]) * Math.cos(h); if (firm) { assert.ok(gone < d, `stopped by a big one after ${gone.toFixed(1)} m`); assert.equal(tree.fell, null); } else { assert.equal(snaps, 1); assert.ok(gone > d + 5); assert.ok(tree.fell![0] * Math.sin(h) + tree.fell![1] * Math.cos(h) > 0.9, 'it falls the way she was going'); }
+    assert.equal(s.body.hull, 1);
+  }
+  land.stems = null;
 });

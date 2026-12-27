@@ -10,6 +10,8 @@ import type { World } from './world.ts';
 export interface Town { n: number; x: Int16Array; y: Int16Array; w: Uint8Array; l: Uint8Array; a: Uint8Array; h: Uint8Array; polys: Int16Array; /** Steps per metre. */ k: number }
 /** Something standing on the land: its outline, clockwise from above, and how high it goes. */
 export interface Block { p: Shape; x: number; y: number; r: number; base: number; top: number; what: string }
+/** A tree, a palm or a lamp post. One that isn't `firm` breaks off when she drives into it. */
+export interface Stem { x: number; y: number; base: number; /** Round the trunk. */ r: number; h: number; firm: boolean; what: string; /** Which way it fell, once it has. */ fell: [number, number] | null }
 export interface Ground { z: number; /** On a road, a bridge or a pier, and not on grass or sand. */ paved: boolean }
 
 /** The tallest step her wheels will climb, in metres. */
@@ -25,6 +27,7 @@ const within = (p: Shape, x: number, y: number) => { for (let i = 0, n = p.lengt
 
 export class Shore {
   readonly world: World; readonly blocks: Block[] = []; private grid = new Map<number, Block[]>(); private roads = new Map<number, [road: number, i: number][]>();
+  /** Trees and posts within `rad` of a point. Only whoever draws them knows where they stand, so that is where this comes from. */ stems: ((x: number, y: number, rad: number) => Stem[]) | null = null;
   /** Whether an opening span can be driven on just now, by its place in `drawbridges`. */
   private shut: (gate: number) => boolean; /** Small streets, which the map's own list of roads leaves out. */ streets: ((x: number, y: number) => boolean) | null = null;
   constructor(world: World, town: Town | null = null, shut: (gate: number) => boolean = () => true) {
