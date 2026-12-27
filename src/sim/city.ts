@@ -36,6 +36,8 @@ export const NAMES = ['The Odd Sock', 'Toe Jam Records', 'Argyle & Daughters', '
 export const PATCH = 200; const RUN = 50, STEP = 10, KEEP = 160, ROAD = 100;
 /** Width of the pavement on either side of a street. */ export const PAVED = 2.7;
 export const chance = (a: number, b: number, c = 0) => { let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35) ^ Math.imul(c + 0x165667b1, 0x27d4eb2f); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 12), 0x297a2d39); return ((h ^ (h >>> 15)) >>> 0) / 4294967296; };
+/** Which side of a narrow street the cars park on: 1 for the right of the way it runs, -1 for the left. */
+export const kerbside = (n: number): 1 | -1 => (chance(n, 77) < 0.5 ? 1 : -1);
 const cellOf = (i: number, j: number) => (i + 5000) * 10000 + j + 5000;
 const near = (q: { ax: number; ay: number; bx: number; by: number }, x: number, y: number) => { const dx = q.bx - q.ax, dy = q.by - q.ay, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((x - q.ax) * dx + (y - q.ay) * dy) / l)) : 0, ex = x - q.ax - dx * t, ey = y - q.ay - dy * t; return Math.sqrt(ex * ex + ey * ey); };
 
@@ -137,7 +139,7 @@ export class City {
         each(11, (s, m) => { for (const side of [1, -1]) { const c = chance(n, m, side + 31), look = chance(n, m, side + 41); if (c < 0.10) put('bin', s + 3, side, half + 0.55, look); else if (c < 0.17) put('hydrant', s + 3, side, half + 0.45, look); else if (c < 0.25) put('bench', s + 3, side, half + 0.75, look, Math.PI); else if (c < 0.30) put('post', s + 3, side, half + 0.5, look); else if (c < 0.325) put('stand', s + 3, side, half + 1.5, look, Math.PI); else if (c < 0.345) put('cart', s + 3, side, half + 1.3, look, Math.PI); else if (c < 0.36) put('shelter', s + 3, side, half + 1.4, look, 0, 14); } });
       } else each(23, (s, m) => { const c = chance(n, m, 51); if (c < 0.3) put('post', s, m % 2 ? 1 : -1, half + 0.6, chance(n, m, 52)); else if (c < 0.42) put('hydrant', s, 1, half + 0.5, 0.2); else if (c < 0.6) put('bin', s, -1, half + 0.6, chance(n, m, 53)); });
       // Parked along the kerb, on both sides where the street is wide enough to leave room to pass.
-      if (half >= 4.5) each(6.6, (s, m) => { for (const side of half >= 6 ? [1, -1] : [chance(n, 77) < 0.5 ? 1 : -1]) { const busy = town ? 0.25 + 0.55 * chance(n, Math.floor(m / 9), side + 61) : 0.16; if (chance(n, m, side + 71) < busy) put('car', s, side, half - 1.2, chance(n, m, side + 81), Math.PI / 2, 9); } });
+      if (half >= 4.5) each(6.6, (s, m) => { for (const side of half >= 6 ? [1, -1] : [kerbside(n)]) { const busy = town ? 0.25 + 0.55 * chance(n, Math.floor(m / 9), side + 61) : 0.16; if (chance(n, m, side + 71) < busy) put('car', s, side, half - 1.2, chance(n, m, side + 81), Math.PI / 2, 9); } });
     } return (p.things = out);
   }
   /** The shop fronts of one patch: ground floors that look out on a street in town. */

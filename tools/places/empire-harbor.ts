@@ -329,7 +329,7 @@ export default {
     b.sight('lighthouse', 2550, -10450, 2.8);
     b.sight('clock', 1050, 1180, -1.57);
     b.reserve(rect(1050, 1180, 40, 40));
-    b.sight('flags', 1200, 1080, -1.57);
+    b.sight('flags', 1190, 1190, -1.57);
     b.sight('wheel', 5350, -7220, -1.57);
     b.reserve(island(5350, -7220, 70, 70));
     b.sight('cutter', 5765, -7674, 1.58);

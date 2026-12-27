@@ -1,72 +1,129 @@
 // Driving herself on land: which roads to take, where on them to drive, and how fast. She keeps right, slows for bends and corners, stops
 // behind cars and at a drawbridge that is not down, and pulls up at the spot on the road nearest to where she was sent.
 import { centre } from '../render/cars.ts';
+import { kerbside } from './city.ts';
+import type { Streets } from './city.ts';
 import type { Autopilot } from './autopilot.ts';
 import type { BoatSpec } from './boats.ts';
 import type { Controls } from './physics.ts';
 import { Path } from './planner.ts';
 import { STEP, rideOf } from './shore.ts';
 import type { Shore } from './shore.ts';
+import { Net } from './streetnet.ts';
+import type { Lane } from './streetnet.ts';
 import { clamp, segDist, wrap } from './world.ts';
-import type { World } from './world.ts';
+import type { Road, World } from './world.ts';
 
 /** A car on the road, as src/render/cars.ts keeps them. */
 export interface OnRoad { x: number; y: number; h: number; dx: number; dy: number; /** None for one that is standing where it was shoved. */ v?: number }
 /** A way along the roads. */
-export interface RoadRoute { path: Path; /** How high the road is, for every point of the path. */ z: number[]; /** Opening spans it crosses: which, and from where to where along it. */ gates: { gate: number; from: number; to: number }[]; /** What each stretch is called, and where it starts. */ names: { n: string; s: number }[] }
-interface Spot { road: number; /** Metres along it. */ s: number; x: number; y: number; d: number }
-interface Arm { road: number; to: number; dir: 1 | -1; len: number }
+export interface RoadRoute { path: Path; /** How high the road is, for every point of the path. */ z: number[]; /** Opening spans it crosses: which, and from where to where along it. */ gates: { gate: number; from: number; to: number }[]; /** What each stretch is called, and where it starts. */ names: { n: string; s: number }[]; /** The roads themselves, and where along the path she is on each. */ legs: (Leg & { from: number; to: number })[] }
+interface Spot { line: number; /** Metres along it. */ s: number; x: number; y: number; d: number }
+/** A stretch of one road, the way she drives it: from `s0` to `s1`, both measured from the end she comes from. */
+interface Leg { line: number; dir: 1 | -1; s0: number; s1: number }
+/** The network from one junction to the next. */
+interface Arm { line: number; /** Which of the junctions on that line it ends at. */ stop: number; dir: 1 | -1; len: number }
+type Sample = ReturnType<typeof centre>;
 
 /** The furthest she will go across open ground to get to a road, and the furthest from a road a place can be. */
 const REACH = 160, NEAR = 1300, SIDE = 2.4 /* m/s2 in a bend */, SLOW = 2.6 /* m/s2 when she plans to slow down */;
 /** How much faster or slower than the cars each way of driving is. */
 const PACE = { Sloth: 0.55, Chill: 0.8, Standard: 1, Hurry: 1.35 };
+/** How much further she will go by main road rather than take small streets, what a turn is worth in metres, and how much road lies ahead of her with nowhere to go. */
+const BACK = 1.35, TURN = 10, AHEAD = 2600;
 
 export class Roads {
-  private lines: ReturnType<typeof centre>[]; private arms = new Map<number, Arm[]>(); private world: World;
-  constructor(world: World) {
-    this.world = world; const R = world.meta.roads ?? []; this.lines = R.map((r) => centre(r, 4)); const add = (k: number, a: Arm) => { const l = this.arms.get(k); if (l) l.push(a); else this.arms.set(k, [a]); };
-    R.forEach((r, road) => { if (!r.e) return; const len = this.len(road); add(r.e[0], { road, to: r.e[1], dir: 1, len }); add(r.e[1], { road, to: r.e[0], dir: -1, len }); });
+  readonly net: Net; private world: World; private lines: (Sample | undefined)[]; private base: number[] = []; private states = 0; private alive: Uint8Array | null = null; /** How often she has been down each stretch with nowhere to go. */ private been = new Map<number, number>(); private seed = 20;
+  constructor(world: World, streets: Streets | null = null) {
+    this.world = world; const lanes: Lane[] = []; if (streets) for (let i = 0; i < streets.n; i++) { if (streets.kind[i] === 2) continue; const a = streets.from[i], n = streets.from[i + 1] - a, p = new Float32Array(2 * n); for (let k = 0; k < n; k++) { p[2 * k] = streets.x[a + k]; p[2 * k + 1] = streets.y[a + k]; } lanes.push({ p, half: streets.half[i], street: i }); }
+    this.net = new Net(world.meta.roads ?? [], lanes, (x, y) => world.height(x, y)); this.lines = new Array(this.net.lines.length); for (const l of this.net.lines) { this.base.push(this.states); this.states += l.stops.length; }
   }
-  private len(i: number) { const L = this.lines[i]; return L[L.length - 1].s; }
+  private road(i: number): Road | null { const n = this.net.lines[i].road; return n < 0 ? null : this.world.meta.roads![n]; }
+  /** The middle of a road or street at even steps. A street lies on the ground. */
+  private line(i: number): Sample { let L = this.lines[i]; if (!L) { const r = this.road(i); L = centre(r ?? { p: this.net.lines[i].p } as Road, 4); if (!r) for (const q of L) q.h = this.world.height(q.x, q.y); this.lines[i] = L; } return L; }
   /** The nearest spots on the roads to a point, one for each road, nearest first. `z` leaves out roads far above or below. */
   spots(x: number, y: number, within: number, z?: number): Spot[] {
-    const out: Spot[] = []; (this.world.meta.roads ?? []).forEach((r, road) => {
-      if (!r.e) return; let best: Spot | null = null; const L = this.lines[road]; for (let i = 0; i + 1 < L.length; i++) { const a = L[i], b = L[i + 1]; if (Math.abs(a.x - x) > within + 10 || Math.abs(a.y - y) > within + 10) continue; const dx = b.x - a.x, dy = b.y - a.y, t = clamp(((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = Math.hypot(a.x + dx * t - x, a.y + dy * t - y); if (d < within && (!best || d < best.d) && (z === undefined || Math.abs(a.h - z) < 4 + d * 0.3)) best = { road, s: a.s + (b.s - a.s) * t, x: a.x + dx * t, y: a.y + dy * t, d }; }
-      if (best) out.push(best);
-    }); return out.sort((a, b) => a.d - b.d);
+    return this.net.near(x, y, within).filter((q) => { if (z === undefined) return true; const l = this.net.lines[q.line], r = this.road(q.line), [i, t] = this.net.where(l, q.s), h = r?.h ? r.h[i] + (r.h[i + 1] - r.h[i]) * t : this.world.height(q.x, q.y); return Math.abs(h - z) < 4 + q.d * 0.3; });
   }
-  /** Every junction that can be driven to from some spots. */
-  private joined(from: Spot[]): Set<number> { const out = new Set<number>(), walk = from.flatMap((f) => this.world.meta.roads![f.road].e!); while (walk.length) { const k = walk.pop()!; if (out.has(k)) continue; out.add(k); for (const a of this.arms.get(k) ?? []) walk.push(a.to); } return out; }
   /** Those of a list of places that have a road near them which joins up with the roads near here. */
-  linked<T extends { x: number; y: number }>(x: number, y: number, z: number, list: T[]): T[] { const on = this.joined(this.spots(x, y, REACH, z).slice(0, 3)); return list.filter((p) => this.spots(p.x, p.y, NEAR).some((q) => on.has(this.world.meta.roads![q.road].e![0]))); }
-  /** How far right of the middle of a road she keeps: in the outside lane, with all four wheels on the tarmac and clear of what stands in the middle. */
-  private keep(i: number, s: BoatSpec) { const r = this.world.meta.roads![i], w = s.beam / 2 + 0.7, lane = Math.max(0, ...r.lanes.map(Math.abs)); return Math.max(0, Math.min(r.half - w - (lane > 5 ? 0.9 : 0.1) /* off the edge line, where there is a lane to spare on her left */, Math.max(lane, r.half > 7 ? w + 0.5 : w))); }
+  linked<T extends { x: number; y: number }>(x: number, y: number, z: number, list: T[]): T[] { const on = this.reach(this.spots(x, y, REACH, z).slice(0, 3)); return list.filter((p) => this.nearest(p.x, p.y, on)); }
+  private reach(from: Spot[]): (line: number) => boolean { const parts = new Set(from.map((f) => this.net.part(f.line)).filter((p) => p >= 0)), own = new Set(from.map((f) => f.line)); return (l) => own.has(l) || parts.has(this.net.part(l)); }
+  private nearest(x: number, y: number, on: (line: number) => boolean): Spot | undefined { for (const r of [90, 350, NEAR]) { const q = this.spots(x, y, r).find((s) => on(s.line)); if (q) return q; } return undefined; }
+  /** How far right of the middle of a road she keeps: in the outside lane, with all four wheels on the tarmac and clear of what stands in the middle. In a small street she takes the middle, or what the parked cars leave of it. */
+  private keep(i: number, dir: 1 | -1, s: BoatSpec) {
+    const r = this.road(i), w = s.beam / 2 + 0.7; if (!r) { const l = this.net.lines[i], h = l.half; return h >= 6 ? clamp(h - 2.4 - w, 0, 2.5) : h >= 4.5 ? -kerbside(l.street) * dir * clamp(h - w, 0, 1.05) : 0; }
+    const lane = Math.max(0, ...r.lanes.map(Math.abs)); return Math.max(0, Math.min(r.half - w - (lane > 5 ? 0.9 : 0.1) /* off the edge line, where there is a lane to spare on her left */, Math.max(lane, r.half > 7 ? w + 0.5 : w)));
+  }
+  /** The ways on from a junction she has come to along `a`, without turning back unless it is the end of a main road and there is nothing else. */
+  private on(a: Arm, back = true): Arm[] {
+    const { net } = this, out: Arm[] = [], at = net.nodes[net.lines[a.line].stops[a.stop].node].at; for (const { line, stop } of at) for (const dir of [1, -1] as const) { if (line === a.line && dir !== a.dir) continue; const S = net.lines[line].stops, n = S[stop + dir]; if (n) out.push({ line, stop: stop + dir, dir, len: Math.abs(n.s - S[stop].s) }); }
+    if (back && !out.length && at.length === 1 && net.lines[a.line].road >= 0) { const S = net.lines[a.line].stops, n = S[a.stop - a.dir]; if (n) out.push({ line: a.line, stop: a.stop - a.dir, dir: -a.dir as 1 | -1, len: Math.abs(n.s - S[a.stop].s) }); } return out;
+  }
+  /** The first junction beyond a spot. */
+  private next(line: number, s: number, dir: 1 | -1): number { const S = this.net.lines[line].stops; if (dir > 0) { const i = S.findIndex((q) => q.s > s + 0.5); return i; } for (let i = S.length - 1; i >= 0; i--) if (S[i].s < s - 0.5) return i; return -1; }
+  /** Where she could get on to a road from here. Already on one, she does not cut across to another. */
+  private start(x: number, y: number, z: number, open: (x: number, y: number) => boolean): Spot[] { const all = this.spots(x, y, REACH, z), on = all.filter((q) => q.d < this.net.lines[q.line].half + 1), out = on.slice(0, 3); if (!on.length) for (const q of all) { if (open(q.x, q.y)) out.push(q); if (out.length > 2) break; } return out; }
+  /** What it is worth, in metres, not to have to turn round to drive a road that way. */
+  private away(f: Spot, dir: 1 | -1, h: number, spec: BoatSpec): number { const L = this.line(f.line), l = this.net.lines[f.line], q = L[clamp(Math.round((f.s / l.len) * (L.length - 1)), 0, L.length - 1)], a = Math.abs(wrap(Math.atan2(q.tx * dir, q.ty * dir) - h)); return a * 25 + (a > 1.4 && q.h - this.world.height(q.x, q.y) > 1.2 && l.half < spec.length * 0.42 ? 2000 : 0) /* no turning round on a narrow bridge */; }
   /** The way from where she is, facing `h`, to a spot near `to`. Null if there is no way by road. */
   route(x: number, y: number, h: number, z: number, to: readonly [number, number], spec: BoatSpec, open: (x: number, y: number) => boolean = () => true): RoadRoute | null {
-    const R = this.world.meta.roads ?? [], all = this.spots(x, y, REACH, z), on = all.filter((q) => q.d < R[q.road].half + 1), from = (on.length ? on : all.filter((q) => open(q.x, q.y))).slice(0, 3); /* already on a road, she does not cut across to another */ if (!from.length) return null;
+    const { net } = this, from = this.start(x, y, z, open); if (!from.length) return null;
     // Of the roads near the goal, the closest that she can get to.
-    const reach = this.joined(from);
-    const goal = this.spots(to[0], to[1], NEAR).find((q) => reach.has(R[q.road].e![0])); if (!goal) return null;
-    // Shortest way, with what it costs to turn round at the start.
-    interface Step { cost: number; node: number; back: Step | null; arm: Arm; at: Spot } const heap: Step[] = [], best = new Map<number, number>(); let end: { cost: number; step: Step | null; dir: 1 | -1; at: Spot } | null = null;
-    for (const f of from) for (const dir of [1, -1] as const) {
-      const L = this.lines[f.road], q = L[clamp(Math.round((f.s / this.len(f.road)) * (L.length - 1)), 0, L.length - 1)], away = Math.abs(wrap(Math.atan2(q.tx * dir, q.ty * dir) - h)), cost = f.d * 2 + away * 25 + (away > 1.4 && q.h - this.world.height(q.x, q.y) > 1.2 && R[f.road].half < spec.length * 0.42 ? 2000 : 0) /* no turning round on a narrow bridge */, left = dir > 0 ? this.len(f.road) - f.s : f.s;
-      if (goal.road === f.road && (goal.s - f.s) * dir >= 0) { const c = cost + Math.abs(goal.s - f.s); if (!end || c < end.cost) end = { cost: c, step: null, dir, at: f }; } heap.push({ cost: cost + left, node: R[f.road].e![dir > 0 ? 1 : 0], back: null, arm: { road: f.road, to: 0, dir, len: left }, at: f });
+    const goal = this.nearest(to[0], to[1], this.reach(from)); if (!goal) return null;
+    interface Step { /** Its cost and at least what is still to come. */ f: number; cost: number; arm: Arm; back: Step | null; at: Spot; end: boolean } const heap: Step[] = [], done = new Uint8Array(this.states * 2), worth = (l: number) => (net.lines[l].road >= 0 ? 1 : net.lines[l].half < 4 ? BACK * 1.2 : BACK);
+    const push = (q: Step) => { let i = heap.push(q) - 1; while (i) { const p = (i - 1) >> 1; if (heap[p].f <= q.f) break; heap[i] = heap[p]; i = p; } heap[i] = q; };
+    const pop = (): Step => { const top = heap[0], q = heap.pop()!; if (heap.length) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1].f < heap[c].f) c++; if (heap[c].f >= q.f) break; heap[i] = heap[c]; i = c; } heap[i] = q; } return top; };
+    /** On along a line from `s`: to the goal if it is on this stretch, and to the next junction. */
+    const go = (line: number, s: number, dir: 1 | -1, stop: number, cost: number, back: Step | null, at: Spot) => {
+      const S = net.lines[line].stops, w = worth(line), e = stop >= 0 ? S[stop]?.s : undefined, g = (goal.s - s) * dir; if (line === goal.line && g >= 0 && (e === undefined || g <= (e - s) * dir)) push({ f: cost + g * w, cost: cost + g * w, arm: { line, stop: -1, dir, len: g }, back, at, end: true });
+      if (e !== undefined) { const c = cost + Math.abs(e - s) * w, n = net.nodes[S[stop].node]; push({ f: c + Math.hypot(n.x - goal.x, n.y - goal.y) * 0.98, cost: c, arm: { line, stop, dir, len: Math.abs(e - s) }, back, at, end: false }); }
+    };
+    for (const f of from) for (const dir of [1, -1] as const) go(f.line, f.s, dir, this.next(f.line, f.s, dir), f.d * 2 + this.away(f, dir, h, spec), null, f);
+    let end: Step | null = null; while (heap.length) {
+      const c = pop(); if (c.end) { end = c; break; } const a = c.arm, id = 2 * (this.base[a.line] + a.stop) + (a.dir > 0 ? 1 : 0); if (done[id]) continue; done[id] = 1; const S = net.lines[a.line].stops;
+      for (const { line, stop } of net.nodes[S[a.stop].node].at) if (line === goal.line) for (const dir of [1, -1] as const) if (!net.lines[line].stops[stop + dir] && (line !== a.line || dir === a.dir)) go(line, net.lines[line].stops[stop].s, dir, -1, c.cost + (line === a.line ? 0 : TURN), c, c.at); // up a dead end, where the goal is
+      for (const n of this.on(a)) go(n.line, net.lines[n.line].stops[n.stop - n.dir].s, n.dir, n.stop, c.cost + (n.line !== a.line ? TURN : n.dir !== a.dir ? 60 : 0), c, c.at);
     }
-    while (heap.length) {
-      let k = 0; for (let i = 1; i < heap.length; i++) if (heap[i].cost < heap[k].cost) k = i; const c = heap[k]; heap[k] = heap[heap.length - 1]; heap.pop(); if (end && c.cost >= end.cost) break; const id = c.node * 4096 + c.arm.road; if ((best.get(id) ?? Infinity) <= c.cost) continue; best.set(id, c.cost); const arms = this.arms.get(c.node)!;
-      for (const a of arms) {
-        if (a.road === c.arm.road && arms.length > 1) continue; const turn = a.road === c.arm.road ? 60 : 8; if (a.road === goal.road) { const d = a.dir > 0 ? goal.s : a.len - goal.s, cost = c.cost + turn + d; if (!end || cost < end.cost) end = { cost, step: { cost, node: a.to, back: c, arm: a, at: c.at }, dir: a.dir, at: c.at }; }
-        heap.push({ cost: c.cost + turn + a.len, node: a.to, back: c, arm: a, at: c.at });
-      }
+    if (!end) return null; const arms: Arm[] = []; for (let s: Step | null = end; s; s = s.back) arms.unshift(s.arm); return this.lay(this.legs(arms, end.at.s, goal.s), spec, [x, y]);
+  }
+  /** Strings stretches together: straight on along one road is all one leg. */
+  private legs(arms: Arm[], from: number, to?: number): Leg[] {
+    const out: Leg[] = []; let s = from; for (const [k, a] of arms.entries()) {
+      const l = this.net.lines[a.line], S = l.stops, e = a.stop >= 0 ? S[a.stop].s : to ?? s, b = k ? (a.stop >= 0 ? S[a.stop - a.dir].s : out[out.length - 1].line === a.line ? s : S[this.stopAt(a.line, arms[k - 1])].s) : s, u = (q: number) => (a.dir > 0 ? q : l.len - q), last = out[out.length - 1];
+      if (last && last.line === a.line && last.dir === a.dir) last.s1 = u(e); else out.push({ line: a.line, dir: a.dir, s0: u(b), s1: u(e) }); s = e;
+    } return out;
+  }
+  /** Which junction of a line it is that she comes to by another. */
+  private stopAt(line: number, by: Arm): number { const n = this.net.lines[by.line].stops[by.stop].node; return this.net.lines[line].stops.findIndex((q) => q.node === n); }
+
+  /** Somewhere to drive with nowhere to go: on from where she is, or on from the end of `now` with what is left of it first. Null if she is not near a road. */
+  roam(x: number, y: number, h: number, z: number, spec: BoatSpec, now: { route: RoadRoute; s: number } | null = null, open: (x: number, y: number) => boolean = () => true): RoadRoute | null {
+    const { net } = this; let legs: Leg[], a: Arm | null; const S = (l: number) => net.lines[l].stops, k = now ? now.route.legs.findIndex((q) => now.s < q.to) : -1;
+    if (now && k >= 0) {
+      const q = now.route.legs[k], at = net.near(x, y, 30).find((p) => p.line === q.line); if (!at) return null; const u = q.dir > 0 ? at.s : net.lines[q.line].len - at.s; legs = now.route.legs.slice(k).map((l) => ({ line: l.line, dir: l.dir, s0: l.s0, s1: l.s1 })); legs[0].s0 = Math.min(u, legs[0].s1 - 1);
+      const e = legs[legs.length - 1], s = e.dir > 0 ? e.s1 : net.lines[e.line].len - e.s1, i = S(e.line).findIndex((p) => Math.abs(p.s - s) < 1); if (i < 0) return null; a = { line: e.line, stop: i, dir: e.dir, len: 0 };
+    } else {
+      const from = this.start(x, y, z, open); let best = Infinity, f: Spot | null = null, dir: 1 | -1 = 1; a = null; for (const q of from) for (const d of [1, -1] as const) { const n = this.next(q.line, q.s, d); if (n < 0) continue; const m: Arm = { line: q.line, stop: n, dir: d, len: Math.abs(S(q.line)[n].s - q.s) }, c = q.d * 2 + this.away(q, d, h, spec) + (this.on(m, false).length ? 0 : 600); if (c < best) { best = c; f = q; dir = d; a = m; } }
+      if (!f || !a) return null; legs = this.legs([a], f.s); void dir;
     }
-    if (!end) return null; const arms: Arm[] = []; for (let s: Step | null = end.step; s; s = s.back) arms.unshift(s.arm); if (!arms.length) arms.push({ road: goal.road, to: 0, dir: end.dir, len: 0 });
-    return this.lay(arms, end.at, goal, spec, [x, y]);
+    let L = legs.reduce((s, q) => s + Math.abs(q.s1 - q.s0), 0); const arms: Arm[] = []; while (L < AHEAD && arms.length < 200) {
+      const on = this.on(a!, false); if (!on.length) break; const w = on.map((n) => { const id = this.edge(n), l = net.lines[n.line]; return (this.lasting()[id] ? 1 : 0.004) * (l.road >= 0 ? 1 : l.half < 4 ? 0.03 : 0.12) * (n.line === a!.line ? 2 : 1) / (1 + 3 * (this.been.get(id) ?? 0)); });
+      let r = this.chance() * w.reduce((p, q) => p + q, 0), i = 0; while (i < w.length - 1 && (r -= w[i]) > 0) i++; a = on[i]; const id = this.edge(a); this.been.set(id, (this.been.get(id) ?? 0) + 1); arms.push(a); L += a.len;
+    }
+    for (const n of arms) { const l = net.lines[n.line], u = (s: number) => (n.dir > 0 ? s : l.len - s), last = legs[legs.length - 1], e = u(l.stops[n.stop].s); if (last.line === n.line && last.dir === n.dir) last.s1 = e; else legs.push({ line: n.line, dir: n.dir, s0: u(l.stops[n.stop - n.dir].s), s1: e }); }
+    return this.lay(legs, spec, [x, y]);
+  }
+  private chance() { return (this.seed = (this.seed * 48271) % 2147483647) / 2147483647; }
+  /** A stretch between two junctions, by the lower of them. */
+  private edge(a: Arm) { return this.base[a.line] + Math.min(a.stop, a.stop - a.dir); }
+  /** Which stretches are not just the way to a dead end. */
+  private lasting(): Uint8Array {
+    if (this.alive) return this.alive; const { net } = this, on = this.alive = new Uint8Array(this.states), deg = net.nodes.map(() => 0); net.lines.forEach((l, n) => { for (let i = 0; i + 1 < l.stops.length; i++) { on[this.base[n] + i] = 1; deg[l.stops[i].node]++; deg[l.stops[i + 1].node]++; } });
+    const todo = deg.flatMap((d, i) => (d === 1 ? [i] : [])); while (todo.length) { const i = todo.pop()!; if (deg[i] !== 1) continue; for (const { line, stop } of net.nodes[i].at) for (const d of [0, -1]) { const e = this.base[line] + stop + d, q = net.lines[line].stops[stop + (d ? -1 : 1)]; if (!q || !on[e]) continue; on[e] = 0; deg[i]--; if (--deg[q.node] === 1) todo.push(q.node); } } return on;
   }
   /** A point on a road, `side` metres right of its middle, with its height and the way it runs. */
-  private at(m: Arm, s: number, side: number): [number, number, number, number, number] {
-    const L = this.lines[m.road], len = this.len(m.road), u = clamp((m.dir > 0 ? s : len - s) / len, 0, 1) * (L.length - 1), i = Math.min(L.length - 2, u | 0), t = u - i, b = L[i], c = L[i + 1], tx = (b.tx + (c.tx - b.tx) * t) * m.dir, ty = (b.ty + (c.ty - b.ty) * t) * m.dir, l = Math.hypot(tx, ty) || 1; return [b.x + (c.x - b.x) * t + (ty / l) * side, b.y + (c.y - b.y) * t - (tx / l) * side, b.h + (c.h - b.h) * t, tx / l, ty / l];
+  private at(m: Leg, s: number, side: number): [number, number, number, number, number] {
+    const L = this.line(m.line), len = this.net.lines[m.line].len, u = clamp((m.dir > 0 ? s : len - s) / len, 0, 1) * (L.length - 1), i = Math.min(L.length - 2, u | 0), t = u - i, b = L[i], c = L[i + 1], tx = (b.tx + (c.tx - b.tx) * t) * m.dir, ty = (b.ty + (c.ty - b.ty) * t) * m.dir, l = Math.hypot(tx, ty) || 1; return [b.x + (c.x - b.x) * t + (ty / l) * side, b.y + (c.y - b.y) * t - (tx / l) * side, b.h + (c.h - b.h) * t, tx / l, ty / l];
   }
   /** Bends a line round the columns that hold up bridges overhead, where they stand in the road. */
   private round(p: number[], h: number[], room: number[], spec: BoatSpec) {
@@ -80,16 +137,17 @@ export class Roads {
     const W = Array.from({ length: n }, (_, i) => way(i)); for (let i = 1; i < n; i++) { p[2 * i] += W[i][1] * O[i]; p[2 * i + 1] -= W[i][0] * O[i]; }
   }
   /** Turns a list of roads into a line to follow, with room to swing round where one meets the next. */
-  private lay(arms: Arm[], a: Spot, z: Spot, spec: BoatSpec, here: [number, number]): RoadRoute {
-    const R = this.world.meta.roads!, room: number[] = [0, 0], p: number[] = [...here], h: number[] = [this.lines[a.road][0].h], gates: { gate: number; a: number; b: number }[] = [], names: { n: string; i: number }[] = [], put = (x: number, y: number, q: number) => { const n = p.length; if (Math.hypot(p[n - 2] - x, p[n - 1] - y) > 0.2) { p.push(x, y); h.push(q); room.push(...slack); } }; let slack = [0, 0];
-    arms.forEach((m, k) => {
-      const len = this.len(m.road), side = this.keep(m.road, spec), free = R[m.road].half - spec.beam / 2 - 0.8, first = k === 0, last = k === arms.length - 1, busy = (node: number) => (this.arms.get(node)?.length ?? 1) > 2, e = R[m.road].e!, room = (o: Arm | undefined, node: number) => Math.min(len * 0.42, o && busy(node) ? this.keep(o.road, spec) + R[o.road].half * 0.5 + 7 : 6);
-      let s0 = first ? (m.dir > 0 ? a.s : len - a.s) : room(arms[k - 1], m.dir > 0 ? e[0] : e[1]), s1 = last ? (m.dir > 0 ? z.s : len - z.s) : len - room(arms[k + 1], m.to); if (first) { const u = this.at(m, s0, side), d = Math.hypot(u[0] - here[0], u[1] - here[1]); s0 = Math.min(s0 + clamp(d * 2.2, 6, 45), Math.max(s0, s1 - 1)); } /* eases into her lane */ if (last && !first) s1 = Math.max(s1, s0 + 1); if (first && last) s1 = Math.max(s1, s0 + 0.5);
+  private lay(legs: Leg[], spec: BoatSpec, here: [number, number]): RoadRoute {
+    const { net } = this, room: number[] = [0, 0], p: number[] = [...here], h: number[] = [this.at(legs[0], legs[0].s0, 0)[2]], gates: { gate: number; a: number; b: number }[] = [], names: { n: string; i: number }[] = [], marks: { a: number; b: number }[] = [], put = (x: number, y: number, q: number) => { const n = p.length; if (Math.hypot(p[n - 2] - x, p[n - 1] - y) > 0.2) { p.push(x, y); h.push(q); room.push(...slack); } }; let slack = [0, 0];
+    legs.forEach((m, k) => {
+      const r = this.road(m.line), half = net.lines[m.line].half, len = m.s1 - m.s0, side = this.keep(m.line, m.dir, spec), free = Math.max(0, half - spec.beam / 2 - 0.8), first = k === 0, last = k === legs.length - 1;
+      const room = (o: Leg | undefined, s: number, t: number) => { if (!o) return 0; const u = this.at(m, s, 0), v = this.at(o, t, 0), bend = Math.abs(Math.atan2(u[3] * v[4] - u[4] * v[3], u[3] * v[3] + u[4] * v[4])), apart = Math.hypot(u[0] - v[0], u[1] - v[1]); return Math.min(len * 0.42, 6 + apart * 0.6 + (Math.abs(this.keep(o.line, o.dir, spec)) + net.lines[o.line].half * 0.5 + 1) * Math.min(1, bend / 0.9)); };
+      let s0 = m.s0 + (first ? 0 : room(legs[k - 1], m.s0, legs[k - 1].s1)), s1 = m.s1 - (last ? 0 : room(legs[k + 1], m.s1, legs[k + 1].s0)); if (first) { const u = this.at(m, s0, side), d = Math.hypot(u[0] - here[0], u[1] - here[1]); s0 = Math.min(s0 + clamp(d * 2.2, 6, 45), Math.max(s0, s1 - 1)); } /* eases into her lane */ s1 = Math.max(s1, s0 + 0.5);
       const at = (s: number) => this.at(m, s, side);
       const S = at(s0); if (!first) { const n = p.length, ax = p[n - 2], ay = p[n - 1], bx = ax - p[n - 4], by = ay - p[n - 3], bl = Math.hypot(bx, by) || 1, d = Math.hypot(S[0] - ax, S[1] - ay), f = (d * 0.55) / (1 + Math.max(0, (bx * S[3] + by * S[4]) / bl)) + 0.0001, h0 = h[h.length - 1]; for (let i = 1; i < 12; i++) { const t = i / 12, o = 1 - t, q = [o * o * o, 3 * o * o * t, 3 * o * t * t, t * t * t]; put(q[0] * ax + q[1] * (ax + (bx / bl) * f) + q[2] * (S[0] - S[3] * f) + q[3] * S[0], q[0] * ay + q[1] * (ay + (by / bl) * f) + q[2] * (S[1] - S[4] * f) + q[3] * S[1], h0 + (S[2] - h0) * t); } }
-      if (names[names.length - 1]?.n !== R[m.road].n) names.push({ n: R[m.road].n, i: h.length - 1 }); const g0 = h.length; slack = [Math.max(0, free - side), Math.max(0, free + side)]; for (let s = s0; s < s1; s += 4) { const q = at(s); put(q[0], q[1], q[2]); } const E = at(s1); put(E[0], E[1], E[2]); if (R[m.road].gate !== undefined) gates.push({ gate: R[m.road].gate!, a: g0 - 1, b: h.length - 1 });
+      const n = r?.n ?? ''; if (names[names.length - 1]?.n !== n) names.push({ n, i: h.length - 1 }); const g0 = h.length; slack = [Math.max(0, free - side), Math.max(0, free + side)]; for (let s = s0; s < s1; s += 4) { const q = at(s); put(q[0], q[1], q[2]); } const E = at(s1); put(E[0], E[1], E[2]); if (r?.gate !== undefined) gates.push({ gate: r.gate, a: g0 - 1, b: h.length - 1 }); marks.push({ a: g0 - 1, b: h.length - 1 });
     });
-    h[0] = h[1] ?? h[0]; this.round(p, h, room, spec); const path = new Path(p), S = path.s; return { path, z: h, gates: gates.map((g) => ({ gate: g.gate, from: S[g.a], to: S[g.b] })), names: names.map((q) => ({ n: q.n, s: S[q.i] })) };
+    h[0] = h[1] ?? h[0]; this.round(p, h, room, spec); const path = new Path(p), S = path.s; return { path, z: h, gates: gates.map((g) => ({ gate: g.gate, from: S[g.a], to: S[g.b] })), names: names.map((q) => ({ n: q.n, s: S[q.i] })), legs: legs.map((l, i) => ({ ...l, from: S[marks[i].a], to: S[marks[i].b] })) };
   }
 }
 
