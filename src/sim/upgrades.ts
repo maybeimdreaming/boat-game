@@ -2,6 +2,7 @@
 // Pure simulation & persistence layer (no DOM). All upgrade modifiers reduce to exact identity when unequipped.
 import { BOATS, boatById } from './boats.ts';
 import type { BoatId, BoatSpec } from './boats.ts';
+import { Policy } from './insurance.ts';
 import { clamp } from './world.ts';
 
 export type UpgradeId =
@@ -232,6 +233,8 @@ export class Garage {
   boatPorts: Partial<Record<BoatId, string>> = {};
   /** Career incident ledger (insurance claims, tows, patrol impounds, sinkings). */
   incidents = { claims: 0, tows: 0, impounds: 0, sinks: 0 };
+  /** The insurance paid while sailing with other players. */
+  policy = new Policy();
   /** When true (Cheats / free-play), every boat is unlocked for selection. */
   allBoats = false;
 
@@ -405,6 +408,7 @@ export class Garage {
     this.homePort = '';
     this.boatPorts = {};
     this.incidents = { claims: 0, tows: 0, impounds: 0, sinks: 0 };
+    this.policy = new Policy();
   }
 
   save(): string {
@@ -416,6 +420,7 @@ export class Garage {
       homePort: this.homePort,
       boatPorts: this.boatPorts,
       incidents: this.incidents,
+      policy: this.policy.save(),
     });
   }
 
@@ -429,6 +434,7 @@ export class Garage {
         homePort?: unknown;
         boatPorts?: Record<string, unknown>;
         incidents?: Record<string, unknown>;
+        policy?: unknown;
       };
       if (!raw || raw.v !== 1) return;
       const next = emptyUpgrades();
@@ -458,6 +464,7 @@ export class Garage {
         impounds: typeof inc?.impounds === 'number' && Number.isFinite(inc.impounds) ? Math.max(0, Math.floor(inc.impounds)) : 0,
         sinks: typeof inc?.sinks === 'number' && Number.isFinite(inc.sinks) ? Math.max(0, Math.floor(inc.sinks)) : 0,
       };
+      this.policy = Policy.load(raw.policy, this.incidents.claims);
       const c = raw.cosmetics;
       if (c && typeof c === 'object') {
         const ensign = ENSIGNS.some((e) => e.id === c.ensign) ? (c.ensign as EnsignId) : 'stars';

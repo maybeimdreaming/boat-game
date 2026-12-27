@@ -7,7 +7,7 @@ export interface Body { hull: number; motors: number; steering: number; bow: num
 export const sound = (): Body => ({ hull: 1, motors: 1, steering: 1, bow: 0, port: 0, starboard: 0, stern: 0, water: 0 });
 
 export type FailKind = 'sunk' | 'charge' | 'aground' | 'disabled' | 'incident' | 'police' | 'broke';
-export interface Failure { kind: FailKind; title: string; detail: string; t: number; /** The other player whose boat did it, if one did. */ by?: string }
+export interface Failure { kind: FailKind; title: string; detail: string; t: number; /** The other player whose boat did it, if one did. */ by?: string; /** That crash was our own doing. */ fault?: boolean }
 
 /** Blows softer than this many joules are what fenders are for. */
 export const FENDER_J = 1800;

@@ -6,7 +6,7 @@ import { boatById, type BoatId } from '../src/sim/boats.ts';
 import { sound } from '../src/sim/damage.ts';
 import { solidsNear } from '../src/sim/contact.ts';
 import { Cheats } from '../src/sim/cheats.ts';
-import { MOST, clash, type Blow, type MateState } from '../src/sim/mates.ts';
+import { clash, type Blow, type MateState } from '../src/sim/mates.ts';
 import type { Sim } from '../src/sim/sim.ts';
 import { findBerths } from '../src/sim/berths.ts';
 
@@ -39,9 +39,21 @@ function ram(kn: number, late = 5, a: BoatId = 'yacht', b: BoatId = 'yacht') {
 test('a ram hurts both boats, and whoever is rammed more, however late the news is', () => {
   for (const late of [0, 5, 12, 30]) {
     const { a, b } = ram(20, late); assert.ok(a.body.hull < 0.99, `rammer, ${late} late: ${a.body.hull}`); assert.ok(b.body.hull < a.body.hull, `rammed, ${late} late: ${b.body.hull}`);
-    assert.ok(b.body.hull >= 1 - MOST - 0.03, `one ram does not finish her, ${late} late: ${b.body.hull}`); assert.ok(!a.over && !b.over);
+    assert.ok(b.body.hull > 0.2, `not finished yet at 20 knots, ${late} late: ${b.body.hull}`); assert.ok(!a.over);
     assert.ok(Math.hypot(b.boat.vx, b.boat.vy) > 0.3 && b.boat.vy < 20 * KN, `shoved along, ${late} late`); assert.ok(b.events.some((e) => e.type === 'collision' && e.msg.includes('Boat1')));
   }
+});
+test('one ram in the side at full speed sinks her, and the rammer limps away with the blame', () => {
+  for (const id of ['yacht', 'runabout'] as const) for (const late of [0, 12]) {
+    const { a, b } = ram(boatById(id).topKn, late, id, id); assert.equal(b.over?.kind, 'sunk', `${id}, ${late} late: hull ${b.body.hull}`); assert.equal(b.over?.by, 'Boat1'); assert.equal(b.over?.fault, false);
+    assert.ok(!a.over && a.body.hull > 0.25 && a.body.hull < 0.8, `${id}: ${a.body.hull}`); assert.equal(a.events.filter((e) => e.type === 'fault').length, 1); assert.equal(b.events.filter((e) => e.type === 'fault').length, 0);
+  }
+});
+test('head on, both are to blame, and a bump is nobody\u2019s accident', () => {
+  const r = room('yacht', 'yacht'), [x, y] = DEEP; Object.assign(r.a.boat, { x, y, h: 0 }); Object.assign(r.b.boat, { x, y: y + 60, h: Math.PI });
+  r.run(9, () => { if (!r.a.stats.collisions && !r.b.stats.collisions) { Object.assign(r.a.boat, { vx: 0, vy: 9 * KN, r: 0 }); Object.assign(r.b.boat, { vx: 0, vy: -9 * KN, r: 0 }); } });
+  for (const s of [r.a, r.b]) assert.equal(s.events.filter((e) => e.type === 'fault').length, 1);
+  const slow = ram(5); for (const s of [slow.a, slow.b]) assert.equal(s.events.filter((e) => e.type === 'fault').length, 0);
 });
 test('a gentle touch costs nothing', () => { const { a, b } = ram(1.5); assert.ok(a.body.hull > 0.99 && b.body.hull > 0.99); });
 test('the same crash told by both games counts once', () => {
@@ -53,7 +65,7 @@ test('ramming again and again sinks her, and the game over says who did it', () 
   const r = room('launch', 'runabout'), [x, y] = DEEP; let t = 0;
   for (let k = 0; k < 8 && !r.b.over; k++) {
     Object.assign(r.b.boat, { x, y: y + 30, h: Math.PI / 2, vx: 0, vy: 0, r: 0 }); Object.assign(r.a.boat, { x, y: y - 20, h: 0, vx: 0, vy: 0, r: 0 }); r.run(0.5);
-    const was = r.b.stats.collisions + r.b.body.hull; r.run(10, () => { if (r.b.stats.collisions + r.b.body.hull === was) { r.a.boat.vx = 0; r.a.boat.vy = 17 * KN; r.a.boat.r = 0; } }); t++;
+    const was = r.b.stats.collisions + r.b.body.hull; r.run(10, () => { if (r.b.stats.collisions + r.b.body.hull === was) { r.a.boat.vx = 0; r.a.boat.vy = 12 * KN; r.a.boat.r = 0; } }); t++;
   }
   assert.ok(t > 1, 'not at the first go'); r.run(400, () => {}); assert.equal(r.b.over?.kind, 'sunk'); assert.equal(r.b.over?.by, 'Boat1'); assert.ok(!r.a.over);
   r.b.restart(true); assert.equal(r.b.hurtBy, ''); assert.ok(r.b.moored);
@@ -68,8 +80,7 @@ test('another player is somebody the self-driving sees and keeps a berth from', 
   const s = makeSim(world, { density: 0 }), p = world.meta.places.find((q) => q.mode === 'dock')!, berth = findBerths(world, p.x, p.y, 450, 1)[0];
   assert.equal(s.isBerthOccupied(berth), false); s.mates.sync([{ ...state(s, 3), x: berth.x, y: berth.y, h: berth.h, tied: true }]); assert.equal(s.isBerthOccupied(berth), true); s.mates.clear(); assert.equal(s.isBerthOccupied(berth), false);
 });
-test('no single blow sinks a sound boat, and a stronger hull takes less', () => {
-  for (const id of ['yacht', 'runabout', 'catamaran', 'launch'] as const) for (const zone of ['bow', 'port', 'starboard', 'stern'] as const) { const b = sound(); clash(b, 1e9, zone, 1 / boatById(id).toughness); assert.ok(b.hull >= 1 - MOST - 0.01 && b.motors > 0 && b.steering > 0, `${id} ${zone}`); }
+test('a stronger hull takes less', () => {
   const weak = sound(), strong = sound(); clash(weak, 200_000, 'port', 1 / boatById('runabout').toughness); clash(strong, 200_000, 'port', 1 / boatById('launch').toughness); assert.ok(strong.hull > weak.hull);
 });
 test('in a room the hidden page keeps Drive on Land and nothing else, and gives the rest back afterwards', () => {
