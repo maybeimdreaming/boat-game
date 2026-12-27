@@ -1,10 +1,12 @@
 // The land as somewhere to drive: how high the ground is, which roads, bridges and piers are above it, and which buildings are in
 // the way. Also how the boat moves once she is up on wheels. No page and no drawing here, so tests can run it.
 import type { BoatSpec } from './boats.ts';
-import type { Shape } from './contact.ts';
+import type { Shape, Touch } from './contact.ts';
 import type { Boat, Controls } from './physics.ts';
 import { clamp, segDist } from './world.ts';
 import type { World } from './world.ts';
+import { decks, legs, standing } from './fixtures.ts';
+import type { Deck } from './fixtures.ts';
 import { Roads } from './roadpilot.ts';
 import type { OnRoad } from './roadpilot.ts';
 
@@ -12,8 +14,8 @@ import type { OnRoad } from './roadpilot.ts';
 export interface Town { n: number; x: Int16Array; y: Int16Array; w: Uint8Array; l: Uint8Array; a: Uint8Array; h: Uint8Array; polys: Int16Array; /** Steps per metre. */ k: number }
 /** Something standing on the land: its outline, clockwise from above, and how high it goes. */
 export interface Block { p: Shape; x: number; y: number; r: number; base: number; top: number; what: string }
-/** A tree, a palm or a lamp post. One that isn't `firm` breaks off when she drives into it. */
-export interface Stem { x: number; y: number; base: number; /** Round the trunk. */ r: number; h: number; firm: boolean; what: string; /** Which way it fell, once it has. */ fell: [number, number] | null }
+/** A tree, a palm or a lamp post. It goes over when she drives into it. */
+export interface Stem { x: number; y: number; base: number; /** Round the trunk. */ r: number; h: number; what: string; /** Which way it fell, once it has. */ fell: [number, number] | null }
 export interface Ground { z: number; /** On a road, a bridge or a pier, and not on grass or sand. */ paved: boolean }
 
 /** The tallest step her wheels will climb, in metres. */
@@ -23,12 +25,19 @@ const TAR = 0.14, CELL = 50, key = (i: number, j: number) => (j + 5000) * 10000 
 /** How far the waterline is above the ground when she stands on her wheels. */
 export const rideOf = (s: BoatSpec) => s.draft + 0.5;
 
+/** How high a railing is, and half the width of a tyre. */
+const RAIL = 0.95, TYRE = 0.2;
+/** How far along a stretch of deck a point is, 0 to 1, how far to the right of its middle, and which way right is. */
+const along = (d: Deck, x: number, y: number): [number, number, number, number] => { const dx = d.bx - d.ax, dy = d.by - d.ay, L = Math.hypot(dx, dy) || 1, nx = dy / L, ny = -dx / L; return [((x - d.ax) * dx + (y - d.ay) * dy) / (L * L), (x - d.ax) * nx + (y - d.ay) * ny, nx, ny]; };
+/** The same, going round the outside of the corner where a stretch meets the next. */
+const across = (d: Deck, x: number, y: number): [number, number, number, number] => { const a = along(d, x, y); if (a[0] <= 1 || !d.next || along(d.next, x, y)[0] >= 0) return a; const dx = x - d.bx, dy = y - d.by, r = Math.hypot(dx, dy) || 1, s = a[1] < 0 ? -1 : 1; return [1, r * s, (dx / r) * s, (dy / r) * s]; };
+
 const area = (p: Shape) => { let a = 0; for (let i = 0, n = p.length; i < n; i += 2) { const j = (i + 2) % n; a += p[i] * p[j + 1] - p[j] * p[i + 1]; } return a / 2; };
 const clockwise = (p: Shape): Shape => { if (area(p) <= 0) return p; const q: Shape = []; for (let i = p.length - 2; i >= 0; i -= 2) q.push(p[i], p[i + 1]); return q; };
 const within = (p: Shape, x: number, y: number) => { for (let i = 0, n = p.length; i < n; i += 2) { const j = (i + 2) % n; if ((p[j] - p[i]) * (y - p[i + 1]) - (p[j + 1] - p[i + 1]) * (x - p[i]) > 0) return false; } return true; };
 
 export class Shore {
-  readonly world: World; readonly blocks: Block[] = []; private grid = new Map<number, Block[]>(); private roads = new Map<number, [road: number, i: number][]>();
+  readonly world: World; readonly blocks: Block[] = []; private grid = new Map<number, Block[]>(); private roads = new Map<number, [road: number, i: number][]>(); private decks = new Map<number, Deck[]>();
   /** Trees and posts within `rad` of a point. Only whoever draws them knows where they stand, so that is where this comes from. */ stems: ((x: number, y: number, rad: number) => Stem[]) | null = null;
   /** The cars about just now, from whoever moves them. */ cars: (() => readonly OnRoad[]) | null = null; /** Asks one of them to pull over to a spot, or to be gone if there is no room. */ aside: ((c: OnRoad, to: [number, number] | null) => void) | null = null; private net: Roads | null = null;
   /** The roads as something to find a way along. */ get roadmap(): Roads { return (this.net ??= new Roads(this.world)); }
@@ -37,6 +46,8 @@ export class Shore {
     this.world = world; this.shut = shut; this.flat = flat;
     (world.meta.roads ?? []).forEach((r, n) => { for (let i = 0; i + 3 < r.p.length; i += 2) this.cells(Math.min(r.p[i], r.p[i + 2]) - r.half, Math.min(r.p[i + 1], r.p[i + 3]) - r.half, Math.max(r.p[i], r.p[i + 2]) + r.half, Math.max(r.p[i + 1], r.p[i + 3]) + r.half, (k) => { const l = this.roads.get(k); if (l) l.push([n, i / 2]); else this.roads.set(k, [[n, i / 2]]); }); });
     if (town) this.town(town);
+    for (const s of world.meta.sights ?? []) for (const q of standing(s)) this.add(q.p, q.h, q.what); for (const q of legs(world)) this.add(q.p, q.top, 'a bridge tower');
+    for (const d of decks(world)) this.cells(Math.min(d.ax, d.bx) - d.half - 2, Math.min(d.ay, d.by) - d.half - 2, Math.max(d.ax, d.bx) + d.half + 2, Math.max(d.ay, d.by) + d.half + 2, (k) => { const l = this.decks.get(k); if (l) l.push(d); else this.decks.set(k, [d]); });
   }
   private cells(x0: number, y0: number, x1: number, y1: number, f: (k: number) => void) { for (let j = Math.floor(y0 / CELL); j <= Math.floor(y1 / CELL); j++) for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) f(key(i, j)); }
   /** Reads the same buildings the shore is drawn from. */
@@ -65,8 +76,17 @@ export class Shore {
       const r = w.meta.roads![n], ax = r.p[2 * i], ay = r.p[2 * i + 1], dx = r.p[2 * i + 2] - ax, dy = r.p[2 * i + 3] - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
       if (Math.hypot(x - ax - dx * t, y - ay - dy * t) > r.half + 0.5 || (r.gate !== undefined && !this.flat(r.gate))) continue; const a = r.h?.[i] ?? 2; up(a + ((r.h?.[i + 1] ?? 2) - a) * t + TAR);
     }
+    for (const d of this.decks.get(key(Math.floor(x / CELL), Math.floor(y / CELL))) ?? []) { if (d.gate !== undefined && !this.flat(d.gate)) continue; const [t, o] = across(d, x, y); if (t >= 0 && t <= 1 && Math.abs(o) < d.half) up(d.ah + (d.bh - d.ah) * t + TAR); }
     for (const s of w.near(x, y, 0.1)) if ((s.s.k === 'pier' || s.s.k === 'wall') && segDist(x, y, s.ax, s.ay, s.bx, s.by) < s.r) up(s.s.h);
     if (!g.paved && this.streets?.(x, y)) { g.paved = true; g.z += TAR; } return g;
+  }
+  /** The railing of a bridge that a wheel at (x, y), `z` high, has run into, with the middle of the boat at (mx, my): how far in, and the way back out. */
+  rail(x: number, y: number, z: number, mx: number, my: number): Touch | null {
+    let hit: Touch | null = null; for (const d of this.decks.get(key(Math.floor(x / CELL), Math.floor(y / CELL))) ?? []) {
+      if (d.gate !== undefined && !this.flat(d.gate)) continue; const [t, o, nx, ny] = across(d, x, y); if (t < 0 || t > 1) continue; const h = d.ah + (d.bh - d.ah) * t; if (z < h - 0.8 || z > h + RAIL) continue; const side = o < 0 ? -1 : 1, m = along(d, mx, my)[1] * side; if (d.open & (side < 0 ? 1 : 2)) continue;
+      // Whichever side of the railing the middle of her is on, that is where the wheel belongs.
+      const deep = m < d.half ? Math.abs(o) + TYRE - d.half : d.half + 0.4 + TYRE - Math.abs(o), way = m < d.half ? -side : side; if (deep > 0 && deep < 2 && (!hit || -deep < hit.gap)) hit = { gap: -deep, nx: nx * way, ny: ny * way, x, y };
+    } return hit;
   }
   /** How much of the way from one point to another is clear of buildings, 0 to 1. Points are east, north, up. */
   sight(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number {
