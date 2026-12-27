@@ -887,7 +887,7 @@ export class SimpleView implements View {
   /** Where she was in the last picture, if that was ashore. Put back in the water, the camera goes with her at once. */ private landed: [number, number] | null = null;
   render(pose: Pose, lead: number, dt: number, rate = 1) {
     if (this.landed && Math.hypot(pose.x - this.landed[0], pose.y - this.landed[1]) > 120) this.first = true; this.landed = this.sim.ashore ? [pose.x, pose.y] : null;
-    const { sim, th } = this, b = sim.boat, ap = sim.ap, w = sim.world, t = sim.t, env = sim.env(), sea = env.sea;
+    const { sim, th } = this, b = sim.boat, ap = sim.ap, w = sim.world, t = sim.swell, env = sim.env(), sea = env.sea;
     const H = (x: number, y: number) => waveHeight(x, y, t, sea * w.shelter(x, y));
     const sp = Math.hypot(b.vx, b.vy), sh = Math.sin(pose.h), ch = Math.cos(pose.h), night = th.name === 'night' ? 1 : 0;
     const wdt = rate > 0 ? dt : 0, wasFirst = this.first;
@@ -1010,7 +1010,7 @@ export class SimpleView implements View {
     this.bags.update(this.rides, t, H);
     this.marinas.update(t, pose.x, pose.y, sea, night);
     this.moorings.setTheme(night > 0.5);
-    this.moorings.update(sim, pose, this.own, rate > 0 ? dt * Math.min(rate, 4) : 0, w, H);
+    this.moorings.update(sim, pose, this.own, rate > 0 ? dt * Math.min(rate / sim.pace, 4) : 0, w, H);
     this.people.update(this.rides, sim, pose, w);
 
     // ---- GPU-displaced path ribbons & wake (reusable scratch buffers, seamless near→far join) ----
@@ -1049,12 +1049,12 @@ export class SimpleView implements View {
     const sx = pose.x - sh * sternOff, sy = pose.y - ch * sternOff;
     if (tr.length && Math.hypot(tr[tr.length - 1][0] - sx, tr[tr.length - 1][1] - sy) > 60) tr.length = 0;
     const last = tr.length ? tr[tr.length - 1] : null;
-    if (!last || Math.hypot(last[0] - sx, last[1] - sy) > 2.5) tr.push([sx, sy, t, sp]);
-    while (tr.length > 88 || (tr[0] && t - tr[0][2] > 26)) tr.shift();
+    if (!last || Math.hypot(last[0] - sx, last[1] - sy) > 2.5) tr.push([sx, sy, sim.t, sp]);
+    while (tr.length > 88 || (tr[0] && sim.t - tr[0][2] > 26)) tr.shift();
     const wakeW = Math.max(1.0, this.spec.beam * 0.30), wb = this.wakeBuf;
     wb.length = tr.length + 1;
     for (let i = 0; i < tr.length; i++) {
-      const p = tr[i], age = t - p[2];
+      const p = tr[i], age = sim.t - p[2];
       const slot = wb[i] ?? (wb[i] = [0, 0, 0, 0]);
       slot[0] = p[0]; slot[1] = p[1]; slot[2] = wakeW + age * 0.42; slot[3] = clamp(1 - age / 24, 0, 1) ** 1.6 * clamp(p[3] / 9, 0, 0.6);
     }

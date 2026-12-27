@@ -4,6 +4,13 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.16.0', date: '2026-12-27', name: 'Get a move on', changes: [
+    'Normal speed is much quicker: open water goes by five times faster, and trips that took ten minutes take about two',
+    'She eases off near docks, so there is still time to line up and tie up',
+    'The picture opens up and the camera drops closer to the water as she gathers speed',
+    'Steering by hand is steadier at speed, and the waves roll at their own pace',
+    'Arrival times are in your own minutes, and the time buttons now go 1\u00d7, 2\u00d7 and 4\u00d7',
+    ] },
   { v: '0.15.2', date: '2026-12-27', name: 'Fully insured', changes: [
     'In a multiplayer room, one ram in the side at full speed can now sink a boat, and a hard one can leave her slowly filling',
     'Everyone in a room pays for insurance by the day: more for a dearer boat, and more for each accident you have caused',
