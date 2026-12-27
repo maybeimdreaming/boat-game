@@ -41,7 +41,7 @@ import { drawCharacter, fresh, zoomOf } from './ui/character.ts';
 import { OFFER, Rides, heads, listed, partyName, waiting, worth } from './sim/rides.ts';
 import { Deckster } from './sim/deckster.ts';
 import { LocationEggs, hornReply } from './sim/eggs.ts';
-import { Shipwrecked } from './sim/shipwrecked.ts';
+import { Shipwrecked, offshore } from './sim/shipwrecked.ts';
 import { Gigs, unmanned } from './sim/gigs.ts';
 import { CLEAN_DOCK_BONUS, Logbook, encodeTransfer, rankFor } from './sim/progress.ts';
 import {
@@ -183,6 +183,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const sim = new Sim(world, { seed, weather: true, hazards: 1, boat: chosenBoat, plan }), ap = sim.ap;
   sim.setGarage(garage);
   const home = world.meta.places.find((p) => p.n === (q.get('from') ?? store.get('last') ?? here.start) && p.mode === 'dock') ?? world.meta.places[0]; sim.startAtBerth(berthAt(world, home.x, home.y, 450, sim.berthBlockers(), sim.spec) ?? findBerths(world, home.x, home.y, 450, 1)[0]);
+  if (q.get('from') === 'wreck') { const o = offshore(world); if (o) { sim.moored = null; Object.assign(sim.boat, o); } }
   if (!garage.homePort) { garage.setHomePort(home.n); store.set('garage', garage.save()); }
   // The trip carries on where it was left. A link that sets up a trip of its own neither reads the saved one nor writes over it.
   const law = new Police(), keep = !['from', 'to', 'seed'].some((k) => q.has(k)), saved = keep ? read(store.get('trip'), world) : null; if (keep && !saved) carry(sim, store.get('trip'), PLACES.map((p) => p.name), law); let resume = !!saved && restore(sim, saved, law); if (!q.has('boat') && sim.spec.id !== chosenBoat) { chosenBoat = sim.spec.id;  } else if (q.has('boat')) { sim.setBoat(chosenBoat); } if (saved?.boat && newToBoats) { garage.grantBoat(sim.spec.id); store.set('garage', garage.save()); } let asleep = titled && !!saved && !sim.moored && !sim.over; // out on the water, she waits for the title screen

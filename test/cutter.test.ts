@@ -8,7 +8,7 @@ import { PLACES, placeInfo } from '../src/places.ts';
 import { cutters, lie } from '../src/render/cutter.ts';
 import { drawing } from '../src/render/level.ts';
 import { unpackCity } from '../src/render/real/land.ts';
-import { EARSHOT, LINES, Shipwrecked, seat } from '../src/sim/shipwrecked.ts';
+import { EARSHOT, LINES, Shipwrecked, offshore, seat } from '../src/sim/shipwrecked.ts';
 import { CUTTER, segDist } from '../src/sim/world.ts';
 import type { World } from '../src/sim/world.ts';
 import { loadWorld, makeSim } from './load.ts';
@@ -39,6 +39,7 @@ for (const id of maps) test(`${id}: her builder sits on dry sand beside her, and
   const w = loadWorld(id), at = seat(w)!, { s } = wreck(w); assert.ok(at && at.h > 0.6 && at.h < 1.5, 'on the beach'); assert.ok(Math.hypot(at.x - s.x, at.y - s.y) < 70, 'beside her'); assert.ok(w.height(at.x + Math.sin(at.a) * 40, at.y + Math.cos(at.a) * 40) < at.h, 'facing the water');
   // Somewhere a boat can float is well within earshot.
   let near = Infinity; for (let i = -120; i <= 120; i += 6) for (let j = -120; j <= 120; j += 6) if (w.reachable(at.x + i, at.y + j)) near = Math.min(near, Math.hypot(i, j)); assert.ok(near < EARSHOT * 0.6, `${near} m`);
+  const o = offshore(w)!; assert.ok(o && w.depth(o.x, o.y) > 2 && Math.hypot(o.x - at.x, o.y - at.y) < EARSHOT, 'the link to him starts afloat, within earshot');
   const him = new Shipwrecked(w), sim = makeSim(w, { seed: 3 }), go = (d: number) => { sim.boat.x = at.x + d; sim.boat.y = at.y; return him.tick(sim).map((t) => t.text); };
   assert.deepEqual(go(900), []); assert.match(go(100)[0], /supposed to be perfect/); assert.deepEqual(go(90), []); assert.deepEqual(go(200), []); assert.deepEqual(go(90), [], 'not again until she has been away'); go(500); assert.equal(go(100)[0], LINES[1][0]);
 });
