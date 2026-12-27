@@ -93,6 +93,7 @@ import { createLearner } from './sim/learner.ts';
 import { PLACES, keyFor, placeInfo } from './places.ts';
 import { PLACE, choosePlace } from './ui/places.ts';
 import { ambient, chime, hush, onRumble, setAmbient, setBoatSound, setNearby, setPlain, setSound, setVolume, wake } from './ui/sound.ts';
+import { crewUI } from './ui/crew.ts';
 import { Fleet, validRoom } from './fleet.ts';
 import { Earshot, QUIET } from './sim/earshot.ts';
 
@@ -196,7 +197,15 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const ears = new Earshot(world); let heard = QUIET; if (land) ears.town(land.city); setPlain(light());
   const alerts = new Alerts($('alert'), $('glow')), lockdown = new Lockdown($('alert')), trips = new Trips(sim, store.get, store.set);
   const room = q.get('room') ?? '';
-  let fleet: Fleet | undefined;
+  let fleet: Fleet | undefined, crew: ReturnType<typeof crewUI> | undefined;
+  function leaveFleet() {
+    fleet?.leave();
+    fleet = map.fleet = mini.fleet = undefined;
+    crew?.remove();
+    crew = undefined;
+    q.delete('room');
+    history.replaceState(null, '', '?' + q.toString());
+  }
   let fleetViews: import('./render/fleet.ts').FleetViews | undefined;
   if (validRoom(room) && here.ready) {
     const endpoint = new URL('/sail', location.href);
@@ -756,15 +765,13 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         p.note('Sail together on ' + here.name + '. Look for colored flags and numbered chart markers. Traffic and careers stay local.');
         const invite = new URL('/', location.origin);
         invite.search = new URLSearchParams({ title: '0', place: here.id, room }).toString();
+        p.button('Room chat', () => { panel.close(); crew?.chat(); });
         p.button('Copy invite link', async () => {
           try { await navigator.clipboard.writeText(invite.href); alerts.show('Invite link copied'); }
           catch { window.prompt('Copy this invite link', invite.href); }
         });
         p.button('Leave session', () => {
-          session.leave();
-          fleet = undefined;
-          q.delete('room');
-          history.replaceState(null, '', '?' + q.toString());
+          leaveFleet();
           panel.close();
         });
       }
@@ -1310,6 +1317,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     while (acc >= DT) { prev.x = b.x; prev.y = b.y; prev.h = b.h; prev.z = b.heave; prev.pitch = b.pitch; prev.roll = b.roll; sim.step(); if (document.body.classList.contains('titled')) sim.shore.charge = sim.shore.mend = 0; /* nothing is used up or billed behind the title */ else till(); acc -= DT; if (++n >= 80) { acc = 0; break; } }
     const a = acc / DT, pose = { x: prev.x + (b.x - prev.x) * a, y: prev.y + (b.y - prev.y) * a, h: prev.h + wrap(b.h - prev.h) * a, z: prev.z + (b.heave - prev.z) * a, pitch: prev.pitch + (b.pitch - prev.pitch) * a, roll: prev.roll + (b.roll - prev.roll) * a };
     if (fleet && !document.body.classList.contains('titled')) {
+      crew ??= crewUI(fleet, here.name, leaveFleet);
       fleet.tick(now, { boat: sim.spec.id, x: pose.x, y: pose.y, z: pose.z, h: wrap(pose.h) });
     }
     if (fleetViews) {

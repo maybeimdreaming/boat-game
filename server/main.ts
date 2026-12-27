@@ -27,8 +27,10 @@ export function gameServer(root: string, origin?: string) {
     let path;
     try { path = decodeURIComponent(url.pathname); } catch { return res.writeHead(400).end(); }
     const file = resolve(root, path === '/' ? 'index.html' : '.' + path);
-    if (!file.startsWith(resolve(root) + sep) || path.includes('\0') || !statSync(file, { throwIfNoEntry: false })?.isFile())
-      return res.writeHead(404).end();
+    if (!file.startsWith(resolve(root) + sep) || path.includes('\0')) return res.writeHead(404).end();
+    try {
+      if (!statSync(file).isFile()) return res.writeHead(404).end();
+    } catch { return res.writeHead(404).end(); }
     res.setHeader('Content-Type', types[extname(file)] ?? 'application/octet-stream');
     res.setHeader('Cache-Control', 'no-cache');
     if (req.method === 'HEAD') return res.end();

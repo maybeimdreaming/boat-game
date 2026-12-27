@@ -8,6 +8,7 @@ import { WebSocket } from 'ws';
 import { sailing } from '../server/sailing.ts';
 import { gameServer } from '../server/main.ts';
 import * as THREE from 'three';
+import { chatError, nameError } from '../src/crew.ts';
 import { FleetView } from '../src/render/fleet.ts';
 import { Fleet, interpolate, LIMIT, position } from '../src/fleet.ts';
 
@@ -27,10 +28,12 @@ function link(server: Server) {
 function fleet(t: TestContext) {
   const server = createServer(), hub = sailing(server);
   const clients: WebSocket[] = [];
-  const join = (url = path, from = origin) => {
+  let serial = 0;
+  const join = (url = path, from = origin, name = 'Boat' + (++serial)) => {
     const options = { origin: from, closeTimeout: 150, createConnection: () => link(server) };
     const ws = new WebSocket(origin.replace('http:', 'ws:') + url, options);
     clients.push(ws);
+    if (name) ws.once('open', () => ws.send(JSON.stringify({ join: name })));
     ws.on('error', () => {});
     return ws;
   };
@@ -65,7 +68,7 @@ test('two skippers share positions, isolated by room and map, and clean up on le
   const read = peers.map(p => once(p, 'message'));
   broadcast();
   const frames = (await Promise.all(read)).map(([m]) => JSON.parse(String(m)).players);
-  assert.deepEqual(frames, [[{ ...pose, id: 1 }], [{ ...pose, id: 1 }], [], []]);
+  assert.deepEqual(frames, [[{ ...pose, id: 1, name: 'Boat1' }], [{ ...pose, id: 1, name: 'Boat1' }], [], []]);
   const closed = once(members.get(1)!.socket, 'close');
   peers[0].close();
   await closed;
@@ -85,7 +88,7 @@ test('origin, map, room and payload checks reject invalid clients', async t => {
   }
   for (const payload of ['{', JSON.stringify({ ...pose, x: 999999 }), JSON.stringify({ ...pose, boat: 'ship' })]) {
     const client = join();
-    await once(client, 'open');
+    await once(client, 'message');
     client.send(payload);
     assert.equal((await once(client, 'close'))[0], 1008);
   }
@@ -102,7 +105,7 @@ test('rooms are bounded and excessive updates disconnect the sender', async t =>
 });
 
 test('poses interpolate along the short turn and snap across a respawn', () => {
-  const a = { ...pose, id: 1 }, b = { ...a, h: -3.1, x: 14 };
+  const a = { ...pose, id: 1, name: 'Boat1' }, b = { ...a, h: -3.1, x: 14 };
   const mid = interpolate(a, b, 0.5);
   assert.equal(mid.x, 12);
   assert.ok(Math.abs(mid.h - Math.PI) < 0.001);
@@ -114,8 +117,10 @@ test('poses interpolate along the short turn and snap across a respawn', () => {
 test('two game clients exchange poses, exclude themselves and stop sharing on leave', async t => {
   const { join, rooms, broadcast } = fleet(t);
   const connect = () => new Fleet(new URL(path, origin), () => {}, url =>
-    join(new URL(url).pathname + new URL(url).search) as unknown as globalThis.WebSocket);
+    join(new URL(url).pathname + new URL(url).search, origin, '') as unknown as globalThis.WebSocket);
   const a = connect(), b = connect(), other = { ...pose, x: 150, h: 6.1 };
+  a.name = 'Nori';
+  b.name = 'Rae';
   const tick = () => {
     a.tick(performance.now(), pose);
     b.tick(performance.now(), other);
@@ -130,7 +135,7 @@ test('two game clients exchange poses, exclude themselves and stop sharing on le
   await waitFor(() => [...rooms.values()].some(r => r.size === 2 && [...r.values()].every(p => p.pose)));
   broadcast();
   await waitFor(() => a.players.length === 1 && b.players.length === 1);
-  assert.deepEqual(a.players, [{ ...other, id: b.id }]);
+  assert.deepEqual(a.players, [{ ...other, id: b.id, name: b.name }]);
   assert.equal(b.players[0].id, a.id);
   assert.equal(b.players[0].x, pose.x);
   a.leave();
@@ -142,7 +147,7 @@ test('two game clients exchange poses, exclude themselves and stop sharing on le
 
 test('remote hulls change boats, hide at a shared berth and leave the scene', () => {
   const scene = new THREE.Scene(), view = new FleetView();
-  const p = { ...pose, id: 2 };
+  const p = { ...pose, id: 2, name: 'Boat2' };
   for (const boat of ['launch', 'yacht', 'catamaran', 'runabout'] as const) {
     view.update(scene, [{ ...p, boat }], 0, 0);
     assert.equal(scene.children.length, 1);
@@ -154,4 +159,50 @@ test('remote hulls change boats, hide at a shared berth and leave the scene', ()
   }
   view.update(scene, [], 0, 0);
   assert.equal(scene.children.length, 0);
+});
+
+test('the server requires a clean, unique username before accepting a position', async t => {
+  const { join } = fleet(t);
+  const a = join(path, origin, 'Skipper');
+  await once(a, 'message');
+  for (const name of ['skipper', 'ab', 'F_u_c_k99', 'Sh1tHead', 'Bad<script>', 'Admin']) {
+    const denied = join(path, origin, name);
+    assert.equal((await once(denied, 'close'))[0], 4002);
+  }
+  const guest = join(path, origin, '');
+  await once(guest, 'open');
+  guest.send(JSON.stringify(pose));
+  assert.equal((await once(guest, 'close'))[0], 4002);
+});
+
+test('chat is attributed by the server, scoped to a room, moderated and throttled', async t => {
+  const { join } = fleet(t);
+  const a = join(), b = join(), outside = join(path.replace('boatclub', 'otherclub'));
+  await Promise.all([a,b,outside].map(s => once(s, 'message')));
+  const lines: string[] = [];
+  outside.on('message', raw => { if (JSON.parse(String(raw)).chat) lines.push(String(raw)); });
+  const read = (ws: WebSocket, field: string) => new Promise<unknown>(resolve => {
+    function handler(raw: unknown) {
+      const val = JSON.parse(String(raw))[field];
+      if (val) { ws.off('message', handler); resolve(val); }
+    }
+    ws.on('message', handler);
+  });
+  const received = read(b, 'chat');
+  a.send(JSON.stringify({ chat: 'See you at the pier!', name: 'Impostor', id: 45 }));
+  assert.deepEqual(await received, { name: 'Boat1', id: 1, text: 'See you at the pier!' });
+  for (const text of ['Too quick', 's h i t', 'x'.repeat(181)]) {
+    const error = read(a, 'error');
+    a.send(JSON.stringify({ chat: text }));
+    assert.ok(await error);
+  }
+  assert.deepEqual(lines, []);
+});
+
+test('name checks allow ordinary maritime names and catch common disguises', () => {
+  for (const name of ['Compass', 'BassBoat', 'Captain_47', 'Sailor', 'Gull']) assert.equal(nameError(name), '');
+  for (const name of ['ASS123', 's_h_1_t', 'b1tch', 'Fuuuck', 'N1gg3r', 'bad name', '', null]) assert.ok(nameError(name));
+  assert.equal(chatError('Meet at Water Street!'), '');
+  assert.ok(chatError('hello\nworld'));
+  assert.ok(chatError('x'.repeat(181)));
 });

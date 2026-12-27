@@ -292,6 +292,14 @@ export class ChartMap {
       g.beginPath(); g.arc(0, 0, 10, 0, Math.PI * 2); g.fill(); g.stroke();
       g.fillStyle = '#101829'; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.font = 'bold 13px system-ui'; g.fillText(String(p.id), 0, 0);
+      if (!this.mini) {
+        g.lineWidth = 3;
+        g.textAlign = x > this.w / 2 ? 'right' : 'left';
+        const side = x > this.w / 2 ? -14 : 14;
+        g.strokeText(p.name, side, 0);
+        g.fillStyle = '#fff';
+        g.fillText(p.name, side, 0);
+      }
       g.restore();
     }
     g.save(); g.translate(X(pose.x), Y(pose.y)); g.rotate(pose.h); g.strokeStyle = 'rgba(0,0,0,.24)'; g.lineWidth = 3.5; g.fillStyle = '#fff'; g.beginPath(); g.arc(0, 0, 12, 0, 7); g.stroke(); g.fill(); g.fillStyle = pal.own; g.beginPath(); g.moveTo(0, -8); g.lineTo(5.6, 6.4); g.lineTo(0, 3.4); g.lineTo(-5.6, 6.4); g.fill(); g.restore();

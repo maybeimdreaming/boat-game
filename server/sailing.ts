@@ -1,15 +1,16 @@
 import { WebSocket, WebSocketServer } from 'ws';
 import type { Server } from 'node:http';
+import { chatError, nameError } from '../src/crew.ts';
 import { PLACES } from '../src/places.ts';
 import { LIMIT, STEP_MS, position, validRoom, type Captain } from '../src/fleet.ts';
 
 export const playable = (id: string) => PLACES.some(p => p.ready && p.id === id);
-type Peer = { socket: WebSocket; last: number; pose?: Captain };
+type Peer = { socket: WebSocket; last: number; name?: string; pose?: Captain };
 type Room = Map<number, Peer>;
 
 // The server owns membership, seat numbers and publication cadence. Each skipper owns their pose.
 export function sailing(server: Server, origin?: string) {
-  const options = { noServer: true, maxPayload: 512, perMessageDeflate: false, closeTimeout: 2000 };
+  const options = { noServer: true, maxPayload: 1024, perMessageDeflate: false, closeTimeout: 2000 };
   const sockets = new WebSocketServer(options);
   const rooms = new Map<string, Room>();
   server.on('upgrade', (request, socket, head) => {
@@ -30,23 +31,42 @@ export function sailing(server: Server, origin?: string) {
       while (members.has(id)) id++;
       const peer: Peer = { socket: ws, last: performance.now() };
       members.set(id, peer);
-      let tokens = 20, at = peer.last;
+      let tokens = 20, at = peer.last, chatted = -Infinity;
       ws.on('message', (raw, binary) => {
+        if (ws.readyState !== WebSocket.OPEN) return;
         const now = performance.now();
         tokens = Math.min(20, tokens + (now - at) * 0.02) - 1;
         at = now;
         if (binary || tokens < 0) return ws.close(1008, 'Invalid traffic');
-        let next;
-        try { next = position(JSON.parse(raw.toString())); } catch { next = null; }
+        let data;
+        try { data = JSON.parse(raw.toString()); } catch { return ws.close(1008, 'Invalid message'); }
+        if (!peer.name) {
+          const name = data?.join;
+          const error = nameError(name);
+          if (error) return ws.close(4002, error);
+          if ([...members.values()].some(p => p.name?.toLowerCase() === name.toLowerCase()))
+            return ws.close(4002, 'That username is taken in this room.');
+          peer.name = name;
+          ws.send(JSON.stringify({ welcome: id }));
+          return;
+        }
+        if (data && typeof data === 'object' && 'chat' in data) {
+          const error = chatError(data.chat) || (now - chatted < 1000 ? 'Wait a second before sending again.' : '');
+          if (error) return ws.send(JSON.stringify({ error }));
+          chatted = now;
+          const line = JSON.stringify({ chat: { id, name: peer.name, text: data.chat.trim() } });
+          for (const p of members.values()) if (p.name && p.socket.readyState === WebSocket.OPEN && p.socket.bufferedAmount < 16384) p.socket.send(line);
+          return;
+        }
+        const next = position(data);
         if (!next) return ws.close(1008, 'Invalid position');
         peer.last = now;
-        peer.pose = { ...next, id };
+        peer.pose = { ...next, id, name: peer.name };
       });
       ws.once('close', () => {
         members.delete(id);
         if (!members.size) rooms.delete(key);
       });
-      ws.send(JSON.stringify({ welcome: id }));
     });
   });
 
@@ -55,12 +75,12 @@ export function sailing(server: Server, origin?: string) {
     for (const members of rooms.values()) {
       const players: Captain[] = [];
       for (const peer of members.values()) {
-        if (now - peer.last > 15000) peer.socket.terminate();
+        if (now - peer.last > (peer.name ? 15000 : 5000)) peer.socket.terminate();
         else if (peer.pose && peer.socket.readyState === WebSocket.OPEN) players.push(peer.pose);
       }
       const snapshot = JSON.stringify({ players });
-      for (const { socket } of members.values())
-        if (socket.readyState === WebSocket.OPEN && socket.bufferedAmount < 16384) socket.send(snapshot);
+      for (const { socket, name } of members.values())
+        if (name && socket.readyState === WebSocket.OPEN && socket.bufferedAmount < 16384) socket.send(snapshot);
     }
   }
   const timer = setInterval(broadcast, STEP_MS);

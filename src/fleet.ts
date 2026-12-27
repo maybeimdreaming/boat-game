@@ -1,10 +1,11 @@
 // Shared sailing protocol. No career, input or navigation commands cross this boundary.
+import { chatError, nameError, type ChatLine } from './crew.ts';
 import { BOATS, type BoatId } from './sim/boats.ts';
 
 export const LIMIT = 8, STEP_MS = 100;
 export const validRoom = (s: string) => /^[a-zA-Z0-9_-]{8,48}$/.test(s);
 export interface Position { boat: BoatId; x: number; y: number; z: number; h: number }
-export interface Captain extends Position { id: number }
+export interface Captain extends Position { id: number; name: string }
 
 export function position(value: unknown): Position | null {
   if (!value || typeof value !== 'object') return null;
@@ -15,9 +16,9 @@ export function position(value: unknown): Position | null {
 }
 
 export function interpolate(a: Captain, b: Captain, fraction: number): Captain {
-  if (a.boat !== b.boat || Math.hypot(b.x - a.x, b.y - a.y) > 80) return b;
+  if (a.name !== b.name || a.boat !== b.boat || Math.hypot(b.x - a.x, b.y - a.y) > 80) return b;
   const t = Math.min(1, Math.max(0, fraction)), dh = b.h - a.h;
-  return { id: b.id, boat: b.boat, x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y),
+  return { id: b.id, name: b.name, boat: b.boat, x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y),
     z: a.z + t * (b.z - a.z), h: a.h + t * Math.atan2(Math.sin(dh), Math.cos(dh)) };
 }
 
@@ -34,6 +35,10 @@ export class Fleet {
   private address: string;
   private notice: (message: string) => void;
   private dial: (url: string) => WebSocket;
+  name = '';
+  onChat: (line: ChatLine) => void = () => {};
+  onError: (message: string) => void = () => {};
+  onName: (message: string) => void = () => {};
   id = 0;
   status = 'Connecting';
   players: Captain[] = [];
@@ -44,12 +49,21 @@ export class Fleet {
     this.dial = dial;
   }
 
+  say(text: string) {
+    const error = chatError(text);
+    if (error) return error;
+    if (!this.id || this.socket?.readyState !== 1) return 'Waiting for the server.';
+    this.socket.send(JSON.stringify({ chat: text }));
+    return '';
+  }
+
   private connect(now: number) {
     let ws: WebSocket;
     try { ws = this.dial(this.address); }
     catch { this.status = 'Unavailable'; this.retry = Infinity; return; }
     this.socket = ws;
     this.received = now;
+    ws.onopen = () => { if (this.socket === ws) ws.send(JSON.stringify({ join: this.name })); };
     ws.onmessage = event => {
       if (this.socket !== ws) return;
       let data;
@@ -61,12 +75,17 @@ export class Fleet {
         this.notice('You are boat ' + this.id + ' · Invite friends from Trips');
         return;
       }
+      if (typeof data?.error === 'string') { this.onError(data.error); return; }
+      if (data?.chat && !nameError(data.chat.name) && !chatError(data.chat.text)) {
+        this.onChat(data.chat);
+        return;
+      }
       if (!this.id || !Array.isArray(data?.players) || data.players.length > LIMIT) return;
       const next: Captain[] = [];
       for (const row of data.players) {
         const p = position(row);
-        if (p && Number.isInteger(row.id) && row.id > 0 && row.id <= LIMIT && row.id !== this.id)
-          next.push({ ...p, id: row.id });
+        if (p && !nameError(row.name) && Number.isInteger(row.id) && row.id > 0 && row.id <= LIMIT && row.id !== this.id)
+          next.push({ ...p, id: row.id, name: row.name });
       }
       if (next.length !== this.latest.length) this.notice(next.length ? (next.length + 1) + ' boats in session' : 'You’re sailing alone');
       this.before = new Map(this.latest.map(p => [p.id, p]));
@@ -77,6 +96,11 @@ export class Fleet {
       if (ws !== this.socket) return;
       const full = event.code === 4001;
       this.reset();
+      if (event.code === 4002) {
+        this.name = '';
+        this.onName(event.reason);
+        return;
+      }
       this.status = full ? 'Session full' : 'Reconnecting';
       this.notice(this.status + ' · Solo play continues');
       this.retry = full ? Infinity : performance.now() + this.delay;
@@ -101,6 +125,7 @@ export class Fleet {
   }
 
   tick(now: number, pose: Position) {
+    if (!this.name) return;
     if (!this.socket && now >= this.retry) this.connect(now);
     const ws = this.socket;
     if (!ws) return;
