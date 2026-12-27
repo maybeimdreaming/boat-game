@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BOATS } from '../src/sim/boats.ts';
-import { PACE, ease, paceAt, wait } from '../src/sim/pace.ts';
+import { PACE, ROOM_PACE, ease, paceAt, wait } from '../src/sim/pace.ts';
 import { stations } from '../src/sim/stations.ts';
 import { loadWorld, makeSim, runLeg } from './load.ts';
 
@@ -43,4 +43,9 @@ test('by hand no boat spins faster than the eye can follow, and each still comes
 test('true to life, the waves keep the same time as everything else', () => {
   const sim = makeSim(world); for (let i = 0; i < 90; i++) sim.step(); assert.equal(sim.swell, sim.t);
   sim.pace = 5; const t = sim.t, s = sim.swell; for (let i = 0; i < 90; i++) sim.step(); assert.ok(Math.abs((sim.t - t) / (sim.swell - s) - 5) < 1e-6);
+});
+
+test('in a room with other players there is one pace for everybody', () => {
+  assert.ok(ROOM_PACE >= PACE.dock && ROOM_PACE <= PACE.open);
+  assert.equal(wait(100, false, true), 100 / ROOM_PACE); assert.equal(wait(100, true, true), 100 / ROOM_PACE);
 });

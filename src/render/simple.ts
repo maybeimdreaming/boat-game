@@ -1006,7 +1006,7 @@ export class SimpleView implements View {
     this.bags.update(this.rides, t, H);
     this.marinas.update(t, pose.x, pose.y, sea, night);
     this.moorings.setTheme(night > 0.5);
-    this.moorings.update(sim, pose, this.own, rate > 0 ? dt * Math.min(rate, 4) : 0, w, H);
+    this.moorings.update(sim, pose, this.own, rate > 0 ? dt * Math.min(rate / sim.pace, 4) : 0, w, H);
     this.people.update(this.rides, sim, pose, w);
 
     // ---- GPU-displaced path ribbons & wake (reusable scratch buffers, seamless near→far join) ----
