@@ -13,6 +13,11 @@ export function drawCheats(p: Panel, { cheats, use, clock, cash, sky, hide }: Ch
   const c = cheats.now, set = <K extends keyof Choices>(k: K, v: Choices[K], again = false) => { cheats.pick(k, v); use(); if (again) p.redraw(); };
   const flip = (k: Flag, text: string, sub: string, again = false) => p.toggle(text, sub, () => cheats.now[k], (v) => set(k, v, again));
   p.head('Cheats'); p.toggle('Use cheats', 'Off is the normal game. Your choices are kept for next time', () => cheats.on, (v) => { cheats.on = v; use(); p.redraw(); }); if (!cheats.on) return;
+  if (cheats.shared) {
+    p.note('You\u2019re in a room with other players, so everything else here is off until you leave it.');
+    p.head('Dry land'); flip('driveOnLand', 'Drive on land', 'Head for the shore and wheels come down. Hitting things hurts up there too while you\u2019re in a room');
+    p.head('Hide this page'); p.button('Hide it', hide); return;
+  }
   p.head('Damage'); p.seg(HARMS, () => cheats.now.harm as (typeof HARMS)[number][0], (v) => set('harm', v, true));
   p.note(c.harm === '0' ? 'Nothing breaks, nothing ends a trip, and the battery never quite runs out.' : c.harm === '0.5' ? 'Knocks hurt half as much.' : 'Knocks hurt as much as they should.');
   p.head('Battery'); flip('endless', 'Endless battery', 'Always full, however far you go');

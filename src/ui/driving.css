@@ -72,3 +72,5 @@ body:not(.underway) :is([data-screen='off'], [data-screen='go']) #stage :is(#qui
 
 /* On wheels there is nothing to anchor to. */
 body.ashore :is(#qanchor, #panchor) { display: none !important; }
+/* In a room with other players nobody can stop or speed up time. The buttons stay, and say why when pressed. */
+body.together #ctl :is(#slow, #pause, #fast) { opacity: .45; }

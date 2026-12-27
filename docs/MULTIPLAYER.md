@@ -28,7 +28,11 @@ To pick a place, use `/crew?place=great-leaks`, substituting `foghorn`, `flaming
 - Look for numbered dots on the small chart and names on the full chart. Boats on the same berth separate on the chart. Cast off and move a few metres apart to see each other’s hulls.
 - Open **Chat** or **Trips → Room chat** to talk to the room. Each message is limited to 180 characters and one send per second. Use **Mute** beside a sender to silence that name locally. The boat keeps moving with the chat window open.
 - **Trips → Leave session** returns to solo play. Closing the page also disconnects. If the connection drops the game keeps running and tries to reconnect.
-- Players share vessel positions and chat. Weather, time speed, NPCs, careers and collision physics run locally. Remote boats pass through each other. Skippers can have different start locations in their own saves.
+- Boats are solid to each other. A crash hurts both, a gentle touch hurts neither, and whoever is hit in the side comes off worse than whoever hits with the bow. No single hit sinks a sound boat. Hitting piers, rocks and the bottom hurts as it does when sailing alone.
+- Tied up at a dock, nobody can hurt you. Two boats that start on the same berth pass through each other until they are clear.
+- Being sunk or disabled by another player costs nothing: the tow or the claim is free. Repairs at a marina are still paid for.
+- Time runs at one speed for everyone, and nobody can pause it. Menus open while your boat sails on, so tie up first if you need a break.
+- Players share vessel positions, crashes and chat. Weather, traffic, drawbridges and careers run locally, so a bridge can be open for one player and shut for another. Skippers can have different start locations in their own saves.
 
 ## Hosting details
 
@@ -36,8 +40,8 @@ The Node process serves the production build from `dist/` and accepts same-origi
 
 For Internet play, put a TLS reverse proxy in front of the loopback listener. Forward the whole site, including WebSocket upgrades on `/sail`, to the same process. Set `PUBLIC_ORIGIN=https://your-game.example` to the exact external origin. Keep the Node listener private, set proxy connection limits and avoid logging invite query strings. Use HTTPS for Internet play. Plain HTTP on the LAN is unencrypted.
 
-The server accepts up to 128 sockets and eight boats per map and room. It sends position snapshots ten times a second. It checks message size, shape, membership and rate. Clients supply their own movement. This is for friendly sessions, with no accounts or verified identity. Empty rooms are discarded. Reusing the same link recreates a room. The server keeps no chat history or save data. Each tab keeps up to 60 chat lines until it leaves.
+The server accepts up to 128 sockets and eight boats per map and room. It sends position snapshots ten times a second. It checks message size, shape, membership and rate. It passes a crash on only between two boats that are close together and out on the water, and drops the rest. Clients supply their own movement and report their own crashes. This is for friendly sessions, with no accounts or verified identity. Empty rooms are discarded. Reusing the same link recreates a room. The server keeps no chat history or save data. Each tab keeps up to 60 chat lines until it leaves.
 
 ## Verification
 
-Run `node --test test/multiplayer.test.ts` for the HTTP and WebSocket integration checks. For a live check, open the same invite on two devices, exchange messages, change hulls, drive apart, compare both chart markers and leave one session. Confirm the departed boat disappears.
+Run `node --test test/multiplayer.test.ts` for the HTTP and WebSocket integration checks. For a live check, open the same invite on two devices, exchange messages, change hulls, drive apart, compare both chart markers, run into each other and leave one session. Confirm the departed boat disappears.
