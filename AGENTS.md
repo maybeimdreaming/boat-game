@@ -132,6 +132,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 - **Where** — `b.sight('cutter', x, y, a)` in each place's drawing, `a` being where her bow points. She follows the slope of the beach by herself. Only the `.json` of each map changed when baking.
 - **Solid** — `World` adds her as two `hulk` segments, so collisions, cameras and the route planner know her. `buildStructures()` leaves them out because the model stands there.
 - **Moving her?** — Bake the place and run `test/cutter.test.ts`: it wants the bow ashore, the stern in the water, and no dock, route, road or house too near.
+- **Checked on an RTX 3060 Ti** (1920 by 1080, full graphics, 135 m off) — She costs 0 to 2 fps on each map, and looks right on all four. On light graphics her railings break into dots.
 - **Not checked** — A real phone.
 
 ### VIEW-01 · Claude · 2026-12-27
