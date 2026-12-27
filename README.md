@@ -71,7 +71,15 @@ You need [Node.js](https://nodejs.org/) 22.18 or newer, because the tests and to
     npm test           # self-driving trips and rule checks, with no graphics
     npm run build      # a static site in dist/ that can be hosted anywhere
 
-There is no server, account or tracking code. Saves stay in the browser. Installing it as an app and playing offline need HTTPS or localhost.
+Solo play runs from the static site. Saves stay in the browser. Installing it as an app and playing offline need HTTPS or localhost.
+
+## Sail together
+
+After building, run `npm run multiplayer` and open [a new room](http://127.0.0.1:8080/crew). Choose a username, then use **Controls → Trips → Copy invite link**. Give everyone the same invite. Opening `/crew` again makes a different room.
+
+Up to eight people can sail together. Find each other by name on the chart and by flag color on the water. Tap **Chat** next to the little map or open **Room chat** in Trips. The boat keeps moving while you type.
+
+For another computer or phone, see [hosting a multiplayer session](docs/MULTIPLAYER.md). The optional Node server hosts both the game and the room. A static site alone runs solo play.
 
 Handy when testing: `?seed=3&from=Pepperwood&to=Argyle%20Pier&go&view=real&hour=18.4&cam=chase`
 

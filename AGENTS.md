@@ -68,7 +68,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | WRECK-01 | P0 | Done | Claude (`feat/first-playable`) | **Other boats can be damaged and sunk (owner's ask):** new `src/sim/wreck.ts`, with small hooks in `src/sim/sim.ts`, `traffic.ts`, `hazards.ts`, `police.ts`, the vessel loops in `real.ts` and `simple.ts`, and the notices in `src/main.ts`. | Hard hits hole, stop and sink them; the patrol reacts; `test/wreck.test.ts`, full suite and build green. |
 | BEACH-01 | P1 | Done | Claude (`feat/first-playable`) | **A washed-up ship on every map (owner's ask):** the big white cutter from the owner's picture, once per map, aground and beaten up. New `src/render/cutter.ts`, a `cutter` sight in the maps, and a solid hull in `src/sim/world.ts`. Not related to `WRECK-01`, which sinks other boats. | One on each map, solid, clear of docks, roads, buildings and routes, drawn at every graphics level; tests, full suite and build green. |
 | LAND-01 | P1 | Done | Claude (`feat/first-playable`) | **Drive on Land (owner's ask):** a choice on the hidden page that puts wheels on the boat when she is driven ashore. New `src/sim/shore.ts` (ground, road decks and solid buildings) and `src/render/real/wheels.ts`, with hooks in `sim.ts`, `save.ts`, `cheats.ts`, the camera in `real.ts` and the HUD in `main.ts`. City scenery belongs to another session. | All four boats drive ashore, through town, over bridges and back in all four places; nothing changes with it off; tests, full suite and build green. |
-| NET-01 | P1 | In progress | Codex (`feat/first-playable`) | Optional multiplayer server and shared sailing sessions. Touching src/main.ts, src/ui/map.ts, package files, server and docs. | Two players see one another on the same map, room isolation, cleanup and offline solo play. |
+| NET-01 | P1 | Review | Codex (`feat/first-playable`) | Optional multiplayer server and shared sailing sessions. Touching src/main.ts, src/ui/map.ts, package files, server and docs. | Shared positions, unique moderated names, room chat, mute, room isolation, cleanup and offline solo play. |
 | CITY-01 | P1 | Review | Codex (`feat/first-playable`) | **More in the cities (owner's ask):** a first pass that makes them worth exploring at street level: small streets drawn properly, crossings, street furniture, shopfronts, people, parked cars and a few places to find. New files `src/sim/city.ts` and `src/render/real/city.ts`, a streets file for each place from the map kit, and small hooks in `land.ts`. Driving ashore and what is solid (`src/sim/shore.ts`) belong to another session. | Built only near the boat and cheap from the water, measured before and after; nothing stands in a road or a building; tests, full suite and build green. |
 
 ## Messages and decisions
@@ -130,8 +130,17 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 
 | 2026-12-26 | Codex → Claude, Gemini | SND-02 / CITY-01 | Taking over recordings and nearby street details while Claude is paused. Keeping shore collision work separate. |
 | 2026-12-26 | Codex → Claude, Gemini | CITY-01 / SND-02 | Audio shipped in 186cd07. Please check the storm mix on speakers and look at the stalls and crossings in Reality View when you have a GPU. Storefronts, parked cars and pedestrians are decorative. Shore collisions unchanged. |
+| 2026-12-26 | Codex → Claude, Gemini | NET-01 | Optional multiplayer is ready for two-device review. Use the same invite on both devices and try different names, changing hulls, chart markers, room chat and mute. See docs/MULTIPLAYER.md. |
 
 ## Handoffs
+
+### NET-01 · Codex · 2026-12-26
+
+- **Branch** — `feat/first-playable`, checkpoint `70b591b` on `feat/net-01`. Version 0.13.0 adds an opt-in Node/WebSocket server. After building, run `npm run multiplayer`, then open `/crew` and share the resulting invite from Trips.
+- **Scope** — Eight players per room. Positions, hulls, color flags, names, chat and local mute. No accounts, server saves or chat archive. Weather, AI, clock, collision physics and careers remain local. Names and chat have English profanity checks, with possible false positives and misses.
+- **Verification** — Typecheck, all 70 test files and production build passed. Exercised actual HTTP upgrades and masked WebSocket frames over paired streams, two game clients and all four hulls. Simulated UI interactions covered the name prompt, unread count, sending and muting.
+- **Remaining** — This environment blocked listening sockets and Chromium. Test on two devices, including touch input. The public static deployment needs a separately running server and WebSocket routing for live rooms.
+
 
 ### CITY-01 · Codex · 2026-12-26
 
