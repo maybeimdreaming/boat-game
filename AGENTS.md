@@ -151,8 +151,8 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 - **Blame** — Whoever brought at least 40% of the closing speed (`BLAME`), so both when head on. Each game works out its own half in `Sim.blame()`, with nothing new in the protocol. Over 100 kJ it goes on their record, once in 30 s for each player.
 - **Insurance** — `Policy` in `src/sim/insurance.ts`, saved in the garage as `policy`, so slots and `SOCK1:` codes carry it. A day is 24 minutes by the wall clock in a room, whatever the pace or day length: $10 plus 1.5% of the boat's price, a quarter more for each accident, up to five. A clean day takes one off. It never puts anyone in debt: an unpaid bill waits.
 - **Claims** — Sunk or disabled by somebody else: a quarter of the usual claim or tow. Your own fault: all of it. The free switch to another boat costs the same as the claim in a room.
-- **Checks** — Typecheck, build and all 619 tests. Two headless Chromium pages on the real server: a 32 knot ram sank one, who paid $125; daily bills paid, and one held over for want of money.
-- **Not checked** — Two real devices, a phone, a real graphics card. Tow, own-fault and boat-switch prices were not clicked through.
+- **Checks** — Typecheck, build and the full suite. Two headless Chromium pages on the real server at `ROOM_PACE` 4: a 32 knot ram sank one, who paid $125, against $505 for the one to blame; daily bills paid, and one held over for want of money.
+- **Not checked** — Two real devices, a phone, a real graphics card. The tow price was not clicked through.
 
 ### PACE-01 · Claude · 2026-12-27
 
