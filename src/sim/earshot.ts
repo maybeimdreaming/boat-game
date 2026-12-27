@@ -17,7 +17,7 @@ export interface Heard {
   /** Wind over the deck in m/s, her own way through the air included, and the side it comes from. */ wind: number; windPan: number; /** The wind itself, as somebody standing still would feel it. */ blow: number;
   rain: number; fog: number; squall: number; /** The side the nearest squall is on, for its thunder. */ stormPan: number;
   /** 1 under a marina's roof, where rain drums overhead. */ roof: number; /** 1 at the helm, with the cabin round you. */ inside: number;
-  /** Height of the waves here, and how fast she is going, in m/s. */ sea: number; speed: number; tied: boolean;
+  /** Height of the waves here, and how fast she is going, in m/s. */ sea: number; speed: number; tied: boolean; /** On her wheels, with no water along the hull. */ ashore?: boolean;
   /** Waves breaking on a shore. */ surf: Afar;
   /** Buildings, big roads, and a road deck right overhead. */ town: Afar; road: Afar; over: number;
   /** Trees, parks and marsh ashore. */ green: Afar; /** Any shore or dock close enough for gulls. */ shore: Afar;

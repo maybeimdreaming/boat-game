@@ -1,5 +1,5 @@
-// Chimes, maritime foley, and a quiet bed of water and per-boat electric drive, with recorded thunder. The weather, towns, harbors and animals
-// around the boat are in soundscape.ts.
+// Chimes, maritime foley, and a quiet bed of water and per-boat electric drive, synthesised, and recorded thunder. The weather, towns, harbors
+// and animals around the boat are in soundscape.ts.
 import type { BoatId } from '../sim/boats.ts';
 import { QUIET } from '../sim/earshot.ts';
 import type { Heard } from '../sim/earshot.ts';
@@ -486,58 +486,22 @@ export const chime = {
   plop() { tone(170, 0.62, 0.16, 0.22); tone(88, 0.68, 0.34, 0.2); tone(420, 0.84, 0.07, 0.05); },
   /** A lock letting go. */
   latch() { tone(160, 0, 0.07, 0.16, 'square'); tone(90, 0.09, 0.22, 0.2); },
-  /** Thunder, `k` 0..1 for how near, optional stereo `pan`: a boom, rolls that wander about the sky after it, and a tearing crack first when it is close. */
+  /** Thunder, `k` 0..1 for how near, optional stereo `pan`. Always a real recording: a crack when it is close, a long roll from far away. Silent if none has arrived. */
   thunder(k: number, pan?: number) {
     const c = on ? audio() : null;
     if (!c) return;
-    const bank = getNoiseBank(c), kk = clamp(k, 0, 1), side = pan ?? 0;
-    const t = c.currentTime + (1 - kk) * 5;
-    const take = recordings.get(c, 'thunder');
-    if (take) {
-      const source = c.createBufferSource(), gain = c.createGain();
-      source.buffer = take;
-      source.playbackRate.value = 0.84 + 0.18 * kk + Math.random() * 0.08;
-      gain.gain.value = 0.14 + 0.65 * kk;
-      source.connect(gain).connect(route(c, side));
-      source.start(t);
-      return;
-    }
-    const roll = (at: number, peak: number, rise: number, len: number, from: number, to: number, where: number) => {
-      const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-      s.buffer = bank.brown;
-      s.loop = true;
-      f.type = 'lowpass';
-      f.frequency.setValueAtTime(from, at);
-      f.frequency.exponentialRampToValueAtTime(to, at + len);
-      g.gain.setValueAtTime(0.0001, at);
-      g.gain.linearRampToValueAtTime(peak, at + rise);
-      g.gain.exponentialRampToValueAtTime(0.0001, at + len);
-      s.connect(f).connect(g).connect(route(c, where));
-      s.start(at, Math.random() * 2.5);
-      s.stop(at + len + 0.1);
-    };
-    roll(t, 0.2 + 0.62 * kk, 0.02 + (1 - kk) * 0.6, 2.4 + (1 - kk), 240 + 1300 * kk * kk, 90, side);
-    const rolls = 3 + Math.floor(Math.random() * 3);
-    let at = t + 0.35 + 0.3 * Math.random();
-    for (let i = 0; i < rolls; i++) {
-      const fade = 1 - (i / rolls) * 0.65;
-      roll(at, (0.13 + 0.3 * kk) * fade * (0.6 + 0.6 * Math.random()), 0.12 + 0.35 * Math.random(), 1.6 + 1.8 * Math.random(), 200 + 380 * kk * fade, 70, clamp(side + (Math.random() - 0.5) * 1.3, -1, 1));
-      at += 0.45 + 0.9 * Math.random();
-    }
-    if (kk < 0.6) return;
-    const hard = (kk - 0.6) / 0.4, to = route(c, side);
-    for (let i = 0; i < 5; i++) {
-      const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), q = t + i * 0.035 + Math.random() * 0.025, len = i === 4 ? 0.5 : 0.07;
-      s.buffer = bank.white;
-      s.loop = true;
-      f.type = 'highpass';
-      f.frequency.setValueAtTime(1700 - i * 260, q);
-      g.gain.setValueAtTime((0.1 + 0.2 * hard) * (0.6 + 0.4 * Math.random()), q);
-      g.gain.exponentialRampToValueAtTime(0.0001, q + len);
-      s.connect(f).connect(g).connect(to);
-      s.start(q, Math.random() * 1.5);
-      s.stop(q + len + 0.02);
-    }
+    const kk = clamp(k, 0, 1), take = recordings.get(c, kk > 0.66 ? 'thunder-near' : kk > 0.3 ? 'thunder-mid' : 'thunder-far');
+    if (!take) return;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = take;
+    s.playbackRate.value = 0.94 + 0.1 * Math.random();
+    // Air takes the top off a sound that comes from far away
+    f.type = 'lowpass';
+    f.frequency.value = 900 + 17_000 * kk * kk;
+    f.Q.value = 0.3;
+    g.gain.value = 0.85 + 0.15 * kk; // the takes themselves get softer with distance
+    s.connect(f).connect(g).connect(route(c, (pan ?? 0) * 0.6));
+    s.start(c.currentTime + (1 - kk) * 5);
   },
   /** Something hidden has been found. */
   fanfare() {
@@ -995,10 +959,11 @@ export function ambient(d: DriveState, wind: number, quiet: boolean, rain = 0, o
     bed.wash.gain.setTargetAtTime(k * (opts.paved ? 0.13 : 0.2) * Math.sqrt(r), t, 0.15);
     bed.washF.frequency.setTargetAtTime(opts.paved ? 260 + 900 * r : 160 + 420 * r, t, 0.2);
   } else {
-    bed.wash.gain.setTargetAtTime(k * (0.02 + 0.17 * v + seaWash), t, 0.35);
+    bed.wash.gain.setTargetAtTime(k * (0.02 + 0.17 * v + seaWash) * (bed.around.washing ? 0.2 : 1), t, 0.35); // hardly needed once the recorded wake is here
     bed.washF.frequency.setTargetAtTime(320 + 1700 * v + Math.max(0, sea - 0.35) * 260, t, 0.4);
   }
-  bed.around.set(opts?.heard ?? { ...QUIET, wind, blow: wind, rain, sea, speed: d.speed }, t, !!k, !quiet && lifeOn);
+  const heard = opts?.heard ?? { ...QUIET, wind, blow: wind, rain, sea, speed: d.speed };
+  bed.around.set(opts?.roll === undefined ? heard : { ...heard, ashore: true }, t, !!k, !quiet && lifeOn);
   bed.drive.set(boat ? { ...d, boat } : d, t, !!k);
 
   const slam = opts?.slam ?? d.slam ?? 0;
