@@ -17,6 +17,7 @@ import { Traffic, streets } from './streets.ts';
 import { builtMap, coverTexture, groundMaterial, uCover } from './ground.ts';
 import { WALL, boulders, seaWalls, trace } from './shore.ts';
 import type { Edge } from './shore.ts';
+import type { Stem } from '../../sim/shore.ts';
 
 export interface CityData { n: number; x: Int16Array; y: Int16Array; w: Uint8Array; l: Uint8Array; a: Uint8Array; h: Uint8Array; polys: Int16Array; cover: Uint8Array; cw: number; ch: number; /** Steps per metre in x, y and polys: coarser in places too big for the fine ones. */ k: number }
 export function unpackCity(b: Uint8Array): CityData {
@@ -27,12 +28,14 @@ export const uLand = { uPhoto: { value: null as THREE.Texture | null }, uSize: {
 
 /** Layer for things too far off to show in the water: the reflection's camera leaves it out. */
 export const FAR = 1;
-const CELL = 1000, gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+/** Something she can knock over, and where it is drawn. */
+interface Standing extends Stem { parts: () => [THREE.InstancedMesh, number][]; /** Its place among the lights along the shore, or -1. */ light: number; down?: boolean }
+const PLOT = 40, CELL = 1000, gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
 /** Smallest height, extra height, width, hue, saturation and lightness of cypress, eucalyptus, broadleaf and pine. */
 const TREE = [[7, 8, 1.1, 0.24, 0.24, 0.080], [14, 18, 0.95, 0.215, 0.19, 0.092], [5, 6, 1.05, 0.235, 0.29, 0.088], [10, 13, 0.95, 0.265, 0.24, 0.068]];
 /** The same for a warm coast: palm, banyan, sea grape and mangrove. */
 const WARM = [[8, 9, 0.95, 0.225, 0.42, 0.062], [9, 8, 1.35, 0.265, 0.36, 0.062], [5, 5, 1.15, 0.25, 0.38, 0.072], [4, 4, 1.5, 0.28, 0.40, 0.056]];
-interface Cell { x: number; y: number; r: number; inst: THREE.InstancedMesh | null; n: number; extra: { visible: boolean; layers?: THREE.Layers }[]; trees: THREE.InstancedMesh | null; near: THREE.InstancedMesh[]; plant: (() => void) | null; nt: number; pts: THREE.Points | null; /** So far off that a simpler tree will do. */ far?: boolean }
+interface Cell { x: number; y: number; r: number; inst: THREE.InstancedMesh | null; n: number; extra: { visible: boolean; layers?: THREE.Layers }[]; trees: THREE.InstancedMesh | null; near: THREE.InstancedMesh[]; plant: (() => void) | null; nt: number; pts: THREE.Points | null; /** How many trees of each kind, and the step their order was shuffled with. */ kinds: number[]; step: number; /** So far off that a simpler tree will do. */ far?: boolean }
 export class Land {
   readonly group = new THREE.Group(); dirty = true; private terrain: Terrain; private cells: Cell[] = []; private q: number; private palmy = false; /** How far off buildings and towers are drawn, in metres. */ private homes = 13_000; private towers = 15_000; private lamps: THREE.ShaderMaterial; private traffic: THREE.Points; readonly cars: Traffic; private bridges: THREE.Group; private crown = light() ? dotTree() : farTree(); private speck = dotTree(); private solid: THREE.Object3D[] = [];
   private swapped: Cell[] = []; private small: THREE.Object3D[] = [];
@@ -52,7 +55,7 @@ export class Land {
     this.terrain = new Terrain(w, ground, drawing.level); for (const o of this.terrain.group.children) o.renderOrder = 20; /* after what stands on it, so ground hidden behind houses costs nothing */ this.group.add(this.terrain.group);
 
     // ---- buildings ----
-    const nx = Math.ceil((2 * w.halfX) / CELL), key = (x: number, y: number) => Math.floor((y + w.halfY) / CELL) * nx + Math.floor((x + w.halfX) / CELL), map = new Map<number, Cell>(), cell = (k: number) => { let e = map.get(k); if (!e) { e = { x: ((k % nx) + 0.5) * CELL - w.halfX, y: (Math.floor(k / nx) + 0.5) * CELL - w.halfY, r: CELL * 0.72, inst: null, n: 0, extra: [], trees: null, near: [], plant: null, nt: 0, pts: null }; map.set(k, e); this.cells.push(e); } return e; };
+    const nx = Math.ceil((2 * w.halfX) / CELL), key = (x: number, y: number) => Math.floor((y + w.halfY) / CELL) * nx + Math.floor((x + w.halfX) / CELL), map = new Map<number, Cell>(), cell = (k: number) => { let e = map.get(k); if (!e) { e = { x: ((k % nx) + 0.5) * CELL - w.halfX, y: (Math.floor(k / nx) + 0.5) * CELL - w.halfY, r: CELL * 0.72, inst: null, n: 0, extra: [], trees: null, near: [], plant: null, nt: 0, pts: null, kinds: [], step: 1 }; map.set(k, e); this.cells.push(e); } return e; };
     const fmat = facade(uLand, low), unit = houseGeometry(), base = (x: number, y: number) => { const z = w.height(x, y); return z > 0.4 ? z : w.structDist(x, y, 20) < 15 ? QUAY : 0.15; }, R = rng(5), lampP = new Map<number, number[]>(), taken = new Uint8Array(w.w * w.h) /* 1: something stands here */, town = (x: number, y: number) => { const rr = clamp(Math.floor(((w.halfY - y) / (2 * w.halfY)) * c.ch), 0, c.ch - 1), qq = clamp(Math.floor(((x + w.halfX) / (2 * w.halfX)) * c.cw), 0, c.cw - 1); return c.cover[rr * c.cw + qq] === 1; };
     for (let i = 0; i < c.n; ) {
       const k = key(c.x[i] / c.k, c.y[i] / c.k); let j = i; while (j < c.n && key(c.x[j] / c.k, c.y[j] / c.k) === k) j++; const n = j - i, e = cell(k), g = new THREE.BufferGeometry(); g.index = unit.index; g.attributes.position = unit.attributes.position; g.attributes.normal = unit.attributes.normal; const im = new THREE.InstancedMesh(g, fmat, n), M = im.instanceMatrix.array as Float32Array, aB = new Float32Array(n * 4), lp = lampP.get(k) ?? []; lampP.set(k, lp);
@@ -94,7 +97,7 @@ export class Land {
         for (let i = 0; i < m; i++, j++) { const S = h0 + R() * (0.35 + 0.65 * R()) * h1, a = R() * 6.283, W = S * wide * (0.85 + R() * 0.4), ca = Math.cos(a) * W, sa = Math.sin(a) * W, q = (j * st) % n, f = q * 16, T = tints[(R() * 24) | 0]; FM[f] = ca; FM[f + 2] = -sa; FM[f + 5] = S; FM[f + 8] = sa; FM[f + 10] = ca; FM[f + 12] = t[i * 3]; FM[f + 13] = t[i * 3 + 2] - 0.3; FM[f + 14] = -t[i * 3 + 1]; FM[f + 15] = 1; FC[q * 3] = T[0]; FC[q * 3 + 1] = T[1]; FC[q * 3 + 2] = T[2]; } });
       // The detailed trees are copies of the far ones, made when the boat first comes close.
       const counts = l.map((t) => t.length / 3); e.plant = () => { let j = 0; counts.forEach((m, sp) => { if (!m) return; const im = new THREE.InstancedMesh(kinds[sp], nearM, m), M = im.instanceMatrix.array as Float32Array, C = new Float32Array(m * 3); for (let i = 0; i < m; i++, j++) { const q = (j * st) % n; M.set(FM.subarray(q * 16, q * 16 + 16), i * 16); C.set(FC.subarray(q * 3, q * 3 + 3), i * 3); } im.instanceColor = new THREE.InstancedBufferAttribute(C, 3); bounded(im); this.group.add(im); e.near.push(im); }); };
-      far.instanceColor = new THREE.InstancedBufferAttribute(FC, 3); bounded(far); e.trees = far; e.nt = n; this.group.add(far);
+      far.instanceColor = new THREE.InstancedBufferAttribute(FC, 3); bounded(far); e.trees = far; e.nt = n; e.kinds = counts; e.step = st; this.group.add(far);
     }
 
     // ---- street lights ----
@@ -123,6 +126,30 @@ export class Land {
     inst(cyl(0.19, 0.21, 1, light() ? 5 : 9), wood, P, 900); inst(cyl(0.02, 0.215, 0.16, light() ? 5 : 9), cap, C, 420); inst(new THREE.BoxGeometry(1, 1, 1), wood, E, 1300); inst((light() ? new THREE.TorusGeometry(0.33, 0.13, 3, 7) : new THREE.TorusGeometry(0.33, 0.13, this.q < 1 ? 5 : 7, this.q < 1 ? 10 : 14)).rotateY(Math.PI / 2).translate(0.2, 0, 0), tyre, F, 420); inst(cyl(0.17, 0.11, 0.42, 12), iron, B, 420); inst(new THREE.CylinderGeometry(0.045, 0.07, 3.3, 7).translate(0, 1.65, 0), iron, L, 700); inst(new THREE.CylinderGeometry(0.1, 0.24, 0.16, 10).translate(0, 3.34, 0), iron, L, 420); return G;
   }
   /** The shadow map covers a few metres round the boat, so of all these only the ones that near are drawn into it: a handful, copied out as she moves. */
+
+  // ---- what she can drive into ----
+  private stands = new Map<string, Standing[]>(); private listed = new Set<Cell>(); private falling: { s: Standing; t: number; from: THREE.Matrix4[] }[] = []; private lampLights: THREE.BufferAttribute | null = null;
+  private plantStem(s: Standing) { const k = `${Math.floor(s.x / PLOT)},${Math.floor(s.y / PLOT)}`, l = this.stands.get(k); if (l) l.push(s); else this.stands.set(k, [s]); }
+  /** Every tree and post within `rad` of a point. A patch of map's trees are listed the first time she comes near it. */
+  readonly stems = (x: number, y: number, rad: number): Stem[] => {
+    for (const c of this.cells) if (c.trees && !this.listed.has(c) && Math.abs(c.x - x) < CELL / 2 + rad && Math.abs(c.y - y) < CELL / 2 + rad) {
+      this.listed.add(c); const M = c.trees.instanceMatrix.array; let j = 0; c.kinds.forEach((m, sp) => { for (let i = 0; i < m; i++, j++) {
+        const q = (j * c.step) % c.nt, o = q * 16, S = M[o + 5], W = Math.hypot(M[o], M[o + 2]), firm = this.palmy ? sp === 1 : S > 15, before = c.kinds.slice(0, sp).filter(Boolean).length;
+        this.plantStem({ x: M[o + 12], y: -M[o + 14], base: M[o + 13] + 0.3, r: Math.max(0.15, W * (this.palmy && sp === 1 ? 0.07 : 0.034)), h: S, firm, what: 'a tree', fell: null, parts: () => (c.near[before] ? [[c.trees!, q], [c.near[before], i]] : [[c.trees!, q]]), light: -1 });
+      } });
+    }
+    const out: Stem[] = []; for (let j = Math.floor((y - rad - 1) / PLOT); j <= Math.floor((y + rad + 1) / PLOT); j++) for (let i = Math.floor((x - rad - 1) / PLOT); i <= Math.floor((x + rad + 1) / PLOT); i++) for (const s of this.stands.get(`${i},${j}`) ?? []) { if (s.fell && !s.down) this.fell(s); if (Math.hypot(s.x - x, s.y - y) < rad + s.r) out.push(s); } return out;
+  };
+  private fell(s: Standing) { s.down = true; this.falling.push({ s, t: 0, from: s.parts().map(([im, i]) => new THREE.Matrix4().fromArray(im.instanceMatrix.array, i * 16)) }); if (s.light >= 0 && this.lampLights) { this.lampLights.setY(s.light, -1e4); this.lampLights.needsUpdate = true; } }
+  /** Whatever she has knocked over goes down the way she was going, and stays there. */
+  topple(dt: number) {
+    if (!dt || !this.falling.length) return; const m = this.fallM, T = this.fallT, ax = this.fallA; for (let k = this.falling.length - 1; k >= 0; k--) {
+      const f = this.falling[k], { s } = f; f.t = Math.min(1, f.t + dt / (0.45 + s.h * 0.045)); m.makeRotationAxis(ax.set(-s.fell![1], 0, -s.fell![0]).normalize(), 1.5 * f.t * f.t); T.makeTranslation(s.x, s.base, -s.y).multiply(m).multiply(m.makeTranslation(-s.x, -s.base, s.y));
+      s.parts().forEach(([im, i], n) => { const at = im.instanceMatrix; m.multiplyMatrices(T, f.from[n] ?? f.from[0]).toArray(at.array, i * 16); at.addUpdateRange(i * 16, 16); at.needsUpdate = true; }); if (f.t >= 1) { this.falling.splice(k, 1); this.dirty = true; }
+    }
+  }
+  private fallM = new THREE.Matrix4(); private fallT = new THREE.Matrix4(); private fallA = new THREE.Vector3();
+
   private posts: { im: THREE.InstancedMesh; at: Float32Array }[] = []; private sortX = NaN; private sortY = NaN; private wasNight = false; private postX = NaN; private postY = NaN;
   private post(g: THREE.BufferGeometry, l: number[][]) { const im = new THREE.InstancedMesh(g, unseen, 80); im.count = 0; im.visible = false; im.frustumCulled = false; im.castShadow = true; im.matrixAutoUpdate = false; const at = new Float32Array(l.length * 16); l.forEach((m, i) => at.set(m, i * 16)); this.posts.push({ im, at }); this.group.add(im); }
   private stand(x: number, y: number) {
@@ -151,9 +178,9 @@ export class Land {
     const st = streets(w); for (const m of st.meshes) this.prop(m, 3200); const put = (to: number[], [x, y, z]: number[], s = 1, a = 0) => to.push(Math.cos(a) * s, 0, -Math.sin(a) * s, 0, 0, s, 0, 0, Math.sin(a) * s, 0, Math.cos(a) * s, 0, x, y, z, 1);
     for (let i = 0; i < st.lamps.length; i += 3) { const p = st.lamps.slice(i, i + 3); put(posts, p, 1.6); lights.push(p[0], p[1] + 7.4, p[2]); } for (let i = 0; i < st.palms.length; i += 3) put(palms, st.palms.slice(i, i + 3), 11 + R() * 4, R() * 6.28);
     const iron = air(new THREE.MeshStandardMaterial({ color: 0x1d2a27, roughness: 0.5, metalness: 0.4 }), 'plain'), K = new Kit(); if (light()) K.add(iron, at(cyl(0.07, 0.11, 4.8, 4), 0, 2.4)); else K.add(iron, at(cyl(0.05, 0.09, 4.4, 6), 0, 2.2), at(cyl(0.14, 0.18, 0.5, 6), 0, 0.25), at(cyl(0.2, 0.1, 0.42, 8), 0, 4.6)); const pg = (K.build(false).children[0] as THREE.Mesh).geometry, cells = new Map<string, number[]>();
-    const spread = (g: THREE.BufferGeometry, m: THREE.Material, src: number[], range: number) => { cells.clear(); for (let i = 0; i < src.length; i += 16) { const k = `${Math.floor(src[i + 12] / 1100)},${Math.floor(src[i + 14] / 1100)}`; let l = cells.get(k); if (!l) cells.set(k, (l = [])); l.push(...src.slice(i, i + 16)); } for (const a of cells.values()) { const im = new THREE.InstancedMesh(g, m, a.length / 16); (im.instanceMatrix.array as Float32Array).set(a); if (src === palms) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(a.length / 16 * 3).map((_, i) => [0.055, 0.082, 0.024][i % 3] * (0.8 + R() * 0.5)), 3); this.prop(bounded(im), range); if (src === palms) this.solid.push(im); } };
+    const spread = (g: THREE.BufferGeometry, m: THREE.Material, src: number[], range: number) => { cells.clear(); for (let i = 0; i < src.length; i += 16) { const k = `${Math.floor(src[i + 12] / 1100)},${Math.floor(src[i + 14] / 1100)}`; let l = cells.get(k); if (!l) cells.set(k, (l = [])); l.push(...src.slice(i, i + 16), i / 16); } for (const b of cells.values()) { const a = b.filter((_, i) => i % 17 < 16); const im = new THREE.InstancedMesh(g, m, a.length / 16); (im.instanceMatrix.array as Float32Array).set(a); for (let i = 0; i < a.length / 16; i++) { const o = i * 16, h = a[o + 5] * (src === palms ? 1 : 4.7); this.plantStem({ x: a[o + 12], y: -a[o + 14], base: a[o + 13], r: src === palms ? h * 0.028 : 0.18, h, firm: false, what: src === palms ? 'a palm' : 'a lamp post', fell: null, parts: () => [[im, i]], light: src === palms ? -1 : b[i * 17 + 16] }); } if (src === palms) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(a.length / 16 * 3).map((_, i) => [0.055, 0.082, 0.024][i % 3] * (0.8 + R() * 0.5)), 3); this.prop(bounded(im), range); if (src === palms) this.solid.push(im); } };
     spread(pg, iron, posts, 900); spread(palmTree(), treeMaterial(false, low), palms, 1600);
-    this.group.add(this.points(lights, () => 0.5 + R() * 0.45));
+    const lit = this.points(lights, () => 0.5 + R() * 0.45); this.lampLights = lit.geometry.attributes.position as THREE.BufferAttribute; this.group.add(lit);
   }
 
   private under = false;

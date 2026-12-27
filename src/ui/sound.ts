@@ -189,6 +189,9 @@ export interface AmbientOpts {
   boat?: BoatId;
   slam?: number;
   sea?: number;
+  /** Rolling along on wheels, in m/s, and whether that is on tarmac. */
+  roll?: number;
+  paved?: boolean;
   /** Everything within hearing, from sim/earshot.ts. Without it there is only the wind and rain. */
   heard?: Heard;
 }
@@ -973,8 +976,15 @@ export function ambient(d: DriveState, wind: number, quiet: boolean, rain = 0, o
   const t = ctx.currentTime, k = quiet || !bedOn ? 0 : 1, v = Math.min(1, d.speed / 13);
   const sea = opts?.sea ?? opts?.heard?.sea ?? d.sea ?? 0;
   const seaWash = Math.max(0, sea - 0.35) * 0.035;
-  bed.wash.gain.setTargetAtTime(k * (0.02 + 0.17 * v + seaWash), t, 0.35);
-  bed.washF.frequency.setTargetAtTime(320 + 1700 * v + Math.max(0, sea - 0.35) * 260, t, 0.4);
+  if (opts?.roll !== undefined) {
+    // Tyres: a low rumble that brightens with speed, duller and louder on grass and sand.
+    const r = Math.min(1, opts.roll / 20);
+    bed.wash.gain.setTargetAtTime(k * (opts.paved ? 0.13 : 0.2) * Math.sqrt(r), t, 0.15);
+    bed.washF.frequency.setTargetAtTime(opts.paved ? 260 + 900 * r : 160 + 420 * r, t, 0.2);
+  } else {
+    bed.wash.gain.setTargetAtTime(k * (0.02 + 0.17 * v + seaWash), t, 0.35);
+    bed.washF.frequency.setTargetAtTime(320 + 1700 * v + Math.max(0, sea - 0.35) * 260, t, 0.4);
+  }
   bed.around.set(opts?.heard ?? { ...QUIET, wind, blow: wind, rain, sea, speed: d.speed }, t, !!k, !quiet && lifeOn);
   bed.drive.set(boat ? { ...d, boat } : d, t, !!k);
 

@@ -31,7 +31,7 @@ import { settle, sinking, under } from '../../sim/wreck.ts';
 import { FAR, Land, boulderMaterial, pierMaterial, setLook, uLand } from './land.ts';
 import { groundMaterial } from './ground.ts';
 import { wallMaterial } from './shore.ts';
-import { rideOf } from '../../sim/shore.ts';
+import { rideOf, wheelAt } from '../../sim/shore.ts';
 import { carMaterial, roadMaterial } from './streets.ts';
 import { treeMaterial } from './trees.ts';
 import { facade } from './facade.ts';
@@ -178,11 +178,23 @@ export class RealView implements View {
     if (few && !prep.lite) this.ocean.hideInReflection(this.dockLife.group, this.marinas.group);
   }
   /** Made the first time she needs them. */ private legs: WheelSet | null = null; /** How far the camera has been carried up with her. */ private lift = 0; /** How much of the way back from her the camera may go before a wall. */ private room = 1;
+  private dust: Dots | null = null; private grit: number[][] = [];
   private rolling(dt: number) {
+    this.dusty(dt);
     const W = this.sim.wheels; if (W.down <= 0) { if (this.legs) this.legs.group.visible = false; return; }
     if (this.legs?.id !== this.yacht.spec.id || this.legs.group.parent !== this.yacht.group) { this.legs?.dispose(); this.legs = new WheelSet(this.yacht.spec, (color, roughness, metalness) => air(new THREE.MeshStandardMaterial({ color, roughness, metalness }), 'plain'), !this.prep.lite); this.yacht.group.add(this.legs.group); }
     this.legs.update(W, dt);
   }
+  /** Earth kicked up at `x`, `y`, `n` puffs of it. */
+  private kick(x: number, y: number, z: number, n: number, up: number) { const b = this.sim.boat, g = this.grit; for (; n > 0 && g.length < 260; n--) g.push([x + (Math.random() - 0.5), z + 0.2, y + (Math.random() - 0.5), b.vx * 0.25 + (Math.random() - 0.5) * 2, up * (0.4 + Math.random()), b.vy * 0.25 + (Math.random() - 0.5) * 2, 0, 0.7 + Math.random() * 0.9, Math.random(), Math.random()]); }
+  /** Dust behind the wheels on grass and sand, when it is dry. */
+  private dusty(dt: number) {
+    const s = this.sim, b = s.boat, W = s.wheels, g = this.grit, v = Math.hypot(b.vx, b.vy); if (!s.ashore && !g.length) { if (this.dust) this.dust.pts.visible = false; return; }
+    if (!this.dust) { this.dust = new Dots(260, false, true); this.scene.add(this.dust.pts); this.ocean.hideInReflection(this.dust.pts); }
+    if (s.ashore && !W.air && !W.paved && v > 2.5 && this.dryness > 0) { const sh = Math.sin(b.h), ch = Math.cos(b.h), low = b.heave - rideOf(this.yacht.spec); for (const [a, f] of wheelAt(this.yacht.spec).slice(2)) this.kick(b.x + sh * f + ch * a, b.y + ch * f - sh * a, low + b.pitch * f, Math.floor(Math.min(1, v / 14) * this.dryness * 34 * dt + Math.random()), 0.9); }
+    const D = this.dust; D.begin(); for (let i = g.length - 1; i >= 0; i--) { const q = g[i]; q[6] += dt; if (q[6] > q[7]) { g[i] = g[g.length - 1]; g.pop(); continue; } const k = Math.exp(-dt * 1.6), a = q[6] / q[7]; q[0] += q[3] * dt; q[1] += q[4] * dt; q[2] += q[5] * dt; q[3] *= k; q[4] *= k; q[5] *= k; D.put(q[0], q[1], -q[2], 0.8 + a * 2.6, q[8], q[9], 0, 0.42 * (1 - a) * Math.min(1, a * 8 + 0.2)); } D.end();
+  }
+  /** 1 in dry weather, 0 once it rains. */ private dryness = 1;
   private cosmetics: BoatCosmetics | null = null;
   private customAccent: THREE.Color | null = null;
   /** Switches the active player vessel cleanly while preserving skipper appearance, moorings, cosmetics, and ocean cutout scale. */
@@ -230,7 +242,7 @@ export class RealView implements View {
   /** Changes what the skipper looks like. */
   dress(l: Look) { this.yacht.skipper.dress(l); if (!this.posing) this.yacht.skipper.seat(...this.yacht.seats[0]); }
   artifact(found: boolean, now = false) { this.yacht.artifact.set(found, now); }
-  jolt(x: number, y: number, k: number) { if (!still()) this.shake = Math.max(this.shake, k); this.spatter(x, y, k); }
+  jolt(x: number, y: number, k: number) { if (!still()) this.shake = Math.max(this.shake, k); if (this.sim.ashore) this.kick(x, y, this.sim.boat.heave - rideOf(this.yacht.spec), Math.floor(4 + k * 20), 1.6); else this.spatter(x, y, k); }
   /** Water thrown up at a spot. */
   private spatter(x: number, y: number, k: number) {
     const b = this.sim.boat; for (let n = Math.floor(30 + k * 330); n > 0 && this.drops.length < 2350; n--) { const a = Math.random() * 6.283, v = (0.6 + Math.random() * 3.4) * (0.4 + k), fine = Math.random() < 0.8; this.drops.push([x + Math.cos(a) * 0.5, 0.15, y + Math.sin(a) * 0.5, Math.cos(a) * v + b.vx * 0.5, (1.4 + Math.random() * 5.5) * (0.35 + k * 0.9), Math.sin(a) * v + b.vy * 0.5, 0, 0.6 + Math.random() * 0.9, Math.random(), Math.random(), fine ? 0.05 + Math.random() * 0.1 : 0.4 + Math.random() * 0.9]); }
@@ -330,7 +342,7 @@ export class RealView implements View {
     const g = sim.world.height(to.x, -to.z); if (this.mode !== 'helm' && !this.posing) to.y = Math.max(to.y, (g > 0 ? g + 3 : 0) + 1.6 + waveHeight(to.x, -to.z, sim.t, sim.env().sea * sim.world.shelter(to.x, -to.z)));
     if (this.first || rate === 0) { this.pos.copy(to); this.look.copy(at); } else { this.blend = Math.min(1, this.blend + dt * 0.7); const q = 1 - Math.exp(-dt * rate * (0.35 + this.blend * 3)), mv = this._mv.set(b.vx, 0, -b.vy).multiplyScalar(dt); this.pos.add(mv).lerp(to, q); this.look.add(mv).lerp(at, q); }
     const inside = this.mode === 'helm' && !this.posing; this.cam.near = inside ? 0.12 : this.posing ? 0.3 : 0.8; this.yacht.pane.opacity = inside ? 0.05 : 0.62; this.yacht.pane.envMapIntensity = inside ? 0.1 : 1.7; this.roll += (roll - this.roll) * (1 - Math.exp(-dt * 5)); this.cam.position.copy(this.pos); this.indoors(p, dt); this.cam.up.set(0, 1, 0); this.cam.lookAt(this.look); this.cam.rotateZ(this.roll); if (this.shake > 0.01) { this.shake *= Math.exp(-dt * 4.5); const s = this.shake, c = this.clock; this.cam.position.x += Math.sin(c * 61) * s * 0.42; this.cam.position.y = Math.max(0.6, this.cam.position.y + Math.sin(c * 73 + 1) * s * 0.34); this.cam.rotateZ(Math.sin(c * 47) * s * 0.022); }
-    if (this.free) this.circle(p); else if (this.deep > 0) this.fly(p); this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld();
+    if (this.free) this.circle(p); else if (this.deep > 0) this.fly(p); U.uSee.value.set(p.x, p.z + 1.5, -p.y, this.sim.ashore && !inside && !this.posing ? 5 : 0); this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld();
   }
   /** Keeps buildings from coming between the camera and the boat in town: it comes in closer, and goes back out slowly. */
   private indoors(p: Pose, dt: number) {
@@ -388,7 +400,7 @@ export class RealView implements View {
       at.sun.target.position.copy(this._sRight).multiplyScalar(su).addScaledVector(this._sUp, sv).addScaledVector(key, sw);
       at.sun.position.copy(at.sun.target.position).addScaledVector(key, 45);
     }
-    this.camera(p, wdt); if (sky) this.rain.update(rate > 0 ? dt * Math.min(rate, 2) : 0, this.cam.position, sky.rain, env.wx, env.wy, 0.5 + 0.35 * (1 - night), at.exposure); const px = this.size[1] * this.scale / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); this.land.shaded(!!sim.coast); this.land.update(this.pos.x, -this.pos.z, this.first ? 5000 : this.low ? 1 : 4, px, p.x, p.y); for (const d of [this.spray, this.lidar, this.flash]) d.px.value = px; { const L = sim.bridges.list; const shore = sim.ashore ? sim.coast : null, h = sim.boat.h, hit = this.land.cars.update(wdt * Math.max(1, rate), p.x, p.y, (k) => L[k]?.state === 'shut', shore && { x: sim.boat.x, y: sim.boat.y, h: sim.boat.heave - rideOf(sim.spec), long: sim.spec.length / 2, wide: sim.spec.beam / 2 + 0.7, s: Math.sin(h), c: Math.cos(h), vx: sim.boat.vx, vy: sim.boat.vy, floor: (x, y, z) => shore.ground(x, y, z).z - 0.14 }); if (hit > 0) sim.emit('thump', '', { zone: 'bow', cost: 0, kn: hit * 1.94, x: sim.boat.x, y: sim.boat.y }); }
+    this.camera(p, wdt); this.dryness = sky ? clamp(1 - sky.rain * 6, 0, 1) : 1; if (sky) this.rain.update(rate > 0 ? dt * Math.min(rate, 2) : 0, this.cam.position, sky.rain, env.wx, env.wy, 0.5 + 0.35 * (1 - night), at.exposure); const px = this.size[1] * this.scale / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); this.land.shaded(!!sim.coast); if (sim.coast) sim.coast.stems = this.land.stems; this.land.topple(wdt); this.land.update(this.pos.x, -this.pos.z, this.first ? 5000 : this.low ? 1 : 4, px, p.x, p.y); for (const d of [this.spray, this.lidar, this.flash, ...(this.dust ? [this.dust] : [])]) d.px.value = px; { const L = sim.bridges.list; const shore = sim.ashore ? sim.coast : null, h = sim.boat.h, hit = this.land.cars.update(wdt * Math.max(1, rate), p.x, p.y, (k) => L[k]?.state === 'shut', shore && { x: sim.boat.x, y: sim.boat.y, h: sim.boat.heave - rideOf(sim.spec), long: sim.spec.length / 2, wide: sim.spec.beam / 2 + 0.7, s: Math.sin(h), c: Math.cos(h), vx: sim.boat.vx, vy: sim.boat.vy, floor: (x, y, z) => shore.ground(x, y, z).z - 0.14 }); if (hit > 0) sim.emit('thump', '', { zone: 'bow', cost: 0, kn: hit * 1.94, x: sim.boat.x, y: sim.boat.y }); }
 
     // ---- other vessels ----
     for (const g of this.vessels.values()) g.visible = false; // whoever has gone ashore for the night is no longer in the list
