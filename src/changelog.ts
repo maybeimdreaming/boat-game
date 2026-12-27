@@ -4,6 +4,9 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.16.1', date: '2026-12-27', name: 'Clean walls', changes: [
+    'Some buildings had speckled walls that flickered as you went past. They are clean now',
+  ] },
   { v: '0.16.0', date: '2026-12-27', name: 'Get a move on', changes: [
     'Normal speed is much quicker: open water goes by five times faster, and trips that took ten minutes take about two',
     'She eases off near docks, so there is still time to line up and tie up',
