@@ -149,6 +149,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 - **Code** — `src/sim/fixtures.ts` says what stands where: `standing()` for landmarks, `legs()` for towers, `decks()` for railings. `opened()` leaves a gap in a railing where a road runs across the edge, and the renderer draws the same gaps. A new kind of landmark needs an outline in `standing()`.
 - **Foghorn Bay** — The market hall, two police stations and some flagpoles stood on Harbor Parade and have moved back from it. Baked again, and `src/sim/finds.json` with it, so `SECRETS-02` should start from these.
 - **Checks** — Every boat rammed at the railings of every bridge, 120 self-driving trips over the four maps without meeting a railing at the end, and pictures in a software renderer.
+- **Known** — Turning right round on a narrow bridge, the Twinfin's wheels brush the railing. Slow knocks like that ashore (under 3.5 kn) raise no notice.
 - **Not solid on purpose** — Beach boulders, benches and other small things, which she runs over or knocks aside.
 - **Not checked** — A real graphics card, phone or controller.
 

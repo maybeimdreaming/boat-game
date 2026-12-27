@@ -420,7 +420,7 @@ export class Sim implements Host {
       if (harm && !cost && this.body.hull > 0.02 && Math.abs(vt) > 1.2) { const q = Math.abs(vt) * 0.0012 * dt * hardness * hurtScale; this.body.hull = Math.max(0.02, this.body.hull - q); this.body[zone] = Math.min(BREACH_SAFE, this.body[zone] + q * 2); }
     }
     const kn = Math.max(0, -vn) / KN, fresh = this.t - this.hitAt > 8; if (vn < -0.3 || fresh) this.cause = `${what}${kn > 0.8 ? ` at ${kn.toFixed(0)} kn` : ''}`;
-    if (fresh && kn < 0.6 && !cost) return; // resting on the fenders
+    if (fresh && kn < (this.ashore && !v ? 3.5 : 0.6) && !cost) return; // resting on the fenders, or a wheel brushing a wall
     if (fresh) this.stats.collisions++; if (fresh || holed || cost > 0.03) this.emit('collision', `Hit ${this.cause}${holed ? '. She is taking on water' : ''}`, { zone, cost, kn, x: t.x, y: t.y }); this.hitAt = this.t;
     if (v && person(v.kind) && kn > (v.kind === 'swimmer' ? 1 : 3)) this.fail('incident', v.kind === 'swimmer' ? 'You hit a swimmer' : v.kind === 'jetski' ? 'You hit a jet skier' : 'You hit a kayaker', 'The Coast Guard is on its way. Your trip ends here.'); else if (v?.kind === 'whale' && kn > 4) this.fail('incident', 'You hit a whale', 'Boats must stay 100 yards from whales. Your trip ends here.');
     if (cost > 0.1 && this.ap.engaged) { this.ap.disengage(); this.streak = 0; this.emit('takeover', `Hit ${this.cause}`); }
