@@ -45,6 +45,7 @@ function drivein(): Bit[] {
   return [[mergeGeometries(g)!, 0, -22]];
 }
 const BUILD: Record<Exclude<FindKind, 'yarn'>, () => Bit[]> = { sock: sockStatue, fountain, market, trucks, court, drivein, ...ONE_OFFS };
+/** Too big, or made of fog. Shadows only reach about 11 m from the boat, and half a house's shadow looks worse than none. */ const SHADELESS: ReadonlySet<FindKind> = new Set<FindKind>(['garage', 'apartment', 'hotel', 'ladies', 'cheese', 'gate', 'bones', 'fogger']);
 /** The small ones are left out sooner. */ const reach = (k: FindKind) => Math.min(SEEN[drawing.level], ROOM[k] * 60);
 
 interface Site { f: Find; mesh: THREE.Group | null; moving: { m: Mover; p: Pose; mesh: THREE.Mesh }[] }
@@ -68,8 +69,8 @@ export class Finds {
   private build(q: Site): THREE.Group {
     const f = q.f, G = new THREE.Group(), s = Math.sin(f.a), c = Math.cos(f.a), floor = new THREE.Mesh(this.floor(f), this.street); floor.receiveShadow = true; G.add(floor); const own = (g: THREE.BufferGeometry) => { g.setAttribute('aS', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count), 1)); return g; };
     if (f.kind === 'yarn') { if (!this.balls.length) { const mesh = new THREE.Mesh(own(placed(new THREE.SphereGeometry(YARN, light() ? 14 : 36, light() ? 9 : 24), 5, (x, y, z) => [x / YARN / 2 + 0.5, y / YARN / 2 + 0.5, z / YARN / 2 + 0.5])), this.kit), b = { x: f.x, y: f.y, z: this.ground(f.x, f.y) + YARN - 0.12, vx: 0, vy: 0 }; mesh.position.set(b.x, b.z, -b.y); mesh.updateMatrixWorld(); this.balls.push({ b, mesh }); this.group.add(mesh); } }
-    else { const all = BUILD[f.kind]().map(([g, x, z]) => { const X = f.x - c * x + s * z, Y = f.y + s * x + c * z; const z0 = this.ground(X, Y) + 0.09, q = g.rotateY(Math.PI - f.a).translate(X, z0, -Y), p = q.attributes.position; if (FLAT.has(f.kind)) for (let i = 0; i < p.count; i++) if (p.getY(i) < z0 + 0.3) p.setY(i, p.getY(i) + this.ground(p.getX(i), -p.getZ(i)) + 0.09 - z0); return q; }), m = new THREE.Mesh(own(mergeGeometries(all)!), this.kit); m.receiveShadow = !light(); G.add(m);
-      q.moving = (MOVERS[f.kind as keyof typeof MOVERS]?.() ?? []).map((v) => { const mesh = new THREE.Mesh(own(v.g), this.kit); mesh.rotation.order = 'YXZ'; mesh.receiveShadow = !light(); G.add(mesh); return { m: v, mesh, p: { x: v.at[0], y: v.at[1], z: v.at[2], yaw: 0, pitch: 0, roll: 0, u: 0, v: 0, w: 0 } }; }); this.move(q, 0, { x: 1e4, z: 0, d: 1e4, len: 1, kn: 0, on: false }); }
+    else { const all = BUILD[f.kind]().map(([g, x, z]) => { const X = f.x - c * x + s * z, Y = f.y + s * x + c * z; const z0 = this.ground(X, Y) + 0.09, q = g.rotateY(Math.PI - f.a).translate(X, z0, -Y), p = q.attributes.position; if (FLAT.has(f.kind)) for (let i = 0; i < p.count; i++) if (p.getY(i) < z0 + 0.3) p.setY(i, p.getY(i) + this.ground(p.getX(i), -p.getZ(i)) + 0.09 - z0); return q; }), m = new THREE.Mesh(own(mergeGeometries(all)!), this.kit); m.receiveShadow = !light(); m.geometry.computeBoundingSphere(); const casts = m.castShadow = !light() && !SHADELESS.has(f.kind) && m.geometry.boundingSphere!.radius < 11; G.add(m);
+      q.moving = (MOVERS[f.kind as keyof typeof MOVERS]?.() ?? []).map((v) => { const mesh = new THREE.Mesh(own(v.g), this.kit); mesh.rotation.order = 'YXZ'; mesh.receiveShadow = !light(); mesh.castShadow = casts; G.add(mesh); return { m: v, mesh, p: { x: v.at[0], y: v.at[1], z: v.at[2], yaw: 0, pitch: 0, roll: 0, u: 0, v: 0, w: 0 } }; }); this.move(q, 0, { x: 1e4, z: 0, d: 1e4, len: 1, kn: 0, on: false }); }
     this.group.add(G); return G;
   }
   private move(q: Site, dt: number, b: Guest) {
