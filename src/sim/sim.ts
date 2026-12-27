@@ -17,6 +17,7 @@ import type { Kind, Vessel } from './traffic.ts';
 import type { Police } from './police.ts';
 import { Bridges } from './bridges.ts';
 import { Weather, gusty, skyKn } from './weather.ts';
+import { Flotsam, raftsOf } from './flotsam.ts';
 import { Wrecks, batter, under } from './wreck.ts';
 import { Hazards, fouls, person } from './hazards.ts';
 import { Eyes } from './cameras.ts';
@@ -71,6 +72,8 @@ export class Sim implements Host {
   police: Police | null = null;
   /** Other boats that are damaged, sinking or gone. */
   readonly wrecks = new Wrecks();
+  /** Life rafts and debris where they went down. Only for show. */
+  readonly flotsam = new Flotsam();
   /** Other players in the same room. */
   readonly mates = new Mates();
   /** The last player whose boat did her harm, until something else does or she is mended. */
@@ -225,7 +228,7 @@ export class Sim implements Host {
     const fleet = this.parkedFleet();
     const playerBerth = this.moored ?? this.tying ?? (this.ap.goal?.mode === 'dock' ? this.ap.goal.berth : null);
     this.traffic.step(dt, b, fleet, playerBerth);
-    this.hazards?.step(dt, b, this.eyes.light); this.police?.step(this, dt); this.wrecks.step(this.traffic, this.hazards, b, this.eyes.light, dt, (v) => this.sank(v)); this.eyes.step(this.world, b, this.berthBlockers(), dt); const pulled = this.pulledOver, held = !!this.police?.holding;
+    this.hazards?.step(dt, b, this.eyes.light); this.police?.step(this, dt); this.wrecks.step(this.traffic, this.hazards, b, this.eyes.light, dt, (v) => this.sank(v)); this.flotsam.step(this.world, this._env, b, this.spec.length, this.spec.beam, this.ashore, this.traffic.list, dt); this.eyes.step(this.world, b, this.berthBlockers(), dt); const pulled = this.pulledOver, held = !!this.police?.holding;
     const m = this.manual, active = !this.over && !held && Math.abs(m.throttle) + Math.abs(m.rudder) + Math.abs(m.sway) > 0.05;
     if (active) { if (this.ap.engaged) this.disengage(); if (this.moored) this.castOff(); if (this.anchor) this.weighAnchor(); this.tying = null; }
     if (this.tying && !this.over) {
@@ -456,7 +459,7 @@ export class Sim implements Host {
     if (cost > 0.1 && this.ap.engaged) { this.ap.disengage(); this.streak = 0; this.emit('takeover', `${v.name} hit you`); }
   }
   /** Another boat has gone down after being hit. Everyone aboard gets off, and the patrol hears about it. */
-  private sank(v: Vessel) { this.emit('sank', `The ${label(v)} is going down. Her crew got off safely`); this.police?.sank(this, v); }
+  private sank(v: Vessel) { const n = raftsOf(v.kind); this.flotsam.spill(v); this.emit('sank', `The ${label(v)} is going down. ${n ? `Everyone is safe in the life raft${n > 1 ? 's' : ''}` : 'Nobody was aboard'}`); this.police?.sank(this, v); }
   private touch(v: Vessel, me: Shape): Touch { const far = Math.hypot(v.x - this.boat.x, v.y - this.boat.y) - Math.hypot(v.len, v.beam) / 2 - reachOf(this.spec); if (far > 0) { const g = this.rough(v); if (g > 10) return { gap: g, nx: 0, ny: 1, x: 0, y: 0 }; } return hullToHull(me, hullOf(v)); }
   /** Quick estimate of the gap, good enough at a distance. */
   private rough(v: Vessel) { const H = Math.max(0, v.len / 2 - v.beam / 2), sx = Math.sin(v.h) * H, sy = Math.cos(v.h) * H; let m = Infinity; for (const [x, y] of hullPoints(this.boat, this.spec)) m = Math.min(m, segDist(x, y, v.x - sx, v.y - sy, v.x + sx, v.y + sy)); return m - v.beam / 2 - this.spec.beam / 2; }
