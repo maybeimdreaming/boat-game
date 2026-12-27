@@ -17,10 +17,10 @@ export function unpackStreets(b: Uint8Array): Streets {
 /** The buildings, as city.bin has them (`CityData` in render/real/land.ts). */
 export interface Blocks { n: number; x: Int16Array; y: Int16Array; w: Uint8Array; l: Uint8Array; a: Uint8Array; h: Uint8Array; polys: Int16Array; k: number }
 
-export type ThingKind = 'lamp' | 'tree' | 'bench' | 'bin' | 'hydrant' | 'post' | 'stand' | 'cart' | 'shelter' | 'car';
+export type ThingKind = 'lamp' | 'tree' | 'bench' | 'bin' | 'hydrant' | 'post' | 'stand' | 'cart' | 'shelter' | 'car' | 'pin' | 'gnome';
 /** Something standing in a street. `r` is about how far it reaches, `h` how tall it is. */
 export interface Thing { kind: ThingKind; x: number; y: number; /** The ground it stands on. */ z: number; a: number; r: number; h: number; /** 0 to 1, for its colours. */ look: number; /** Stops a boat on wheels. The rest gives way. */ solid: boolean }
-export const SIZE: Record<ThingKind, readonly [r: number, h: number]> = { lamp: [0.2, 6], tree: [0.4, 6], bench: [0.9, 0.9], bin: [0.4, 1.1], hydrant: [0.3, 0.8], post: [0.4, 1.3], stand: [1.4, 2.6], cart: [1.2, 2.4], shelter: [1.8, 2.6], car: [2.3, 1.5] };
+export const SIZE: Record<ThingKind, readonly [r: number, h: number]> = { lamp: [0.2, 6], tree: [0.4, 6], bench: [0.9, 0.9], bin: [0.4, 1.1], hydrant: [0.3, 0.8], post: [0.4, 1.3], stand: [1.4, 2.6], cart: [1.2, 2.4], shelter: [1.8, 2.6], car: [2.3, 1.5], pin: [0.75, 2.4], gnome: [0.35, 1.1] };
 /** One shop front: the middle of its foot on the wall, the way it looks out, how wide it is and which name is over the door. */
 export interface Shop { x: number; y: number; z: number; a: number; w: number; name: number; look: number }
 /** One step across a street: the middle, square to the right of the way it runs, how far along it is, and metres to the nearest crossing's edge, below 0 inside it. */
@@ -41,13 +41,18 @@ const near = (q: { ax: number; ay: number; bx: number; by: number }, x: number, 
 
 interface Patch { pieces: Piece[]; strips?: Strip[]; things?: Thing[]; shops?: Shop[] }
 /** What stands about loose at the finds: metres to the right and out in front, and which way it is turned. */
-const LOOSE: Record<FindKind, readonly (readonly [ThingKind, right: number, front: number, turn: number])[]> = {
+const LOOSE: Partial<Record<FindKind, readonly (readonly [ThingKind, right: number, front: number, turn: number])[]>> = {
   sock: [['bench', -6, 4, 0.6], ['bench', 6, 4, -0.6], ['lamp', -7.5, -5, 0.8], ['lamp', 7.5, -5, -0.8]], yarn: [['bench', -6, -4, 0.8], ['bench', 6, -4, -0.8]],
   fountain: [['bench', 0, 8.5, 0], ['bench', 0, -8.5, Math.PI], ['bench', 8.5, 0, Math.PI / 2], ['bench', -8.5, 0, -Math.PI / 2], ['lamp', 7.6, 7.6, Math.PI * 1.25], ['lamp', -7.6, 7.6, Math.PI * 0.75], ['lamp', 7.6, -7.6, -Math.PI / 4], ['lamp', -7.6, -7.6, Math.PI / 4], ['cart', 10, 4.4, 0.4]],
   market: [['lamp', -12.5, -7.5, 0], ['lamp', 12.5, -7.5, 0], ['lamp', -12.5, 7.5, Math.PI], ['lamp', 12.5, 7.5, Math.PI], ['bin', -11.2, 5, 0], ['bin', 11.2, -5, 0], ['cart', 0, -8, 0]],
   trucks: [['bench', -9, -1, Math.PI], ['bench', -6, 1.2, 0.3], ['bench', 0, -1, Math.PI], ['bench', 3, 1.4, -0.4], ['bench', 9, -1, Math.PI], ['bin', -4.4, -5, 0], ['bin', 4.4, -5, 0], ['lamp', -12.5, -4, 0], ['lamp', 12.5, -4, 0]],
   court: [['bench', -4, 9.2, Math.PI], ['bench', 4, 9.2, Math.PI], ['bin', 0, 9.4, 0], ['lamp', -9, 9, Math.PI], ['lamp', 9, 9, Math.PI], ['lamp', -9, -9, 0], ['lamp', 9, -9, 0]],
   drivein: [...[-6, 2, 10].flatMap((v, r) => [-14, -10.5, -7, 7, 10.5, 14].slice(r === 2 ? 1 : 0, r === 2 ? 5 : 6).map((u) => ['car', u, v, Math.PI] as const)), ['cart', -4, 19, Math.PI], ['bin', 4, 20, 0]],
+  // The point of the triangle is towards the street, where she comes from.
+  pins: [0, 1, 2, 3].flatMap((r) => Array.from({ length: r + 1 }, (_, i) => ['pin', (i - r / 2) * 2.3, 1 - r * 2, 0] as const)),
+  gnomes: [['gnome', 0, -4.4, 0], ...Array.from({ length: 13 }, (_, i) => { const a = ((i % 7) / 6 - 0.5) * 2.2, r = i < 7 ? 3 : 4.6; return ['gnome', Math.sin(a) * r, Math.cos(a) * r - 1.5, Math.PI + a] as const; })],
+  chess: [['lamp', -9.5, 0, Math.PI / 2], ['lamp', 9.5, 0, -Math.PI / 2]], lady: [['bench', -5, 5, 0.5], ['bench', 5, 5, -0.5], ['lamp', -6, -4, 0.8], ['lamp', 6, -4, -0.8]], stage: [['bench', -3, 3.5, Math.PI], ['bench', 0, 3.5, Math.PI], ['bench', 3, 3.5, Math.PI], ['bench', -3, 5.5, Math.PI], ['bench', 0, 5.5, Math.PI], ['bench', 3, 5.5, Math.PI]],
+  bones: [['bench', -4, 9, 0], ['bench', 4, 9, 0], ['lamp', -9, 7, 0.5], ['lamp', 9, 7, -0.5]], hotdog: [['bin', 5, 3, 0], ['bench', 0, 5, 0]], phone: [['bin', 2.6, 0, 0]], piano: [['bench', 0, -8.5, 0], ['lamp', -8, -7, 0], ['lamp', 8, -7, 0]], carousel: [['bench', -6, 7, 0], ['bench', 6, 7, 0]], cabs: [['lamp', 5.5, 0, 0]], pigeon: [['bench', 0, 5.5, 0], ['bench', 5, 3, 0]], ducks: [['bench', 0, -7, 0]], washer: [['bench', -6, 2, 1], ['bench', 6, 2, -1]],
 };
 export class City {
   readonly world: World; readonly streets: Streets; private runs = new Map<number, number[]>(); private houses = new Map<number, House[]>(); private roads = new Map<number, Piece[]>(); /** Benches and such round the finds. */ private extra = new Map<number, Thing[]>(); private patches = new Map<number, Patch>(); /** Reach of the largest building from its middle. */ private big = 0;
@@ -56,7 +61,7 @@ export class City {
     for (let i = 0; i < streets.n; i++) { const L = s[from[i + 1] - 1]; for (let k = 0; k * RUN < L; k++) { const [x, y] = this.at(i, Math.min(L, (k + 0.5) * RUN)), q = cellOf(Math.floor(x / PATCH), Math.floor(y / PATCH)), l = this.runs.get(q); if (l) l.push(i, k); else this.runs.set(q, [i, k]); } }
     for (const r of world.meta.roads ?? []) for (let i = 0; i + 3 < r.p.length; i += 2) { const [ax, ay, bx, by] = r.p.slice(i, i + 4), L = Math.hypot(bx - ax, by - ay), h = ((r.h?.[i / 2] ?? 2) + (r.h?.[i / 2 + 1] ?? 2)) / 2; if (h - world.height((ax + bx) / 2, (ay + by) / 2) > 6) continue; const q: Piece = { ax, ay, bx, by, half: r.half, kind: 3, lane: -1, s: 0 }; let last = NaN; for (let d = 0; d <= L; d += 25) { const k = cellOf(Math.floor((ax + ((bx - ax) * d) / (L || 1)) / ROAD), Math.floor((ay + ((by - ay) * d) / (L || 1)) / ROAD)); if (k === last) continue; last = k; const l = this.roads.get(k); if (l) l.push(q); else this.roads.set(k, [q]); } }
     if (blocks) this.build(blocks);
-    for (const f of findsOf(world.meta.id)) { const s = Math.sin(f.a), t = Math.cos(f.a); for (const [k, right, front, turn] of LOOSE[f.kind]) { const x = f.x + t * right + s * front, y = f.y - s * right + t * front, q = cellOf(Math.floor(x / PATCH), Math.floor(y / PATCH)), l = this.extra.get(q) ?? []; l.push({ kind: k, x, y, z: world.height(x, y), a: f.a + turn, r: SIZE[k][0], h: SIZE[k][1], look: chance(Math.round(x * 10), Math.round(y * 10)), solid: false }); this.extra.set(q, l); } }
+    for (const f of findsOf(world.meta.id)) { const s = Math.sin(f.a), t = Math.cos(f.a); for (const [k, right, front, turn] of LOOSE[f.kind] ?? []) { const x = f.x + t * right + s * front, y = f.y - s * right + t * front, q = cellOf(Math.floor(x / PATCH), Math.floor(y / PATCH)), l = this.extra.get(q) ?? []; l.push({ kind: k, x, y, z: world.height(x, y), a: f.a + turn, r: SIZE[k][0], h: SIZE[k][1], look: chance(Math.round(x * 10), Math.round(y * 10)), solid: false }); this.extra.set(q, l); } }
   }
   private build(c: Blocks) {
     const add = (h: House) => { this.big = Math.max(this.big, h.r); const k = cellOf(Math.floor(h.x / PATCH), Math.floor(h.y / PATCH)), l = this.houses.get(k); if (l) l.push(h); else this.houses.set(k, [h]); };

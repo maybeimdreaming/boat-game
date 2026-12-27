@@ -6,10 +6,10 @@ import zlib from 'node:zlib';
 import { PLACES } from '../src/places.ts';
 import { unpackCity } from '../src/render/real/land.ts';
 import { roll } from '../src/render/real/finds.ts';
+import { MOVERS } from '../src/render/real/oneoffs.ts';
 import { Walkers } from '../src/render/walkers.ts';
 import { City, NAMES, PATCH, unpackStreets } from '../src/sim/city.ts';
-import { ROOM, WHAT, YARN, findsOf, solids } from '../src/sim/finds.ts';
-import type { FindKind } from '../src/sim/finds.ts';
+import { Finder, ROOM, SAYS, WHAT, YARN, findsOf, solids, wanted } from '../src/sim/finds.ts';
 import { Shore } from '../src/sim/shore.ts';
 import { loadWorld } from './load.ts';
 
@@ -28,7 +28,7 @@ for (const id of ready) test(`${id}: nothing stands in a road or a building, and
   assert.ok(n > 400, `${n} things`); for (const k of ['lamp', 'tree', 'car', 'bench', 'bin', 'hydrant']) assert.ok(seen.has(k), k);
 });
 for (const id of ready) test(`${id}: every place to find has open, level ground and a way in`, () => {
-  const c = town(id), F = findsOf(id); assert.deepEqual(F.map((f) => f.kind).sort(), (Object.keys(ROOM) as FindKind[]).sort());
+  const c = town(id), F = findsOf(id); assert.deepEqual(F.map((f) => f.kind).sort(), wanted(id).sort());
   for (const f of F) { const R = ROOM[f.kind], at = `${f.kind} at ${f.x}, ${f.y}`; assert.ok(c.world.height(f.x, f.y) > 1, at); assert.ok(!c.housed(f.x, f.y, R), at); const k = c.kerb(f.x, f.y, R + 20); assert.ok(k >= R && k < R + 18, `${at}: ${k} m to the street`);
     const S = solids(f); for (const s of S) assert.ok(Math.hypot(s.x - f.x, s.y - f.y) < R, at); if (f.kind === 'market') { const [a, b] = S; assert.ok(Math.hypot(a.x - b.x, a.y - b.y) - a.r - b.r > 8, 'room for a boat between the stalls'); } }
 });
@@ -49,4 +49,13 @@ test('the ball of yarn rolls when pushed, stops, and comes back off a wall', () 
 test('ashore, a small street is as good as a road, and the places to find are solid', () => {
   const c = town('empire-harbor'), g = new Shore(c.world), [[, i, j]] = busy(c, 1), S = c.strips(i, j).find((q) => q.kind === 1)!, { x, y } = S.rows[1], z = c.world.height(x, y); assert.ok(!g.ground(x, y, z).paved); g.streets = (u, v) => c.paved(u, v); assert.ok(g.ground(x, y, z).paved);
   for (const f of findsOf('empire-harbor')) for (const q of solids(f)) g.box(q.x, q.y, q.r * 1.8, q.r * 1.8, -f.a, q.h, WHAT[f.kind]); const f = findsOf('empire-harbor').find((q) => q.kind === 'fountain')!; assert.equal(g.inside(f.x, f.y, c.world.height(f.x, f.y))?.what, 'a fountain');
+});
+test('Empire Harbor has plenty of its own to find, and each is only new once', () => {
+  const id = 'empire-harbor', F = findsOf(id); assert.ok(F.length >= 30); for (const [i, f] of F.entries()) { assert.ok(SAYS[f.kind][0] && SAYS[f.kind][1] && WHAT[f.kind]); for (const g of F.slice(i + 1)) assert.ok(Math.hypot(f.x - g.x, f.y - g.y) > ROOM[f.kind] + ROOM[g.kind] + 60, `${f.kind} and ${g.kind}`); }
+  const a = new Finder(null), f = F[9]; assert.equal(a.tick(id, f.x, f.y, false, 1), null); assert.equal(a.tick(id, f.x, f.y, true, 1), f); assert.equal(a.tick(id, f.x, f.y, true, 9), null); const b = new Finder(a.save()); assert.equal(b.tick(id, f.x, f.y, true, 9), null); assert.equal(b.count(id), 1); assert.equal(new Finder('{oops').count(id), 0);
+});
+test('the ducklings keep up with the boat, stay out from under her, and go home again', () => {
+  const D = MOVERS.ducks!(), P = D.map((m) => ({ x: m.at[0], y: 0, z: m.at[2], yaw: 0, pitch: 0, roll: 0, u: 0, v: 0, w: 0 })), b = { x: 0, z: 20, d: 20, len: 10, kn: 8, on: true };
+  for (let t = 0; t < 600; t++) { b.z += t < 450 ? 4 / 30 : 0; b.d = Math.hypot(b.x, b.z); D.forEach((m, i) => m.tick(P[i], t / 30, 1 / 30, b, P)); for (const p of P) assert.ok(Math.hypot(p.x - b.x, p.z - b.z) > b.len / 2, 'under the boat'); } assert.ok(P[0].z > 55 && P[6].z > 45, `${P[0].z}`);
+  b.on = false; for (let t = 0; t < 1200; t++) D.forEach((m, i) => m.tick(P[i], t / 30, 1 / 30, b, P)); assert.ok(Math.hypot(P[0].x + 3, P[0].z - 1.5) < 2);
 });

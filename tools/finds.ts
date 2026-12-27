@@ -4,7 +4,7 @@ import zlib from 'node:zlib';
 import { loadWorld } from '../test/load.ts';
 import { unpackCity } from '../src/render/real/land.ts';
 import { City, PATCH, unpackStreets } from '../src/sim/city.ts';
-import { ROOM } from '../src/sim/finds.ts';
+import { EVERYWHERE, ROOM, wanted } from '../src/sim/finds.ts';
 import type { Find, FindKind } from '../src/sim/finds.ts';
 import { PLACES } from '../src/places.ts';
 
@@ -12,12 +12,14 @@ const out: Record<string, Find[]> = {}, open = (f: string) => new Uint8Array(zli
 for (const p of PLACES) {
   if (!p.streets) continue; const w = loadWorld(p.id), c = new City(w, unpackStreets(open(p.streets)), unpackCity(open(p.city))), docks = w.meta.places.filter((q) => q.mode === 'dock'), found: Find[] = [];
   // Patches near a dock with shops about, the liveliest and nearest first.
-  const all: { x: number; y: number; s: number; shops: number }[] = []; for (let i = Math.floor(-w.halfX / PATCH); i <= w.halfX / PATCH; i++) for (let j = Math.floor(-w.halfY / PATCH); j <= w.halfY / PATCH; j++) { const x = (i + 0.5) * PATCH, y = (j + 0.5) * PATCH, d = Math.min(...docks.map((q) => Math.hypot(q.x - x, q.y - y))); if (d > 2600) continue; const shops = c.shops(i, j).length; all.push({ x, y, shops, s: Math.min(shops, 40) / 40 - d / 2600 }); }
+  const all: { x: number; y: number; s: number; shops: number; d: number }[] = []; for (let i = Math.floor(-w.halfX / PATCH); i <= w.halfX / PATCH; i++) for (let j = Math.floor(-w.halfY / PATCH); j <= w.halfY / PATCH; j++) { const x = (i + 0.5) * PATCH, y = (j + 0.5) * PATCH, d = Math.min(...docks.map((q) => Math.hypot(q.x - x, q.y - y))); if (d > 3600) continue; const shops = c.shops(i, j).length; all.push({ x, y, shops, d, s: Math.min(shops, 40) / 40 - d / 2600 }); }
   all.sort((a, b) => b.s - a.s);
-  for (const kind of Object.keys(ROOM).sort((a, b) => ROOM[b as FindKind] - ROOM[a as FindKind]) as FindKind[]) {
-    const R = ROOM[kind]; let done = false;
-    for (const apart of [1200, 700, 350]) { if (done) break; for (const q of all) {
-      if (done) break; if (kind !== 'drivein' && kind !== 'court' && q.shops < 4) continue; for (let u = -90; u <= 90 && !done; u += 15) for (let v = -90; v <= 90; v += 15) {
+  // What every city has goes first, so that adding something to one city moves nothing.
+  const big = (l: readonly FindKind[]) => [...l].sort((a, b) => ROOM[b] - ROOM[a]), only = wanted(p.id).slice(EVERYWHERE.length);
+  for (const kind of [...big(EVERYWHERE), ...big(only)]) {
+    const R = ROOM[kind], own = only.includes(kind); let done = false;
+    for (const apart of own ? [900, 600, 400, 250] : [1200, 700, 350]) { if (done) break; for (const q of all) {
+      if (done) break; if (!own && q.d > 2600) continue; if (kind !== 'drivein' && kind !== 'court' && q.shops < 4) continue; for (let u = -90; u <= 90 && !done; u += 15) for (let v = -90; v <= 90; v += 15) {
         const x = q.x + u, y = q.y + v; if (found.some((f) => Math.hypot(f.x - x, f.y - y) < apart)) continue; if (w.height(x, y) < 1.2 || c.housed(x, y, R)) continue; const k = c.kerb(x, y, R + 16); if (k < R + 3 || k > R + 14) continue;
         let lo = 1e9, hi = -1e9; for (let a = 0; a < 12; a++) for (const r of [R * 0.5, R]) { const h = w.height(x + r * Math.cos(a / 1.91), y + r * Math.sin(a / 1.91)); lo = Math.min(lo, h); hi = Math.max(hi, h); } if (lo < 1 || hi - lo > (kind === 'yarn' ? 0.5 : 1.2)) continue;
         if ((w.meta.sights ?? []).some((s) => Math.hypot(s.x - x, s.y - y) < R + 60) || w.structDist(x, y, R + 12) < R + 10) continue;

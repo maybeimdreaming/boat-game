@@ -10,10 +10,11 @@ import { drawing, light } from '../level.ts';
 import type { Level } from '../level.ts';
 import { GLASS, GREY, IRON, PALE, WOOD, box, part, rod } from './townkit.ts';
 import type { Paint } from './townkit.ts';
+import { MOVERS, ONE_OFFS } from './oneoffs.ts';
+import type { Bit, Guest, Mover, Pose } from './oneoffs.ts';
 
 /** How far off they are built, in metres. The big ones stand out from a good way off. */
 export const SEEN: Record<Level, number> = { full: 1000, balanced: 650, light: 380 };
-type Bit = readonly [g: THREE.BufferGeometry, x: number, z: number]; // each stands on the ground at its own spot, so none floats on a slope
 const TEAL: Paint = [0.05, 0.30, 0.36], GOLD: Paint = [0.72, 0.44, 0.06], CREAM: Paint = [0.72, 0.66, 0.54], SCARLET: Paint = [0.58, 0.06, 0.05], STONE: Paint = [0.42, 0.40, 0.37], DARK: Paint = [0.10, 0.10, 0.11];
 /** Carries where each point is on it, from 0 to 1, as its colour. */
 const placed = (g: THREE.BufferGeometry, glow: number, f: (x: number, y: number, z: number) => Paint) => { const q = part(g, PALE, 0, glow), p = q.attributes.position, c = q.attributes.color; for (let i = 0; i < p.count; i++) c.setXYZ(i, ...f(p.getX(i), p.getY(i), p.getZ(i))); return q; };
@@ -43,9 +44,10 @@ function drivein(): Bit[] {
   const g = [placed(new THREE.PlaneGeometry(17.4, 8.4).translate(0, 8.2, 0.36), 3, (x, y) => [x / 17.4 + 0.5, (y - 4) / 8.4, 0]), part(box(18.4, 9.4, 0.5, 0, 8.2, 0), DARK), part(box(18.8, 0.5, 0.8, 0, 13.0, 0), SCARLET)]; for (const x of [-7.4, -2.5, 2.5, 7.4]) g.push(part(box(0.4, 4.6, 0.5, x, 1.6, 0), IRON), part(box(0.3, 9.5, 0.3).rotateX(0.35).translate(x, 3.8, -2), IRON)); for (let i = 0; i < 9; i++) g.push(part(box(0.22, 0.22, 0.22, -8.8 + i * 2.2, 13.35, 0.2), PALE, 0, 1));
   return [[mergeGeometries(g)!, 0, -22]];
 }
-const BUILD: Record<Exclude<FindKind, 'yarn'>, () => Bit[]> = { sock: sockStatue, fountain, market, trucks, court, drivein };
+const BUILD: Record<Exclude<FindKind, 'yarn'>, () => Bit[]> = { sock: sockStatue, fountain, market, trucks, court, drivein, ...ONE_OFFS };
+/** The small ones are left out sooner. */ const reach = (k: FindKind) => Math.min(SEEN[drawing.level], ROOM[k] * 60);
 
-interface Site { f: Find; mesh: THREE.Group | null }
+interface Site { f: Find; mesh: THREE.Group | null; moving: { m: Mover; p: Pose; mesh: THREE.Mesh }[] }
 /** The ball, rolling: where its middle is and how fast it goes. */
 export interface Ball { x: number; y: number; z: number; vx: number; vy: number }
 /** One step of a ball that can be pushed about. She shoves it, hills pull at it, and it comes back off houses. */
@@ -56,8 +58,8 @@ export function roll(b: Ball, dt: number, boat: Danger, ground: (x: number, y: n
   const x = b.x + b.vx * dt, y = b.y + b.vy * dt; if (wall(x, y) && !wall(b.x, b.y)) { const sx = wall(x, b.y), sy = wall(b.x, y); if (sx || !sy) b.vx *= -0.55; if (sy || !sx) b.vy *= -0.55; } else { b.x = x; b.y = y; } if (Math.hypot(b.vx, b.vy) < 0.05) b.vx = b.vy = 0; b.z = Math.max(0.2, ground(b.x, b.y)) + YARN - (wet ? 1 : 0.12);
 }
 export class Finds {
-  readonly group = new THREE.Group(); readonly balls: { b: Ball; mesh: THREE.Mesh }[] = []; private sites: Site[]; private kit: THREE.Material; private street: THREE.Material; private ground: (x: number, y: number) => number; private city: City; private axis = new THREE.Vector3(); private q = new THREE.Quaternion();
-  constructor(w: World, city: City, kit: THREE.Material, street: THREE.Material, ground: (x: number, y: number) => number) { this.kit = kit; this.street = street; this.ground = ground; this.city = city; this.sites = findsOf(w.meta.id).map((f) => ({ f, mesh: null })); }
+  readonly group = new THREE.Group(); readonly balls: { b: Ball; mesh: THREE.Mesh }[] = []; private sites: Site[]; private kit: THREE.Material; private street: THREE.Material; private ground: (x: number, y: number) => number; private city: City; private axis = new THREE.Vector3(); private q = new THREE.Quaternion(); private t = 0; /** Notes just played on the floor piano. */ readonly notes: number[] = [];
+  constructor(w: World, city: City, kit: THREE.Material, street: THREE.Material, ground: (x: number, y: number) => number) { this.kit = kit; this.street = street; this.ground = ground; this.city = city; this.sites = findsOf(w.meta.id).map((f) => ({ f, mesh: null, moving: [] })); }
   private floor(f: Find): THREE.BufferGeometry {
     const R = ROOM[f.kind], n = 36, m = Math.ceil(R / 2), s = Math.sin(f.a), c = Math.cos(f.a), p: number[] = [], r4: number[] = [], t: number[] = [], ix: number[] = [], kind = f.kind === 'court' ? 3 : f.kind === 'drivein' ? 0 : 11, half = kind === 0 ? 100 : -50, wide = f.kind === 'court' ? 1.02 : 1;
     for (let i = 0; i <= m; i++) for (let k = 0; k <= n; k++) { const a = (k / n) * 2 * Math.PI, r = (R * wide * i) / m, u = Math.cos(a) * r, v = Math.sin(a) * r, x = f.x + c * u + s * v, y = f.y - s * u + c * v; p.push(x, this.ground(x, y) + 0.09, -y); r4.push(kind === 11 ? u + 60 : kind === 0 ? u + 30 : u, v, half, 40); t.push(kind); if (i < m && k < n) { const q = i * (n + 1) + k; ix.push(q, q + n + 1, q + 1, q + 1, q + n + 1, q + n + 2); } }
@@ -66,11 +68,16 @@ export class Finds {
   private build(q: Site): THREE.Group {
     const f = q.f, G = new THREE.Group(), s = Math.sin(f.a), c = Math.cos(f.a), floor = new THREE.Mesh(this.floor(f), this.street); floor.receiveShadow = true; G.add(floor); const own = (g: THREE.BufferGeometry) => { g.setAttribute('aS', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count), 1)); return g; };
     if (f.kind === 'yarn') { if (!this.balls.length) { const mesh = new THREE.Mesh(own(placed(new THREE.SphereGeometry(YARN, light() ? 14 : 36, light() ? 9 : 24), 5, (x, y, z) => [x / YARN / 2 + 0.5, y / YARN / 2 + 0.5, z / YARN / 2 + 0.5])), this.kit), b = { x: f.x, y: f.y, z: this.ground(f.x, f.y) + YARN - 0.12, vx: 0, vy: 0 }; mesh.position.set(b.x, b.z, -b.y); mesh.updateMatrixWorld(); this.balls.push({ b, mesh }); this.group.add(mesh); } }
-    else { const all = BUILD[f.kind]().map(([g, x, z]) => { const X = f.x - c * x + s * z, Y = f.y + s * x + c * z; return g.rotateY(Math.PI - f.a).translate(X, this.ground(X, Y) + 0.09, -Y); }), m = new THREE.Mesh(own(mergeGeometries(all)!), this.kit); m.receiveShadow = !light(); G.add(m); }
+    else { const all = BUILD[f.kind]().map(([g, x, z]) => { const X = f.x - c * x + s * z, Y = f.y + s * x + c * z; return g.rotateY(Math.PI - f.a).translate(X, this.ground(X, Y) + 0.09, -Y); }), m = new THREE.Mesh(own(mergeGeometries(all)!), this.kit); m.receiveShadow = !light(); G.add(m);
+      q.moving = (MOVERS[f.kind as keyof typeof MOVERS]?.() ?? []).map((v) => { const mesh = new THREE.Mesh(own(v.g), this.kit); mesh.rotation.order = 'YXZ'; mesh.receiveShadow = !light(); G.add(mesh); return { m: v, mesh, p: { x: v.at[0], y: v.at[1], z: v.at[2], yaw: 0, pitch: 0, roll: 0, u: 0, v: 0, w: 0 } }; }); this.move(q, 0, { x: 1e4, z: 0, d: 1e4, len: 1, kn: 0, on: false }); }
     this.group.add(G); return G;
   }
+  private move(q: Site, dt: number, b: Guest) {
+    const f = q.f, s = Math.sin(f.a), c = Math.cos(f.a), line = q.moving.map((o) => o.p); for (const { m, p, mesh } of q.moving) { const note = m.tick(p, this.t, dt, b, line); if (typeof note === 'number') this.notes.push(note); const X = f.x - c * p.x + s * p.z, Y = f.y + s * p.x + c * p.z; mesh.position.set(X, this.ground(X, Y) + 0.09 + p.y, -Y); mesh.rotation.set(p.pitch, Math.PI - f.a + p.yaw, p.roll); mesh.updateMatrixWorld(); }
+  }
   update(dt: number, x: number, y: number, boat: Danger) {
-    const R = SEEN[drawing.level]; for (const q of this.sites) { const d = Math.hypot(q.f.x - x, q.f.y - y); if (!q.mesh && d < R) q.mesh = this.build(q); else if (q.mesh && d > R * 1.3) { q.mesh.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); }); this.group.remove(q.mesh); q.mesh = null; } }
-    for (const { b, mesh } of this.balls) { mesh.visible = Math.hypot(b.x - x, b.y - y) < R * 1.3; if (dt <= 0 || !mesh.visible) continue; const X = b.x, Y = b.y; roll(b, dt, boat, (u, v) => this.city.world.height(u, v), (u, v) => this.city.housed(u, v, YARN)); const l = Math.hypot(b.x - X, b.y - Y); if (l > 1e-5) mesh.quaternion.premultiply(this.q.setFromAxisAngle(this.axis.set(-(b.y - Y) / l, 0, -(b.x - X) / l), l / YARN)); mesh.position.set(b.x, b.z, -b.y); mesh.updateMatrixWorld(); }
+    this.t += dt; const far = SEEN[drawing.level]; for (const q of this.sites) { const R = reach(q.f.kind), d = Math.hypot(q.f.x - x, q.f.y - y); if (!q.mesh && d < R) q.mesh = this.build(q); else if (q.mesh && d > R * 1.3) { q.mesh.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); }); this.group.remove(q.mesh); q.mesh = null; q.moving = []; }
+      if (dt > 0 && q.moving.length && d < 260) { const s = Math.sin(q.f.a), c = Math.cos(q.f.a), dx = boat.x - q.f.x, dy = boat.y - q.f.y; this.move(q, dt, { x: dy * s - dx * c, z: dx * s + dy * c, d: Math.hypot(dx, dy), len: boat.len, kn: Math.hypot(boat.vx, boat.vy) * 1.944, on: boat.on }); } }
+    for (const { b, mesh } of this.balls) { mesh.visible = Math.hypot(b.x - x, b.y - y) < far * 1.3; if (dt <= 0 || !mesh.visible) continue; const X = b.x, Y = b.y; roll(b, dt, boat, (u, v) => this.city.world.height(u, v), (u, v) => this.city.housed(u, v, YARN)); const l = Math.hypot(b.x - X, b.y - Y); if (l > 1e-5) mesh.quaternion.premultiply(this.q.setFromAxisAngle(this.axis.set(-(b.y - Y) / l, 0, -(b.x - X) / l), l / YARN)); mesh.position.set(b.x, b.z, -b.y); mesh.updateMatrixWorld(); }
   }
 }
