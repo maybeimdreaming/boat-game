@@ -4,6 +4,11 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.16.2', date: '2026-12-27', name: 'Fully insured', changes: [
+    'In a multiplayer room, one ram in the side at full speed can now sink a boat, and a hard one can leave her slowly filling',
+    'Everyone in a room pays for insurance by the day: more for a dearer boat, and more for each accident you have caused',
+    'If somebody else sinks you, the insurance pays most of the bill. If it was your fault, you pay it all',
+  ] },
   { v: '0.16.1', date: '2026-12-27', name: 'Clean walls', changes: [
     'Some buildings had speckled walls that flickered as you went past. They are clean now',
   ] },

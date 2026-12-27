@@ -39,6 +39,7 @@ import { BOAT_PRICES, Garage, PAINT_COST, STARTER_BOAT, upgradeById } from './si
 import type { EnsignId, UpgradeId } from './sim/upgrades.ts';
 import { buildIncidentDossier } from './sim/incidents.ts';
 import type { IncidentDossier } from './sim/incidents.ts';
+import { COVERED, DAY as POLICY_DAY, premium, share } from './sim/insurance.ts';
 import { MarinaModal } from './ui/marina.ts';
 import type { MarinaTab } from './ui/marina.ts';
 import { drawCharacter, fresh, zoomOf } from './ui/character.ts';
@@ -229,10 +230,17 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const meetRoom = () => {
     const yes = together(), all = yes ? fleet!.players : []; sim.mates.sync(all);
     for (const p of all) if (p.lost !== downed.has(p.id)) { if (p.lost) { downed.add(p.id); alerts.show(`${p.name} is out of action`, 'Back at a marina soon', 'plain', 4000); } else downed.delete(p.id); }
-    if (yes === wasTogether) return;
+    if (yes === wasTogether) return; if (!yes) saveGarage();
     wasTogether = yes; sim.mates.on = cheats.shared = yes; sim.mates.send = yes ? (to, blow) => fleet?.hit(to, blow) : null; if (!yes) sim.mates.clear();
     document.body.classList.toggle('together', yes); useCheats(); redrawTab('Cheats'); setRate(1); if (yes && paused) setPause(false); bank();
   };
+  /** Everyone in a room pays for insurance by the day, for the boat they are sailing. `dt` is by the clock on the wall. */
+  const insure = (dt: number) => {
+    const c = garage.policy; if (!fleet?.id || !purse.on || sim.over || asleep) return;
+    if (c.tick(dt, BOAT_PRICES[sim.spec.id])) { if (purse.cash < c.due) { chime.notice(); alerts.show('Insurance not paid', `You owe ${usd(c.due)}. It comes out once you have it`, 'blue', 6000); } saveGarage(); redrawTab('Trips'); }
+    if (c.due > 0 && purse.cash >= c.due) { const n = c.due; c.due = 0; purse.bill(n, 'insurance'); bank(); saveGarage(); alerts.show('Insurance paid', `${usd(n)} for a day in ${here.name}. Now ${usd(policyRate())} a day`, 'plain', 5000); redrawTab('Trips'); }
+  };
+  const policyRate = () => premium(BOAT_PRICES[sim.spec.id], garage.policy.accidents);
   type Mode = 'reality' | 'map' | 'calm'; let mode: Mode = 'reality', back: Mode = 'reality';
   let paused = false, rate = clamp(Number(q.get('rate')) || 1, 1, 4), hour = startHour(), dark = false, evN = 0, arrivedAt: { name: string; t: number } | null = null, legLen = 1;
   const flag = (k: string, d = true) => { const v = store.get(k); return v === null ? d : v === '1'; }, setFlag = (k: string, v: boolean) => store.set(k, v ? '1' : '0');
@@ -509,7 +517,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   };
   /** Writes the trip down, with any bill still waiting for an answer. Not before a saved trip has been picked up again, or its route would be lost. */
   let importingCareer = false;
-  let keptT = 0; const keepTrip = () => { if (importingCareer) return; store.set('plan', sub.left.toFixed(0)); if (!keep || resume || asleep) return; keptT = performance.now(); store.set('trip', JSON.stringify(save(sim, law))); store.set('ride', rides.save()); store.set('reviews', rides.log()); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('gigs', gigs.save()); store.set('credit', purse.owing ? (purse.paid ? '2' : '1') : ''); if (!document.body.classList.contains('titled')) /* a bill from last time is put to the player on setting sail */ store.set('owed', purse.ask && !sim.over ? `${purse.ask.n}|${purse.ask.what}` : ''); };
+  let keptT = 0; const keepTrip = () => { if (importingCareer) return; if (together()) saveGarage(); store.set('plan', sub.left.toFixed(0)); if (!keep || resume || asleep) return; keptT = performance.now(); store.set('trip', JSON.stringify(save(sim, law))); store.set('ride', rides.save()); store.set('reviews', rides.log()); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('gigs', gigs.save()); store.set('credit', purse.owing ? (purse.paid ? '2' : '1') : ''); if (!document.body.classList.contains('titled')) /* a bill from last time is put to the player on setting sail */ store.set('owed', purse.ask && !sim.over ? `${purse.ask.n}|${purse.ask.what}` : ''); };
   const carryOn = () => { asleep = false; if (backOn.length) setTimeout(() => alerts.show('A change to the game', `${backOn.join(', ').replace(/^./, (s) => s.toUpperCase()).replace(/, ([^,]*)$/, ' and $1')} ${backOn.length > 1 ? 'are' : 'is'} back on for everyone`, 'plain', 8000), 2500); if (sim.over) overAt = performance.now() + 900; else if (resume) { resume = false; engage(); } const rawOwed = keep ? store.get('owed') : null; if (rawOwed && !purse.ask) { const [nStr, what] = rawOwed.split('|'), n = Number(nStr); store.set('owed', ''); if (Number.isFinite(n) && what) { if (n > 0) charge(n, what, what === 'tow' ? towIn : () => {}); else if (purse.on && purse.cash <= 0) { purse.ask = { n: 0, fee: purse.fee, what, then: () => { purse.lend = true; } }; borrow(); } } } };
   /** Everything stops while the page is out of sight, the sound with it. */
   document.addEventListener('visibilitychange', () => { hush(document.hidden); if (document.hidden) keepTrip(); }); addEventListener('pagehide', keepTrip);
@@ -784,7 +792,10 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         const session = fleet, status = p.head('Multiplayer', session.status);
         live = () => status(session.id ? 'Boat ' + session.id + ' · ' + (1 + session.players.length) + '/8' : session.status);
         live();
-        p.note('Sail together on ' + here.name + '. Look for colored flags and numbered chart markers. Your boats can hit and damage each other, except at a dock. Time runs at one speed for everyone. Traffic, weather and careers stay your own.');
+        p.note('Sail together on ' + here.name + '. Look for colored flags and numbered chart markers. Your boats can hit, damage and sink each other, except at a dock. Time runs at one speed for everyone. Traffic, weather and careers stay your own.');
+        const c = garage.policy, left = Math.max(1, Math.ceil((POLICY_DAY - c.t) / 60));
+        p.head('Insurance', `${usd(policyRate())} a day`);
+        p.note(`${c.due ? `You owe ${usd(c.due)}. It comes out once you have it. ` : `Next bill in ${left} min. `}The price goes by your boat${c.accidents ? ` and the ${c.accidents === 1 ? 'accident' : `${c.accidents} accidents`} on your record` : ' and any accidents you cause'}. A day without one takes one off. If somebody else sinks you, it pays ${COVERED * 100}% of the claim.`);
         const invite = new URL('/', location.origin);
         invite.search = new URLSearchParams({ title: '0', place: here.id, room }).toString();
         p.button('Room chat', () => { panel.close(); crew?.chat(); });
@@ -1021,7 +1032,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       seen: quirksSeen,
       rollSeed: sim.t + sim.stats.failures * 13.7,
     });
-    if (o.by) { dossier.claimFee = 0; dossier.feeNote = `No charge after a crash with ${o.by}`; } // friends should not cost each other their careers
+    if (o.by) { dossier.claimFee = share(dossier.claimFee, o.by, o.fault); dossier.feeNote = o.fault ? `You ran into ${o.by}, so you pay in full` : `${o.by} hit you. Insurance pays ${COVERED * 100}%`; }
     if (dossier.quirk) quirksSeen.add(dossier.quirk.id);
     $('over-radio').hidden = !dossier.radio.length; $('over-radio').replaceChildren(...dossier.radio.map((r) => { const p = document.createElement('p'), b = document.createElement('b'); b.textContent = r.who; p.append(b, ` ${r.text}`); return p; }));
     activeDossier = dossier;
@@ -1059,7 +1070,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
 
     const fee = (n: number) => (purse.on && n > 0 ? `, ${usd(n)}` : '');
     $('otow').hidden = !towName;
-    $('otow').textContent = `Sea-Tow to ${towName}${hook ? `, ${hook.nmi.toFixed(1)} nmi${fee(o.by ? 0 : hook.fee)}` : ''}`;
+    $('otow').textContent = `Sea-Tow to ${towName}${hook ? `, ${hook.nmi.toFixed(1)} nmi${fee(share(hook.fee, o.by, o.fault))}` : ''}`;
     $('onew').textContent = o.kind === 'broke'
       ? `Start fresh with ${usd(START_CASH)}`
       : `${o.kind === 'police' ? 'Pay impound bail' : 'File claim & relaunch'}${fee(dossier.claimFee)}`;
@@ -1069,7 +1080,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     const backupBtn = $('obackup');
     backupBtn.hidden = !dossier.backupBoat;
     if (dossier.backupBoat) {
-      backupBtn.textContent = `Switch to ${dossier.backupBoat.name} (Free)`;
+      backupBtn.textContent = `Switch to ${dossier.backupBoat.name}${together() ? fee(dossier.claimFee) : ' (Free)'}`;
     }
 
     const hasAnySave = listSlots(rawStorage).some((s) => s !== null);
@@ -1080,7 +1091,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     $(towName ? 'otow' : 'onew').focus({ preventScroll: true });
   };
   const towIn = (c: number) => {
-    const shared = !!sim.over?.by, slow = (towQuote()?.nmi ?? 0) * 450, n = sim.tow(); // seconds behind a tug doing eight knots
+    const shared = !!sim.over?.by && !sim.over.fault, slow = (towQuote()?.nmi ?? 0) * 450, n = sim.tow(); // seconds behind a tug doing eight knots
     if (n) {
       rides.towed(sim, slow);
       if (!shared) garage.incidents.tows++;
@@ -1088,7 +1099,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       closeOver(`Towed to ${n}`, c ? `Sea-Tow fee ${usd(c)} \u00b7 Charging under way` : 'Charging is under way');
     }
   };
-  $('otow').onclick = () => { if (sim.over) charge(sim.over.by ? 0 : towQuote()?.fee ?? 0, 'tow', towIn); };
+  $('otow').onclick = () => { if (sim.over) charge(share(towQuote()?.fee ?? 0, sim.over.by, sim.over.fault), 'tow', towIn); };
   $('onew').onclick = () => {
     if (!sim.over) return;
     if (sim.over.kind === 'broke') {
@@ -1104,7 +1115,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     const amount = activeDossier?.claimFee ?? (nicked ? law.fine * 2 : purse.excess(sim));
     charge(amount, nicked ? 'impound bail' : 'insurance claim', (c) => {
       if (nicked) garage.incidents.impounds++;
-      else if (!sim.over?.by) garage.incidents.claims++;
+      else if (!sim.over?.by) { garage.incidents.claims++; garage.policy.accident(); } else if (sim.over.fault) garage.incidents.claims++; // the crash itself is on the record already
       if (kind === 'sunk') garage.incidents.sinks++;
       saveGarage();
       const n = nicked ? sim.release() : sim.restart(true); // the insurers have her rebuilt at a marina; the patrol hands her back just as she was
@@ -1114,12 +1125,15 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   $('obackup').onclick = () => {
     const bSpec = activeDossier?.backupBoat;
     if (!sim.over || !bSpec) return;
-    if (sim.over.kind === 'sunk') garage.incidents.sinks++;
-    else if (sim.over.kind === 'police') garage.incidents.impounds++;
-    saveGarage();
-    const n = sim.restart();
-    chosenBoat = bSpec.id; store.set('boat', bSpec.id);  onBoatPick?.(bSpec.id);
-    closeOver(`Switched to ${bSpec.name}`, `Launched from ${n || home.n} with no claim fee`);
+    // Alone it costs nothing. In a room it would be a way round the claim that everybody else pays.
+    charge(together() ? activeDossier?.claimFee ?? 0 : 0, 'insurance claim', (c) => {
+      if (sim.over?.kind === 'sunk') garage.incidents.sinks++;
+      else if (sim.over?.kind === 'police') garage.incidents.impounds++;
+      saveGarage();
+      const n = sim.restart();
+      chosenBoat = bSpec.id; store.set('boat', bSpec.id);  onBoatPick?.(bSpec.id);
+      closeOver(`Switched to ${bSpec.name}`, `Launched from ${n || home.n}${c ? `. Claim: ${usd(c)}` : ' with no claim fee'}`);
+    });
   };
   $('oload').onclick = () => {
     chime.tap();
@@ -1277,6 +1291,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         const k = clamp(((hit?.cost ?? 0) * 2.2 + (hit?.kn ?? 0) / 40), 0.04, 1), hard = (hit?.cost ?? 0) > 0.004; const pan = hit ? clamp(((hit.x - sim.boat.x) * Math.cos(sim.boat.h) - (hit.y - sim.boat.y) * Math.sin(sim.boat.h)) / 10, -1, 1) : 0; chime.crash(k, pan); if (hit) viz.jolt(hit.x, hit.y, k); if (hard) { chime.alert(); setRate(1); }
         if (type === 'ground') alerts.show('Aground', hard ? msg : 'Back off slowly into deeper water', 'red', 4500); else alerts.show(hard ? 'Collision' : 'Contact', hard ? `${msg}. Your hull ${pc(sim.body.hull)}` : msg, hard ? 'red' : 'plain', hard ? 5000 : 2600);
       }
+      else if (type === 'fault') { garage.policy.accident(); saveGarage(); redrawTab('Trips'); setTimeout(() => { if (!sim.over && together()) alerts.show(`You hit ${msg}`, `Your insurance is now ${usd(policyRate())} a day`, 'blue', 5000); }, 5200); /* after the crash itself has been read */ }
       else if (type === 'snap') { const k = clamp((hit?.kn ?? 0) / 40, 0.12, 0.6); chime.crash(k * 0.6, 0); viz.jolt(sim.boat.x, sim.boat.y, k * 0.5); }
       else if (type === 'splash' || type === 'thump') { const k = clamp((hit?.kn ?? 0) / 26, 0.08, 0.8); chime.crash(type === 'splash' ? k : k * 0.6, 0); viz.jolt(sim.boat.x, sim.boat.y, k); }
       else if (type === 'note') chime.key(+msg); else if (type === 'strike') { chime.arrive(); alerts.show('Strike!', 'Ten pins, one boat', 'blue', 4000); }
@@ -1350,7 +1365,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       crew ??= crewUI(fleet, here.name, leaveFleet);
       fleet.tick(now, { boat: sim.spec.id, x: pose.x, y: pose.y, z: pose.z, h: wrap(pose.h), vx: b.vx, vy: b.vy, tied: !!(sim.moored || sim.tying), lost: !!sim.over });
     }
-    if (!document.body.classList.contains('titled')) meetRoom();
+    if (!document.body.classList.contains('titled')) { meetRoom(); insure(dt); }
     if (fleetViews) {
       if (real) fleetViews.update(real.scene, fleet?.players ?? [], pose.x, pose.y);
       if (simple) fleetViews.update(simple.scene, fleet?.players ?? [], pose.x, pose.y);

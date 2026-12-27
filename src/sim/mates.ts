@@ -16,19 +16,23 @@ export interface Mate { id: number; spec: BoatSpec; z: number; tied: boolean; lo
 export interface Blow { j: number; px: number; py: number; ahead: number; across: number; kn: number }
 export type MateBoat = Vessel & { mate: Mate };
 
-/** Between players a blow does this much of what it does elsewhere, or the first ram would sink both. */
-const CLASH = 0.35;
+/** Between players a blow does this much of what it does elsewhere. At this, a ram in the side at full speed sinks most boats, and one at half speed takes about a quarter of the hull. */
+const CLASH = 0.55;
 /** The bow is built for it: whoever rams comes off better than whoever is rammed. */
 const STEM = 0.5;
-/** The most of a sound hull that one blow can take. */
-export const MOST = 0.4;
+/** Whoever brought at least this much of the speed to a crash is to blame for it. Head on, both are. */
+export const BLAME = 0.4;
+/** A crash of this many joules goes on the record of whoever is to blame: two yachts at about 11 knots. */
+export const ACCIDENT_J = 100_000;
+/** Bumping the same player again within this many seconds is still the same accident. */
+const AGAIN = 30;
 /** Reports of the same crash, one from each game, come within this many seconds of game time, which can run several times faster than the network. */
 const SAME = 4;
-const HULL_J = 300_000, HARD = 0.9;
+const HARD = 0.9;
 
 /** A blow from another player on one side of `b`. `scale` is above 1 for a weak hull and below for a strong one. Returns the hull health it cost. */
 export function clash(b: Body, joules: number, zone: Zone, scale: number): number {
-  return strike(b, Math.min(joules * CLASH * (zone === 'bow' ? STEM : 1) * scale, (MOST * HULL_J) / HARD), zone, HARD, false);
+  return strike(b, joules * CLASH * (zone === 'bow' ? STEM : 1) * scale, zone, HARD, false);
 }
 
 export class Mates {
@@ -37,7 +41,7 @@ export class Mates {
   on = false;
   /** Called with the other half of a crash. */
   send: ((to: number, blow: Blow) => void) | null = null;
-  private dealt = new Map<number, { t: number; j: number }>();
+  private dealt = new Map<number, { t: number; j: number }>(); private blamed = new Map<number, number>();
 
   /** Where everyone is now, as drawn. */
   sync(all: readonly MateState[]) {
@@ -50,7 +54,7 @@ export class Mates {
       Object.assign(v, { x: p.x, y: p.y, h: p.h, vx: p.vx, vy: p.vy, spd: Math.hypot(p.vx, p.vy), len: spec.length, beam: spec.beam, name: p.name });
     }
   }
-  clear() { this.list.length = 0; this.dealt.clear(); this.on = false; this.send = null; }
+  clear() { this.list.length = 0; this.dealt.clear(); this.blamed.clear(); this.on = false; this.send = null; }
   /** Our boat has been put somewhere else: nobody is solid until they are clear of her. */
   ghost() { for (const v of this.list) v.mate.solid = false; }
   /** How much of a crash with player `id` has not been counted yet. Both games report every crash, and only the harder report counts. */
@@ -58,5 +62,7 @@ export class Mates {
     const e = this.dealt.get(id); if (!e || t - e.t > SAME) { this.dealt.set(id, { t, j: joules }); return joules; }
     const more = Math.max(0, joules - e.j); e.j += more; return more;
   }
+  /** True the first time an accident with player `id` is put on our record. */
+  blame(id: number, t: number): boolean { const was = this.blamed.get(id) ?? -Infinity; if (t - was < AGAIN) return false; this.blamed.set(id, t); return true; }
   find(id: number) { return this.list.find((v) => v.mate.id === id) ?? null; }
 }

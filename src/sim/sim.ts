@@ -26,7 +26,7 @@ import type { Goal, Host, PlanFn } from './autopilot.ts';
 import { HAUL, anchorSpot, haul, tieSpot } from './moor.ts';
 import { berthOccupied, findAnchorSpot, findOpenBerths } from './berths.ts';
 import type { Berth } from './berths.ts';
-import { Mates, clash } from './mates.ts';
+import { ACCIDENT_J, BLAME, Mates, clash } from './mates.ts';
 import type { Blow, Mate } from './mates.ts';
 import { STEP, feel, rideOf, roll, shallow, stowed, wheelAt } from './shore.ts';
 import { clearWay } from './roadpilot.ts';
@@ -80,7 +80,7 @@ export class Sim implements Host {
   /** Other players in the same room. */
   readonly mates = new Mates();
   /** The last player whose boat did her harm, until something else does or she is mended. */
-  hurtBy = '';
+  hurtBy = ''; private hurtFault = false;
   /** The berth she is being pulled in to on her lines, after the skipper has thrown them. */
   tying: Berth | null = null;
   home: Berth | null = null; private stuckT = 0; private flatT = 0; private warned = 1; private sideT = 0; private diverted = false; private cause = ''; private tWatch = 0; private saveKn = 99; private wasKn = 99; private wetSaid = 0; private vhfHornT = 0; private aisWarnT = 0;
@@ -314,7 +314,7 @@ export class Sim implements Host {
   bankrupt() { this.ap.disengage(); this.manual = idle(); this.streak = 0; this.stats.failures++; this.over = { kind: 'broke', title: 'Broke', detail: 'You said no to the loan, so the boat went back to the salesman. He says he\u2019ll miss her.', t: this.t }; this.emit('over', 'Broke'); }
   /** Run down by the harbor patrol. */
   caught() { this.fail('police', 'Caught by the harbor patrol', 'You ran, and their boat is faster. Yours is impounded until the fine is paid.'); }
-  private fail(kind: FailKind, title: string, detail: string) { if (this.over || !this.harm) return; this.ap.disengage(); this.manual = idle(); this.streak = 0; this.stats.failures++; this.over = { kind, title, detail, t: this.t, ...(this.hurtBy && (kind === 'sunk' || kind === 'disabled') && { by: this.hurtBy }) }; this.emit('over', title); }
+  private fail(kind: FailKind, title: string, detail: string) { if (this.over || !this.harm) return; this.ap.disengage(); this.manual = idle(); this.streak = 0; this.stats.failures++; this.over = { kind, title, detail, t: this.t, ...(this.hurtBy && (kind === 'sunk' || kind === 'disabled') && { by: this.hurtBy, fault: this.hurtFault }) }; this.emit('over', title); }
   private watch(dt: number) {
     const b = this.boat, h = this.body; if (!this.harm) { if (h.water || h.hull < 1) this.body = sound(); return; }
     const lost = this.over?.kind === 'sunk', pump = this.garage?.pumpMult() ?? 1; h.water = clamp(h.water + (lost ? 0.16 : this.mates.on && this.ashore ? -0.04 : leak(h, this.charge > 0, pump)) * dt, 0, lost ? 2.4 : 1); if (this.over) return;
@@ -376,7 +376,7 @@ export class Sim implements Host {
   restart(yard = false): string { const b = (yard ? this.nearestYard()?.berth : null) ?? this.home ?? this.nearestDock()!.berth; this.reset(b); this.charge = 1; this.body = sound(); return this.nameNear(b.x, b.y, 'dock'); }
   /** Back from the pound at the last dock, just as she was when they took her. */
   release(): string { const h = { ...this.body }, c = this.charge, b = this.home ?? this.nearestDock()!.berth; this.reset(b); this.charge = c; this.body = h; return this.nameNear(b.x, b.y, 'dock'); }
-  private reset(b: Berth) { this.police?.clear(); if (this.ap.engaged) this.ap.disengage(); this.ap.setGoal(null); this.ap.status = 'Ready'; this.ap.limpKn = 99; this.manual = idle(); this.over = null; this.fouled = this.stuckT = this.flatT = this.aground = 0; this.warned = 1; this.wetSaid = 0; this.saveKn = this.wasKn = 99; this.diverted = false; this.cause = this.hurtBy = ''; this.streak = 0; this.eyes.tracks.clear(); this.eyes.list = []; this.startAtBerth(b); }
+  private reset(b: Berth) { this.police?.clear(); if (this.ap.engaged) this.ap.disengage(); this.ap.setGoal(null); this.ap.status = 'Ready'; this.ap.limpKn = 99; this.manual = idle(); this.over = null; this.fouled = this.stuckT = this.flatT = this.aground = 0; this.warned = 1; this.wetSaid = 0; this.saveKn = this.wasKn = 99; this.diverted = false; this.cause = this.hurtBy = ''; this.hurtFault = false; this.streak = 0; this.eyes.tracks.clear(); this.eyes.list = []; this.startAtBerth(b); }
 
   // ---- contact ----
   /** How hard the bottom holds her, in m/s2, for how far up it she has run. */
@@ -436,14 +436,14 @@ export class Sim implements Host {
     b.x += nx * back * mine; b.y += ny * back * mine; if (v && !mate && mine < 1) { v.x -= nx * back * (1 - mine); v.y -= ny * back * (1 - mine); }
     const arm = (ax: number, ay: number) => ax * dy - ay * dx, vx = b.vx + b.r * dy - (v?.vx ?? 0), vy = b.vy - b.r * dx - (v?.vy ?? 0), vn = vx * nx + vy * ny; // speed of the hull where they meet
     if (v && harm && fouls(v.kind) && this.fouled <= 0) { const fc = this.garage ? this.garage.foulClear() : { sec: 25, keep: 0.35 }; this.fouled = fc.sec; this.emit('fouled', fc.sec <= 5 ? 'Line cutter slicing through crab-pot line' : 'Line round the propeller. Cutting it away'); }
-    let cost = 0, holed = false; const ahead = dx * Math.sin(b.h) + dy * Math.cos(b.h), across = dx * Math.cos(b.h) - dy * Math.sin(b.h), zone = zoneAt(ahead, across);
+    const own = -(b.vx * nx + b.vy * ny); let cost = 0, holed = false; const ahead = dx * Math.sin(b.h) + dy * Math.cos(b.h), across = dx * Math.cos(b.h) - dy * Math.sin(b.h), zone = zoneAt(ahead, across);
     if (vn < 0) {
       const an = arm(nx, ny), Kn = im + (an * an) / this.spec.inertia + iv, e = vn < -0.6 ? 0.16 : 0, J = (-(1 + e) * vn) / Kn, tx = -ny, ty = nx, vt = vx * tx + vy * ty, at = arm(tx, ty), Kt = im + (at * at) / this.spec.inertia + iv, Q = clamp(-vt / Kt, -0.28 * J, 0.28 * J);
       const fx = nx * J + tx * Q, fy = ny * J + ty * Q; b.vx += fx * im; b.vy += fy * im; b.r = clamp(b.r + arm(fx, fy) / this.spec.inertia, -0.9, 0.9);
       if (v && !mate && v.kind !== 'ship') { v.px = (v.px ?? 0) - fx * iv; v.py = (v.py ?? 0) - fy * iv; const m = Math.hypot(v.px, v.py); if (m > 9) { v.px *= 9 / m; v.py *= 9 / m; } if (vn < -1) v.halt = 40; }
       const J2 = (0.5 * vn * vn) / Kn;
       if (mate) {
-        const left = this.mates.fresh(mate.id, J2, this.t); if (harm && left > 0) cost = clash(this.body, left, zone, hurtScale);
+        const left = this.mates.fresh(mate.id, J2, this.t); if (harm && left > 0) cost = clash(this.body, left, zone, hurtScale); this.blame(mate.id, what, own / -vn, left, cost);
         // Her half of it: the same shove the other way, and where on her it landed.
         if (left > 1500 && !mate.tied) { const s = Math.sin(v!.h), c = Math.cos(v!.h), ex = t.x - v!.x, ey = t.y - v!.y; this.mates.send?.(mate.id, { j: J2, px: -fx, py: -fy, ahead: ex * s + ey * c, across: ex * c - ey * s, kn: -vn / KN }); }
       } else if (harm) cost = strike(this.body, J2 * hurtScale, zone, hardness, below);
@@ -458,13 +458,17 @@ export class Sim implements Host {
     if (v && person(v.kind) && kn > (v.kind === 'swimmer' ? 1 : 3)) this.fail('incident', v.kind === 'swimmer' ? 'You hit a swimmer' : v.kind === 'jetski' ? 'You hit a jet skier' : 'You hit a kayaker', 'The Coast Guard is on its way. Your trip ends here.'); else if (v?.kind === 'whale' && kn > 4) this.fail('incident', 'You hit a whale', 'Boats must stay 100 yards from whales. Your trip ends here.');
     if (cost > 0.1 && this.ap.engaged) { this.ap.disengage(); this.streak = 0; this.emit('takeover', `Hit ${this.cause}`); }
   }
+  /** Whose doing a crash with another player was, from how much of the speed was ours. */
+  private blame(id: number, name: string, ours: number, joules: number, cost: number) {
+    const fault = ours >= BLAME; if (cost > 0) this.hurtFault = fault; if (fault && joules >= ACCIDENT_J && this.mates.blame(id, this.t)) this.emit('fault', name);
+  }
   /** The other half of a crash that another player's game felt. Whatever this one has already counted is left out. */
   struck(from: number, blow: Blow) {
     const v = this.mates.find(from), b = this.boat; if (!v?.mate.solid || this.over || this.moored || this.tying) return;
     const left = this.mates.fresh(from, blow.j, this.t); if (left <= 0) return; const f = left / blow.j, s = Math.sin(b.h), c = Math.cos(b.h);
     const half = this.spec.length * 0.6, ahead = clamp(blow.ahead, -half, half), across = clamp(blow.across, -this.spec.beam, this.spec.beam), dx = s * ahead + c * across, dy = c * ahead - s * across;
-    const size = Math.hypot(blow.px, blow.py), k = f * Math.min(1, (12 * this.spec.mass) / Math.max(1, size)), px = blow.px * k, py = blow.py * k; b.vx += px / this.spec.mass; b.vy += py / this.spec.mass; b.r = clamp(b.r + (px * dy - py * dx) / this.spec.inertia, -0.9, 0.9);
-    const zone = zoneAt(ahead, across), cost = this.harm ? clash(this.body, left, zone, this.harm * (this.tough / this.spec.toughness)) : 0; if (cost > 0) this.hurtBy = v.name; this.cause = `${v.name} at ${blow.kn.toFixed(0)} kn`;
+    const size = Math.hypot(blow.px, blow.py), own = -(b.vx * blow.px + b.vy * blow.py) / Math.max(1, size), k = f * Math.min(1, (12 * this.spec.mass) / Math.max(1, size)), px = blow.px * k, py = blow.py * k; b.vx += px / this.spec.mass; b.vy += py / this.spec.mass; b.r = clamp(b.r + (px * dy - py * dx) / this.spec.inertia, -0.9, 0.9);
+    const zone = zoneAt(ahead, across), cost = this.harm ? clash(this.body, left, zone, this.harm * (this.tough / this.spec.toughness)) : 0; if (cost > 0) this.hurtBy = v.name; this.blame(from, v.name, own / Math.max(0.1, blow.kn * KN), left, cost); this.cause = `${v.name} at ${blow.kn.toFixed(0)} kn`;
     if (this.t - this.hitAt > 8) this.stats.collisions++; this.hitAt = this.t; this.emit('collision', `${v.name} hit you at ${blow.kn.toFixed(0)} kn`, { zone, cost, kn: blow.kn, x: b.x + dx, y: b.y + dy });
     if (cost > 0.1 && this.ap.engaged) { this.ap.disengage(); this.streak = 0; this.emit('takeover', `${v.name} hit you`); }
   }
