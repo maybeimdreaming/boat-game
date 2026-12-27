@@ -1,23 +1,142 @@
-Weather and wildlife field recordings
-Source copies and rights notes for all five clips
-https://github.com/twtrubiks/moonseal/blob/main/public/audio/README.md
+Where the recordings in this folder come from.
+Written by tools/sounds.mjs, which also cuts them. Change it there.
 
-thunder.mp3 — Public domain, 1 Hour Thunderstorm
-https://archive.org/details/1HourThunderstorm
-Six seconds from 25.87 s of the Moonseal cut, filtered and faded.
+Every one is in the public domain or was given away under CC0 1.0
+(https://creativecommons.org/publicdomain/zero/1.0/): free to use, with no
+royalties and no credit required. They were shortened, levelled and filtered.
 
-rain.mp3 — CC0 1.0, Silencyo, Rain on Window Reverberant
-https://freesound.org/s/81818/
+thunder-near-1.mp3 - CC0 1.0
+Close lightning strike, by csengeri
+https://freesound.org/s/434359/
 
-wind.mp3 — CC0 1.0, USC Gold Tape G55-02, Chill Wind
+thunder-near-2.mp3 - CC0 1.0
+Thunderstorm, by regosss
+https://freesound.org/s/238295/
+
+thunder-near-3.mp3 - CC0 1.0
+Thunderstorm, by regosss
+https://freesound.org/s/238295/
+
+thunder-mid-1.mp3 - CC0 1.0
+Thunderstorm, by regosss
+https://freesound.org/s/238295/
+
+thunder-mid-2.mp3 - CC0 1.0
+Thunderstorm, by regosss
+https://freesound.org/s/238295/
+
+thunder-mid-3.mp3 - CC0 1.0
+Thunderstorm, by regosss
+https://freesound.org/s/238295/
+
+thunder-far-1.mp3 - CC0 1.0
+Thunder, long rumbling, no rain, by BlueDelta
+https://freesound.org/s/367702/
+
+thunder-far-2.mp3 - Public domain
+Thunder, by US National Park Service
+https://www.nps.gov/subjects/sound/sounds.htm
+
+thunder-far-3.mp3 - CC0 1.0
+Thunderstorm, by regosss
+https://freesound.org/s/238295/
+
+rain-1.mp3 - CC0 1.0
+R30-25-Strange Rain into Water, by USC film sound library
+https://archive.org/details/Red_Library_Nature_Rain
+
+downpour-1.mp3 - CC0 1.0
+R23-32-Rain Downpour, by USC film sound library
+https://archive.org/details/Red_Library_Nature_Rain
+
+roof-1.mp3 - CC0 1.0
+R30-24-Rain on Roof and Concrete, by USC film sound library
+https://archive.org/details/Red_Library_Nature_Rain
+
+gale-1.mp3 - CC0 1.0
+R27-27-Blustery Whistling Wind, by USC film sound library
+https://archive.org/details/Red_Library_Nature_Wind
+
+wake-1.mp3 - CC0 1.0
+G54-02-Bow Wave, by USC film sound library
+https://archive.org/details/GOLD_TAPE_53_54_Water
+
+lap-1.mp3 - CC0 1.0
+G54-04-Pier Lap, by USC film sound library
+https://archive.org/details/GOLD_TAPE_53_54_Water
+
+city-1.mp3 - CC0 1.0
+G16-18-Heavy Downtown City Traffic, by USC film sound library
+https://archive.org/details/GOLD_TAPE_16_17_18_Ambience
+
+streets-1.mp3 - CC0 1.0
+AMBTraf_Light traffic on Sunset Blvd_CS_USC, by USC film sound library
+https://archive.org/details/SSE_Library_AMBIENCE
+
+car-1.mp3 - CC0 1.0
+G18-02-Highway Traffic, by USC film sound library
+https://archive.org/details/GOLD_TAPE_16_17_18_Ambience
+
+car-2.mp3 - CC0 1.0
+G18-02-Highway Traffic, by USC film sound library
+https://archive.org/details/GOLD_TAPE_16_17_18_Ambience
+
+car-3.mp3 - CC0 1.0
+G18-02-Highway Traffic, by USC film sound library
+https://archive.org/details/GOLD_TAPE_16_17_18_Ambience
+
+gull-1.mp3 - Public domain
+Western gull, by US National Park Service
+https://www.nps.gov/subjects/sound/sounds.htm
+
+gull-2.mp3 - CC0 1.0
+R01-71-Close up Seagull, by USC film sound library
+https://archive.org/details/Red_Library_Animals_Birds
+
+crickets-1.mp3 - Public domain
+Cricket, by US National Park Service
+https://www.nps.gov/subjects/sound/sounds.htm
+
+treefrogs-1.mp3 - Public domain
+Green tree frog, Everglades, by US National Park Service
+https://www.nps.gov/subjects/sound/sounds.htm
+
+foghorn-1.mp3 - CC0 1.0
+HORNAir_Fog horn with echo_CS_USC, by USC film sound library
+https://archive.org/details/SSE_Library_HORNS
+
+foghorn-2.mp3 - CC0 1.0
+G37-06-Fog Horn, by USC film sound library
+https://archive.org/details/GOLD_TAPE_37_Horns
+
+foghorn-3.mp3 - CC0 1.0
+HORNAir_Fog horn in LA Harbor; boat motor in foreground_CS_USC, by USC film sound library
+https://archive.org/details/SSE_Library_HORNS
+
+shiphorn-1.mp3 - CC0 1.0
+G37-08-Ship Horn, by USC film sound library
+https://archive.org/details/GOLD_TAPE_37_Horns
+
+shiphorn-2.mp3 - CC0 1.0
+G17-11-Horns at Dock, by USC film sound library
+https://archive.org/details/GOLD_TAPE_16_17_18_Ambience
+
+creak-1.mp3 - CC0 1.0
+BOATMisc-CREAKS_Boat creaking_CS_USC, by USC film sound library
+https://archive.org/details/SSE_Library_BOATS
+
+creak-2.mp3 - CC0 1.0
+BOATMisc-CREAKS_Boat creaking_CS_USC, by USC film sound library
+https://archive.org/details/SSE_Library_BOATS
+
+wind-1.mp3 - CC0 1.0
+G55-02-Chill Wind, by USC film sound library
 https://archive.org/details/GOLD_TAPE_55_56_Weather-Wind
 
-ocean.mp3 — CC0 1.0, Rmutt, oceanwaves-10, Point Reyes
+ocean-1.mp3 - CC0 1.0
+oceanwaves-10 (Point Reyes), by Rmutt
 https://freesound.org/s/156598/
 
-birds.mp3 — CC0 1.0, SamsterBirdies, Birds singing, Dawn chorus
+birds-1.mp3 - CC0 1.0
+Birds singing, Dawn chorus, by SamsterBirdies
 https://freesound.org/s/578523/
-
-Each loop uses seconds 9–25 of its Moonseal cut with a one-second
-equal-power crossfade. All clips were level-adjusted and encoded
-as mono 24 kHz MP3. CC0 terms https://creativecommons.org/publicdomain/zero/1.0/

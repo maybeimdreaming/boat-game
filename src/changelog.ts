@@ -4,6 +4,11 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.13.1', date: '2026-12-27', name: 'Real thunder', changes: [
+    'Thunder is recorded from real storms: a hard crack when it strikes close by, a long roll when it is far off',
+    'Rain, downpours, rain on a roof, gales, wakes and water along a dock are real recordings too',
+    'So are city traffic, passing cars, gulls, crickets, tree frogs, foghorns, ship horns and creaking docks',
+  ] },
   { v: '0.13.0', date: '2026-12-26', name: 'Sail together', changes: [
     'On a multiplayer server, open an invite link and choose a username to sail with up to seven other skippers',
     'Find your friends by their flags and chart labels, then use Chat to plan a rendezvous or mute a player',

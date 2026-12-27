@@ -331,31 +331,29 @@ test('noise buffers (white, pink, brown) are pre-cached once per AudioContext an
     const beforeSources = c.sources.length;
     for (let i = 0; i < 6; i++) {
       chime.crash(0.7);
-      chime.thunder(0.8);
       chime.slam(0.9);
+      chime.thunder(0.8);
     }
     chime.anchorDrop();
     chime.anchorWeigh();
     chime.tieUp();
     chime.castOff();
 
-    assert.equal(c.buffers.length, 3, 'no new AudioBuffers allocated on repeated crash/thunder/foley calls');
+    assert.equal(c.buffers.length, 3, 'no new AudioBuffers allocated on repeated crash/foley calls');
     const newSources = c.sources.slice(beforeSources);
-    assert.ok(newSources.length >= 20);
+    assert.ok(newSources.length >= 12);
     for (const src of newSources) {
       assert.ok(src.buffer && c.buffers.includes(src.buffer), 'each source uses a cached buffer');
       assert.ok(src.stoppedAt !== null, 'one-shot noise sources schedule stop()');
     }
 
-    // Confirm crash reuses white buffer, thunder reuses brown buffer, slam reuses pink buffer
-    const [white, pink, brown] = c.buffers;
+    // Crash reuses the white buffer and slam the pink one
+    const [white, pink] = c.buffers;
     // (`ok`, not `equal`: printing the difference between two buffers takes all the memory there is)
     const used = (fn: () => void) => { const n = c.sources.length; fn(); return c.sources.slice(n).map((s) => s.buffer); };
     assert.ok(newSources[0].buffer === white, 'crash uses cached white noise');
-    assert.ok(newSources[1].buffer === brown, 'thunder uses cached brown noise');
     assert.ok(used(() => chime.slam(0.9)).every((b) => b === pink), 'slam uses cached pink noise');
-    assert.ok(used(() => chime.thunder(0.2)).every((b) => b === brown), 'far thunder only rolls');
-    assert.ok(used(() => chime.thunder(1)).includes(white), 'near thunder cracks');
+    assert.equal(used(() => chime.thunder(1)).length, 0, 'thunder is a recording or nothing');
   });
 });
 

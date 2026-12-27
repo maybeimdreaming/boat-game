@@ -96,11 +96,12 @@ Weather changes as you go. Wind pushes the hull, the sea builds and settles over
 
 ## Sound
 
-Thunder, rain, surf, birds and wind use [field recordings](../public/sounds/SOURCES.txt). Each clip loads on first use and the service worker keeps a copy. Local sounds cover loading and offline play. `src/sim/earshot.ts` works out what is within hearing: buildings, roads, trees and shore from the map, then landmarks, buoys, bridges, animals and other boats, each with how near it is and on which side. `src/ui/soundscape.ts` turns that into sound, and `src/ui/sound.ts` has the boat's own motor, the chimes and the overall volume.
+Weather, water, towns, traffic, horns and most animals are [real recordings](../public/sounds/SOURCES.txt), all public domain or CC0. None is loaded with the page: each is fetched when first wanted, and the service worker keeps a copy. Thunder is fetched when a squall comes near. Plain noise stands in for rain, wind and towns until theirs arrive. Bells, cranes and a few animals are still made in code. `src/sim/earshot.ts` works out what is within hearing: buildings, roads, trees and shore from the map, then landmarks, buoys, bridges, animals and other boats, each with how near it is and on which side. `src/ui/soundscape.ts` turns that into sound, and `src/ui/sound.ts` has the boat's own motor, the chimes and the overall volume.
 
 - Steady sounds are built when first needed and taken down after some seconds of silence. Weak machines play fewer single sounds at once.
-- Loops such as rain are worked out a small piece at a time, so the picture never waits for them.
-- The fallback for rain and lapping water uses filtered noise. Drops with a pitch of their own sound like a dripping tap or a boiling pot.
+- To add a recording, give it a line in `tools/sounds.mjs` and run that, then a count in `TAKES` in `src/ui/recordings.ts`. Only public domain or CC0. `test/recordings.test.ts` checks the size and the source.
+- Loops are cut without a fade: the game mixes the end into the start, and plays each twice at once, one to each side, for width.
+- Water made in code should be noise. Drops with a pitch of their own sound like a dripping tap or a boiling pot.
 - Towns follow the clock, busiest at rush hour. Animals depend on the place, the hour, the greenery ashore, the wind and the rain.
 - To add a landmark's sound, give it a reach in `REACH` and play it in `Soundscape.harbor()` or `animals()`.
 
