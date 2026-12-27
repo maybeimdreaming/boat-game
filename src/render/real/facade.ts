@@ -14,7 +14,7 @@ export function houseGeometry(): THREE.BufferGeometry {
 }
 
 const HEAD = /* glsl */ `
-  uniform sampler2D uPhoto; uniform vec2 uSize; varying vec3 vB; varying vec4 vI; varying vec3 vTn;
+  uniform sampler2D uPhoto; uniform vec2 uSize; varying vec3 vB; varying vec4 vFace; varying vec3 vTn;
   float h1(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   vec2 landUv(vec2 p) { return vec2(p.x / (2.0 * uSize.x) + 0.5, 0.5 - p.y / (2.0 * uSize.y)); }
   vec3 paint(float k, float look) { if (look > 0.5) return k < 0.36 ? vec3(0.84, 0.83, 0.80) : k < 0.50 ? vec3(0.82, 0.76, 0.62) : k < 0.59 ? vec3(0.82, 0.60, 0.47) : k < 0.67 ? vec3(0.55, 0.74, 0.66) : k < 0.75 ? vec3(0.52, 0.69, 0.78) : k < 0.84 ? vec3(0.83, 0.58, 0.57) : k < 0.92 ? vec3(0.84, 0.72, 0.42) : vec3(0.66, 0.62, 0.58); // white and cream, with art-deco pastels
@@ -25,8 +25,10 @@ const HEAD = /* glsl */ `
     return k < 0.20 ? vec3(0.24, 0.30, 0.35) : k < 0.42 ? vec3(0.60, 0.55, 0.46) : k < 0.50 ? vec3(0.34, 0.245, 0.185) : k < 0.70 ? vec3(0.70, 0.68, 0.62) : k < 0.80 ? vec3(0.22, 0.32, 0.33) : k < 0.92 ? vec3(0.54, 0.42, 0.31) : vec3(0.36, 0.37, 0.39); }
 `;
 
+/** What a wall is comes to each pixel a hair off, which put some walls between two sets of windows, in speckles. Rounded off it is the same all over. */ const SAME = 'vec4 vI = floor(vFace * 4096.0 + 0.5) / 4096.0;';
 /** The light level's fronts: the same colours, storeys and lit rooms, with plain windows and nothing round them. */
 const PLAIN = /* glsl */ `#include <color_fragment>
+      ${SAME}
       float H = vI.y, id = vI.z, tall = smoothstep(28.0, 60.0, H), lit = 0.0, pane = 0.0; vec3 glow = vec3(0.0);
       if (vB.z > 0.5) { float k = fract(id * 31.7); diffuseColor.rgb = vI.w < -1.3 ? (k < 0.30 ? vec3(0.40, 0.165, 0.09) : k < 0.55 ? vec3(0.17, 0.165, 0.165) : k < 0.75 ? vec3(0.27, 0.215, 0.17) : vec3(0.25, 0.28, 0.26)) : vec3(0.20 + 0.16 * k); }
       else {
@@ -40,7 +42,7 @@ const PLAIN = /* glsl */ `#include <color_fragment>
 export function facade(uLand: Record<string, THREE.IUniform>, low: boolean): THREE.MeshStandardMaterial {
   return air(new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0 }), 'facade' + low, (s) => {
     Object.assign(s.uniforms, uLand);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aB; varying vec3 vB; varying vec4 vI; varying vec3 vTn;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aB; varying vec3 vB; varying vec4 vFace; varying vec3 vTn;')
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         #ifdef USE_INSTANCING
         if (normal.y > 0.5) objectNormal = normalize(vec3(sign(normal.x) * 2.0 * aB.w / (aB.y + 1.5), 1.0, 0.0));
@@ -50,7 +52,7 @@ export function facade(uLand: Record<string, THREE.IUniform>, low: boolean): THR
         if (position.y > 0.5 && abs(position.x) < 0.1) transformed.y += aB.w / (aB.y + 1.5);
         #endif`)
       .replace('vWp = (modelMatrix * wA).xyz;', `vWp = (modelMatrix * wA).xyz;
-      vI = aB; vB = vec3(0.0, vWp.y - aB.x, 0.0); vTn = vec3(0.0);
+      vec4 vI = aB; vB = vec3(0.0, vWp.y - aB.x, 0.0); vTn = vec3(0.0);
       { vec3 no = objectNormal; mat3 im = mat3(1.0);
       #ifdef USE_INSTANCING
       im = mat3(instanceMatrix); no = normalize(im * (objectNormal / vec3(dot(im[0], im[0]), dot(im[1], im[1]), dot(im[2], im[2]))));
@@ -59,9 +61,10 @@ export function facade(uLand: Record<string, THREE.IUniform>, low: boolean): THR
       #ifdef USE_INSTANCING
       { bool sx = abs(normal.x) > 0.5; vI.w = sx ? length(im[2]) : length(im[0]); vB.x = ((sx ? position.z : position.x) + 0.5) * vI.w; vTn = normalize(sx ? im[2] : im[0]); if (normal.y > 0.5) vI.w = -1.0 - aB.w; } // walls are measured from the corner, so window rows end cleanly
       #endif
-      }`);
+      vFace = floor(vI * 4096.0 + 0.5) / 4096.0; }`);
     if (light()) { s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${HEAD}`).replace('#include <color_fragment>', PLAIN).replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\ngloss = pane * (0.2 + 0.4 * tall);').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * (glow * lit * pane * 1.2 + diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-vB.y * 0.20) * 0.38);'); return; }
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${HEAD}`).replace('#include <color_fragment>', `#include <color_fragment>
+      ${SAME}
       float H = vI.y, id = vI.z, tall = smoothstep(28.0, 60.0, H), roof = step(0.5, vB.z), low_ = 1.0 - tall; float lit = 0.0, pane = 0.0, bayTilt = 0.0, mirror = 0.0; vec3 glow = vec3(0.0); float pd = length(vWp - cameraPosition), near = exp(-pd / 520.0), quay = step(abs(vI.x - 2.1), 0.01) * low_;
       if (roof > 0.5) {
         vec3 sky = texture2D(uPhoto, landUv(vec2(vWp.x, -vWp.z))).rgb; float slope = step(vI.w, -1.3), g = texture2D(uNoise, vWp.xz / 9.0).g, k = fract(id * 31.7);

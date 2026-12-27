@@ -6,6 +6,7 @@ import zlib from 'node:zlib';
 import { PLACES } from '../src/places.ts';
 import { unpackCity } from '../src/render/real/land.ts';
 import { roll } from '../src/render/real/finds.ts';
+import { words } from '../src/render/real/findkit.ts';
 import { MOVERS } from '../src/render/real/oneoffs.ts';
 import { Walkers } from '../src/render/walkers.ts';
 import { City, NAMES, PATCH, unpackStreets } from '../src/sim/city.ts';
@@ -67,4 +68,11 @@ test('whatever moves at a find stays put there, with or without a boat driving t
 test('he ducks behind the table when a boat pulls up, and is gone once the patrol has him', () => {
   const M = MOVERS.apartment!(), P = M.map(still), b = { x: 0, z: 90, d: 90, len: 10, kn: 0, on: true }, run = (s: number) => { for (let t = 0; t < s * 30; t++) M.forEach((m, i) => m.tick(P[i], t / 30, 1 / 30, b, P)); };
   run(3); assert.ok(P[0].y > 0 && P[1].y < -10); b.z = b.d = 12; run(1); assert.ok(P[0].y < -0.6); b.z = b.d = 90; run(4); assert.ok(P[0].y > 0); try { AWAY.deckster = true; run(1); assert.ok(P[0].y < -10 && P[1].y > 0); } finally { AWAY.deckster = false; }
+});
+
+test('no turned shape at a find is inside out, and M, N and W can be told from H', () => {
+  // A lathe's outside has to run from the bottom up, or only its far wall shows.
+  for (const f of ['findkit', 'oneoffs', 'finds-flamingo', 'finds-foghorn', 'finds-leaks']) { const s = fs.readFileSync(new URL(`../src/render/real/${f}.ts`, import.meta.url), 'utf8'); for (const m of s.matchAll(/turned\((\[(?:\[-?[\d.]+, -?[\d.]+\](?:, )?)+\])(\.reverse)?/g)) { const p = JSON.parse(m[1]) as [number, number][]; if (m[2]) p.reverse(); const q = [...p, [0, p.at(-1)![1]], [0, p[0][1]]]; let a = 0; q.forEach(([x, y], i) => { const [u, v] = q[(i + 1) % q.length]; a += x * v - u * y; }); assert.ok(a > -0.1, `${f}: ${m[1]}`); } }
+  const wide = (c: string) => { let a = 1e9, b = -1e9; for (const g of words(c, 1, 0, 0, 0, [1, 1, 1])) { g.computeBoundingBox(); a = Math.min(a, g.boundingBox!.min.x); b = Math.max(b, g.boundingBox!.max.x); } return b - a; };
+  for (const c of 'MNW') assert.ok(wide(c) > wide('H') + 0.1, c);
 });

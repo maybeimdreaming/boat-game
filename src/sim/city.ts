@@ -56,7 +56,7 @@ const LOOSE: Partial<Record<FindKind, readonly (readonly [ThingKind, right: numb
   // Twenty of them, not quite in rows.
   flock: Array.from({ length: 20 }, (_, i) => ['pink', (i % 5 - 2) * 2.1 + 0.8 * Math.sin(i * 2.7), Math.floor(i / 5) * 2.3 - 3 + 0.6 * Math.cos(i * 1.9), 0.9 * Math.sin(i * 3.1)] as const),
   buckets: [['bucket', 2, 1.5, 0], ['bucket', -1.4, 2.1, 0], ['bucket', -2.9, 1.2, 0], ['bucket', 0.5, 0.4, 0], ['bucket', 2.7, 4.2, 0], ['bin', 6, -2, 0]],
-  flamingo: [['bench', -5, 4.5, 0.4], ['bench', 5, 4.5, -0.4]], hotel: [['bin', 7, 0, 0]], castle: [['bench', 7.4, 5, -0.6]], lifeguard: [['bench', -4.6, 4.6, 0.4]], buoy: [['bench', 0, 5.6, 0]], cafecito: [['bench', -5, 4.2, 0.4], ['bin', 6, 1, 0]], orange: [['bin', 4.6, 3.8, 0]], gate: [['lamp', -11, 4, Math.PI], ['lamp', 11, -4, 0]], ladies: [['lamp', -8.4, 1.5, 0], ['lamp', 8.4, 1.5, 0]], chowder: [['bench', -5, 4.4, 0.4], ['bin', 5.6, 0, 0]], cablecar: [['bench', -6.6, 5.6, 0.6]], fortune: [['bench', 0, 5.8, 0]], bean: [['bench', -5, 4.4, 0.4]], rink: [['bench', -7, 0, 1.57], ['bench', 7, 0, -1.57]], cups: [['bench', -5.6, 6.2, 0.5]], monster: [['bench', 0, 7.2, Math.PI], ['bench', -6.6, 2.6, 1.9]], accordion: [['bench', -3, 6.4, 0.2], ['bench', 3, 6.4, -0.2]], faucet: [['bench', -6, 5, 0.6]],
+  flamingo: [['bench', -5, 4.5, 0.4], ['bench', 5, 4.5, -0.4]], hotel: [['bin', 7, 0, 0]], castle: [['bench', 7.4, 5, -0.6]], lifeguard: [['bench', -4.6, 4.6, 0.4]], buoy: [['bench', 0, 5.6, 0]], cafecito: [['bench', -5, 4.2, 0.4], ['bin', 6, 1, 0]], orange: [['bin', 4.6, 3.8, 0]], gate: [['lamp', -11, 4, Math.PI], ['lamp', 11, -4, 0]], ladies: [['lamp', -8.4, 1.5, 0], ['lamp', 8.4, 1.5, 0]], chowder: [['bench', -5, 4.4, 0.4], ['bin', 5.6, 0, 0]], cablecar: [['bench', -6.6, 5.6, 0.6]], fortune: [['bench', -5.4, 4.2, 0.6]], bean: [['bench', -5, 4.4, 0.4]], rink: [['bench', -7, 0, 1.57], ['bench', 7, 0, -1.57]], cups: [['bench', -5.6, 6.2, 0.5]], monster: [['bench', 0, 7.2, Math.PI], ['bench', -6.6, 2.6, 1.9]], accordion: [['bench', -3, 6.4, 0.2], ['bench', 3, 6.4, -0.2]], faucet: [['bench', -6, 5, 0.6]],
 };
 export class City {
   readonly world: World; readonly streets: Streets; private runs = new Map<number, number[]>(); private houses = new Map<number, House[]>(); private roads = new Map<number, Piece[]>(); /** Benches and such round the finds. */ private extra = new Map<number, Thing[]>(); private patches = new Map<number, Patch>(); /** Reach of the largest building from its middle. */ private big = 0;
@@ -117,11 +117,14 @@ export class City {
   /** What stands in the streets of one patch. */
   things(i: number, j: number): Thing[] {
     const p = this.patch(i, j), more = this.extra.get(cellOf(i, j)) ?? []; if (!p) return more; if (p.things) return p.things; const out: Thing[] = [...more], runs = this.runs.get(cellOf(i, j)) ?? [];
+    // Nothing grows between a find and whoever stands in front of it.
+    const views = findsOf(this.world.meta.id).map((f) => [f.x, f.y, Math.sin(f.a), Math.cos(f.a), ROOM[f.kind] + 10] as const);
     for (let q = 0; q < runs.length; q += 2) {
       const n = runs[q], kind = this.streets.kind[n], half = this.streets.half[n], s0 = runs[q + 1] * RUN, L = this.long(n), s1 = Math.min(L, s0 + RUN), town = kind === 1, X = kind === 2 ? [] : this.crossings(n, s0, s1); if (L < 40) continue;
       const put = (k: ThingKind, s: number, side: number, out_: number, look: number, turn = 0, clear = 4) => {
         if (s < s0 || s >= s1 || s < 5 || s > L - 5 || X.some(([c, w]) => Math.abs(s - c) < w + clear)) return; const [x, y] = this.at(n, s), [bx, by] = this.at(n, Math.min(L, s + 2)), [ax, ay] = this.at(n, Math.max(0, s - 2)), l = Math.hypot(bx - ax, by - ay) || 1, tx = (bx - ax) / l, ty = (by - ay) / l, X0 = x + ty * side * out_, Y0 = y - tx * side * out_, [r, h] = SIZE[k];
         if (k === 'car') { if (this.kerb(X0 + ty * side * (half - out_ + 0.4), Y0 - tx * side * (half - out_ + 0.4), 3) < 0 || this.housed(X0, Y0, 1.2) || this.world.height(X0, Y0) < 0.8) return; } else if (this.kerb(X0, Y0, 3) < 0.25 || this.housed(X0, Y0, Math.min(r, 0.8)) || this.world.height(X0, Y0) < 0.8) return;
+        if (k === 'tree' && views.some(([x, y, s, c, r]) => { const f = (X0 - x) * s + (Y0 - y) * c; return f > 0 && f < r && Math.abs((X0 - x) * c - (Y0 - y) * s) < r * 0.45; })) return;
         if (out.some((o) => Math.abs(o.x - X0) < 6 && Math.abs(o.y - Y0) < 6 && Math.hypot(o.x - X0, o.y - Y0) < (o.kind === 'car' && k === 'car' ? 5.6 : k === 'car' || o.kind === 'car' ? 0.9 : o.r + r + 0.3))) return;
         // Faces the road, unless turned.
         out.push({ kind: k, x: X0, y: Y0, z: this.world.height(X0, Y0), a: Math.atan2(-ty * side, tx * side) + turn, r, h, look, solid: false });
