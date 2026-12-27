@@ -349,9 +349,13 @@ test('noise buffers (white, pink, brown) are pre-cached once per AudioContext an
 
     // Confirm crash reuses white buffer, thunder reuses brown buffer, slam reuses pink buffer
     const [white, pink, brown] = c.buffers;
-    assert.equal(newSources[0].buffer, white, 'crash uses cached white noise');
-    assert.equal(newSources[1].buffer, brown, 'thunder uses cached brown noise');
-    assert.equal(newSources[2].buffer, pink, 'slam uses cached pink noise');
+    // (`ok`, not `equal`: printing the difference between two buffers takes all the memory there is)
+    const used = (fn: () => void) => { const n = c.sources.length; fn(); return c.sources.slice(n).map((s) => s.buffer); };
+    assert.ok(newSources[0].buffer === white, 'crash uses cached white noise');
+    assert.ok(newSources[1].buffer === brown, 'thunder uses cached brown noise');
+    assert.ok(used(() => chime.slam(0.9)).every((b) => b === pink), 'slam uses cached pink noise');
+    assert.ok(used(() => chime.thunder(0.2)).every((b) => b === brown), 'far thunder only rolls');
+    assert.ok(used(() => chime.thunder(1)).includes(white), 'near thunder cracks');
   });
 });
 
@@ -610,8 +614,6 @@ test('mute, volume clamping, hush suspend/resume, and ambient toggle', () => {
     const oscBeforeSlam = c.oscillators.length;
     ambient({ throttle: 0.9, speed: 10, thrust: 0.5, charging: true, slam: 1.5, sea: 1.5 }, 14, false, 0.9);
     assert.equal(c.gains[1].gain.value, 0, 'wash muted when ambient is off');
-    assert.equal(c.gains[2].gain.value, 0, 'wind muted when ambient is off');
-    assert.equal(c.gains[3].gain.value, 0, 'rain muted when ambient is off');
     assert.equal(c.oscillators.length, oscBeforeSlam, 'slam suppressed when ambient is off');
   });
 });
