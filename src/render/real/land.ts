@@ -10,6 +10,7 @@ import { drawing, light } from '../level.ts';
 import { Kit, at, cyl } from './shapes.ts';
 import { facade, houseGeometry } from './facade.ts';
 import { dotTree, farTree, palmTree, plainSpecies, species, treeMaterial, warmSpecies } from './trees.ts';
+import { cutters } from '../cutter.ts';
 import { sights } from '../sights.ts';
 import { wharf } from './landmarks.ts';
 import { Traffic, streets } from './streets.ts';
@@ -106,6 +107,7 @@ export class Land {
 
     this.shoreline(w, trace(w, c, built), R, low);
     if (w.meta.sights?.length) { const p = (color: number, roughness = 0.6) => air(new THREE.MeshStandardMaterial({ color, roughness }), 'plain'), l = sights(w, { white: p(0xeeeae0), dark: p(0x23282c, 0.4), red: p(0xa8402c), steel: p(0x3f78a8), wood: p(0xb59a72, 0.8), blue: p(0x1d4fa3, 0.45), teal: p(0x58c2b8), pink: p(0xf08a96), yellow: p(0xf6cf5c) }); this.group.add(l.group, this.points(l.lights, () => 0.99)); this.solid.push(l.group); for (const o of l.group.children) { const m = o as THREE.Mesh; m.matrixAutoUpdate = false; m.geometry.computeBoundingSphere(); this.marks.push(m); } }
+    { const l = cutters(w, (o) => air(new THREE.MeshStandardMaterial({ roughness: 0.82, ...o }), 'plain')); this.group.add(l); this.solid.push(l); for (const m of l.children) this.marks.push(m as THREE.Mesh); }
     for (const m of wharf(w, R)) this.prop(m, 1500);
     this.bridges = new THREE.Group(); this.group.add(this.bridges); const road: number[] = []; for (const b of w.meta.bridges) this.bridge(b, road, R); const tg2 = new THREE.BufferGeometry(); tg2.setAttribute('position', new THREE.Float32BufferAttribute(road.length ? road.filter((_, i) => i % 8 < 3) : [0, 0, 0], 3)); tg2.setAttribute('aTo', new THREE.Float32BufferAttribute(road.filter((_, i) => i % 8 > 2 && i % 8 < 6), 3)); tg2.setAttribute('aS', new THREE.Float32BufferAttribute(road.filter((_, i) => i % 8 > 5), 2));
     this.cars = new Traffic(w); this.group.add(this.cars.mesh); /* far off, on the great bridges, lights stand in for the cars */ this.traffic = new THREE.Points(tg2, new THREE.ShaderMaterial({ uniforms: { ...U, uPx: this.lamps.uniforms.uPx, uNear: { value: light() ? 800 : low ? 1100 : 1500 } }, vertexShader: 'uniform float uT, uPx, uNear; attribute vec3 aTo; attribute vec2 aS; varying float vC; void main() { vec3 a = mix(position, aTo, fract(aS.x + uT * abs(aS.y))); if (distance(a.xz, cameraPosition.xz) < uNear) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } vec4 p = viewMatrix * vec4(a, 1.0); vC = step(0.0, dot(normalize(aTo - position), cameraPosition - a)); gl_PointSize = clamp(1.6 * uPx / max(-p.z, 1.0), 1.7, 14.0); gl_Position = projectionMatrix * p; }', fragmentShader: 'uniform float uNight; varying float vC; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(mix(vec3(1.0, 0.05, 0.03), vec3(1.0, 0.92, 0.78) * 1.3, vC) * exp(-r * r * 4.0) * (0.25 + uNight * 1.9), 0.0); }', blending: THREE.AdditiveBlending, premultipliedAlpha: true, transparent: true, depthWrite: false })); this.traffic.frustumCulled = false; this.traffic.renderOrder = 60; this.group.add(this.traffic);

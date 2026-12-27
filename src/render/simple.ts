@@ -18,6 +18,7 @@ import type { Seg } from '../sim/world.ts';
 import { SIMPLE_WAVE_GLSL, SIMPLE_WAVE_HEAD, Water } from './simple-water.ts';
 import type { WaveUniforms } from './simple-water.ts';
 import { Terrain, batch, buildBridges, buildStructures } from './terrain.ts';
+import { cutters } from './cutter.ts';
 import { sights } from './sights.ts';
 import { spanDecks } from './spans.ts';
 import type { CamMode, Pose, TowTarget, View } from './view.ts';
@@ -565,6 +566,7 @@ export class SimpleView implements View {
       buildBridges(w, this.m.bridge, this.m.gate, this.bridgeLine, this.gateLine),
       batch(spanDecks(w), this.m.bridge),
       sights(w, { white: this.m.white, dark: this.m.glass, red: this.m.red, steel: this.m.bridge, wood: this.m.deck, blue: this.m.focus, teal: this.m.pier, pink: this.m.pier, yellow: this.m.yellow }).group,
+      cutters(w, (o) => clay(o)),
       this.own,
       this.ghost,
       this.fan.mesh,
@@ -878,7 +880,9 @@ export class SimpleView implements View {
     return null;
   }
 
+  /** Where she was in the last picture. Put somewhere else altogether, the camera goes with her at once. */ private seenAt: [number, number] | null = null;
   render(pose: Pose, lead: number, dt: number, rate = 1) {
+    if (this.seenAt && Math.hypot(pose.x - this.seenAt[0], pose.y - this.seenAt[1]) > 120) this.first = true; this.seenAt = [pose.x, pose.y];
     const { sim, th } = this, b = sim.boat, ap = sim.ap, w = sim.world, t = sim.t, env = sim.env(), sea = env.sea;
     const H = (x: number, y: number) => waveHeight(x, y, t, sea * w.shelter(x, y));
     const sp = Math.hypot(b.vx, b.vy), sh = Math.sin(pose.h), ch = Math.cos(pose.h), night = th.name === 'night' ? 1 : 0;

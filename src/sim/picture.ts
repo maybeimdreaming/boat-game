@@ -18,6 +18,7 @@ const SKY: C = [196, 210, 222], WATER: C = [70, 104, 124], LAND: C = [104, 116, 
 const STRUCT: Record<Structure['k'], C> = {
   pier: [126, 120, 92],
   ruin: [116, 110, 86],
+  hulk: [150, 146, 122],
   wall: [148, 146, 120],
   pylon: [146, 144, 118],
   lowbridge: [112, 120, 96],

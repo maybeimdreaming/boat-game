@@ -100,7 +100,7 @@ export function buildStructures(w: World, mat: THREE.Material, want: (s: Structu
   const bar = (g: Seg, h: number) => { const L = Math.hypot(g.bx - g.ax, g.by - g.ay) || 1, tx = (g.bx - g.ax) / L, ty = (g.by - g.ay) / L, r = g.r, e = r * 0.7; prism([[g.ax - tx * e + ty * r, g.ay - ty * e - tx * r], [g.bx + tx * e + ty * r, g.by + ty * e - tx * r], [g.bx + tx * e - ty * r, g.by + ty * e + tx * r], [g.ax - tx * e - ty * r, g.ay - ty * e + tx * r]], h > 1 ? h - 1.1 : -2, h); };
   const filled = new Set<Structure>();
   for (const g of w.segs) {
-    const s = g.s; if (!want(s)) continue;
+    const s = g.s; if (s.k === 'hulk' /* cutter.ts draws her */ || !want(s)) continue;
     if (s.c && s.k !== 'ruin') { if (filled.has(s)) continue; filled.add(s); const o: number[][] = []; for (let k = 0; k < s.p.length; k += 2) o.push([s.p[k], s.p[k + 1]]); prism(o, -2, s.h); } else bar(g, s.h);
   }
   const parts: THREE.BufferGeometry[] = []; for (const c of cells.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(c.p, 3)); g.setIndex(c.i); const flat = g.toNonIndexed(); flat.computeVertexNormals(); g.dispose(); parts.push(flat); }

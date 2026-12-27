@@ -25,6 +25,8 @@ import { Rain } from '../rain.ts';
 import { Shade } from './shade.ts';
 import { REACH, RIDE } from '../hazards.ts';
 import { isThing } from '../../sim/traffic.ts';
+import { EARSHOT, HIS_LOOK, seat } from '../../sim/shipwrecked.ts';
+import type { Seat } from '../../sim/shipwrecked.ts';
 import { settle, sinking, under } from '../../sim/wreck.ts';
 import { FAR, Land, boulderMaterial, pierMaterial, setLook, uLand } from './land.ts';
 import { groundMaterial } from './ground.ts';
@@ -159,7 +161,7 @@ export class RealView implements View {
     this.r = r; this.prep = prep; this.scene = prep.scene; this.atmo = prep.atmo; this.yacht = prep.yacht; this.sim = sim; const w = sim.world; this.low = low; this.scale = Math.min(devicePixelRatio, low ? 1.6 : 1.75); this.sharp = new Sharpness(low ? Math.min(devicePixelRatio, 2) : Math.max(1.4, Math.min(devicePixelRatio * 1.4, 2)), this.scale, low ? MOBILE_SHARPNESS_FLOOR : DESKTOP_SHARPNESS_FLOOR); this.sharp.relief = (last) => this.lighten(last); /* a fast machine draws more finely than the screen can show, which steadies edges and far windows */ this.cam.layers.enable(FAR); this.scene.matrixWorldAutoUpdate = false; /* done once a frame, below */
     if (sim.moored) this.orbit = Math.sign(facing(sim)) * 0.6; /* round from the bow, on the side of the water */
     this.wn = prep.wn; this.wakes = prep.wakes; this.post = prep.post; this.ocean = prep.sea(w); this.ocean.setHull(this.yacht.spec); this.splash.setBoat(this.yacht.spec); setLook(w); this.land = new Land(w, city, photo, low); this.land.update(sim.boat.x, sim.boat.y, 5000, 900); this.shade = prep.lite ? null : new Shade(low);
-    this.dockLife = new DockLife(w);
+    this.dockLife = new DockLife(w); this.his = seat(w);
     this.marinas = new MarinaStructures(w, this.yacht.spec.id, 'real');
     this.coastal = new CoastalLife(w);
     this.flash = new Dots(200, true); const fm = this.flash.pts.material as THREE.ShaderMaterial; fm.uniforms.uEx = uOver.uEx; fm.uniforms.uPx = this.flash.px; fm.blending = THREE.AdditiveBlending; fm.fragmentShader = 'varying vec4 vC; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vC.rgb * 3.0, vC.a * exp(-r * r * 6.0)); }';
@@ -249,6 +251,13 @@ export class RealView implements View {
   }
   private posing = false; private riders: Riders; private bags: Bags; /** Somebody going home on another boat. */ private taken: Person | null = null;
   private custody(dt: number) { const raid = this.sim.police?.raid, g = raid?.prisoner ? this.vessels.get(raid.boarder.id) : undefined; if (!g) { this.taken?.dispose(); this.taken = null; return; } if (!this.taken) { this.taken = new Person(raid!.prisoner!); this.taken.mesh.position.set(0, 1.1, 2.3); this.taken.mesh.rotation.y = Math.PI; g.add(this.taken.mesh); } this.taken.update(dt); }
+  /** The man by the wrecked cutter: head in his hands until she comes near, and then he looks up at her. */
+  private stranded(dt: number) {
+    const at = this.his; if (!at) return; const dx = this.sim.boat.x - at.x, dy = this.sim.boat.y - at.y, d = Math.hypot(dx, dy); if (d > 500) { if (this.him) this.him.mesh.visible = false; return; }
+    if (!this.him) { this.him = new Person(HIS_LOOK); this.him.seat(at.x, at.h + 0.44, -at.y, -at.a); this.scene.add(this.him.mesh); } const k = this.him; k.mesh.visible = true; k.stance = d < EARSHOT ? 'sit' : 'slump';
+    const turn = Math.atan2(dx, dy) - at.a, to = d < EARSHOT ? -THREE.MathUtils.clamp(Math.atan2(Math.sin(turn), Math.cos(turn)), -1.1, 1.1) : 0; k.gaze += (to - k.gaze) * (1 - Math.exp(-dt * 3)); k.update(dt);
+  }
+  private him: Person | null = null; private his: Seat | null;
   /** Who is waiting, and who is aboard. */ rides: Rides | null = null;
   setCam(m: CamMode) { if (m === this.mode) return; this.mode = m; this.orbit = this.tilt = 0; this.zoom = 1; this.blend = 0; }
   private low = false;
@@ -356,7 +365,9 @@ export class RealView implements View {
     return off;
   }
 
+  /** Where she was in the last picture. Put somewhere else altogether, the camera goes with her at once. */ private seenAt: [number, number] | null = null;
   render(p: Pose, lead: number, dt: number, rate: number) {
+    if (this.seenAt && Math.hypot(p.x - this.seenAt[0], p.y - this.seenAt[1]) > 120) this.first = true; this.seenAt = [p.x, p.y];
     if (this.pendingScale !== null) {
       this.scale = this.pendingScale;
       this.pendingScale = null;
@@ -418,7 +429,7 @@ export class RealView implements View {
     if (!dry && !ap.engaged && !sim.moored && !sim.anchor && (sp > 0.4 || Math.abs(b.throttle) > 0.03)) { const L = 13 + sp * 2.6, bowOff = spec.length * 0.5 + 0.35; dc.put(D.Ahead, p.x + sh * (bowOff + L / 2), p.y + ch * (bowOff + L / 2), p.h, spec.beam * 1.6, L, ICE, 0.75); }
     const slowing = rate > 0 && dt > 0 ? clamp((this.wasSp - sp) / (dt * rate) / 0.5, 0, 1) : 0; this.wasSp = sp; this.glow += ((sp > 0.6 || ap.phase === 'dock' ? Math.max(slowing, clamp(-b.throttle * 2.4, 0, 1)) : 0) - this.glow) * (1 - Math.exp(-wdt * 3)); if (this.glow > 0.02 && !dry) { const sternOff = spec.length * 0.92; dc.put(D.Glow, p.x - sh * sternOff, p.y - ch * sternOff, p.h, spec.beam * 3.75, 13, RED, this.glow * (0.45 + 0.4 * night)); }
     const tn = this.turn; this.sign.visible = !!tn && tn.d < 1100 && tn.d > 25; if (tn && this.sign.visible) { const k = clamp(tn.d / 9, 13, 62), dx = this.pos.x - tn.x, dz = this.pos.z + tn.y, u = (this.sign.material as THREE.ShaderMaterial).uniforms; this.sign.position.set(tn.x, k * 0.30 + 2.5, -tn.y); this.sign.rotation.y = Math.atan2(dx, dz); this.sign.scale.set(k, k, k); u.uA.value = clamp((1100 - tn.d) / 200, 0, 1) * clamp((tn.d - 25) / 40, 0, 1) * 0.95; u.uDir.value = Math.sign(wrap(tn.h - p.h)) || 1; }
-    this.rolling(wdt); this.yacht.dress(sim, p, wdt); { const k = this.yacht.skipper; k.stance = this.posing ? 'stand' : ap.engaged || sim.moored || sim.anchor || sim.over ? 'sit' : 'steer'; k.update(wdt, 0, b.rudder, this.posing ? 0 : p.roll); } this.riders.update(this.rides, sim, p, w); this.bags.update(this.rides, t, H, (x, y) => this.spatter(x, y, 0.12)); this.custody(rate > 0 ? dt : 0); this.moor.update(sim, p, this.yacht.group, rate > 0 ? dt * Math.min(rate, 4) : 0, w, sim.charge < sim.shore.charge - 1e-4 || sim.shore.fast, H); this.dockLife.update(this.clock, rate > 0 ? dt : 0, p.x, p.y, night, H); this.marinas.update(t, p.x, p.y, sea, night); this.coastal.update(this.clock, wdt, p.x, p.y, night, at.murk, H, (x, y, k) => this.spatter(x, y, k)); if ((this.mode === 'helm' || this.deep > 0) && (this.first || this.helmT === 0 || (wdt > 0 && (this.helmT -= wdt) < 0))) { this.helmT = 0.2; this.yacht.drawHelm(sp / KN, ap.engaged, ap.status, ap.ribbon, p, sim.traffic.list, Math.max(0, w.depth(p.x, p.y)), sim.police?.holding ? words(sim.police.raid?.phase === 'aboard', sim.police.gap)[1] : '', this.clock); }
+    this.rolling(wdt); this.yacht.dress(sim, p, wdt); { const k = this.yacht.skipper; k.stance = this.posing ? 'stand' : ap.engaged || sim.moored || sim.anchor || sim.over ? 'sit' : 'steer'; k.update(wdt, 0, b.rudder, this.posing ? 0 : p.roll); } this.riders.update(this.rides, sim, p, w); this.bags.update(this.rides, t, H, (x, y) => this.spatter(x, y, 0.12)); this.custody(rate > 0 ? dt : 0); this.stranded(rate > 0 ? dt : 0); this.moor.update(sim, p, this.yacht.group, rate > 0 ? dt * Math.min(rate, 4) : 0, w, sim.charge < sim.shore.charge - 1e-4 || sim.shore.fast, H); this.dockLife.update(this.clock, rate > 0 ? dt : 0, p.x, p.y, night, H); this.marinas.update(t, p.x, p.y, sea, night); this.coastal.update(this.clock, wdt, p.x, p.y, night, at.murk, H, (x, y, k) => this.spatter(x, y, k)); if ((this.mode === 'helm' || this.deep > 0) && (this.first || this.helmT === 0 || (wdt > 0 && (this.helmT -= wdt) < 0))) { this.helmT = 0.2; this.yacht.drawHelm(sp / KN, ap.engaged, ap.status, ap.ribbon, p, sim.traffic.list, Math.max(0, w.depth(p.x, p.y)), sim.police?.holding ? words(sim.police.raid?.phase === 'aboard', sim.police.gap)[1] : '', this.clock); }
     const an = sim.anchor; if (an) dc.put(D.Circle, an.x, an.y, 0, (an.horiz + spec.length) * 2, (an.horiz + spec.length) * 2, BLUE, 0.6);
     dc.end();
 

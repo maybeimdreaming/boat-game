@@ -353,7 +353,7 @@ export class Sim implements Host {
     for (const g of w.near(b.x, b.y, reach + 3)) {
       if (seen.has(g)) continue; seen.add(g); if (segDist(b.x, b.y, g.ax, g.ay, g.bx, g.by) - g.r > reach) continue;
       if (ashore && (keel > g.s.h - STEP || (g.s.k === 'lowbridge' && keel + this.spec.draft + this.spec.airDraft < g.s.h))) continue; // up on it, or over or under it
-      const t = hullToLine(hull(), g.ax, g.ay, g.bx, g.by, g.r, b.x, b.y); if (t.gap < 0) { const k = g.s.k; this.collide(t, k === 'pylon' ? 'a bridge pier' : k === 'wall' ? 'a sea wall' : k === 'ruin' ? 'old pilings' : k === 'lowbridge' ? (w.gates.some((q) => q.g === g) ? 'a shut drawbridge' : 'a low bridge') : 'a pier', k === 'pier' || k === 'ruin' ? 1 : 1.3, null, false, dt); me = null; }
+      const t = hullToLine(hull(), g.ax, g.ay, g.bx, g.by, g.r, b.x, b.y); if (t.gap < 0) { const k = g.s.k; this.collide(t, k === 'pylon' ? 'a bridge pier' : k === 'wall' ? 'a sea wall' : k === 'ruin' ? 'old pilings' : k === 'hulk' ? 'the wreck' : k === 'lowbridge' ? (w.gates.some((q) => q.g === g) ? 'a shut drawbridge' : 'a low bridge') : 'a pier', k === 'pier' || k === 'ruin' ? 1 : 1.3, null, false, dt); me = null; }
     }
     if (ashore) {
       for (const q of this.coast?.near(b.x, b.y, reach) ?? []) { if (keel > q.top) continue; const t = hullToHull(hull(), q.p); if (t.gap < 0) { this.collide(t, q.what, 1, null, false, dt); me = null; } }

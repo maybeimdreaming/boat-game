@@ -879,6 +879,7 @@ export default {
     countryside(b);
     crossings(b);
     const places: Place[] = [...ports.map((h, i) => settle(b, h, 315 + i * 11)), ...hooks];
+    b.sight('cutter', -4328, 4716, 2.648); // aground up the beach from Beacon Quay
     const labels: Label[] = [];
     const water = (n: string, x: number, y: number) => labels.push({ n, x, y, k: 'water' });
     const land = (n: string, x: number, y: number) => labels.push({ n, x, y, k: 'land' });
