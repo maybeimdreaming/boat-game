@@ -5,6 +5,7 @@ import { isThing, rng } from './traffic.ts';
 import type { Kind, Traffic, Vessel } from './traffic.ts';
 import { clamp, segDist, wrap } from './world.ts';
 import type { World } from './world.ts';
+import { adrift } from './wreck.ts';
 
 /** How many of each, or the exact spots. Swimmers, pots and racers come in groups. */
 export type Wild = Partial<Record<'swimmers' | 'pots' | 'races' | 'jetskis' | 'tows' | 'dredgers' | 'containers', number | [number, number][]>>;
@@ -60,7 +61,7 @@ export class Hazards {
   private near(q: Roamer, clear: number): [number, number] { for (let i = 0; i < 12; i++) { const a = this.R() * 6.28, d = q.r * Math.sqrt(this.R()), x = q.home[0] + Math.cos(a) * d, y = q.home[1] + Math.sin(a) * d; if (this.open(q.v.x, q.v.y, x, y, clear)) return [x, y]; } return q.home; }
   private open(ax: number, ay: number, bx: number, by: number, clear: number) { const n = Math.ceil(Math.hypot(bx - ax, by - ay) / 15); for (let i = 1; i <= n; i++) if (this.w.clearance(ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n) < clear) return false; return true; }
   private steer(v: Vessel, tx: number, ty: number, want: number, turn: number, acc: number, dt: number) {
-    if (v.halt && v.halt > 0) { v.halt -= dt; want = 0; } const err = wrap(Math.atan2(tx - v.x, ty - v.y) - v.h), r = clamp(err * 1.6, -turn, turn); v.spd += clamp(want * (Math.abs(err) > 1.2 ? 0.55 : 1) - v.spd, -acc * 1.5 * dt, acc * dt); v.turn = r; v.h = wrap(v.h + r * dt); v.vx = Math.sin(v.h) * v.spd; v.vy = Math.cos(v.h) * v.spd;
+    if (v.halt && v.halt > 0) { v.halt -= dt; want = 0; } const lost = !!v.body && adrift(v); if (lost) want = 0; const err = wrap(Math.atan2(tx - v.x, ty - v.y) - v.h), r = lost ? 0 : clamp(err * 1.6, -turn, turn); v.spd += clamp(want * (Math.abs(err) > 1.2 ? 0.55 : 1) - v.spd, -acc * 1.5 * dt, acc * dt); v.turn = r; v.h = wrap(v.h + r * dt); v.vx = Math.sin(v.h) * v.spd; v.vy = Math.cos(v.h) * v.spd;
     if (v.px || v.py) { const k = Math.exp(-dt / 4); v.px! *= k; v.py! *= k; if (Math.hypot(v.px!, v.py!) < 0.02) v.px = v.py = 0; else if (this.w.depth(v.x + v.px! * dt, v.y + v.py! * dt) > 0.8) { v.vx += v.px!; v.vy += v.py!; } } v.x += v.vx * dt; v.y += v.vy * dt;
   }
   /** The tug holds her course whatever you do, since she cannot stop with that behind her. The barge follows like a trailer. */
@@ -69,6 +70,11 @@ export class Hazards {
     const sx = tug.x - Math.sin(tug.h) * (TUG.len / 2), sy = tug.y - Math.cos(tug.h) * (TUG.len / 2), H = barge.len / 2, x0 = barge.x, y0 = barge.y, h0 = barge.h; let bx = x0 + Math.sin(h0) * H, by = y0 + Math.cos(h0) * H; const d = Math.hypot(sx - bx, sy - by); if (d > LINE) { bx += ((sx - bx) / d) * (d - LINE); by += ((sy - by) / d) * (d - LINE); }
     const h = Math.atan2(bx - x0, by - y0); barge.h = wrap(h); barge.x = bx - Math.sin(h) * H; barge.y = by - Math.cos(h) * H; barge.vx = (barge.x - x0) / dt; barge.vy = (barge.y - y0) / dt; barge.spd = Math.hypot(barge.vx, barge.vy); barge.turn = wrap(h - h0) / dt; barge.px = barge.py = 0;
     line.x = (sx + bx) / 2; line.y = (sy + by) / 2; line.h = Math.atan2(sx - bx, sy - by); line.len = Math.max(4, Math.hypot(sx - bx, sy - by)); line.vx = (tug.vx + barge.vx) / 2; line.vy = (tug.vy + barge.vy) / 2; line.spd = Math.hypot(line.vx, line.vy); line.turn = 0; line.px = line.py = 0;
+  }
+  /** One end of a tow is wrecked: the line is let go, a tug still afloat goes about her business, and a barge lies where she is. */
+  release(v: Vessel) {
+    const i = this.tows.findIndex((q) => q.tug === v || q.barge === v); if (i < 0) return; const { tug, barge, line } = this.tows[i], k = this.tr.list.indexOf(line);
+    if (k >= 0) this.tr.list.splice(k, 1); this.tows.splice(i, 1); tug.own = false; barge.spd = barge.vx = barge.vy = barge.turn = 0;
   }
   private course(t: Vessel): [number, number] {
     for (let k = 0; k < 60; k++) { const a = t.h + (this.R() - 0.5) * (k < 25 ? 1.8 : 6.28), d = 500 + this.R() * 1100, x = t.x + Math.sin(a) * d, y = t.y + Math.cos(a) * d; if (this.open(t.x, t.y, x, y, k < 40 ? 170 : 110) && (k > 40 || this.fromLanes(x, y) > 220)) return [x, y]; } return [t.x - Math.sin(t.h) * 300, t.y - Math.cos(t.h) * 300];

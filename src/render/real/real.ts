@@ -25,6 +25,7 @@ import { Rain } from '../rain.ts';
 import { Shade } from './shade.ts';
 import { REACH, RIDE } from '../hazards.ts';
 import { isThing } from '../../sim/traffic.ts';
+import { settle, sinking, under } from '../../sim/wreck.ts';
 import { FAR, Land, boulderMaterial, pierMaterial, setLook, uLand } from './land.ts';
 import { groundMaterial } from './ground.ts';
 import { wallMaterial } from './shore.ts';
@@ -224,6 +225,14 @@ export class RealView implements View {
   private spatter(x: number, y: number, k: number) {
     const b = this.sim.boat; for (let n = Math.floor(30 + k * 330); n > 0 && this.drops.length < 2350; n--) { const a = Math.random() * 6.283, v = (0.6 + Math.random() * 3.4) * (0.4 + k), fine = Math.random() < 0.8; this.drops.push([x + Math.cos(a) * 0.5, 0.15, y + Math.sin(a) * 0.5, Math.cos(a) * v + b.vx * 0.5, (1.4 + Math.random() * 5.5) * (0.35 + k * 0.9), Math.sin(a) * v + b.vy * 0.5, 0, 0.6 + Math.random() * 0.9, Math.random(), Math.random(), fine ? 0.05 + Math.random() * 0.1 : 0.4 + Math.random() * 0.9]); }
   }
+  /** Steam off another boat that is badly hurt, and air boiling up where she goes down. */
+  private wrecked(v: Vessel, x: number, y: number, d: number, dt: number) {
+    if (!dt || d > 260) return; const u = sinking(v), hurt = u ? 1 : 1 - v.body!.hull, n = (u ? 2.2 * (1 - u) : hurt > 0.45 ? hurt * 0.5 : 0) * dt * 60, s = Math.sin(v.h), c = Math.cos(v.h);
+    for (let i = Math.floor(n + Math.random()); i > 0 && this.drops.length < 2000; i--) {
+      const f = (Math.random() - 0.5) * v.len * (u ? 0.9 : 0.2) - (u ? 0 : v.len * 0.3), o = (Math.random() - 0.5) * v.beam * (u ? 0.9 : 0.5);
+      this.drops.push([x + s * f + c * o, u ? 0.1 : 0.9, y + c * f - s * o, v.vx + (Math.random() - 0.5) * 0.6, u ? 0.8 + Math.random() * 2.2 : 6 + Math.random() * 3, v.vy + (Math.random() - 0.5) * 0.6, 0, u ? 0.5 + Math.random() * 0.5 : 1.3 + Math.random(), Math.random(), Math.random(), u && Math.random() < 0.6 ? 0.08 + Math.random() * 0.1 : 0.5 + Math.random() * 0.6]);
+    }
+  }
   /** Brings the skipper out onto the swim platform for a close look, `x`, `y` being how far off centre to stand as a share of the picture. */
   portrait(on: boolean, x = 0, y = 0) {
     const s = this.yacht.skipper, w = this.size[0], h = this.size[1]; if (on !== this.posing) { this.posing = on; this.orbit = on ? 0.35 : 0; this.tilt = 0; this.first = true; this.touch = on ? this.clock : this.clock - 9; /* so the slow sweep at a dock starts from where it should, not with a lurch a few seconds later */ } if (!on) { s.seat(...this.yacht.seats[0]); s.mesh.rotation.y = 0; this.updateCameraOffset(w, h); return; }
@@ -383,6 +392,7 @@ export class RealView implements View {
       const x = v.x + v.vx * lead, y = v.y + v.vy * lead, d = Math.hypot(x - p.x, y - p.y), range = this.free && v !== sim.astern?.v && sim.eyes.about(v, p)?.gone !== 0 ? -1 : REACH[v.kind] ?? (v.kind === 'ship' ? 11_000 : v.kind === 'ferry' ? 6000 : v.kind === 'log' ? 500 : v.kind === 'kayak' ? 900 : 3200); let g = this.vessels.get(v.id); if (d > range) { if (g) g.visible = false; continue; } if (!g) { if (d > 700 && built++) continue; /* one a frame, so none of them causes a hitch */ g = realVessel(v.kind, v.len, v.beam, v.id); this.vessels.set(v.id, g); this.scene.add(g); }
       const castaway = v.id === CASTAWAY_ID, list = castaway ? (sim.astern?.hooked ? -0.06 : -0.14) : 0;
       const big = RIDE[v.kind] ?? (v.kind === 'ship' ? 0 : v.kind === 'ferry' ? 0.3 : 0.85), z = H(x, y) * big, fz = H(x + Math.sin(v.h) * v.len * 0.35, y + Math.cos(v.h) * v.len * 0.35) * big, sz = H(x + Math.cos(v.h) * 2, y - Math.sin(v.h) * 2) * big; g.visible = true; if (d > v.len * 90) tiny.push(g); g.position.set(x, v.kind === 'whale' ? Math.sin(t * 0.25 + v.id) * 1.2 - 0.6 : z, -y); g.rotation.set(big ? (fz - z) / Math.max(1.4, v.len * 0.4) : 0, -v.h, (v.kind === 'sailboat' ? -0.17 : list) + (big ? (z - sz) * 0.2 : 0), 'YXZ');
+      if (v.body) { const q = settle(v); g.position.y -= q.down; g.rotation.x -= q.dip; g.rotation.z -= q.lean; this.wrecked(v, x, y, d, rate > 0 ? dt : 0); if (under(v)) continue; }
       if (g.userData.waveArm) {
         const arm = g.userData.waveArm as THREE.Object3D;
         arm.rotation.z = sim.astern?.hooked ? -2.35 : -0.22 + Math.sin(this.clock * 6.5) * 0.45;
