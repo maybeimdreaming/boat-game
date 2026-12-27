@@ -187,7 +187,8 @@ export class Fleet {
     if (!this.id) return;
     this.players = this.latest.map(p => interpolate(this.before.get(p.id) ?? p, p, (now - this.received) / STEP_MS));
     // Only on joining: after a dropped connection she is still where she was.
-    if (!this.landed && this.dock && this.onDock && !this.onDock(this.dock)) return;
+    // `pose` is from before the move, so the first one goes out next time.
+    if (!this.landed && this.dock && this.onDock) { this.landed = this.onDock(this.dock); return; }
     this.landed = true;
     if (now >= this.next && ws.readyState === 1 && ws.bufferedAmount < 4096) {
       this.next = now + STEP_MS;
