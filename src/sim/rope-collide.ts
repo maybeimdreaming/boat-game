@@ -15,10 +15,15 @@ const HULL_TOP_Y: Record<BoatSpec['id'], number> = {
   catamaran: 1.36,
 };
 
+/** What a point can touch is looked up by the square of dock it is in, this many metres across, with some room around it for being pushed out of one thing towards another. */
+const SQUARE = 4, ROOM = SQUARE * Math.SQRT1_2 + 2;
+interface Reach { piers: RopePierBox[]; cyls: RopeCylinder[] }
+
 export class RopeWorldCollider {
   private world: World;
   private piers: RopePierBox[] = [];
   private cyls: RopeCylinder[] = [];
+  private readonly squares = new Map<number, Reach>();
   private cacheX = Infinity;
   private cacheY = Infinity;
   private hasPost = false;
@@ -84,6 +89,7 @@ export class RopeWorldCollider {
       this.cacheY = y;
       this.piers.length = 0;
       this.cyls.length = 0;
+      this.squares.clear();
 
       // Nearby piers (including raised 20 cm wooden edge trim & edge pilings matching land.ts), seawalls, bridge pylons, and ruins
       for (const seg of this.world.near(x, y, 36)) {
@@ -161,20 +167,39 @@ export class RopeWorldCollider {
     this.bedFloor = bedFloor;
   }
 
+  /** The few docks and posts within reach of a point. */
+  private around(x: number, z: number): Reach {
+    const i = Math.floor(x / SQUARE), j = Math.floor(z / SQUARE), key = i * 1e6 + j;
+    let q = this.squares.get(key);
+    if (!q) {
+      const cx = (i + 0.5) * SQUARE, cz = (j + 0.5) * SQUARE;
+      q = {
+        piers: this.piers.filter((p) => {
+          const dx = p.bx - p.ax, dy = p.by - p.ay, t = Math.max(0, Math.min(1, ((cx - p.ax) * dx + (-cz - p.ay) * dy) / (dx * dx + dy * dy || 1)));
+          return Math.hypot(p.ax + dx * t - cx, p.ay + dy * t + cz) <= p.r * Math.SQRT2 + ROOM;
+        }),
+        cyls: this.cyls.filter((c) => Math.hypot(c.x - cx, c.z - cz) <= c.r + ROOM),
+      };
+      this.squares.set(key, q);
+    }
+    return q;
+  }
+
   private resolvePoint(pt: RopeContact, rad: number): boolean {
     let hit = false;
+    const { piers, cyls } = this.around(pt.x, pt.z);
 
     // 1. Docks, piers, seawalls (top deck + vertical side walls)
-    for (let i = 0; i < this.piers.length; i++) {
-      if (resolvePierBox(pt, rad, this.piers[i])) hit = true;
+    for (let i = 0; i < piers.length; i++) {
+      if (resolvePierBox(pt, rad, piers[i])) hit = true;
     }
 
     // 2. Shore-power charging post cylinder
     if (this.hasPost && resolveCylinder(pt, rad, this.postCyl)) hit = true;
 
     // 3. Marina pilings, rocks, buoys, wrecks
-    for (let i = 0; i < this.cyls.length; i++) {
-      if (resolveCylinder(pt, rad, this.cyls[i])) hit = true;
+    for (let i = 0; i < cyls.length; i++) {
+      if (resolveCylinder(pt, rad, cyls[i])) hit = true;
     }
 
     // 4. Own boat hull flanks / bow / transom
