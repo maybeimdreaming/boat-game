@@ -16,6 +16,8 @@ import { filterPlaces, fsdFaults, fsdSlowReason, fsdWheelState, nextRate, weathe
 import type { PlaceFilter } from './ui/hud.ts';
 import { World, clamp, gunzip, wrap } from './sim/world.ts';
 import type { Meta, Place } from './sim/world.ts';
+import { City, unpackStreets } from './sim/city.ts';
+import { Finder, SAYS, WHAT, findsOf, solids } from './sim/finds.ts';
 import { DT, Sim } from './sim/sim.ts';
 import { findBerths } from './sim/berths.ts';
 import type { Berth } from './sim/berths.ts';
@@ -138,13 +140,13 @@ if (titled) {
 const phone = matchMedia('(pointer: coarse)').matches, wantReal = () => q.get('view') !== 'simple' /* Simple View is for the boat's own screen; a link can still ask for nothing else */;
 const simpleCode = () => import('./render/simple.ts').then((m) => m.SimpleView); // each way of drawing loads only when it's wanted
 let drawer: THREE.WebGLRenderer | null = null; const renderer = () => (drawer ??= new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('viz'), antialias: phone ? drawing.level === 'light' : !lower() || !wantReal(), powerPreference: 'high-performance' }));
-interface Scenery { city: CityData; photo: THREE.Texture; make: (sim: Sim) => Promise<RealView> }
+interface Scenery { city: CityData; /** Its streets, where it has them. */ town: (w: World) => City | null; photo: THREE.Texture; make: (sim: Sim) => Promise<RealView> }
 let sceneryP: Promise<Scenery> | null = null, mapP: ReturnType<typeof load> | null = null;
 const scenery = () => (sceneryP ??= (async () => {
   const get = async (f: string) => { const r = await fetch(`./data/${f}`); if (!r.ok) throw new Error(`${f} ${r.status}`); return r; };
-  const code = import('./render/real/real.ts'), prep: Promise<Prep> = code.then((m) => new m.Prep(renderer(), startHour(), lower(), chosenBoat)); void Promise.all([mapP, prep]).then(([w, p]) => { if (w) p.sea(w.world); }).catch(() => { /* the main load reports it */ }); const [m, p, city, photo] = await Promise.all([code, prep, get(here.city).then((r) => r.arrayBuffer()).then(gunzip).then(async (b) => (await code).unpackCity(b)), get(lower() ? here.landSmall : here.land).then((r) => r.blob()).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then(async (i) => { const pr = await prep, maxTex = pr.r.capabilities.maxTextureSize || 4096, fit = fitImageSize(i.width, i.height, lower() ? Math.min(4096, maxTex) : maxTex); let img = i; if (fit) { img = await createImageBitmap(i, { resizeWidth: fit[0], resizeHeight: fit[1], resizeQuality: 'high' }); i.close(); } const t = new THREE.Texture(img); pr.photo(t, lower()); return t; })]);
+  const code = import('./render/real/real.ts'), prep: Promise<Prep> = code.then((m) => new m.Prep(renderer(), startHour(), lower(), chosenBoat)); void Promise.all([mapP, prep]).then(([w, p]) => { if (w) p.sea(w.world); }).catch(() => { /* the main load reports it */ }); const [m, p, city, streets, photo] = await Promise.all([code, prep, get(here.city).then((r) => r.arrayBuffer()).then(gunzip).then(async (b) => (await code).unpackCity(b)), here.streets ? get(here.streets).then((r) => r.arrayBuffer()).then(gunzip).then(unpackStreets).catch(() => null) : null /* the town does without */, get(lower() ? here.landSmall : here.land).then((r) => r.blob()).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then(async (i) => { const pr = await prep, maxTex = pr.r.capabilities.maxTextureSize || 4096, fit = fitImageSize(i.width, i.height, lower() ? Math.min(4096, maxTex) : maxTex); let img = i; if (fit) { img = await createImageBitmap(i, { resizeWidth: fit[0], resizeHeight: fit[1], resizeQuality: 'high' }); i.close(); } const t = new THREE.Texture(img); pr.photo(t, lower()); return t; })]);
   const warm = () => p.warm();
-  void warm(); return { city, photo, make: async (sim: Sim) => { p.sea(sim.world); await warm(); const v = new m.RealView(renderer(), sim, city, photo, lower(), p); v.setBoat(sim.spec.id); const box = $('stage').getBoundingClientRect(); await v.ready(box.width, box.height); return v; } };
+  void warm(); let made: City | null = null; const town = (w: World) => (made?.world === w ? made : (made = streets && new City(w, streets, city))); return { city, town, photo, make: async (sim: Sim) => { p.sea(sim.world); await warm(); const v = new m.RealView(renderer(), sim, city, photo, lower(), p, town(sim.world)); v.setBoat(sim.spec.id); const box = $('stage').getBoundingClientRect(); await v.ready(box.width, box.height); return v; } };
 })().catch((e) => { sceneryP = null; throw e; }));
 
 const startHour = () => { const raw = q.get('hour') ?? store.get('hour'), n = raw === null ? 18.35 : Number(raw); return clamp(Number.isFinite(n) ? n : 18.35, 0, 24); };
@@ -459,12 +461,12 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   let wail = 0;
   const purse = new Purse(); { const c = Number(store.get('cash') ?? START_CASH); purse.cash = Number.isFinite(c) ? c : START_CASH; } purse.auto = store.get('plug') !== '0'; purse.limit = clamp(Number(store.get('limit')) || 1, 0.4, 1); purse.level = Math.max(0, Math.floor(Number(store.get('debts')) || 0)); let cashKept = purse.cash;
   const sub = new Subscription(); { const l = store.get('plan'); if (l !== null && Number.isFinite(Number(l))) sub.left = clamp(Number(l), 0, FREE_DAYS * DAY); } sub.renew = store.get('renew') !== '0';
-  const castaway = new Shipwrecked(sim.world), rides = new Rides(), guest = (rides.guest = new Deckster(Math.random, store.get('deckster'), q.get('deckster'))), eggs = (rides.eggs = new LocationEggs(Math.random, store.get('eggs'), q.get('egg'))), gigs = (rides.gigs = new Gigs(Math.random, store.get('gigs'), q.get('gig'))); rides.seats = sim.spec.seats;
+  const castaway = new Shipwrecked(sim.world), finder = new Finder(store.get('finds')), sights = () => { if (!sim.coast) return; const id = world.meta.id, f = finder.tick(id, sim.boat.x, sim.boat.y, sim.ashore, 0.09); if (!f) return; store.set('finds', finder.save()); const [name, line] = SAYS[f.kind]; chime.notice(); alerts.show(name, `${line}${/[.?!]$/.test(line) ? '' : '.'} Found ${finder.count(id)} of ${findsOf(id).length} here`, 'blue', 6500); }, rides = new Rides(), guest = (rides.guest = new Deckster(Math.random, store.get('deckster'), q.get('deckster'))), eggs = (rides.eggs = new LocationEggs(Math.random, store.get('eggs'), q.get('egg'))), gigs = (rides.gigs = new Gigs(Math.random, store.get('gigs'), q.get('gig'))); rides.seats = sim.spec.seats;
   // ---- the hidden page ----
   // Damage, money and the patrol were once ordinary settings, so the first time round the old choices are put away with the page.
   const cheats = new Cheats(), backOn = store.get('cheats') === null ? cheats.carry({ harm: store.get('harm'), money: store.get('money'), police: store.get('police') }) : []; if (backOn.length && store.get('harm') === '0') sim.harm = 0;
   /** The land to drive on, worked out the first time it is wanted. Buildings are only solid once there is a city to read them from. */
-  let ground: Shore | null = null, townIn = false; const coast = () => { if (!ground || (!townIn && land)) { townIn = !!land; ground = new Shore(world, land?.city ?? null, (k) => sim.bridges.list[k]?.state === 'shut', (k) => sim.bridges.list[k]?.up === 0); } return ground; };
+  let ground: Shore | null = null, townIn = false; const coast = () => { if (!ground || (!townIn && land)) { townIn = !!land; ground = new Shore(world, land?.city ?? null, (k) => sim.bridges.list[k]?.state === 'shut', (k) => sim.bridges.list[k]?.up === 0); const town = land?.town(world); if (town) { ground.streets = (x, y) => town.paved(x, y); for (const f of findsOf(world.meta.id)) for (const q of solids(f)) ground.box(q.x, q.y, q.r * 1.8, q.r * 1.8, -f.a, q.h, WHAT[f.kind]); } } return ground; };
   /** Puts the choices into effect, or the normal game while the page is locked or switched off. */
   const useCheats = (first = false) => {
     const c = cheats.now, soft = !sim.harm || !sim.drain; sim.harm = Number(c.harm); sim.drain = c.endless ? 0 : 1; if (c.endless) sim.charge = 1; else if (soft && sim.harm && !sim.moored) sim.charge = Math.max(sim.charge, 0.3); /* enough to get home, now that it counts again */
@@ -1258,6 +1260,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       }
       else if (type === 'snap') { const k = clamp((hit?.kn ?? 0) / 40, 0.12, 0.6); chime.crash(k * 0.6, 0); viz.jolt(sim.boat.x, sim.boat.y, k * 0.5); }
       else if (type === 'splash' || type === 'thump') { const k = clamp((hit?.kn ?? 0) / 26, 0.08, 0.8); chime.crash(type === 'splash' ? k : k * 0.6, 0); viz.jolt(sim.boat.x, sim.boat.y, k); }
+      else if (type === 'note') chime.key(+msg); else if (type === 'strike') { chime.arrive(); alerts.show('Strike!', 'Ten pins, one boat', 'blue', 4000); }
       else if (type === 'sank') { chime.alert(); setRate(1); alerts.show('You sank a boat', msg, 'red', 6000); }
       else if (type === 'unpaid') { chime.notice(); alerts.show('Self-driving is off', sub.renew ? `It costs ${usd(DAY_PRICE)} a day, and you have ${usd(purse.cash)}` : 'Turn on Renew each day to use it again', 'blue', 5500); if (!sub.renew) panel.open('Self-Driving'); }
       else if (type === 'horn') { chime.horn(); const reply = hornReply(sim); if (reply) { rides.text(reply); chats.take(rides.texts); } if (msg && show) alerts.show(msg.endsWith('timetable') ? msg : `Calling ${msg}`, '', 'plain', 2600); } else if (type === 'bridge') { if (show) { chime.bridgeBell(); alerts.show(msg, '', 'plain', 3200); } }
@@ -1347,7 +1350,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (showMini && (mapT += dt) > (lower() ? 0.095 : 0.045)) { mapT = 0; mini.draw(pose); }
     placePick();
     if (!paused) { events(); ferry(); } else { ridW = performance.now(); ridT = sim.t; }
-    if ((hudT += dt) > 0.09) { hudT = 0; hud(); if (!paused && !asleep && !posing && !document.body.classList.contains('titled')) { hunt.tick(); chats.take(castaway.tick(sim)); } }
+    if ((hudT += dt) > 0.09) { hudT = 0; hud(); if (!paused && !asleep && !posing && !document.body.classList.contains('titled')) { hunt.tick(); sights(); chats.take(castaway.tick(sim)); } }
     meter.spent(performance.now() - began);
   };
   // ---- 3-slot save system, Pause Menu & Title Screen ----
@@ -1593,7 +1596,7 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
     b.id = 'bupdate'; b.setAttribute('role', 'status'); const go = document.createElement('button'), no = document.createElement('button'); go.textContent = 'A new version is ready. Update now'; go.onclick = () => { switching = true; location.reload(); }; no.className = 'shut'; no.setAttribute('aria-label', 'Not now'); no.append(icon('close')); no.onclick = () => b.remove(); /* the next visit gets it anyway */ b.append(go, no);
     document.body.append(b);
   });
-  void navigator.serviceWorker.ready.then((r) => r.active?.postMessage({ keep: (wantReal() ? [here.map, here.bin, here.city, lower() ? here.landSmall : here.land] : [here.map, here.bin]).map((f) => `data/${f}`) })); // saves this place for sailing with no connection
+  void navigator.serviceWorker.ready.then((r) => r.active?.postMessage({ keep: (wantReal() ? [here.map, here.bin, here.city, lower() ? here.landSmall : here.land, ...(here.streets ? [here.streets] : [])] : [here.map, here.bin]).map((f) => `data/${f}`) })); // saves this place for sailing with no connection
   void navigator.serviceWorker.register('./sw.js').then((r) => r.update()).catch(() => { /* offline: the saved copy it is */ });
 }
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e as typeof prompt; });

@@ -35,7 +35,7 @@ const WHITE: RGB[] = [[214, 210, 200], [196, 190, 180], [178, 172, 164], [222, 2
 const onLine = (p: number[], x: number, y: number) => { for (let i = 0; i + 5 < p.length; i += 3) { const dx = p[i + 3] - p[i], dy = p[i + 4] - p[i + 1], t = clamp(((x - p[i]) * dx + (y - p[i + 1]) * dy) / (dx * dx + dy * dy || 1), 0, 1); if (Math.hypot(p[i] + dx * t - x, p[i + 1] + dy * t - y) < 3) return true; } return false; };
 
 export class Builder {
-  readonly c: Canvas; readonly structures: Structure[] = []; readonly navaids: Navaid[] = []; readonly hazards: Hazard[] = []; readonly spans: Span[] = []; readonly drawbridges: Drawbridge[] = []; readonly bridges: Bridge[] = []; readonly roads: Road[] = []; readonly sights: Sight[] = []; readonly buildings: Building[] = [];
+  readonly c: Canvas; readonly structures: Structure[] = []; readonly navaids: Navaid[] = []; readonly hazards: Hazard[] = []; readonly spans: Span[] = []; readonly drawbridges: Drawbridge[] = []; readonly bridges: Bridge[] = []; readonly roads: Road[] = []; readonly sights: Sight[] = []; readonly buildings: Building[] = []; /** Small streets as they were laid, for lanes.ts to tidy up. */ readonly lanes: { p: Pt[]; half: number }[] = [];
   readonly pic: Picture; /** 0 other, 1 built-up, 2 forest, 3 shrub, 4 grass, 5 open developed, 6 wooded, on 20 m cells. */ readonly cover: Uint8Array; readonly cw: number; readonly ch: number; private ground_: Int16Array | null = null; private taken: Uint8Array; private tw: number;
   /** The finished ground, for a place with hills: nothing is built on a steep slope. */ private readonly z: Int16Array | null; private readonly dry: boolean;
   /** Height of the ground in metres, and how steep it is: 1 is 45 degrees. */
@@ -104,7 +104,7 @@ export class Builder {
   ground2(p: readonly Pt[], tint: RGB, only?: (x: number, y: number) => boolean) { this.cells(p, (i, x, y) => { if (this.c.shoreDist(x, y) > 10 && (!only || only(x, y))) this.cover[i] = 5; }); this.paintIn(p, tint, 0.6, only); }
   /** A small street: painted and kept clear, wherever it is on dry land and `only` agrees. */
   lane(p: readonly Pt[], half: number, only?: (x: number, y: number) => boolean) {
-    let run: Pt[] = []; const end = () => { if (run.length > 1) { this.pic.line(run, half, [122, 120, 118], 0.9); this.mark(run, half + 1); } run = []; }; for (const q of along(p, 14, false, 0)) if (this.c.shoreDist(q.x, q.y) > 13 && (!only || only(q.x, q.y))) run.push([q.x, q.y]); else end(); if (run.length && p.length) { const z = p[p.length - 1]; if (this.c.shoreDist(...z) > 13 && (!only || only(...z))) run.push(z); } end();
+    let run: Pt[] = []; const end = () => { if (run.length > 1) { this.pic.line(run, half, [122, 120, 118], 0.9); this.mark(run, half + 1); this.lanes.push({ p: run, half }); } run = []; }; for (const q of along(p, 14, false, 0)) if (this.c.shoreDist(q.x, q.y) > 13 && (!only || only(q.x, q.y))) run.push([q.x, q.y]); else end(); if (run.length && p.length) { const z = p[p.length - 1]; if (this.c.shoreDist(...z) > 13 && (!only || only(...z))) run.push(z); } end();
   }
   /** A painted line on the ground that nothing has to keep clear of. */
   stripe(p: readonly Pt[], half: number, col: RGB, only?: (x: number, y: number) => boolean) { let run: Pt[] = []; const end = () => { if (run.length > 1) this.pic.line(run, half, col, 0.7); run = []; }; for (const q of along(p, 22, false, 0)) if (this.c.shoreDist(q.x, q.y) > 13 && (!only || only(q.x, q.y))) run.push([q.x, q.y]); else end(); end(); }

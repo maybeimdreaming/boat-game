@@ -444,6 +444,8 @@ export const chime = {
       tone(698, i * 0.26 + 0.13, 0.12, 0.11, 'triangle', lp);
     }
   },
+  /** One key of the floor piano, white keys only, from C. */
+  key(k: number) { const f = 261.63 * 2 ** ((Math.floor(k / 7) * 12 + [0, 2, 4, 5, 7, 9, 11][k % 7]) / 12); tone(f, 0, 1.1, 0.13, 'triangle'); tone(f * 2, 0, 0.5, 0.04); },
   /** A few bars to set off to, plucked. */
   shanty() {
     [[392, 0], [523, 0.18], [523, 0.36], [659, 0.54], [587, 0.72], [523, 0.90], [587, 1.08], [784, 1.44]].forEach(([f, t], i) => {

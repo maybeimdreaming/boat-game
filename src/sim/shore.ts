@@ -32,8 +32,7 @@ export class Shore {
   /** Trees and posts within `rad` of a point. Only whoever draws them knows where they stand, so that is where this comes from. */ stems: ((x: number, y: number, rad: number) => Stem[]) | null = null;
   /** The cars about just now, from whoever moves them. */ cars: (() => readonly OnRoad[]) | null = null; /** Asks one of them to pull over to a spot, or to be gone if there is no room. */ aside: ((c: OnRoad, to: [number, number] | null) => void) | null = null; private net: Roads | null = null;
   /** The roads as something to find a way along. */ get roadmap(): Roads { return (this.net ??= new Roads(this.world)); }
-  /** Whether an opening span can be driven on just now, by its place in `drawbridges`. */
-  /** Whether an opening span is shut to boats, so that a car may set out over it. */ readonly shut: (gate: number) => boolean; /** Whether its deck is still down, for whoever is on it. */ private flat: (gate: number) => boolean;
+  /** Whether an opening span is shut to boats, so that a car may set out over it. */ readonly shut: (gate: number) => boolean; /** Whether its deck is still down, for whoever is on it. */ private flat: (gate: number) => boolean; /** Small streets, which the map's own list of roads leaves out. */ streets: ((x: number, y: number) => boolean) | null = null;
   constructor(world: World, town: Town | null = null, shut: (gate: number) => boolean = () => true, flat = shut) {
     this.world = world; this.shut = shut; this.flat = flat;
     (world.meta.roads ?? []).forEach((r, n) => { for (let i = 0; i + 3 < r.p.length; i += 2) this.cells(Math.min(r.p[i], r.p[i + 2]) - r.half, Math.min(r.p[i + 1], r.p[i + 3]) - r.half, Math.max(r.p[i], r.p[i + 2]) + r.half, Math.max(r.p[i + 1], r.p[i + 3]) + r.half, (k) => { const l = this.roads.get(k); if (l) l.push([n, i / 2]); else this.roads.set(k, [[n, i / 2]]); }); });
@@ -67,7 +66,7 @@ export class Shore {
       if (Math.hypot(x - ax - dx * t, y - ay - dy * t) > r.half + 0.5 || (r.gate !== undefined && !this.flat(r.gate))) continue; const a = r.h?.[i] ?? 2; up(a + ((r.h?.[i + 1] ?? 2) - a) * t + TAR);
     }
     for (const s of w.near(x, y, 0.1)) if ((s.s.k === 'pier' || s.s.k === 'wall') && segDist(x, y, s.ax, s.ay, s.bx, s.by) < s.r) up(s.s.h);
-    return g;
+    if (!g.paved && this.streets?.(x, y)) { g.paved = true; g.z += TAR; } return g;
   }
   /** How much of the way from one point to another is clear of buildings, 0 to 1. Points are east, north, up. */
   sight(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number {
