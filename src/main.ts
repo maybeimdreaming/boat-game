@@ -873,7 +873,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   vizC.addEventListener('webglcontextlost', (e) => { e.preventDefault(); });
   vizC.addEventListener('webglcontextrestored', () => { vizDirty = true; });
   const roStage = new ResizeObserver(fit), roMini = new ResizeObserver(fitMini);
-  roStage.observe(stage); roMini.observe(miniC.parentElement!); showFlags(); map.setPhoto((land?.photo.image as CanvasImageSource | undefined) ?? null, flag('sat')); $('sat').hidden = !land; $('sat').classList.toggle('on', map.sat); void showView(real ? 'real' : 'simple'); setCam(CAMS.find((c) => c[0] === q.get('cam'))?.[0] ?? 'chase'); if (q.get('mode') === 'map' || q.get('mode') === 'calm') setMode(q.get('mode') as Mode);
+  roStage.observe(stage); roMini.observe(miniC.parentElement!); showFlags(); map.setPhoto((land?.photo.image as CanvasImageSource | undefined) ?? null, flag('sat')); $('sat').hidden = !land; $('sat').classList.toggle('on', map.sat); await showView(real ? 'real' : 'simple'); setCam(CAMS.find((c) => c[0] === q.get('cam'))?.[0] ?? 'chase'); if (q.get('mode') === 'map' || q.get('mode') === 'calm') setMode(q.get('mode') as Mode);
 
   // ---- controller ----
   const pp = readPrefs(store.get('pad')), prompts = new Prompts(document.body); let padId = '', aiming = false, hudRing = false; const padBrand = () => (pp.names === 'auto' ? brandOf(padId) : pp.names);
