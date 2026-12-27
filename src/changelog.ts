@@ -4,12 +4,15 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
-  { v: '0.15.0', date: '2026-12-27', name: 'Get a move on', changes: [
+  { v: '0.16.0', date: '2026-12-27', name: 'Get a move on', changes: [
     'Normal speed is much quicker: open water goes by five times faster, and trips that took ten minutes take about two',
     'She eases off near docks, so there is still time to line up and tie up',
     'The picture opens up and the camera drops closer to the water as she gathers speed',
     'Steering by hand is steadier at speed, and the waves roll at their own pace',
     'Arrival times are in your own minutes, and the time buttons now go 1\u00d7, 2\u00d7 and 4\u00d7',
+  ] },
+  { v: '0.14.2', date: '2026-12-27', name: 'Out of the way', changes: [
+    'On computers, ride requests come up in the bottom left corner, clear of the large alerts at the top',
   ] },
   { v: '0.14.1', date: '2026-12-27', name: 'Real thunder', changes: [
     'Thunder is recorded from real storms: a hard crack when it strikes close by, a long roll when it is far off',
