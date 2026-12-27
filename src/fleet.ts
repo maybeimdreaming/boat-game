@@ -35,6 +35,16 @@ export function interpolate(a: Captain, b: Captain, fraction: number): Captain {
     z: a.z + t * (b.z - a.z), h: a.h + t * Math.atan2(Math.sin(dh), Math.cos(dh)) };
 }
 
+/** How near a harbor another player may be before nobody else is started there, in metres. Harbors are more than a kilometre apart, and a berth up to 300 m from the middle of one. */
+export const APART = 700;
+/** A dock for somebody who joins: any that nobody is at, picked at random, or the one furthest from everybody if they are all taken. */
+export function freeDock<T extends { x: number; y: number }>(docks: readonly T[], taken: readonly { x: number; y: number }[], random = Math.random): T | undefined {
+  const room = (d: T) => Math.min(Infinity, ...taken.map(o => Math.hypot(o.x - d.x, o.y - d.y)));
+  const free = docks.filter(d => room(d) > APART);
+  if (free.length) return free[Math.floor(random() * free.length)];
+  return [...docks].sort((a, b) => room(b) - room(a))[0];
+}
+
 export const colors = ['#00caba', '#ff9450', '#63a3ff', '#eb62b2', '#ffd545', '#a591ff', '#99db52', '#ff6363'];
 
 export class Fleet {
@@ -60,6 +70,10 @@ export class Fleet {
   onWorld: (news: News, me: number, now: number) => void = () => {};
   /** What to say about that world along with our position, each time it is sent. */
   act: ((me: number) => Act | undefined) | null = null;
+  /** Where the server wants us to start, asked again until it answers true. Nobody is told where we are before that. */
+  onDock: ((dock: string) => boolean) | null = null;
+  private dock = '';
+  private landed = false;
   /** How fast time runs for everyone here. The server decides. */
   rate = ROOM_RATE;
   id = 0;
@@ -102,6 +116,7 @@ export class Fleet {
       if (Number.isInteger(data?.welcome) && data.welcome >= 1 && data.welcome <= LIMIT) {
         this.id = data.welcome;
         if (Number.isFinite(data.rate)) this.rate = Math.min(20, Math.max(1, data.rate));
+        if (typeof data.dock === 'string') this.dock = data.dock;
         this.delay = 1000;
         this.tries = -Infinity;
         this.status = 'Connected';
@@ -170,12 +185,15 @@ export class Fleet {
     if (!ws) return;
     if (now - this.received > 10000) { ws.close(); return; }
     if (!this.id) return;
+    this.players = this.latest.map(p => interpolate(this.before.get(p.id) ?? p, p, (now - this.received) / STEP_MS));
+    // Only on joining: after a dropped connection she is still where she was.
+    if (!this.landed && this.dock && this.onDock && !this.onDock(this.dock)) return;
+    this.landed = true;
     if (now >= this.next && ws.readyState === 1 && ws.bufferedAmount < 4096) {
       this.next = now + STEP_MS;
       const p = position(pose);
       const act = p && this.act?.(this.id);
       if (p) ws.send(JSON.stringify(act ? { ...p, act } : p));
     }
-    this.players = this.latest.map(p => interpolate(this.before.get(p.id) ?? p, p, (now - this.received) / STEP_MS));
   }
 }

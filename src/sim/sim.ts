@@ -379,9 +379,13 @@ export class Sim implements Host {
     this.body = { ...sound(), hull: Math.max(0.6, h.hull), motors: Math.max(0.6, h.motors), steering: Math.max(0.6, h.steering), bow: Math.min(0.4, h.bow), port: Math.min(0.4, h.port), starboard: Math.min(0.4, h.starboard), stern: Math.min(0.4, h.stern) }; return g.name;
   }
   /** Back to the last dock with the boat as good as new, or `yard`: to the nearest marina, where the insurers have had her rebuilt. */
-  restart(yard = false): string { const b = (yard ? this.nearestYard()?.berth : null) ?? this.home ?? this.nearestDock()!.berth; this.reset(b); this.charge = 1; this.body = sound(); return this.nameNear(b.x, b.y, 'dock'); }
+  restart(yard = false): string { const b = (yard ? this.nearestYard()?.berth : null) ?? this.homeBerth(); this.reset(b); this.charge = 1; this.body = sound(); return this.nameNear(b.x, b.y, 'dock'); }
   /** Back from the pound at the last dock, just as she was when they took her. */
-  release(): string { const h = { ...this.body }, c = this.charge, b = this.home ?? this.nearestDock()!.berth; this.reset(b); this.charge = c; this.body = h; return this.nameNear(b.x, b.y, 'dock'); }
+  release(): string { const h = { ...this.body }, c = this.charge, b = this.homeBerth(); this.reset(b); this.charge = c; this.body = h; return this.nameNear(b.x, b.y, 'dock'); }
+  /** The last dock, unless another player lies there by now. */
+  private homeBerth(): Berth { const h = this.home; return h && !this.mates.near(h.x, h.y) ? h : this.nearestDock()?.berth ?? h!; }
+  /** Put down at a dock on joining a room, with the boat, her damage and her charge as they were. */
+  spawn(b: Berth) { this.reset(b); }
   private reset(b: Berth) { this.police?.clear(); if (this.ap.engaged) this.ap.disengage(); this.ap.setGoal(null); this.ap.status = 'Ready'; this.ap.limpKn = 99; this.manual = idle(); this.over = null; this.fouled = this.stuckT = this.flatT = this.aground = 0; this.warned = 1; this.wetSaid = 0; this.saveKn = this.wasKn = 99; this.diverted = false; this.cause = this.hurtBy = ''; this.hurtFault = false; this.streak = 0; this.eyes.tracks.clear(); this.eyes.list = []; this.startAtBerth(b); }
 
   // ---- contact ----

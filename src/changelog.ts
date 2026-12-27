@@ -4,6 +4,10 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.17.1', date: '2026-12-27', name: 'A berth of your own', changes: [
+    'Join a multiplayer room and you start at a random dock, never one where another player is',
+    'Everybody makes their own character before they join a room. If you already have one, you go straight in',
+  ] },
   { v: '0.17.0', date: '2026-12-27', name: 'Same boat, same sea', changes: [
     'Everyone in a multiplayer room now sails in the same world: the same weather, waves, tide and time of day',
     'Other boats, whales, drifting logs and harbor patrols are in the same place for all of you',

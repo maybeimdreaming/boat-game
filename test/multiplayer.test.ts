@@ -14,7 +14,7 @@ import { Follow } from '../src/sim/follow.ts';
 import { DT } from '../src/sim/sim.ts';
 import { PACE } from '../src/sim/wire.ts';
 import { FleetView } from '../src/render/fleet.ts';
-import { Fleet, blow, interpolate, LIMIT, position } from '../src/fleet.ts';
+import { Fleet, blow, freeDock, interpolate, LIMIT, position } from '../src/fleet.ts';
 
 const origin = 'http://harbor.test';
 const path = '/sail?room=boatclub&place=foghorn';
@@ -292,4 +292,54 @@ test('a server without the maps still lets people sail together', async t => {
   assert.equal(seas.size, 0);
   assert.ok(!got.some(m => m.includes('"world"')));
   ws.terminate();
+});
+
+test('everybody who joins is given a dock of their own, by the server', async t => {
+  const { join, rooms } = fleet(t), world = loadWorld(), docks = world.meta.places.filter(p => p.mode === 'dock');
+  const enter = async (p: WebSocket) => JSON.parse(String((await once(p, 'message'))[0])).dock as string;
+  const given: string[] = [], players: WebSocket[] = [];
+  for (let i = 0; i < LIMIT; i++) { players.push(join()); given.push(await enter(players[i])); }
+  assert.equal(new Set(given).size, LIMIT);
+  assert.ok(given.every(n => docks.some(p => p.n === n)));
+  // Somebody who has sailed away to another harbor keeps it, and the one they were given is free again.
+  const members = rooms.get('foghorn:boatclub')!, spot = docks.find(p => !given.includes(p.n))!, heard = once(members.get(1)!.socket, 'message');
+  players[0].send(JSON.stringify({ ...pose, x: spot.x, y: spot.y }));
+  await heard;
+  for (let i = 0; i < 25; i++) {
+    const left = once(members.get(LIMIT)!.socket, 'close');
+    players.pop()!.close();
+    await left;
+    players.push(join());
+    const dock = await enter(players.at(-1)!);
+    assert.notEqual(dock, spot.n);
+    assert.ok(!given.slice(1, LIMIT - 1).includes(dock));
+  }
+});
+
+test('docks are picked at random, and shared only when there are no others', () => {
+  const docks = [0, 5000, 10000].map(x => ({ x, y: 0 }));
+  assert.deepEqual([0, 0.5, 0.99].map(r => freeDock(docks, [], () => r)!.x), [0, 5000, 10000]);
+  assert.equal(freeDock(docks, [{ x: 200, y: 0 }], () => 0)!.x, 5000);
+  assert.equal(freeDock(docks, [{ x: 0, y: 0 }, { x: 4900, y: 0 }, { x: 10400, y: 0 }], () => 0)!.x, 10000);
+  assert.equal(freeDock([], []), undefined);
+});
+
+test('a game tells nobody where it is until it lies at the dock it was given', async t => {
+  const { join, rooms } = fleet(t);
+  const a = new Fleet(new URL(path, origin), () => {}, url => join(new URL(url).pathname + new URL(url).search, origin, '') as unknown as globalThis.WebSocket);
+  let ready = false; const asked: string[] = [];
+  a.name = 'Nori';
+  a.onDock = dock => { asked.push(dock); return ready; };
+  const run = async (n: number) => { for (let k = 0; k < n; k++) { a.tick(performance.now(), pose); await new Promise(done => setTimeout(done, 5)); } };
+  await run(60);
+  const seat = () => [...rooms.values()][0].get(1)!;
+  assert.ok(asked.length && loadWorld().meta.places.some(p => p.n === asked[0]));
+  assert.equal(seat().pose, undefined);
+  ready = true;
+  await run(60);
+  assert.equal(seat().pose?.x, pose.x);
+  const n = asked.length;
+  await run(20);
+  assert.equal(asked.length, n);
+  a.leave();
 });

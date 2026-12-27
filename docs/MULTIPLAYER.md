@@ -24,6 +24,8 @@ To pick a place, use `/crew?place=great-leaks`, substituting `foghorn`, `flaming
 
 ## Under way
 
+- Everybody makes a character before joining their first room. Anyone who already has one goes straight to picking a username.
+- Each player starts at a random dock that no other player is at. The boat arrives with the damage and charge it had. Riders already aboard come along, and a boat on tow is let go. Reloading the page, or a dropped connection, keeps you where you were.
 - Names start with a letter and contain 3–18 ASCII letters, digits or underscores. Names are unique within a room, ignoring case. The filter checks common English profanity and spelling disguises. It can miss words or flag innocent ones.
 - Look for numbered dots on the small chart and names on the full chart. Boats on the same berth separate on the chart. Cast off and move a few metres apart to see each other’s hulls.
 - Open **Chat** or **Trips → Room chat** to talk to the room. Each message is limited to 180 characters and one send per second. Use **Mute** beside a sender to silence that name locally. The boat keeps moving with the chat window open.
@@ -34,7 +36,7 @@ To pick a place, use `/crew?place=great-leaks`, substituting `foghorn`, `flaming
 - If another player sinks or disables you, insurance pays 75% of the claim or the tow. Whoever brought the speed to the crash is to blame. They get it on their record and pay in full for their own boat. Head on, both are to blame. Switching to another boat after losing one costs the same as the claim while in a room.
 - Time runs at one speed for everyone, and nobody can pause it. Menus open while your boat sails on, so tie up first if you need a break.
 - Everybody in a room sails in one world: the same weather, sea, tide, time of day, other boats, whales, drifting logs, drawbridges and harbor patrols. If one player calls a drawbridge it opens for all, and a boat somebody sinks is gone for everybody. When a room starts it is 9 in the morning.
-- Still separate for each player: riders, money and careers, cars and people ashore, knocked over trees and lamp posts, and floating debris. Skippers can start at different docks from their own saves.
+- Still separate for each player: riders, money and careers, cars and people ashore, knocked over trees and lamp posts, and floating debris. 
 
 ## Hosting details
 

@@ -56,6 +56,8 @@ export class Mates {
   }
   clear() { this.list.length = 0; this.dealt.clear(); this.blamed.clear(); this.on = false; this.send = null; }
   /** Our boat has been put somewhere else: nobody is solid until they are clear of her. */
+  /** Whether another player's boat lies within `r` metres of here. */
+  near(x: number, y: number, r = 25) { return this.list.some((v) => !v.mate.lost && Math.hypot(v.x - x, v.y - y) < r); }
   ghost() { for (const v of this.list) v.mate.solid = false; }
   /** How much of a crash with player `id` has not been counted yet. Both games report every crash, and only the harder report counts. */
   fresh(id: number, joules: number, t: number): number {
