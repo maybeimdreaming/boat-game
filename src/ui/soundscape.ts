@@ -171,7 +171,7 @@ export class Soundscape {
     const gust = 0.72 + 0.56 * this.gust, lee = 1 - 0.35 * h.roof, breeze = k * Math.min(1.3, (h.wind / 20) ** 1.5) * gust * lee; B.wind.set(MIX.wind * breeze, h, t, 0.5); B.noWind.set(B.wind.on ? 0 : 0.15 * breeze, h, t, 0.5);
     B.gale.set(k * MIX.gale * clamp((h.blow - 8.5) / 9, 0, 1) ** 1.2 * gust * lee, h, t, 0.6);
     // the sea: waves on a shore or a rough sea, her own wake, and small water along a hull that is hardly moving
-    const rough = clamp(h.sea, 0, 1.8), way = clamp(h.speed / 11, 0, 1.2), slow = clamp(1 - h.speed / 2.5, 0, 1); B.ocean.set(k * MIX.ocean * Math.max(h.surf.near, 0.45 * clamp((rough - 0.35) / 1.2, 0, 1)) * open, h, t, 1.2); B.wake.set(k * MIX.wake * way ** 0.8, h, t, 0.6); B.lap.set(k * MIX.lap * slow * (0.55 + 0.45 * Math.min(1, rough)), h, t, 0.9);
+    const rough = clamp(h.sea, 0, 1.8), way = clamp(h.speed / 11, 0, 1.2), slow = clamp(1 - h.speed / 2.5, 0, 1); B.ocean.set(k * MIX.ocean * Math.max(h.surf.near, 0.45 * clamp((rough - 0.35) / 1.2, 0, 1)) * open, h, t, 1.2); const hull = h.ashore ? 0 : k; B.wake.set(hull * MIX.wake * way ** 0.8, h, t, 0.6); B.lap.set(hull * MIX.lap * slow * (0.55 + 0.45 * Math.min(1, rough)), h, t, 0.9);
     if (sky) this.water(h, t);
 
     // ashore

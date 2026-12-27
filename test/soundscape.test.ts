@@ -81,6 +81,9 @@ test('the town clock and the traffic keep the time of day', () => {
   assert.equal(strikes(11.99, 12.01), 4); assert.equal(strikes(2.99, 3), 1); assert.equal(strikes(12.98, 13.02), 0); assert.equal(strikes(23.99, 0.01), 4); assert.equal(strikes(6, 6.02), 0); assert.equal(strikes(8, 12), 0, 'moving the clock by hand does not ring it');
   assert.ok(bustle(3) < 0.3 && bustle(8) > 0.9 && bustle(17) > 0.9); assert.equal(bustle(24), bustle(0));
 });
+test('no water runs along the hull while she is on her wheels', () => {
+  const { s, run } = start(), h = { ...QUIET, speed: 9 }; run(h, 2); assert.ok(s.washing); run({ ...h, ashore: true }, 20); assert.ok(!s.washing); assert.equal(s.running, 0);
+});
 test('thunder is fetched as a storm comes near, before the first strike', (t) => {
   const calls: string[] = []; t.mock.method(globalThis, 'fetch', async (url: string) => { calls.push(url); return new Response(new Uint8Array([1])); });
   const { c, run } = start(false, new Recordings()); Object.assign(c, { decodeAudioData: async () => ({ duration: 15 }) }); const thunder = () => calls.filter((u) => u.includes('thunder')).length;
