@@ -4,6 +4,10 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.12.4', date: '2026-12-26', name: 'Around the block', changes: [
+    'Look for striped fish stands, drink counters, bus stops and people out on the sidewalks when you drive through town',
+    'Smaller streets have clearer edges and striped crossings near junctions',
+  ] },
   { v: '0.12.3', date: '2026-12-26', name: 'Sounds of the coast', changes: [
     'Hear recorded thunder, wind and rain as storms roll in, breaking waves near the surf and birds near green shores',
     'Each sound downloads the first time you need it, and the boat still sounds alive offline',

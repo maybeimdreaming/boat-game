@@ -389,6 +389,7 @@ export class RealView implements View {
       at.sun.target.position.copy(this._sRight).multiplyScalar(su).addScaledVector(this._sUp, sv).addScaledVector(key, sw);
       at.sun.position.copy(at.sun.target.position).addScaledVector(key, 45);
     }
+    this.land.city.update(sim.ashore ? sim.world.meta.id : null, p.x, p.y);
     this.camera(p, wdt); if (sky) this.rain.update(rate > 0 ? dt * Math.min(rate, 2) : 0, this.cam.position, sky.rain, env.wx, env.wy, 0.5 + 0.35 * (1 - night), at.exposure); const px = this.size[1] * this.scale / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); this.land.shaded(!!sim.coast); this.land.update(this.pos.x, -this.pos.z, this.first ? 5000 : this.low ? 1 : 4, px, p.x, p.y); for (const d of [this.spray, this.lidar, this.flash]) d.px.value = px; { const L = sim.bridges.list; const shore = sim.ashore ? sim.coast : null, h = sim.boat.h, hit = this.land.cars.update(wdt * Math.max(1, rate), p.x, p.y, (k) => L[k]?.state === 'shut', shore && { x: sim.boat.x, y: sim.boat.y, h: sim.boat.heave - rideOf(sim.spec), long: sim.spec.length / 2, wide: sim.spec.beam / 2 + 0.7, s: Math.sin(h), c: Math.cos(h), vx: sim.boat.vx, vy: sim.boat.vy, floor: (x, y, z) => shore.ground(x, y, z).z - 0.14 }); if (hit > 0) sim.emit('thump', '', { zone: 'bow', cost: 0, kn: hit * 1.94, x: sim.boat.x, y: sim.boat.y }); }
 
     // ---- other vessels ----
