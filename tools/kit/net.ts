@@ -193,6 +193,11 @@ export class Net {
     const kept = b.buildings.filter((q) => { const R = Math.hypot(q.w, q.l) / 2 + 18, C = Math.cos(q.a), S = Math.sin(q.a), n = Math.ceil(R / cell); for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) for (const [x, y, w, h, deck] of book.get(key(q.x + i * cell, q.y + j * cell)) ?? []) { const dx = x - q.x, dy = y - q.y, u = Math.max(0, Math.abs(dx * C + dy * S) - q.w / 2), v = Math.max(0, Math.abs(dy * C - dx * S) - q.l / 2); if (Math.hypot(u, v) < w && (!deck || h - 4 < b.lie(q.x, q.y) + q.h)) return false; } return true; }), gone = b.buildings.length - kept.length; b.buildings.length = 0; for (const q of kept) b.buildings.push(q); if (gone) console.log(`${gone} buildings made way for roads`);
     for (const q of this.pieces) if (q.link) b.pic.line(q.p, q.half, [112, 111, 110]);
     b.roads.length = 0; for (const q of this.pieces) { const s = thin3(q.p, q.h, q.deck ? 0.05 : 0.12); b.roads.push({ n: q.n, half: q.half, lanes: q.lanes, p: s.flatMap((i) => [r1(q.p[i][0]), r1(q.p[i][1])]), h: s.map((i) => Math.round(q.h[i] * 100) / 100), e: [q.a, q.b], ...(q.gate !== undefined && { gate: q.gate }), ...(q.own && { own: true }) }); }
+    // A great bridge does not put its columns down in the lanes of a road below: that span is simply longer.
+    b.structures.splice(0, b.structures.length, ...b.structures.filter((q) => {
+      if (q.k !== 'pylon') return true; const m = q.p.length / 2; let x = 0, y = 0, size = 0; for (let i = 0; i < m; i++) { x += q.p[2 * i] / m; y += q.p[2 * i + 1] / m; } for (let i = 0; i < m; i++) size = Math.max(size, Math.hypot(q.p[2 * i] - x, q.p[2 * i + 1] - y)); if (size > 3.5) return true; // the towers stay
+      return !b.roads.some((r) => r.h!.some((h, k) => { if (!k) return false; const ax = r.p[2 * k - 2], ay = r.p[2 * k - 1], dx = r.p[2 * k] - ax, dy = r.p[2 * k + 1] - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1); return Math.hypot(ax + dx * t - x, ay + dy * t - y) < r.half + 0.6 && r.h![k - 1] + (h - r.h![k - 1]) * t + 1 < q.h; }));
+    }));
     return this;
   }
 }

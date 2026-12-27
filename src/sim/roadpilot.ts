@@ -26,7 +26,7 @@ interface Arm { line: number; /** Which of the junctions on that line it ends at
 type Sample = ReturnType<typeof centre>;
 
 /** The furthest she will go across open ground to get to a road, and the furthest from a road a place can be. */
-const REACH = 160, NEAR = 1300, SIDE = 2.4 /* m/s2 in a bend */, SLOW = 2.6 /* m/s2 when she plans to slow down */;
+const REACH = 160, NEAR = 1300, SIDE = 2.4 /* m/s2 in a bend */, SLOW = 2.6 /* m/s2 when she plans to slow down */, CREST = 5 /* m/s2 over the top of a hill */;
 /** How much faster or slower than the cars each way of driving is. */
 const PACE = { Sloth: 0.55, Chill: 0.8, Standard: 1, Hurry: 1.35 };
 /** How much further she will go by main road rather than take small streets, what a turn is worth in metres, and how much road lies ahead of her with nowhere to go. */
@@ -89,8 +89,8 @@ export class Roads {
   /** Strings stretches together: straight on along one road is all one leg. */
   private legs(arms: Arm[], from: number, to?: number): Leg[] {
     const out: Leg[] = []; let s = from; for (const [k, a] of arms.entries()) {
-      const l = this.net.lines[a.line], S = l.stops, e = a.stop >= 0 ? S[a.stop].s : to ?? s, b = k ? (a.stop >= 0 ? S[a.stop - a.dir].s : out[out.length - 1].line === a.line ? s : S[this.stopAt(a.line, arms[k - 1])].s) : s, u = (q: number) => (a.dir > 0 ? q : l.len - q), last = out[out.length - 1];
-      if (last && last.line === a.line && last.dir === a.dir) last.s1 = u(e); else out.push({ line: a.line, dir: a.dir, s0: u(b), s1: u(e) }); s = e;
+      const l = this.net.lines[a.line], S = l.stops, e = a.stop >= 0 ? S[a.stop].s : to ?? s, b = k ? (a.stop >= 0 ? S[a.stop - a.dir].s : out[out.length - 1].line === a.line ? ((e - s) * a.dir > -0.5 ? s : a.dir > 0 ? 0 : l.len) : S[this.stopAt(a.line, arms[k - 1])].s) : s, u = (q: number) => (a.dir > 0 ? q : l.len - q), last = out[out.length - 1];
+      if (last && last.line === a.line && last.dir === a.dir && Math.abs(last.s1 - u(b)) < 1 /* not past where a ring closes */) last.s1 = u(e); else out.push({ line: a.line, dir: a.dir, s0: u(b), s1: u(e) }); s = e;
     } return out;
   }
   /** Which junction of a line it is that she comes to by another. */
@@ -103,14 +103,14 @@ export class Roads {
       const q = now.route.legs[k], at = net.near(x, y, 30).find((p) => p.line === q.line); if (!at) return null; const u = q.dir > 0 ? at.s : net.lines[q.line].len - at.s; legs = now.route.legs.slice(k).map((l) => ({ line: l.line, dir: l.dir, s0: l.s0, s1: l.s1 })); legs[0].s0 = Math.min(u, legs[0].s1 - 1);
       const e = legs[legs.length - 1], s = e.dir > 0 ? e.s1 : net.lines[e.line].len - e.s1, i = S(e.line).findIndex((p) => Math.abs(p.s - s) < 1); if (i < 0) return null; a = { line: e.line, stop: i, dir: e.dir, len: 0 };
     } else {
-      const from = this.start(x, y, z, open); let best = Infinity, f: Spot | null = null, dir: 1 | -1 = 1; a = null; for (const q of from) for (const d of [1, -1] as const) { const n = this.next(q.line, q.s, d); if (n < 0) continue; const m: Arm = { line: q.line, stop: n, dir: d, len: Math.abs(S(q.line)[n].s - q.s) }, c = q.d * 2 + this.away(q, d, h, spec) + (this.on(m, false).length ? 0 : 600); if (c < best) { best = c; f = q; dir = d; a = m; } }
-      if (!f || !a) return null; legs = this.legs([a], f.s); void dir;
+      const from = this.start(x, y, z, open); let best = Infinity, f: Spot | null = null; a = null; for (const q of from) for (const d of [1, -1] as const) { const n = this.next(q.line, q.s, d); if (n < 0) continue; const m: Arm = { line: q.line, stop: n, dir: d, len: Math.abs(S(q.line)[n].s - q.s) }, c = q.d * 2 + this.away(q, d, h, spec) + (this.on(m, false).length ? 0 : 600); if (c < best) { best = c; f = q; a = m; } }
+      if (!f || !a) return null; legs = this.legs([a], f.s);
     }
     let L = legs.reduce((s, q) => s + Math.abs(q.s1 - q.s0), 0); const arms: Arm[] = []; while (L < AHEAD && arms.length < 200) {
       const on = this.on(a!, false); if (!on.length) break; const w = on.map((n) => { const id = this.edge(n), l = net.lines[n.line]; return (this.lasting()[id] ? 1 : 0.004) * (l.road >= 0 ? 1 : (l.half < 4 ? 0.25 : 1) * (net.lines[a!.line].road >= 0 ? 0.03 : 0.2)) * (n.line === a!.line ? 5 : 1) / (1 + 3 * (this.been.get(id) ?? 0)); });
       let r = this.chance() * w.reduce((p, q) => p + q, 0), i = 0; while (i < w.length - 1 && (r -= w[i]) > 0) i++; a = on[i]; const id = this.edge(a); this.been.set(id, (this.been.get(id) ?? 0) + 1); arms.push(a); L += a.len;
     }
-    for (const n of arms) { const l = net.lines[n.line], u = (s: number) => (n.dir > 0 ? s : l.len - s), last = legs[legs.length - 1], e = u(l.stops[n.stop].s); if (last.line === n.line && last.dir === n.dir) last.s1 = e; else legs.push({ line: n.line, dir: n.dir, s0: u(l.stops[n.stop - n.dir].s), s1: e }); }
+    for (const n of arms) { const l = net.lines[n.line], u = (s: number) => (n.dir > 0 ? s : l.len - s), last = legs[legs.length - 1], e = u(l.stops[n.stop].s), b = u(l.stops[n.stop - n.dir].s); if (last.line === n.line && last.dir === n.dir && Math.abs(last.s1 - b) < 1) last.s1 = e; else legs.push({ line: n.line, dir: n.dir, s0: b, s1: e }); }
     return this.lay(legs, spec, [x, y]);
   }
   private chance() { return (this.seed = (this.seed * 48271) % 2147483647) / 2147483647; }
@@ -153,13 +153,18 @@ export class Roads {
 
 /** How fast the road lets her go at each 10 m of a route. */
 export function roadSpeeds(r: RoadRoute): Float32Array<ArrayBuffer> {
-  const P = r.path, n = Math.ceil(P.length / 5) + 1, fine = new Float32Array(n); for (let i = 0; i < n; i++) { const s = i * 5, a = P.at(Math.max(0, s - 5)), b = P.at(Math.min(P.length - 0.01, s + 5)), k = Math.abs(Math.atan2(a[2] * b[3] - a[3] * b[2], a[2] * b[2] + a[3] * b[3])) / 10; fine[i] = Math.min(15, Math.sqrt(SIDE / Math.max(k, 1e-3))); }
-  fine[n - 1] = 0; for (let i = n - 2; i >= 0; i--) fine[i] = Math.min(fine[i], Math.sqrt(fine[i + 1] ** 2 + 2 * SLOW * 5)); const out = new Float32Array(Math.ceil(P.length / 10) + 1); for (let i = 0; i < out.length; i++) out[i] = fine[Math.min(n - 1, i * 2)]; return out;
+  const P = r.path, n = Math.ceil(P.length / 5) + 1, fine = new Float32Array(n), slow = new Float32Array(n).fill(SLOW); for (let i = 0; i < n; i++) { const s = i * 5, a = P.at(Math.max(0, s - 5)), b = P.at(Math.min(P.length - 0.01, s + 5)), k = Math.abs(Math.atan2(a[2] * b[3] - a[3] * b[2], a[2] * b[2] + a[3] * b[3])) / 10; fine[i] = Math.min(15, Math.sqrt(SIDE / Math.max(k, 1e-3))); }
+  { // over the top of a hill no faster than her wheels stay down
+    const S = P.s, up = new Float32Array(n); for (let i = 0, k = 0; i < n; i++) { const s = Math.min(P.length, i * 5); while (k < S.length - 2 && S[k + 1] < s) k++; const a = r.z[Math.min(k, r.z.length - 1)], b = r.z[Math.min(k + 1, r.z.length - 1)]; up[i] = a + (b - a) * Math.min(1, Math.max(0, (s - S[k]) / (S[k + 1] - S[k] || 1))); }
+    for (let i = 2; i < n - 2; i++) { const bend = (2 * up[i] - up[i - 2] - up[i + 2]) / 100; if (bend > 0.02) fine[i] = Math.min(fine[i], Math.max(4, Math.sqrt(CREST / bend))); }
+    for (let i = 0; i < n - 1; i++) slow[i] = clamp(SLOW - 1.7 * (up[i] - up[i + 1]), 0.8, SLOW); /* brakes hold her less going downhill */
+  }
+  fine[n - 1] = 0; for (let i = n - 2; i >= 0; i--) fine[i] = Math.min(fine[i], Math.sqrt(fine[i + 1] ** 2 + 2 * slow[i] * 5)); const out = new Float32Array(Math.ceil(P.length / 10) + 1); for (let i = 0; i < out.length; i++) out[i] = fine[Math.min(n - 1, i * 2)]; return out;
 }
 
 /** The driver on land. `Autopilot` hands over to it while she is on her wheels. */
 export class RoadPilot {
-  readonly route: RoadRoute; private prof: Float32Array<ArrayBuffer>; private wait = 0; private lost = 0; private asks = 0; private turning = false; private i = 0;
+  readonly route: RoadRoute; private prof: Float32Array<ArrayBuffer>; private wait = 0; private lost = 0; private asks = 0; private turning = false; private i = 0; private far = 0; private stall = 0; private mark = 0; private push = 0; private back = 0;
   constructor(route: RoadRoute) { this.route = route; this.prof = roadSpeeds(route); }
   get speeds() { return this.prof; }
   /** How high the road is a way along the route, evenly between its points. */
@@ -167,8 +172,8 @@ export class RoadPilot {
   private height(s: number) { const S = this.route.path.s; while (this.i > 0 && S[this.i] > s) this.i--; while (this.i < S.length - 2 && S[this.i + 1] < s) this.i++; return this.route.z[Math.min(this.i, this.route.z.length - 1)]; }
   /** One decision. Returns 'there' once she has arrived and 'lost' if she can't get on. */
   step(ap: Autopilot, b: { x: number; y: number; h: number; vx: number; vy: number; heave: number }, spec: BoatSpec, land: Shore, shut: (gate: number) => boolean, name: (gate: number) => string, dt: number): 'there' | 'lost' | null {
-    const P = this.route.path, sh = Math.sin(b.h), ch = Math.cos(b.h), u = b.vx * sh + b.vy * ch, [s, off] = P.project(b.x, b.y, ap.s), left = P.length - s, half = spec.length / 2, wide = spec.beam / 2 + 0.7; ap.s = s; const c: Controls = ap.controls;
-    if (left < (this.turning ? 8 : 2.5) && Math.abs(u) < 0.8) return 'there'; if (Math.abs(off) > 45 || this.height(s) - (b.heave - rideOf(spec)) > 4) return 'lost'; /* far to one side, or down under the bridge she should be on */
+    const P = this.route.path, sh = Math.sin(b.h), ch = Math.cos(b.h), u = b.vx * sh + b.vy * ch, [at0, off] = P.project(b.x, b.y, ap.s); if (at0 > this.far || at0 < this.far - 40) this.far = at0; /* where the way doubles back, the start of the turn can be nearer than its end: she never goes round again */ const s = Math.max(at0, this.far - 3); if (Math.abs(this.far - this.mark) > 1.5) { this.mark = this.far; this.stall = 0; } const left = P.length - s, half = spec.length / 2, wide = spec.beam / 2 + 0.7; ap.s = s; const c: Controls = ap.controls;
+    if (left < (this.turning ? 8 : 2.5) && Math.abs(u) < 0.8) return 'there'; if (Math.abs(off) > 45 || this.height(s) - (b.heave - rideOf(spec)) > 4) return left < 10 && Math.abs(off) < 16 ? 'there' : 'lost'; /* far to one side, or down under the bridge she should be on */
     const i = Math.min(this.prof.length - 1.001, s / 10), k = i | 0, road = this.prof[k] + (this.prof[k + 1] - this.prof[k]) * (i - k), cap = ap.landKn * 0.514444; let v = Math.min(cap, road * PACE[ap.profile], Math.sqrt(2 * SLOW * Math.max(0, left - 0.5))), why = '', detail = '';
     // Whoever is in the way, or will be by the time she gets there. She waits her turn, but not for ever: a car that has stopped clear of her is passed slowly.
     let block: OnRoad | null = null, spot: [number, number, number, number] | null = null; const z = this.height(s), see = clamp((u * u) / (2 * SLOW) + 22, 26, 90); let held = false;
@@ -187,9 +192,12 @@ export class RoadPilot {
       const side = lat >= 0 ? 1 : -1; for (const o of [0, 1.5, 3, 5].flatMap((m) => [side * (want + m), -side * (want + m)])) { if (this.asks > 3) break; /* it has been asked, and is still in the way */ const x = q.x + at[3] * (o - lat), y = q.y - at[2] * (o - lat), g = land.ground(x, y, q.h + 0.3).z; if (Math.abs(g - q.h) < 1 && Math.abs(P.project(x, y, s)[1]) > want - 0.3 && !land.inside(x, y, q.h + 0.5) && Math.hypot(x - q.x, y - q.y) > 0.4) { to = [x, y]; break; } } land.aside(q, to); this.asks++; this.wait = 0.6;
     }
     // Steers for a spot on the line a little way ahead, and turns on the spot if that is far off her bow.
-    const look = 5.5 + 0.55 * Math.abs(u) + Math.min(8, Math.abs(off) * 0.6), [tx, ty] = P.at(Math.min(P.length + 6, s + look)), err = wrap(Math.atan2(tx - b.x, ty - b.y) - b.h); this.turning = Math.abs(err) > (this.turning ? 0.2 : 1.25); /* once she turns on the spot she finishes it, so as not to swing wide off a bridge */ if (Math.abs(err) > 0.75) v = Math.min(v, 2.2); if (this.turning) v = 0; if (Math.abs(off) > 3) v = Math.min(v, 7);
+    const look = 5.5 + 0.55 * Math.abs(u) + Math.min(8, Math.abs(off) * 0.6), [tx, ty] = P.at(Math.min(P.length + 6, s + look)), err = wrap(Math.atan2(tx - b.x, ty - b.y) - b.h); this.turning = Math.abs(err) > (this.turning ? 0.2 : 1.25); /* once she turns on the spot she finishes it, so as not to swing wide off a bridge */ if (Math.abs(err) > 0.75) v = Math.min(v, 2.2); if (this.turning) v = 0;
+    // Getting nowhere: she aims further on, and if something is in front of her she backs off it first.
+    this.stall = held ? 0 : this.stall + dt; if (this.stall > 7 && Math.hypot(P.at(Math.min(P.length, this.far + 5))[0] - b.x, P.at(Math.min(P.length, this.far + 5))[1] - b.y) < 16) { this.far = this.mark = Math.min(P.length, this.far + 4); this.stall = 5.5; }
+    this.push = c.throttle > 0.4 && Math.abs(u) < 0.5 ? this.push + dt : 0; if (this.push > 1.5) { this.back = 3; this.push = 0; } this.back -= dt; if (this.back > 0.8) { this.stall = Math.min(this.stall, 5.5); v = -1.6; this.turning = false; } if (Math.abs(off) > 3) v = Math.min(v, 7);
     c.rudder = this.turning && Math.abs(u) < 2.6 ? clamp(err * 3, -1, 1) : Math.abs(u) < 2.6 && Math.abs(err) > 0.75 ? Math.sign(err) : clamp(Math.atan((Math.sin(err) * spec.length * 0.66) / Math.max(look, 4)) / 0.5 , -1, 1); c.sway = c.yaw = 0;
-    const e = v - u; c.throttle = v < 0.3 && Math.abs(u) < 0.4 ? 0 : e > 0 ? clamp(e * 0.45 + u * 0.025, 0.05, 1) : e > -0.7 ? 0.02 : clamp(e * 0.12, -0.6, -0.04); ap.target = v; ap.braking = e < -1.5;
+    const e = v - u; c.throttle = v < 0.3 && v > -0.5 && Math.abs(u) < 0.4 ? 0 : e > 0 ? clamp(e * 0.45 + u * 0.025, 0.05, 1) : e > -0.7 ? 0.02 : e < -3 ? clamp(e * 0.2, -1, -0.6) : clamp(e * 0.12, -0.6, -0.04); ap.target = v; ap.braking = e < -1.5;
     this.lost = !held && Math.abs(u) < 0.3 ? this.lost + dt : 0; if (this.lost > 10) return left < 15 ? 'there' : 'lost'; /* turning right round takes five seconds */
     let on = ''; for (const q of this.route.names) if (q.s <= s + 2) on = q.n; ap.status = why || (left < 60 ? 'Pulling up' : 'Driving'); ap.detail = detail || on; return null;
   }
