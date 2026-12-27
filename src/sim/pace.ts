@@ -9,7 +9,7 @@ import { stations } from './stations.ts';
 /** Seconds of the sim for each second of play: on open water, beside a dock, up on her wheels, and while people step on or off. */
 export const PACE = { open: 5, dock: 3, land: 2, step: 1.5 } as const;
 /** The same in a room with other players. It never changes there, wherever anybody is or whatever they are doing. */
-export const ROOM_PACE = 4;
+export const ROOM_PACE = 5;
 /** Metres from the nearest berth within which it is all dock, and beyond which it is all open water. */
 const NEAR = 90, FAR = 260;
 

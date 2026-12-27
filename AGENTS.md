@@ -147,7 +147,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 ### PACE-01 · Claude · 2026-12-27
 
 - **Changes** — At 1x the world now runs quicker: 5 times in open water, easing to 3 beside a dock, 2 on land, and 1.5 while riders step on or off. The menu offers 1, 2 and 4 on top of that. Knots, map sizes, boat physics, damage and prices are as they were.
-- **Code** — `src/sim/pace.ts` decides it from where she is, and nothing else, so boats near each other in a room agree. The frame loop in `src/main.ts` sets `sim.pace`. It is 1 everywhere else, so tests, practice and the tools run as before. In a room it is `ROOM_PACE` (4) for everybody, at docks and on land too.
+- **Code** — `src/sim/pace.ts` decides it from where she is, and nothing else, so boats near each other in a room agree. The frame loop in `src/main.ts` sets `sim.pace`. It is 1 everywhere else, so tests, practice and the tools run as before. In a room it is `ROOM_PACE` (5, the owner asked for the standard speed there) for everybody, at docks and on land too.
 - **Two clocks** — `sim.t` is the world's time, `sim.swell` is the player's. Waves, and anything a player should see at a natural speed, go by `sim.swell`. Times shown to players go through `mins()` or `stay()` in `main.ts`.
 - **By hand** — `byHand()` in `sim.ts` eases the wheel and limits how fast she turns, only when the pace is above 1. `steady()` in `main.ts` evens out her pitch and roll on screen.
 - **Camera** — `widen()` in `real.ts` opens the picture and drops the camera as she speeds up. It stays put with reduced motion.
