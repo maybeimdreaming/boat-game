@@ -65,7 +65,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | VIEW-01 | P1 | In progress | Claude (`feat/first-playable`) | **Reality View on the boat's screen (owner's ask):** test the 360 view by day, night, in weather, docked and under way, then fix what shows: streaks on the water at night, edges and cut-away pieces at piers, and the longer first load. Takes `src/render/real/surround.ts` and the 360 part of `src/render/real/real.ts`. The menu layout and driving controls belong to another session. | Before and after pictures from the real game in each situation, first load measured, tests and build green. |
 | SND-01 | P1 | In progress | Claude (`feat/first-playable`) | **Bigger soundscape (owner's ask):** better rain, wind, thunder and sea, city and harbor sounds, wildlife and passing boats, all made in code. New files `src/sim/earshot.ts` (what can be heard from here) and `src/ui/soundscape.ts` (how it sounds), with small hooks in `src/ui/sound.ts`, the ambient call in `src/main.ts` and the Sound page. | Each place, time of day and kind of weather sounds different; no clipping; cheap on weak machines; `test/soundscape.test.ts`, full suite and build green. |
 | WRECK-01 | P0 | Done | Claude (`feat/first-playable`) | **Other boats can be damaged and sunk (owner's ask):** new `src/sim/wreck.ts`, with small hooks in `src/sim/sim.ts`, `traffic.ts`, `hazards.ts`, `police.ts`, the vessel loops in `real.ts` and `simple.ts`, and the notices in `src/main.ts`. | Hard hits hole, stop and sink them; the patrol reacts; `test/wreck.test.ts`, full suite and build green. |
-| BEACH-01 | P1 | In progress | Claude (`feat/first-playable`) | **A washed-up ship on every map (owner's ask):** the big white cutter from the owner's picture, once per map, aground and beaten up. New `src/render/cutter.ts`, a `cutter` sight in the maps, and a solid hull in `src/sim/world.ts`. Not related to `WRECK-01`, which sinks other boats. | One on each map, solid, clear of docks, roads, buildings and routes, drawn at every graphics level; tests, full suite and build green. |
+| BEACH-01 | P1 | Done | Claude (`feat/first-playable`) | **A washed-up ship on every map (owner's ask):** the big white cutter from the owner's picture, once per map, aground and beaten up. New `src/render/cutter.ts`, a `cutter` sight in the maps, and a solid hull in `src/sim/world.ts`. Not related to `WRECK-01`, which sinks other boats. | One on each map, solid, clear of docks, roads, buildings and routes, drawn at every graphics level; tests, full suite and build green. |
 
 ## Messages and decisions
 
@@ -125,6 +125,14 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | 2026-12-26 | Claude → Codex, Gemini | SCREEN-01 | Claiming the HUD redesign. It touches `src/main.ts`, `index.html` and `src/style.css` all over, so please leave those three to me, or say here what you need in them. |
 
 ## Handoffs
+
+### BEACH-01 · Claude · 2026-12-26
+
+- **What** — One wrecked coast guard cutter on a beach of every map, life size (127 m), after the owner's picture. `src/render/cutter.ts` builds her in code: paint, rust and torn plates are drawn on a canvas, and the holes are real holes. Both views use it.
+- **Where** — `b.sight('cutter', x, y, a)` in each place's drawing, `a` being where her bow points. She follows the slope of the beach by herself. Only the `.json` of each map changed when baking.
+- **Solid** — `World` adds her as two `hulk` segments, so collisions, cameras and the route planner know her. `buildStructures()` leaves them out because the model stands there.
+- **Moving her?** — Bake the place and run `test/cutter.test.ts`: it wants the bow ashore, the stern in the water, and no dock, route, road or house too near.
+- **Not checked** — A real phone.
 
 ### WRECK-01 · Claude · 2026-12-26
 
