@@ -25,7 +25,7 @@ import type { Goal, Host, PlanFn } from './autopilot.ts';
 import { HAUL, anchorSpot, haul, tieSpot } from './moor.ts';
 import { berthOccupied, findAnchorSpot, findOpenBerths } from './berths.ts';
 import type { Berth } from './berths.ts';
-import { STEP, feel, rideOf, roll, shallow, stowed } from './shore.ts';
+import { STEP, feel, rideOf, roll, shallow, stowed, wheelAt } from './shore.ts';
 import { clearWay } from './roadpilot.ts';
 import type { Shore, Wheels } from './shore.ts';
 
@@ -371,9 +371,11 @@ export class Sim implements Host {
       for (const q of this.coast?.near(b.x, b.y, reach) ?? []) { if (keel > q.top) continue; const t = hullToHull(hull(), q.p); if (t.gap < 0) { this.collide(t, q.what, 1, null, false, dt); me = null; } }
       for (const q of this.coast?.stems?.(b.x, b.y, reach) ?? []) {
         if (q.fell || keel > q.base + q.h * 0.6 || b.heave + 2 < q.base) continue; const t = hullToDisc(hull(), q.x, q.y, q.r); if (t.gap >= 0) continue; const sp = Math.hypot(b.vx, b.vy);
-        if (q.firm || sp < 1.5) { this.collide(t, q.what, 1, null, false, dt); me = null; continue; }
-        q.fell = [b.vx / sp, b.vy / sp]; const keep = 1 - Math.min(0.3, 0.05 + q.h * 0.012); b.vx *= keep; b.vy *= keep; this.emit('snap', '', { zone: 'bow', cost: 0, kn: sp / KN, x: q.x, y: q.y });
+        if (sp < 0.2) continue; // she has to be moving to push it over
+        q.fell = [b.vx / sp, b.vy / sp]; const keep = 1 - Math.min(0.3, 0.04 + q.h * 0.008); b.vx *= keep; b.vy *= keep; this.emit('snap', '', { zone: 'bow', cost: 0, kn: sp / KN, x: q.x, y: q.y });
       }
+      // A railing stops her wheels. The hull is above it.
+      { const sh = Math.sin(b.h), ch = Math.cos(b.h), z = b.heave - rideOf(this.spec); for (const [a, f] of wheelAt(this.spec)) { const t = this.coast!.rail(b.x + sh * f + ch * a, b.y + ch * f - sh * a, z + b.pitch * f - b.roll * a, b.x, b.y); if (t) this.collide(t, 'a bridge railing', 1, null, false, dt); } }
       this.aground = 0; this.edge(); if (keel > 1.5) return; // too high up for anything afloat
     }
     for (const q of solidsNear(w, b.x, b.y, reach + 6)) { if (Math.hypot(q.x - b.x, q.y - b.y) - q.r > reach) continue; const t = hullToDisc(hull(), q.x, q.y, q.r); if (t.gap < 0) { this.collide(t, q.what, q.kind === 'rock' ? 1.6 : 0.7, null, q.kind === 'rock', dt); me = null; } }

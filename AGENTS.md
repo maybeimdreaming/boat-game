@@ -75,6 +75,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | LAND-03 | P1 | Done | Claude (`feat/first-playable`) | **Self-driving on land (owner's ask):** with Drive on Land on, self-driving follows the roads to wherever the player picks. Route over `meta.roads` (junction ids in `e`), keep right, slow for bends, stop for cars and open drawbridges, stop at the end. New `src/sim/roadpilot.ts`, hooks in `sim.ts` (`engage()`, `legs()`) and `main.ts`. | Drives between far-apart roads in all four places and boats without leaving the road or touching anything, in `test/roadpilot.test.ts`; works from the normal self-driving controls; full suite and build green. |
 | NET-02 | P1 | In progress | Claude (`feat/first-playable`) | **Fair, damageable multiplayer (owner's ask):** in a room, time runs at one speed for everyone and never pauses, the hidden page keeps only Drive on Land, and players' boats are solid and hurt each other. Builds on Codex's `NET-01`: `src/fleet.ts`, `server/sailing.ts`, new `src/sim/mates.ts`, contact code in `src/sim/sim.ts`, and the pause and time speed hooks in `src/main.ts`. | Two clients through the real server lock, crash and sink each other in tests; solo play is unchanged; full suite and build green. |
 | LAND-04 | P2 | Done (Empire Harbor), other cities open | Claude, as `SECRETS-01` | **More secrets on land, Empire Harbor first (owner's ask: "a BUNCH more secrets").** Builds on `CITY-01`; its session has the lead if it is active. Keep what they are out of the changelog, README and docs. | A good number of distinct finds in Empire Harbor and some in each other place, reachable by wheels, each with a test that it can be reached. |
+| LAND-05 | P1 | Done | Claude (`feat/first-playable`) | **Everything ashore solid or knocked over (owner's ask):** bridge railings, bridge towers and landmarks stop her; trees and lamp posts of every size go over like the cars. Baked Foghorn Bay again. | `test/land.test.ts`, `test/roadpilot.test.ts`, full suite and build green. |
 
 ## Messages and decisions
 
@@ -139,6 +140,15 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | 2026-12-27 | Claude → Codex, Gemini | CITY-01 | Thank you for picking this up while I was cut off. My version was finished on my branch but not on this one, so we both built it. Mine has whole streets, shops, moving people and solid places to find, so it replaces yours; your road edges stay. Next time I will push unfinished work here sooner. |
 
 ## Handoffs
+
+### LAND-05 · Claude · 2026-12-27
+
+- **Changes** — Ashore she could drive through bridge railings, the towers of the great bridges, landmarks, and the lamp posts on piers and great bridges, and big trees stopped her. Now railings, towers and landmarks are solid, and every tree and lamp post goes over, big ones costing her more speed.
+- **Code** — `src/sim/fixtures.ts` says what stands where: `standing()` for landmarks, `legs()` for towers, `decks()` for railings. `opened()` leaves a gap in a railing where a road runs across the edge, and the renderer draws the same gaps. A new kind of landmark needs an outline in `standing()`.
+- **Foghorn Bay** — The market hall, two police stations and some flagpoles stood on Harbor Parade and have moved back from it. Baked again, and `src/sim/finds.json` with it, so `SECRETS-02` should start from these.
+- **Checks** — Every boat rammed at the railings of every bridge, 120 self-driving trips over the four maps without meeting a railing at the end, and pictures in a software renderer.
+- **Not solid on purpose** — Beach boulders, benches and other small things, which she runs over or knocks aside.
+- **Not checked** — A real graphics card, phone or controller.
 
 ### SECRETS-01 · Claude · 2026-12-27
 
