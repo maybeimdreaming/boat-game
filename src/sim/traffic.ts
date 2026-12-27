@@ -27,6 +27,8 @@ export interface Vessel {
   body?: Body; sunk?: number;
   /** Moved by hazards.ts and not here. */
   own?: boolean;
+  /** In a room: the player whose game is moving her, and whether her blue lights are on. See follow.ts. */
+  by?: number; lit?: boolean;
   /** Pier berth currently targeted, occupied, or being vacated by an NPC boat. */
   berth?: Berth;
   /** Live docking state for NPC powerboats and sailboats visiting harbor slips. */
@@ -37,6 +39,15 @@ export interface Vessel {
   dockCool?: number;
   /** Where it was when it turned in for the berth. The way from there was clear, so it leaves the same way. */
   from?: [number, number];
+}
+/** Somebody the others on the water have to mind: where a player is and how she moves. */
+export interface Own { x: number; y: number; vx: number; vy: number }
+type Spot = { x: number; y: number };
+const NOBODY: Own = { x: 1e8, y: 1e8, vx: 0, vy: 0 };
+/** Whichever player is nearest. In a room there are several, and each boat minds the one closest to it. */
+export function nearest<T extends Spot = Own>(own: T | readonly T[], v: Spot): T {
+  if (!Array.isArray(own)) return own as T; let best = NOBODY as Spot as T, d = Infinity;
+  for (const o of own as readonly T[]) { const q = (o.x - v.x) ** 2 + (o.y - v.y) ** 2; if (q < d) { d = q; best = o; } } return best;
 }
 export const rng = (a: number) => {
   const next = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -126,7 +137,7 @@ export class Traffic {
 
   step(
     dt: number,
-    own: { x: number; y: number; vx: number; vy: number },
+    players: Own | readonly Own[],
     extraBlockers: readonly Vessel[] = [],
     playerBerth: Berth | null = null,
   ) {
@@ -140,6 +151,7 @@ export class Traffic {
       if (v.kind === 'log' || v.kind === 'moored') { if (v.px || v.py) this.move(v, v.h, dt); if (v.kind === 'moored') v.h = wrap(4.5 + Math.sin(v.id * 7.3) * 0.25); continue; }
       if (v.body && adrift(v)) { v.spd = Math.max(0, v.spd - 1.2 * dt); this.move(v, v.h, dt); continue; }
       if (v.dockCool && v.dockCool > 0) v.dockCool = Math.max(0, v.dockCool - dt);
+      const own = nearest(players, v);
       if (v.dockPhase && v.berth) {
         this.stepDocking(v, dt, own, blockers, playerBerth);
         continue;

@@ -76,6 +76,6 @@ At least four big places, each based on a real one but not a copy: far more deta
 
 ## 7. Shared sailing and future work
 
-- [x] **Multiplayer sessions.** [Self-hosted rooms](docs/MULTIPLAYER.md) for up to eight skippers, with usernames, live positions, chart labels and room chat.
+- [x] **Multiplayer sessions.** [Self-hosted rooms](docs/MULTIPLAYER.md) for up to eight skippers, with usernames, live positions, chart labels, room chat and one shared world: weather, traffic, drawbridges, sea and time of day.
 - [ ] **Shared simulation.** Coordinate traffic, weather, clock and collision handling between players.
 - [ ] **Unified Superworld.** Every place joined into one big world, so you can sail from one to the next.

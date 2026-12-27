@@ -15,6 +15,7 @@ import { KN } from '../../sim/autopilot.ts';
 import type { Look } from '../../sim/look.ts';
 import { words } from '../lockmark.ts';
 import type { Sim } from '../../sim/sim.ts';
+import { ROOM_FLEET } from '../../sim/wire.ts';
 import { label } from '../../sim/traffic.ts';
 import type { Vessel } from '../../sim/traffic.ts';
 import { facing, Sharpness } from '../view.ts';
@@ -399,7 +400,7 @@ export class RealView implements View {
     }
     const { sim } = this, b = sim.boat, ap = sim.ap, w = sim.world, spec = this.yacht.spec, t = sim.swell + lead / sim.pace, env = sim.env(), sea = env.sea, sp = Math.hypot(b.vx, b.vy), dry = sim.ashore, wash = dry ? 0 : sp, H = (x: number, y: number) => waveHeight(x, y, t, sea * w.shelter(x, y)), sh = Math.sin(p.h), ch = Math.cos(p.h);
     const active = rate > 0 || this.posing, wdt = active ? dt : 0; this.lastDt = dt;
-    this.clock += wdt; this.quick = rate; const fast = rate / sim.pace; /* time sped up on top of the normal pace */ setWaves(t, sea);
+    this.clock += wdt; if (sim.shared) { const off = sim.shared.t / sim.pace - this.clock; if (Math.abs(off) > 0.5) { this.clock += off; this.touch += off; } } /* dolphins, beams and clouds keep the room's time */ this.marinas.setActiveBoat(sim.shared ? ROOM_FLEET : sim.spec.id); this.quick = rate; const fast = rate / sim.pace; /* time sped up on top of the normal pace */ setWaves(t, sea);
     const at = this.atmo, sky = sim.weather?.here; if (sky) { const k = this.first ? 1 : 1 - Math.exp(-wdt * 0.9); at.murk += (Math.max(sky.cloud > 0.35 ? (sky.cloud - 0.35) / 0.65 : 0, sky.fog * 0.8) - at.murk) * k; at.sight = 1 / (1 / at.sight + (1 / sky.sight - 1 / at.sight) * k); if (sim.weather!.flashes !== this.bolts) { this.bolts = sim.weather!.flashes; if (!this.first) at.bolt = sim.weather!.strike; } } else { at.murk = 0; at.sight = Infinity; }
     at.update(this.first ? 0 : wdt, this.clock, this.scene, fast); this.scene.environmentIntensity = at.envK * 0.62; const night = U.uNight.value, stopping = ap.engaged && ap.phase === 'cruise' && (ap.target < 0.3 || ap.braking); uOver.uEx.value = at.exposure; uOver.uTime.value = this.clock;
     const o = this.yacht.group; o.position.set(p.x, p.z + 0.02, -p.y); o.rotation.set(p.pitch, -p.h, -p.roll, 'YXZ'); o.updateMatrixWorld(); this.yacht.update(this.clock, wdt, night, stopping ? AMBER : ap.engaged ? BLUE : (this.customAccent ?? WARM), b.rudder, b.throttle); this.yacht.artifact.update(this.clock, this.yacht.artifact.revealing ? dt : wdt);

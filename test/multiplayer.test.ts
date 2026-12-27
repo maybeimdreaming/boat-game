@@ -9,6 +9,10 @@ import { sailing } from '../server/sailing.ts';
 import { gameServer } from '../server/main.ts';
 import * as THREE from 'three';
 import { chatError, nameError } from '../src/crew.ts';
+import { loadWorld, makeSim } from './load.ts';
+import { Follow } from '../src/sim/follow.ts';
+import { DT } from '../src/sim/sim.ts';
+import { PACE } from '../src/sim/wire.ts';
 import { FleetView } from '../src/render/fleet.ts';
 import { Fleet, blow, interpolate, LIMIT, position } from '../src/fleet.ts';
 
@@ -245,4 +249,47 @@ test('a room on a site without a server is given up, so solo play is not held to
   for (let k = 0; k < 8; k++) { f.tick(performance.now() + 1e6, pose); socket.onclose?.({ code: 1006, reason: '' }); socket = {}; if (k < 2) assert.ok(f.together); }
   assert.equal(dials, 4);
   assert.equal(f.together, false);
+});
+
+test('two games on the real server follow one world, and the world waits for them after they go', async t => {
+  const { join, seas, rooms } = fleet(t), world = loadWorld('foghorn');
+  const player = (name: string, seed: number) => {
+    const sim = makeSim(world, { seed, density: 0.2, weather: true }), follow = new Follow(sim);
+    const f = new Fleet(new URL(path, origin), () => {}, url => join(new URL(url).pathname + new URL(url).search, origin, '') as unknown as globalThis.WebSocket);
+    f.name = name; f.onWorld = (n, me, now) => follow.hear(n, me, now); f.act = me => follow.act(me); sim.pace = PACE;
+    return { sim, follow, f };
+  };
+  const all = [player('Nori', 3), player('Rae', 8)];
+  let last = performance.now(), acc = 0;
+  for (const end = last + 2500; last < end;) {
+    await new Promise(done => setTimeout(done, 16));
+    const now = performance.now(); acc += (now - last) / 1000 * PACE; last = now;
+    for (const p of all) { p.f.tick(now, { ...pose, x: p.sim.boat.x, y: p.sim.boat.y, h: p.sim.boat.h, tied: true }); if (p.follow.on) p.follow.aim(now); }
+    while (acc >= DT) { acc -= DT; for (const p of all) p.sim.step(); }
+  }
+  const [a, b] = all, sea = seas.get('foghorn:boatclub')!;
+  assert.ok(a.follow.on && b.follow.on);
+  assert.ok(Math.abs(a.follow.t - b.follow.t) < 0.5);
+  const theirs = new Map(b.sim.traffic.list.map(v => [v.id, v]));
+  assert.equal(theirs.size, a.sim.traffic.list.length);
+  for (const v of a.sim.traffic.list) { const q = theirs.get(v.id)!; assert.ok(Math.hypot(q.x - v.x, q.y - v.y) < 60, v.kind); }
+  assert.equal(a.sim.weather!.pattern, b.sim.weather!.pattern);
+  a.f.leave(); b.f.leave();
+  for (let k = 0; k < 50 && rooms.size; k++) await new Promise(done => setTimeout(done, 10));
+  assert.equal(rooms.size, 0);
+  assert.equal(seas.get('foghorn:boatclub'), sea);
+});
+
+test('a server without the maps still lets people sail together', async t => {
+  const server = createServer(), { stop, broadcast, seas } = sailing(server, undefined, () => null);
+  t.after(stop);
+  const ws = new WebSocket(origin.replace('http:', 'ws:') + path, { origin, createConnection: () => link(server) }), got: string[] = [];
+  ws.on('message', raw => got.push(String(raw)));
+  ws.once('open', () => ws.send(JSON.stringify({ join: 'Nori' })));
+  await once(ws, 'message');
+  broadcast();
+  await once(ws, 'message');
+  assert.equal(seas.size, 0);
+  assert.ok(!got.some(m => m.includes('"world"')));
+  ws.terminate();
 });

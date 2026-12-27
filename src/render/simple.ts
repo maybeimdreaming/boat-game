@@ -1,6 +1,7 @@
 // The driving visualisation: a clear v14 schematic world with GPU waves, perception overlays, and planned path.
 import * as THREE from 'three';
 import { clamp, wrap } from '../sim/world.ts';
+import { ROOM_FLEET } from '../sim/wire.ts';
 import { waveHeight } from '../sim/physics.ts';
 import type { Sim } from '../sim/sim.ts';
 import { FOUND } from '../sim/reader.ts';
@@ -892,6 +893,7 @@ export class SimpleView implements View {
     const sp = Math.hypot(b.vx, b.vy), sh = Math.sin(pose.h), ch = Math.cos(pose.h), night = th.name === 'night' ? 1 : 0;
     const wdt = rate > 0 ? dt : 0, wasFirst = this.first;
     this.clock += wdt;
+    this.marinas.setActiveBoat(sim.shared ? ROOM_FLEET : sim.spec.id);
 
     this.weather(wdt, env.wx, env.wy);
     this.water.update(pose.x, pose.y, t, sea);
