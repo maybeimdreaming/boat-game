@@ -58,7 +58,8 @@ body:not(.underway) :is([data-screen='off'], [data-screen='go']) #stage :is(#qui
 
 /* ---- where two things would want the same place ---- */
 [data-mode='map'] #points { display: none; }
-@media (max-width: 1320px) and (min-width: 701px) { :is([data-screen='off'], [data-screen='go']) #stage:is(:has(#alert.show), :has(#ride:not([hidden])), :has(#chats > *)) #next { display: none; } }
+@media (max-width: 1320px) and (min-width: 701px) { :is([data-screen='off'], [data-screen='go']) #stage:is(:has(#alert.show), :has(#chats > *)) #next { display: none; } }
+@media (max-width: 1320px) and (min-width: 701px) and (pointer: coarse) { :is([data-screen='off'], [data-screen='go']) #stage:has(#ride:not([hidden])) #next { display: none; } }
 @media (max-height: 520px) and (orientation: landscape) { :is([data-screen='off'], [data-screen='go']) #stage #alert { top: calc(30px + var(--st)); width: min(460px, 45%); } }
 @media (max-width: 700px) and (orientation: portrait) { :is([data-screen='off'], [data-screen='go']) #stage #tie { max-width: calc(100vw - 184px); height: auto; min-height: 44px; font-size: 14px; line-height: 1.2; white-space: normal; } }
 @media (max-width: 700px) and (max-height: 700px) and (orientation: portrait) { :is([data-screen='off'], [data-screen='go']) #stage:is(:has(#alert.show), :has(#chats > *), :has(#fsd-faults:not([hidden])), :has(#tie:not([hidden]))) #rsub { display: none; /* who is going where is in Schlooper */ } }
@@ -72,5 +73,22 @@ body:not(.underway) :is([data-screen='off'], [data-screen='go']) #stage :is(#qui
 
 /* On wheels there is nothing to anchor to. */
 body.ashore :is(#qanchor, #panchor) { display: none !important; }
+<<<<<<< HEAD
 /* In a room with other players nobody can stop or speed up time. The buttons stay, and say why when pressed. */
 body.together #ctl :is(#slow, #pause, #fast) { opacity: .45; }
+=======
+
+/* ---- with a mouse, ride requests sit in the bottom left corner, clear of the notices at the top (on a touch screen the stick is there) ---- */
+@media (hover: hover) and (pointer: fine) and (min-width: 701px) and (min-height: 521px) {
+  :is([data-screen='off'], [data-screen='go']) #stage#stage:has(#touch[hidden]) #ride { left: calc(16px + var(--sl)); top: auto; bottom: calc(14px + var(--sb)); translate: none; width: 400px !important; margin: 0 !important; }
+  :is([data-screen='off'], [data-screen='go']) #stage#stage:has(#touch[hidden]) #cards #chats { top: calc(25px + var(--st) + var(--drop, 0px)); }
+}
+@media (hover: hover) and (pointer: fine) and (min-width: 701px) and (max-width: 1240px) and (min-height: 521px) { /* "Where to?" has the corner there, so a request goes above it */
+  body:not(.underway) :is([data-screen='off'], [data-screen='go']) #stage#stage:has(#touch[hidden]) #ride { bottom: calc(80px + var(--sb)); }
+  body:not(.underway) :is([data-screen='off'], [data-screen='go']) #stage#stage:has(#touch[hidden]):has(#trip.has) #ride { bottom: calc(166px + var(--sb)); }
+}
+@media (hover: hover) and (pointer: fine) and (min-width: 701px) and (max-width: 960px) and (min-height: 521px) { :is([data-screen='off'], [data-screen='go']) #stage#stage:has(#touch[hidden]) #ride { width: 300px !important; } }
+@media (hover: hover) and (pointer: fine) and (min-width: 701px) and (max-width: 1240px) and (min-height: 521px) and (max-height: 640px) { /* no room for both, so the request takes the corner until it is answered */
+  :is([data-screen='off'], [data-screen='go']) #stage#stage #side.ask #trip { display: none; } :is([data-screen='off'], [data-screen='go']) #stage#stage#stage:has(#touch[hidden]):has(#side.ask) #ride { bottom: calc(14px + var(--sb)); }
+}
+>>>>>>> db81f0f2081415dff823f80bb4af9ab1e6ae2abf
