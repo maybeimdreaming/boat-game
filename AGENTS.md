@@ -171,8 +171,8 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 
 - **Changes** — With Drive on Land on, self-driving works ashore from the usual controls: pick a place in "Where to?" (it lists what the roads reach from here), on the map or by tapping, then Start. She keeps right, slows for bends, follows cars, gives way, waits at drawbridges that are up, and parks by the road nearest to where she was sent. The blue path lies on the road.
 - **Code** — `src/sim/roadpilot.ts`: `Roads` finds the way over `meta.roads`, `RoadPilot` drives it. A road trip is a `hold` goal with `road` on it, and `ap.driver` is set while it lasts. `sim.reachable()` picks water or road, whichever she is on. A car that blocks her for a moment pulls over (`Cars.aside()`). An opening span now stays down while she is on it.
-- **Checks** — `test/roadpilot.test.ts`: all four boats across town in all four places, a raised drawbridge in each, and traffic. 32 longer trips (up to 79 km) with traffic: 31 arrived. Looked at in Empire Harbor in a software renderer on balanced graphics.
-- **Known** — Starting the wrong way round on a narrow bridge ramp she can drop off the edge while turning. About every other long trip she bumps a car that cuts in, which shoves it aside and does her no harm. The small picture in the corner shows no roads. A trip saved ashore starts again from the water.
+- **Checks** — `test/roadpilot.test.ts`: all four boats across town in all four places, a raised drawbridge in each, and traffic. 56 longer trips (up to 85 km) with traffic all arrived without hitting anything solid, and she drove every road on every map both ways. Looked at in Empire Harbor in a software renderer on balanced graphics.
+- **Known** — About every other long trip she bumps a car that cuts in, which shoves it aside and does her no harm. The small picture in the corner shows no roads. A trip saved ashore starts again from the water.
 - **Not checked** — A real phone or controller.
 
 ### LAND-02 · Claude · 2026-12-27 · in progress

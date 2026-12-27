@@ -44,14 +44,14 @@ export class Roads {
   private keep(i: number, s: BoatSpec) { const r = this.world.meta.roads![i], w = s.beam / 2 + 0.7, lane = Math.max(0, ...r.lanes.map(Math.abs)); return Math.max(0, Math.min(r.half - w - 0.1, Math.max(lane, r.half > 7 ? w + 0.5 : w))); }
   /** The way from where she is, facing `h`, to a spot near `to`. Null if there is no way by road. */
   route(x: number, y: number, h: number, z: number, to: readonly [number, number], spec: BoatSpec, open: (x: number, y: number) => boolean = () => true): RoadRoute | null {
-    const from = this.spots(x, y, REACH, z).filter((q) => open(q.x, q.y)).slice(0, 3), R = this.world.meta.roads ?? []; if (!from.length) return null;
+    const R = this.world.meta.roads ?? [], all = this.spots(x, y, REACH, z), on = all.filter((q) => q.d < R[q.road].half + 1), from = (on.length ? on : all.filter((q) => open(q.x, q.y))).slice(0, 3); /* already on a road, she does not cut across to another */ if (!from.length) return null;
     // Of the roads near the goal, the closest that she can get to.
     const reach = this.joined(from);
     const goal = this.spots(to[0], to[1], NEAR).find((q) => reach.has(R[q.road].e![0])); if (!goal) return null;
     // Shortest way, with what it costs to turn round at the start.
     interface Step { cost: number; node: number; back: Step | null; arm: Arm; at: Spot } const heap: Step[] = [], best = new Map<number, number>(); let end: { cost: number; step: Step | null; dir: 1 | -1; at: Spot } | null = null;
     for (const f of from) for (const dir of [1, -1] as const) {
-      const L = this.lines[f.road], q = L[clamp(Math.round((f.s / this.len(f.road)) * (L.length - 1)), 0, L.length - 1)], away = Math.abs(wrap(Math.atan2(q.tx * dir, q.ty * dir) - h)), cost = f.d * 2 + away * 25 + (away > 1.4 && q.h - this.world.height(q.x, q.y) > 1.2 ? 2000 : 0) /* no turning round on a bridge */, left = dir > 0 ? this.len(f.road) - f.s : f.s;
+      const L = this.lines[f.road], q = L[clamp(Math.round((f.s / this.len(f.road)) * (L.length - 1)), 0, L.length - 1)], away = Math.abs(wrap(Math.atan2(q.tx * dir, q.ty * dir) - h)), cost = f.d * 2 + away * 25 + (away > 1.4 && q.h - this.world.height(q.x, q.y) > 1.2 && R[f.road].half < spec.length * 0.42 ? 2000 : 0) /* no turning round on a narrow bridge */, left = dir > 0 ? this.len(f.road) - f.s : f.s;
       if (goal.road === f.road && (goal.s - f.s) * dir >= 0) { const c = cost + Math.abs(goal.s - f.s); if (!end || c < end.cost) end = { cost: c, step: null, dir, at: f }; } heap.push({ cost: cost + left, node: R[f.road].e![dir > 0 ? 1 : 0], back: null, arm: { road: f.road, to: 0, dir, len: left }, at: f });
     }
     while (heap.length) {
@@ -101,7 +101,7 @@ export function roadSpeeds(r: RoadRoute): Float32Array<ArrayBuffer> {
 
 /** The driver on land. `Autopilot` hands over to it while she is on her wheels. */
 export class RoadPilot {
-  readonly route: RoadRoute; private prof: Float32Array<ArrayBuffer>; private wait = 0; private lost = 0; private asks = 0; private i = 0;
+  readonly route: RoadRoute; private prof: Float32Array<ArrayBuffer>; private wait = 0; private lost = 0; private asks = 0; private turning = false; private i = 0;
   constructor(route: RoadRoute) { this.route = route; this.prof = roadSpeeds(route); }
   get speeds() { return this.prof; }
   /** How high the road is a way along the route, evenly between its points. */
@@ -129,10 +129,10 @@ export class RoadPilot {
       const side = lat >= 0 ? 1 : -1; for (const o of [0, 1.5, 3, 5].flatMap((m) => [side * (want + m), -side * (want + m)])) { if (this.asks > 3) break; /* it has been asked, and is still in the way */ const x = q.x + at[3] * (o - lat), y = q.y - at[2] * (o - lat), g = land.ground(x, y, q.h + 0.3).z; if (Math.abs(g - q.h) < 1 && Math.abs(P.project(x, y, s)[1]) > want - 0.3 && !land.inside(x, y, q.h + 0.5) && Math.hypot(x - q.x, y - q.y) > 0.4) { to = [x, y]; break; } } land.aside(q, to); this.asks++; this.wait = 0.6;
     }
     // Steers for a spot on the line a little way ahead, and turns on the spot if that is far off her bow.
-    const look = 5.5 + 0.55 * Math.abs(u) + Math.min(8, Math.abs(off) * 0.6), [tx, ty] = P.at(Math.min(P.length + 6, s + look)), err = wrap(Math.atan2(tx - b.x, ty - b.y) - b.h); if (Math.abs(err) > 0.75) v = Math.min(v, Math.abs(err) > 1.25 ? 0 : 2.2); if (Math.abs(off) > 3) v = Math.min(v, 7);
-    c.rudder = Math.abs(u) < 2.6 && Math.abs(err) > 0.75 ? Math.sign(err) : clamp(Math.atan((Math.sin(err) * spec.length * 0.66) / Math.max(look, 4)) / 0.5 , -1, 1); c.sway = c.yaw = 0;
+    const look = 5.5 + 0.55 * Math.abs(u) + Math.min(8, Math.abs(off) * 0.6), [tx, ty] = P.at(Math.min(P.length + 6, s + look)), err = wrap(Math.atan2(tx - b.x, ty - b.y) - b.h); this.turning = Math.abs(err) > (this.turning ? 0.2 : 1.25); /* once she turns on the spot she finishes it, so as not to swing wide off a bridge */ if (Math.abs(err) > 0.75) v = Math.min(v, 2.2); if (this.turning) v = 0; if (Math.abs(off) > 3) v = Math.min(v, 7);
+    c.rudder = this.turning && Math.abs(u) < 2.6 ? clamp(err * 3, -1, 1) : Math.abs(u) < 2.6 && Math.abs(err) > 0.75 ? Math.sign(err) : clamp(Math.atan((Math.sin(err) * spec.length * 0.66) / Math.max(look, 4)) / 0.5 , -1, 1); c.sway = c.yaw = 0;
     const e = v - u; c.throttle = v < 0.3 && Math.abs(u) < 0.4 ? 0 : e > 0 ? clamp(e * 0.45 + u * 0.025, 0.05, 1) : e > -0.7 ? 0.02 : clamp(e * 0.12, -0.6, -0.04); ap.target = v; ap.braking = e < -1.5;
-    this.lost = !held && v > 1.5 && Math.abs(u) < 0.3 ? this.lost + dt : 0; if (this.lost > 8) return 'lost';
+    this.lost = !held && Math.abs(u) < 0.3 ? this.lost + dt : 0; if (this.lost > 10) return left < 15 ? 'there' : 'lost'; /* turning right round takes five seconds */
     let on = ''; for (const q of this.route.names) if (q.s <= s + 2) on = q.n; ap.status = why || (left < 60 ? 'Pulling up' : 'Driving'); ap.detail = detail || on; return null;
   }
 }
