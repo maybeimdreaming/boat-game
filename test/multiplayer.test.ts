@@ -1,0 +1,110 @@
+import test, { type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { duplexPair } from 'node:stream';
+import type { Socket } from 'node:net';
+import { createServer, type Server } from 'node:http';
+import { WebSocket } from 'ws';
+import { sailing } from '../server/sailing.ts';
+import { gameServer } from '../server/main.ts';
+import { interpolate, LIMIT, position } from '../src/fleet.ts';
+
+const origin = 'http://harbor.test';
+const path = '/sail?room=boatclub&place=foghorn';
+const pose = { x: 10, y: -20, z: 0, h: 3.1, boat: 'launch' as const };
+
+// Use the real HTTP upgrade and masked WebSocket frames without opening a network port.
+function link(server: Server) {
+  const [client, socket] = duplexPair();
+  client.once('close', () => socket.destroy());
+  socket.once('close', () => client.destroy());
+  server.emit('connection', socket);
+  return client as Socket;
+}
+
+function fleet(t: TestContext) {
+  const server = createServer(), hub = sailing(server);
+  const clients: WebSocket[] = [];
+  const join = (url = path, from = origin) => {
+    const options = { origin: from, closeTimeout: 150, createConnection: () => link(server) };
+    const ws = new WebSocket(origin.replace('http:', 'ws:') + url, options);
+    clients.push(ws);
+    ws.on('error', () => {});
+    return ws;
+  };
+  t.after(() => { for (const ws of clients) ws.terminate(); hub.stop(); });
+  return { ...hub, join };
+}
+
+test('invite redirects are fresh, map-specific and never cached', async () => {
+  const server = gameServer('dist');
+  async function get() {
+    const s = link(server);
+    let response = '';
+    s.on('data', d => response += d);
+    s.write('GET /crew?place=flamingo HTTP/1.1\r\nHost: harbor.test\r\nConnection: close\r\n\r\n');
+    await once(s, 'end');
+    assert.match(response, /Cache-Control: no-store/i);
+    return response.match(/Location: (\/\?title=0&place=flamingo&room=[\w-]{22})/i)![1];
+  }
+  assert.notEqual(await get(), await get());
+  server.emit('close');
+});
+
+test('two skippers share positions, isolated by room and map, and clean up on leave', async t => {
+  const { join, rooms, broadcast } = fleet(t);
+  const peers = [join(), join(), join(path.replace('boatclub','otherclub')), join(path.replace('foghorn','flamingo'))];
+  const ids = await Promise.all(peers.map(async p => JSON.parse(String((await once(p, 'message'))[0])).welcome));
+  assert.deepEqual(ids, [1, 2, 1, 1]);
+  const members = rooms.get('foghorn:boatclub')!;
+  const sent = once(members.get(1)!.socket, 'message');
+  peers[0].send(JSON.stringify({ ...pose, id: 7, money: 999 }));
+  await sent;
+  const read = peers.map(p => once(p, 'message'));
+  broadcast();
+  const frames = (await Promise.all(read)).map(([m]) => JSON.parse(String(m)).players);
+  assert.deepEqual(frames, [[{ ...pose, id: 1 }], [{ ...pose, id: 1 }], [], []]);
+  const closed = once(members.get(1)!.socket, 'close');
+  peers[0].close();
+  await closed;
+  assert.equal(members.size, 1);
+  const removed = once(members.get(2)!.socket, 'close');
+  members.get(2)!.last -= 16000;
+  broadcast();
+  await removed;
+  assert.equal(rooms.has('foghorn:boatclub'), false);
+});
+
+test('origin, map, room and payload checks reject invalid clients', async t => {
+  const { join } = fleet(t);
+  for (const [url, from] of [[path, 'http://other.test'], ['/sail?room=tiny&place=foghorn', origin], [path.replace('foghorn','nope'), origin]]) {
+    const denied = join(url, from);
+    assert.match(String((await once(denied, 'error'))[0]), /403/);
+  }
+  for (const payload of ['{', JSON.stringify({ ...pose, x: 999999 }), JSON.stringify({ ...pose, boat: 'ship' })]) {
+    const client = join();
+    await once(client, 'open');
+    client.send(payload);
+    assert.equal((await once(client, 'close'))[0], 1008);
+  }
+});
+
+test('rooms are bounded and excessive updates disconnect the sender', async t => {
+  const { join } = fleet(t);
+  const players = Array.from({ length: LIMIT }, () => join());
+  await Promise.all(players.map(p => once(p, 'open')));
+  assert.equal((await once(join(), 'close'))[0], 4001);
+  const closed = once(players[0], 'close');
+  for (let i = 0; i < 40; i++) players[0].send(JSON.stringify(pose));
+  assert.equal((await closed)[0], 1008);
+});
+
+test('poses interpolate along the short turn and snap across a respawn', () => {
+  const a = { ...pose, id: 1 }, b = { ...a, h: -3.1, x: 14 };
+  const mid = interpolate(a, b, 0.5);
+  assert.equal(mid.x, 12);
+  assert.ok(Math.abs(mid.h - Math.PI) < 0.001);
+  assert.equal(interpolate(a, { ...b, x: 500 }, 0.1).x, 500);
+  assert.equal(position({ ...a, z: NaN }), null);
+  assert.equal(position({ ...a, h: 6.2 })?.h, 6.2);
+});
