@@ -9,6 +9,9 @@ export const CHANGELOG: readonly Release[] = [
     'Other boats, whales, drifting logs and harbor patrols are in the same place for all of you',
     'Call a drawbridge and it opens for everybody. Sink a boat and it is gone for everybody',
   ] },
+  { v: '0.16.3', date: '2026-12-27', name: 'Easy on the ropes', changes: [
+    'Lying at a dock runs more smoothly',
+  ] },
   { v: '0.16.2', date: '2026-12-27', name: 'Fully insured', changes: [
     'In a multiplayer room, one ram in the side at full speed can now sink a boat, and a hard one can leave her slowly filling',
     'Everyone in a room pays for insurance by the day: more for a dearer boat, and more for each accident you have caused',
