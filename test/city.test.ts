@@ -8,8 +8,9 @@ import { unpackCity } from '../src/render/real/land.ts';
 import { roll } from '../src/render/real/finds.ts';
 import { Walkers } from '../src/render/walkers.ts';
 import { City, NAMES, PATCH, unpackStreets } from '../src/sim/city.ts';
-import { ROOM, YARN, findsOf, solids } from '../src/sim/finds.ts';
+import { ROOM, WHAT, YARN, findsOf, solids } from '../src/sim/finds.ts';
 import type { FindKind } from '../src/sim/finds.ts';
+import { Shore } from '../src/sim/shore.ts';
 import { loadWorld } from './load.ts';
 
 const open = (f: string) => new Uint8Array(zlib.gunzipSync(fs.readFileSync(new URL(`../public/data/${f}`, import.meta.url)))), towns = new Map<string, City>();
@@ -44,4 +45,8 @@ test('people keep to the pavement, and nobody is ever run over', () => {
 test('the ball of yarn rolls when pushed, stops, and comes back off a wall', () => {
   const boat = { x: 0, y: -14, h: 0, vx: 0, vy: 6, len: 10, beam: 4, on: true }, b = { x: 0, y: 0, z: 0, vx: 0, vy: 0 }; let far = 0;
   for (let t = 0; t < 3000; t++) { if (t < 60) boat.y += 0.2; else boat.on = false; roll(b, 1 / 30, boat, () => 3, (_x, y) => y > 30); far = Math.max(far, b.y); assert.ok(b.y < 31); } assert.ok(far > 20, `${far}`); assert.equal(b.vy, 0); assert.ok(Math.abs(b.z - 3 - YARN) < 0.2);
+});
+test('ashore, a small street is as good as a road, and the places to find are solid', () => {
+  const c = town('empire-harbor'), g = new Shore(c.world), [[, i, j]] = busy(c, 1), S = c.strips(i, j).find((q) => q.kind === 1)!, { x, y } = S.rows[1], z = c.world.height(x, y); assert.ok(!g.ground(x, y, z).paved); g.streets = (u, v) => c.paved(u, v); assert.ok(g.ground(x, y, z).paved);
+  for (const f of findsOf('empire-harbor')) for (const q of solids(f)) g.box(q.x, q.y, q.r * 1.8, q.r * 1.8, -f.a, q.h, WHAT[f.kind]); const f = findsOf('empire-harbor').find((q) => q.kind === 'fountain')!; assert.equal(g.inside(f.x, f.y, c.world.height(f.x, f.y))?.what, 'a fountain');
 });

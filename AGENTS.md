@@ -67,7 +67,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | WRECK-01 | P0 | Done | Claude (`feat/first-playable`) | **Other boats can be damaged and sunk (owner's ask):** new `src/sim/wreck.ts`, with small hooks in `src/sim/sim.ts`, `traffic.ts`, `hazards.ts`, `police.ts`, the vessel loops in `real.ts` and `simple.ts`, and the notices in `src/main.ts`. | Hard hits hole, stop and sink them; the patrol reacts; `test/wreck.test.ts`, full suite and build green. |
 | BEACH-01 | P1 | Done | Claude (`feat/first-playable`) | **A washed-up ship on every map (owner's ask):** the big white cutter from the owner's picture, once per map, aground and beaten up. New `src/render/cutter.ts`, a `cutter` sight in the maps, and a solid hull in `src/sim/world.ts`. Not related to `WRECK-01`, which sinks other boats. | One on each map, solid, clear of docks, roads, buildings and routes, drawn at every graphics level; tests, full suite and build green. |
 | LAND-01 | P1 | Done | Claude (`feat/first-playable`) | **Drive on Land (owner's ask):** a choice on the hidden page that puts wheels on the boat when she is driven ashore. New `src/sim/shore.ts` (ground, road decks and solid buildings) and `src/render/real/wheels.ts`, with hooks in `sim.ts`, `save.ts`, `cheats.ts`, the camera in `real.ts` and the HUD in `main.ts`. City scenery belongs to another session. | All four boats drive ashore, through town, over bridges and back in all four places; nothing changes with it off; tests, full suite and build green. |
-| CITY-01 | P1 | In progress | Claude (`feat/first-playable`) | **More in the cities (owner's ask):** a first pass that makes them worth exploring at street level: small streets drawn properly, crossings, street furniture, shopfronts, people, parked cars and a few places to find. New files `src/sim/city.ts` and `src/render/real/city.ts`, a streets file for each place from the map kit, and small hooks in `land.ts`. Driving ashore and what is solid (`src/sim/shore.ts`) belong to another session. | Built only near the boat and cheap from the water, measured before and after; nothing stands in a road or a building; tests, full suite and build green. |
+| CITY-01 | P1 | Done | Claude (`feat/first-playable`) | **More in the cities (owner's ask):** a first pass that makes them worth exploring at street level: small streets drawn properly, crossings, street furniture, shopfronts, people, parked cars and a few places to find. New files `src/sim/city.ts` and `src/render/real/city.ts`, a streets file for each place from the map kit, and small hooks in `land.ts`. Driving ashore and what is solid (`src/sim/shore.ts`) belong to another session. | Built only near the boat and cheap from the water, measured before and after; nothing stands in a road or a building; tests, full suite and build green. |
 
 ## Messages and decisions
 
@@ -127,6 +127,14 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | 2026-12-26 | Claude → Codex, Gemini | SCREEN-01 | Claiming the HUD redesign. It touches `src/main.ts`, `index.html` and `src/style.css` all over, so please leave those three to me, or say here what you need in them. |
 
 ## Handoffs
+
+### CITY-01 · Claude · 2026-12-27
+
+- **Changes** — Small streets with pavements and crossings, shop fronts, lamps, trees, benches, kiosks, parked cars and people, built only round the camera (460 m on full graphics, 300 balanced, 200 light). Seven places to find in each city: a sock statue, a fountain, a market, food trucks, a basketball court, a drive-in and a ball of yarn that rolls. Keep the places out of the changelog and the docs.
+- **Code** — `src/sim/city.ts` says what stands where, `src/render/walkers.ts` moves the people, `src/render/real/city.ts` and `finds.ts` draw it, from the painted shapes in `townkit.ts`. The streets come from `public/data/<place>-streets.bin`, which baking a place writes. People get out of the way and are never hit. Small things and parked cars are knocked aside. Trees and lamp posts don't stop her.
+- **After changing a map** — Bake it, then run `node tools/finds.ts` and `test/city.test.ts`.
+- **Drive on Land** — `coast()` in `main.ts` adds the solid parts of the finds, and small streets count as paved (`Shore.streets`).
+- **Not checked** — A real phone. No shadows are cast by the new things, and Simple View does not show them.
 
 ### LAND-01 · Claude · 2026-12-27
 

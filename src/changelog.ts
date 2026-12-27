@@ -4,6 +4,13 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.13', date: '2026-12-26', name: 'Life in the streets', changes: [
+    'Every city has proper streets now, with pavements, crossings, street lights and parked cars',
+    'Shops have opened along them, with signs, awnings and windows that light up at night',
+    'People are out walking, on balanced and full graphics',
+    'Trees near you have leaves instead of smudges',
+    'There are a few new things in each city to look out for',
+  ] },
   { v: '0.12.2', date: '2026-12-26', name: 'Softer rain', changes: [
     'Rain is quieter and falls as one steady sound, without loud single drops',
     'Rain on a marina roof is a soft patter instead of a bubbling noise',
