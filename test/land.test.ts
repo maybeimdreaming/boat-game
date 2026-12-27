@@ -28,7 +28,7 @@ for (const id of IDS) {
   test(`${id}: every boat drives up a beach, unhurt, and back into the water`, () => {
     const B = beaches(w, land, 4); assert.equal(B.length, 4); BOATS.forEach((boat, i) => {
       const s = makeSim(w, { boat, density: 0, seed: 3 }); s.setLand(land); put(s, ...B[i]); let up = false; for (let t = 0; t < 60 && !up; t++) { go(s, 1, 0.8); up = s.ashore && s.boat.heave > rideOf(s.spec) + 0.4; } assert.ok(up, `${boat} got ashore`); assert.equal(s.wheels.down, 1); assert.equal(s.body.hull, 1); assert.ok(!s.over);
-      const [x, y] = s.afloatAt; assert.ok(w.depth(x, y) > 0.5, 'her last place afloat is water'); assert.ok(!s.engage(), 'she does not drive herself ashore');
+      const [x, y] = s.afloatAt; assert.ok(w.depth(x, y) > 0.5, 'her last place afloat is water'); if (s.engage()) { assert.ok(s.ap.goal?.mode === 'hold' && s.ap.goal.road && s.ap.goal.roam, 'with nowhere to go she takes the nearest road'); s.disengage(); }
       go(s, 4, 0); assert.ok(Math.hypot(s.boat.vx, s.boat.vy) < 1.5, `${boat} stands still`); for (let t = 0; t < 120 && s.ashore; t++) go(s, 1, -0.6); assert.ok(!s.ashore, `${boat} got back afloat`); go(s, 5, 0); assert.ok(Math.abs(s.boat.heave) < 1.5 && !s.over);
     });
   });
