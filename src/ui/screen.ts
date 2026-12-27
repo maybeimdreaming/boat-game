@@ -18,10 +18,12 @@ export function freeArea(w: number, h: number, page: boolean, card = 0, [st, sr,
   const under = (f: Free): Free => [f[0], f[1], f[2], Math.max(0.24, f[3] - card / h)]; // a ride offer stands on the cards along the bottom
   if (w < 700 && h > w) return page ? [0.3, 0.05, 0.66, 0.24] : between(sl + 10, st + 180, w - sr - 10, h - 284 - card);
   if (h < 520) return between(sl + 168, st + 46, w - sr - 8, h - 112 - card);
-  return page ? [0.03, 0.3, 0.38, 0.58] : under([0.2, 0.1, 0.6, 0.62]);
+  return page ? [0.03, 0.3, 0.38, 0.58] : roomForMap(w, h) ? [0.17, 0.16, 0.32, 0.56] /* an offer stands over the map there */ : under(w < 1100 ? [w < 900 ? 0.36 : 0.31, 0.16, w < 900 ? 0.6 : 0.62, 0.56] : [0.2, 0.16, 0.6, 0.56]);
 }
+/** Whether the map fits beside the boat, on her own screen. */
+export const roomForMap = (w: number, h: number) => w >= 1100 && h >= 560;
 /** Whether two rows of labels fit between what is above the boat on a phone and what is below her. */
-export const labelsFit = (w: number, h: number, card = 0, st = 0) => (w < 700 && h > w ? h - 464 : h < 520 ? h - 158 : Infinity) - st - card > 100;
+export const labelsFit = (w: number, h: number, card = 0, st = 0) => (w < 700 && h > w ? h - 464 : h < 520 ? h - 158 : h * 0.56 - 28) - st - card > 100;
 /** Puts each label in a corner of its own so that its line runs the shortest way: which corner each of them gets. */
 export function corners(at: readonly (readonly [number, number])[], slots: readonly (readonly [number, number])[], was: readonly number[] = []): number[] {
   let best = Infinity, out: number[] = []; const go = (i: number, got: number[], sum: number) => {

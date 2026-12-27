@@ -4,10 +4,15 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
-  { v: '0.11.2', date: '2026-12-26', name: 'Softer rain', changes: [
+  { v: '0.12.1', date: '2026-12-26', name: 'Softer rain', changes: [
     'Rain is quieter and falls as one steady sound, without loud single drops',
     'Rain on a marina roof is a soft patter instead of a bubbling noise',
     'Water against the hull washes gently instead of blipping',
+  ] },
+  { v: '0.12', date: '2026-12-26', name: 'Back at your fingertips', changes: [
+    'A small live picture of what the self-driving sees stays in the corner while you drive or lie at a dock. One tap changes it to the map',
+    'Battery, money, depth, pause, time speed, anchor, camera and horn are back on the driving view, on computers and phones',
+    'On a wide window the boat\u2019s screen has a live map beside your boat, and pages open over it',
   ] },
   { v: '0.11', date: '2026-12-26', name: 'A world of sound', changes: [
     'Rain you can hear landing, drumming louder under a marina roof, with gusts that howl in the rigging and thunder that cracks close by or rolls in from far away',

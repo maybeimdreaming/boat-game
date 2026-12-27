@@ -14,7 +14,7 @@ A boat game that runs in your browser. You are Sock Boy: broke, with a sock for 
 - **Stay out of trouble.** There are drawbridges, ferries, whales, fog, squalls, speed limits and a harbor patrol. Damage is real, and a trip can end badly.
 - **Look around.** Day turns to night, the weather moves, and something is hidden aboard your boat.
 
-The driving view keeps only what you need at a glance. **Menu** flies the camera to the display at the helm, where the map, Schlooper and every other control sit around a 360 view from the boat's own cameras.
+The driving view has your speed, battery and money, a small live picture of what the self-driving sees (or the map), and the controls you reach for under way. **Menu** flies the camera to the display at the helm, with a 360 view from the boat's own cameras, a live map beside it, and everything else.
 
 ## The places
 
@@ -58,7 +58,7 @@ Drag the view to look around; scroll or pinch to zoom. On a phone, a stick and t
 
 Tap the water, in the view or on the map, to send the boat there. Near a harbour, white arrows mark open berths: tap one to dock there instead.
 
-The driving view keeps only what you need at a glance. **Menu** flies the camera to the display at the helm ([src/ui/screen.ts](src/ui/screen.ts), [src/render/dive.ts](src/render/dive.ts)), where everything else is around a 360 view of the boat (`survey()` in [src/render/real/real.ts](src/render/real/real.ts)). Opening it pauses while you steer by hand, not while she drives herself.
+The driving view keeps what a trip needs, and a small live picture of what the self-driving sees ([src/ui/see.ts](src/ui/see.ts), [src/ui/driving.css](src/ui/driving.css)). **Menu** flies the camera to the display at the helm ([src/ui/screen.ts](src/ui/screen.ts), [src/render/dive.ts](src/render/dive.ts)), where everything else is around a 360 view of the boat (`survey()` in [src/render/real/real.ts](src/render/real/real.ts)). Opening it pauses while you steer by hand, not while she drives herself.
 
 The boat button on the bottom bar there opens Controls: speed profile, top speed, learning, view, camera, length of the day, sound, trips and shortcuts. The clock runs with the game, so the light changes as you travel. Tap the dots on the left-hand card for trip and energy figures.
 
