@@ -1,33 +1,20 @@
 // The things that only one city has: what each is made of, and what moves on it. src/sim/finds.ts lists them, src/render/real/finds.ts puts them up.
-// In a builder, x is metres to the left of the middle, y up and z out towards the street.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { KEY, KEYS, KEY_L } from '../../sim/finds.ts';
 import type { EVERYWHERE, FindKind } from '../../sim/finds.ts';
 import { chance } from '../../sim/city.ts';
 import { light } from '../level.ts';
 import { BLACK, GLASS, GREY, IRON, PALE, RED, WOOD, box, part, rod } from './townkit.ts';
 import type { Paint } from './townkit.ts';
+import { BONE, CAB, CONE, COPPER, CREAM, FUR, GOLD, LEAF, PINK, SCARLET, SOCKS, STEEL, STONE, TEAL, WHITE, all, ball, clamp, craft, eyes, n, one, slab, sock, tube, turnTo, turned, wheel } from './findkit.ts';
+import type { Bit, Mover } from './findkit.ts';
+import { FLAMINGO, FLAMINGO_MOVES } from './finds-flamingo.ts';
+import { FOGHORN, FOGHORN_MOVES } from './finds-foghorn.ts';
+import { LEAKS, LEAKS_MOVES } from './finds-leaks.ts';
 
-export type Bit = readonly [g: THREE.BufferGeometry, x: number, z: number]; // each stands on the ground at its own spot, so none floats on a slope
-/** Where a moving part is, and which way it is turned. `u`, `v` and `w` are its own to remember things by. */
-export interface Pose { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; u: number; v: number; w: number }
-/** The boat as the thing sees it: how far off, how long she is, and how fast she goes. */
-export interface Guest { x: number; z: number; d: number; len: number; kn: number; on: boolean }
-export interface Mover { g: THREE.BufferGeometry; at: readonly [x: number, y: number, z: number]; /** `all` is every moving part of the same thing. A number returned is a note to play. */ tick(p: Pose, t: number, dt: number, b: Guest, all: readonly Pose[]): number | void }
-/** Flat things that lie on the ground and follow it, rather than standing level. */ export const FLAT: ReadonlySet<FindKind> = new Set<FindKind>(['pins', 'piano', 'chess']);
-/** A long flat slab in pieces, so that it can bend. */ const slab = (w: number, h: number, l: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, l, Math.ceil(w / 2.5), 1, Math.ceil(l / 2.5)).translate(x, y, z);
+/** Flat things that lie on the ground and follow it, rather than standing level. */ export const FLAT: ReadonlySet<FindKind> = new Set<FindKind>(['pins', 'piano', 'chess', 'golf', 'rink', 'cablecar', 'crab', 'board', 'fortune', 'icefish', 'cups', 'accordion', 'bean', 'castle', 'tape']);
 type Kind = Exclude<FindKind, (typeof EVERYWHERE)[number]>;
 
-const SCARLET: Paint = [0.58, 0.06, 0.05], GOLD: Paint = [0.72, 0.44, 0.06], CREAM: Paint = [0.72, 0.66, 0.54], TEAL: Paint = [0.05, 0.30, 0.36], STONE: Paint = [0.42, 0.40, 0.37], WHITE: Paint = [0.80, 0.80, 0.78], CAB: Paint = [0.78, 0.46, 0.02], STEEL: Paint = [0.46, 0.48, 0.50], LEAF: Paint = [0.08, 0.26, 0.05], PINK: Paint = [0.70, 0.28, 0.30], COPPER: Paint = [0.16, 0.40, 0.33], FUR: Paint = [0.20, 0.17, 0.15], BONE: Paint = [0.66, 0.60, 0.46], CONE: Paint = [0.80, 0.19, 0.02];
-const all = (...g: THREE.BufferGeometry[]) => mergeGeometries(g)!, n = () => (light() ? 7 : 16), one = (...g: THREE.BufferGeometry[]): Bit[] => [[all(...g), 0, 0]];
-const ball = (r: number, x: number, y: number, z: number, c: Paint, sx = 1, sy = 1, sz = 1, glow = 0) => part(new THREE.SphereGeometry(r, n(), light() ? 5 : 11).scale(sx, sy, sz).translate(x, y, z), c, 0, glow);
-const tube = (r: number, pts: readonly (readonly [number, number, number])[], c: Paint, seg = light() ? 8 : 24, closed = false) => part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)), closed), seg, r, Math.max(5, n() >> 1), closed), c);
-const turned = (pts: readonly (readonly [r: number, y: number])[], c: Paint, x = 0, y = 0, z = 0, glow = 0) => part(new THREE.LatheGeometry(pts.map(([r, h]) => new THREE.Vector2(r, h)), n()).translate(x, y, z), c, 0, glow);
-const eyes = (gap: number, y: number, z: number, r: number) => [-gap, gap].flatMap((x) => [ball(r, x, y, z, WHITE), ball(r * 0.5, x, y, z + r * 0.68, BLACK)]);
-const wheel = (r: number, w: number, x: number, y: number, z: number) => part(rod(r, r, w, n()).rotateZ(Math.PI / 2).translate(x, y, z), BLACK);
-/** A little boat with its bow along +z, `k` metres long. */
-const craft = (k: number, x: number, y: number, z: number, c: Paint, turn = 0) => { const q = new THREE.Shape(); q.moveTo(-0.17, -0.5); q.lineTo(0.17, -0.5); q.lineTo(0.18, 0.1); q.quadraticCurveTo(0.14, 0.36, 0, 0.5); q.quadraticCurveTo(-0.14, 0.36, -0.18, 0.1); const put = (g: THREE.BufferGeometry) => g.scale(k, k, k).rotateY(turn).translate(x, y, z); return [part(put(new THREE.ExtrudeGeometry(q, { depth: 0.13, bevelEnabled: false, curveSegments: 4 }).rotateX(-Math.PI / 2).rotateY(Math.PI)), c), part(put(box(0.24, 0.02, 0.62, 0, 0.14, -0.06)), WOOD), part(put(box(0.2, 0.13, 0.24, 0, 0.21, -0.05)), WHITE), part(put(box(0.21, 0.06, 0.18, 0, 0.23, -0.02)), GLASS)]; };
 
 function bones(): Bit[] {
   const g: THREE.BufferGeometry[] = [part(box(17, 0.5, 4.5, -0.6, 0, -2), STONE), tube(0.24, [[8.6, 1.6, -2], [5.6, 2.9, -2], [2.5, 3.9, -2], [-1, 4.3, -2], [-3.4, 5.0, -2], [-4.9, 6.6, -2]], BONE, light() ? 12 : 40)];
@@ -70,8 +57,6 @@ function tub(): Bit[] {
   const bath = (r: number, y0: number, y1: number, c: Paint) => turned([[r * 0.62, y0], [r * 0.86, y0 + 0.4], [r, y1], [r * 1.09, y1 + 0.05], [r * 1.09, y1 - 0.12]], c).scale(1.75, 1, 1), g = [bath(2.2, 0.45, 2.6, WHITE), part(new THREE.CircleGeometry(2.1, n() * 2).rotateX(-Math.PI / 2).scale(1.75, 1, 1).translate(0, 2.25, 0), [0.12, 0.34, 0.40]), ...[-1, 1].flatMap((s) => [-1, 1].map((k) => ball(0.42, s * 2.0, 0.3, k * 1.0, GOLD))), tube(0.16, [[-3.4, 0.2, 0], [-4.15, 1.2, 0], [-4.1, 3.3, 0], [-3.6, 3.9, 0], [-3.0, 3.7, 0], [-2.95, 3.3, 0]], GOLD), ball(0.24, -4.1, 3.1, 0.45, SCARLET), ball(0.24, -4.1, 3.1, -0.45, [0.05, 0.14, 0.5])];
   for (let i = 0; i < (light() ? 9 : 26); i++) { const a = chance(i, 5) * 6.283, r = 1.0 + 0.95 * chance(i, 6); g.push(ball(0.22 + 0.3 * chance(i, 7), Math.cos(a) * r * 1.7, 2.35, Math.sin(a) * r * 0.9, [0.78, 0.82, 0.84])); } return one(...g);
 }
-const SOCKS: Paint[] = [SCARLET, TEAL, GOLD, CREAM, PINK, [0.07, 0.10, 0.34], LEAF];
-const sock = (k: number, x: number, y: number, z: number, c: Paint, turn: number, lie = 1.5) => all(tube(0.13, [[0, 0.75, 0], [0, 0.3, 0], [0, 0.1, 0.08], [0, 0.07, 0.45]], c, light() ? 4 : 8), ball(0.13, 0, 0.07, 0.45, CREAM), part(rod(0.15, 0.15, 0.12, 6, 0, 0.75, 0), CREAM)).scale(k, k, k).rotateX(lie).rotateY(turn).translate(x, y, z);
 function washer(): Bit[] {
   const g = [part(box(6, 6.2, 5, 0, 2.9, -2.6), WHITE), part(box(5.9, 0.9, 0.12, 0, 5.4, -0.08), [0.30, 0.34, 0.38]), ball(0.3, -2.2, 5.4, 0.05, GREY), part(box(1.3, 0.4, 0.06, 1.8, 5.4, 0.02), TEAL, 0, 1), part(new THREE.TorusGeometry(1.95, 0.24, 8, n() * 2).translate(0, 2.7, 0), GREY), part(new THREE.CircleGeometry(1.9, n() * 2).translate(0, 2.7, -0.07), BLACK), part(new THREE.TorusGeometry(1.95, 0.2, 6, n() * 2).rotateY(Math.PI / 2 - 0.1).translate(-2.3, 2.7, 1.9), GREY)];
   for (let i = 0; i < (light() ? 18 : 60); i++) { const a = (chance(i, 8) - 0.5) * 2.4, r = 1.0 + 3.8 * Math.sqrt(chance(i, 9)), h = Math.max(0.12, 1.5 - r * 0.38) * chance(i, 10); g.push(sock(1.15, Math.sin(a) * r, 0.1 + h, 0.6 + Math.cos(a) * r, SOCKS[i % 7], chance(i, 11) * 6.283)); } return one(...g);
@@ -103,12 +88,12 @@ const gnomes = (): Bit[] => one(part(rod(0.75, 0.85, 0.5, 9, 0, 0.18, -4.4), WOO
 const gator = (): Bit[] => one(part(new THREE.RingGeometry(1.5, 1.95, n() * 2).rotateX(-Math.PI / 2).translate(0, 0.1, 0), IRON), part(new THREE.CircleGeometry(1.52, n() * 2).rotateX(-Math.PI / 2).translate(0, 0.06, 0), [0.004, 0.005, 0.006]), part(rod(1.5, 1.5, 0.14, n() * 2, 0, 0, 0).rotateZ(0.12).translate(3.2, 0.2, 0.6), IRON), part(box(0.8, 0.8, 0.04, 0, 0, 0).rotateZ(0.785).translate(-3.2, 1.5, 1), CAB), part(box(0.08, 1.5, 0.08, -3.2, 0.7, 0.97), GREY));
 const phone = (): Bit[] => one(part(box(1.15, 0.15, 1.15, 0, 0.08, 0), IRON), part(box(1.2, 0.35, 1.2, 0, 2.55, 0), SCARLET), part(box(0.9, 0.16, 0.05, 0, 2.55, 0.62), CREAM, 0, 2), ...[-0.52, 0.52].flatMap((x) => [-0.52, 0.52].map((z) => part(box(0.1, 2.3, 0.1, x, 1.25, z), SCARLET))), part(box(1.0, 2.2, 0.06, 0, 1.25, -0.52), SCARLET), part(box(0.4, 0.6, 0.2, 0, 1.45, -0.4), BLACK), part(box(0.8, 0.05, 0.8, 0, 2.33, 0), PALE, 0, 1), tube(0.02, [[0.2, 1.3, -0.3], [0.32, 0.8, -0.1], [0.25, 0.65, 0.1], [0.2, 0.75, 0.15]], GREY, 8));
 
-export const ONE_OFFS: Record<Kind, () => Bit[]> = { bones, fridges, train, chess, pins: lane, piano, saucer, carousel, rocket, tub, washer, slice, lady, stage, clamped, ducks: () => [[all(part(new THREE.CircleGeometry(2.6, n()).rotateX(-Math.PI / 2).scale(1.5, 1, 1).translate(0, 0.04, -3), [0.10, 0.27, 0.30]), ...Array.from({ length: 13 }, (_, i) => { const a = i * 0.4833; return ball(0.4, Math.cos(a) * 4, 0.08, -3 + Math.sin(a) * 2.7, STONE, 1, 0.6, 1); })), 0, 0]], pigeon, cabs, apple, globe, hotdog, cone, claw, gnomes, gator, phone };
+export const ONE_OFFS: Record<Kind, () => Bit[]> = { ...FLAMINGO, ...FOGHORN, ...LEAKS, bones, fridges, train, chess, pins: lane, piano, saucer, carousel, rocket, tub, washer, slice, lady, stage, clamped, ducks: () => [[all(part(new THREE.CircleGeometry(2.6, n()).rotateX(-Math.PI / 2).scale(1.5, 1, 1).translate(0, 0.04, -3), [0.10, 0.27, 0.30]), ...Array.from({ length: 13 }, (_, i) => { const a = i * 0.4833; return ball(0.4, Math.cos(a) * 4, 0.08, -3 + Math.sin(a) * 2.7, STONE, 1, 0.6, 1); })), 0, 0]], pigeon, cabs, apple, globe, hotdog, cone, claw, gnomes, gator, phone };
 
-const turnTo = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k, clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const duck = (k: number, c: Paint) => all(ball(0.5, 0, 0.55, 0, c, 0.85, 0.75, 1.2), ball(0.3, 0, 1.15, 0.42, c), part(new THREE.ConeGeometry(0.13, 0.32, 5).rotateX(Math.PI / 2).translate(0, 1.1, 0.82), [0.75, 0.30, 0.02]), part(new THREE.ConeGeometry(0.22, 0.45, 5).rotateX(-1.1).translate(0, 0.75, -0.62), c), ...[-0.14, 0.14].flatMap((x) => [ball(0.05, x * 1.5, 1.24, 0.62, BLACK), part(box(0.18, 0.06, 0.3, x, 0.05, 0.08), [0.75, 0.30, 0.02])])).scale(k, k, k);
 /** The parts that move, all of them only while somebody is near. */
 export const MOVERS: Partial<Record<Kind, () => Mover[]>> = {
+  ...FLAMINGO_MOVES, ...FOGHORN_MOVES, ...LEAKS_MOVES,
   saucer: () => { const g = [turned([[0, 2.3], [2.2, 2.35], [5.2, 3.1], [5.3, 3.25], [2.4, 4.1], [0, 4.2]], STEEL), turned([[1.75, 4.0], [1.5, 4.9], [0.8, 5.4], [0, 5.5]], [0.16, 0.36, 0.30], 0, 0, 0, 2)]; for (let i = 0; i < 12; i++) g.push(ball(0.2, Math.sin(i * 0.5236) * 4.7, 3.36, Math.cos(i * 0.5236) * 4.7, i % 2 ? [0.2, 0.8, 0.5] : PALE, 1, 1, 1, i % 2 ? 2 : 1)); return [{ g: all(...g), at: [0, 0, 0], tick(p, t) { p.y = 0.12 * Math.sin(t * 1.1); p.yaw = t * 0.5; p.roll = 0.03 * Math.sin(t * 0.8); } }]; },
   carousel: () => { const g = [turned([[5.6, 4.2], [5.4, 4.5], [2.5, 5.4], [0, 6.2]], CREAM)]; for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, x = Math.sin(a) * 3.9, z = Math.cos(a) * 3.9; g.push(...craft(2.6, x, 1.2 + 0.4 * (i % 2), z, SOCKS[i % 7], a + Math.PI / 2), part(rod(0.05, 0.05, 4, 5, x, 2.4, z), GOLD), part(box(1.7, 0.5, 0.1, 0, 4.25, 5.35).rotateY(a), i % 2 ? SCARLET : TEAL), part(box(0.18, 0.18, 0.12, 0, 4.7, 5.05).rotateY(a), PALE, 0, 1)); } g.push(ball(0.3, 0, 6.3, 0, GOLD)); return [{ g: all(...g), at: [0, 0, 0], tick(p, t) { p.yaw = t * 0.45; } }]; },
   tub: () => [{ g: all(duck(1.5, [0.80, 0.55, 0.02])), at: [0.9, 2.0, 0], tick(p, t) { p.y = 2.0 + 0.09 * Math.sin(t * 1.7); p.roll = 0.09 * Math.sin(t * 1.3); p.yaw = 0.5 * Math.sin(t * 0.21); } }],

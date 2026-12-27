@@ -19,6 +19,7 @@ import { SIMPLE_WAVE_GLSL, SIMPLE_WAVE_HEAD, Water } from './simple-water.ts';
 import type { WaveUniforms } from './simple-water.ts';
 import { Terrain, batch, buildBridges, buildStructures } from './terrain.ts';
 import { cutters } from './cutter.ts';
+import { Floats } from './flotsam.ts';
 import { sights } from './sights.ts';
 import { spanDecks } from './spans.ts';
 import type { CamMode, Pose, TowTarget, View } from './view.ts';
@@ -481,6 +482,7 @@ export class SimpleView implements View {
   private ringMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
   private blueMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false });
   private hazardRingGeo = new THREE.RingGeometry(0.86, 1, 32).rotateX(-Math.PI / 2);
+  private floats = new Floats(() => clay({ vertexColors: true }));
   private vessels = new Map<number, { g: THREE.Group; v: Vessel; focus: boolean; kind: Vessel['kind'] }>();
   private aids: { g: THREE.Object3D; x: number; y: number; b: boolean; r: number }[] = [];
   private dome: THREE.Mesh;
@@ -567,6 +569,7 @@ export class SimpleView implements View {
       batch(spanDecks(w), this.m.bridge),
       sights(w, { white: this.m.white, dark: this.m.glass, red: this.m.red, steel: this.m.bridge, wood: this.m.deck, blue: this.m.focus, teal: this.m.pier, pink: this.m.pier, yellow: this.m.yellow }).group,
       cutters(w, (o) => clay(o)),
+      this.floats.group,
       this.own,
       this.ghost,
       this.fan.mesh,
@@ -912,6 +915,7 @@ export class SimpleView implements View {
     // ---- ALL nearby vessels & dynamic obstacles (whales, swimmers, kayaks, logs, ferries, moored boats) ----
     const liveIds = new Set<number>();
     const nearTracks: [number, Vessel, number, number, number][] = [];
+    this.floats.update(sim.flotsam.list, pose.x, pose.y, this.clock, lead, H);
     for (const v of sim.traffic.list) {
       const d = Math.hypot(v.x - pose.x, v.y - pose.y);
       const range = REACH[v.kind] ? Math.min(5000, REACH[v.kind]!) : v.kind === 'ship' ? 5000 : v.kind === 'ferry' ? 3000 : v.kind === 'log' ? 520 : 1700;

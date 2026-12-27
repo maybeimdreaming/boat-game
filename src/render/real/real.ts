@@ -28,6 +28,7 @@ import { isThing } from '../../sim/traffic.ts';
 import { EARSHOT, HIS_LOOK, seat } from '../../sim/shipwrecked.ts';
 import type { Seat } from '../../sim/shipwrecked.ts';
 import { settle, sinking, under } from '../../sim/wreck.ts';
+import { Floats } from '../flotsam.ts';
 import { FAR, Land, boulderMaterial, pierMaterial, setLook, uLand } from './land.ts';
 import { groundMaterial } from './ground.ts';
 import { wallMaterial } from './shore.ts';
@@ -166,6 +167,7 @@ export class RealView implements View {
     this.dockLife = new DockLife(w);
     this.marinas = new MarinaStructures(w, this.yacht.spec.id, 'real');
     this.coastal = new CoastalLife(w);
+    this.floats = new Floats(() => air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), 'plain')); this.scene.add(this.floats.group);
     this.flash = new Dots(200, true); const fm = this.flash.pts.material as THREE.ShaderMaterial; fm.uniforms.uEx = uOver.uEx; fm.uniforms.uPx = this.flash.px; fm.blending = THREE.AdditiveBlending; fm.fragmentShader = 'varying vec4 vC; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vC.rgb * 3.0, vC.a * exp(-r * r * 6.0)); }';
     this.bagMat = air(new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.32 }), 'plain');
     this.parcelMat = air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.64 }), 'plain');
@@ -263,7 +265,7 @@ export class RealView implements View {
     this.poseOff[0] = x; this.poseOff[1] = y;
     s.mesh.position.set(...this.yacht.platform); this.cam.setViewOffset(w, h, -x * w, -y * h, w, h);
   }
-  private posing = false; private riders: Riders; private bags: Bags; /** Somebody going home on another boat. */ private taken: Person | null = null;
+  private floats: Floats; private posing = false; private riders: Riders; private bags: Bags; /** Somebody going home on another boat. */ private taken: Person | null = null;
   private custody(dt: number) { const raid = this.sim.police?.raid, g = raid?.prisoner ? this.vessels.get(raid.boarder.id) : undefined; if (!g) { this.taken?.dispose(); this.taken = null; return; } if (!this.taken) { this.taken = new Person(raid!.prisoner!); this.taken.mesh.position.set(0, 1.1, 2.3); this.taken.mesh.rotation.y = Math.PI; g.add(this.taken.mesh); } this.taken.update(dt); }
   /** The man by the wrecked cutter: head in his hands until she comes near, and then he looks up at her. */
   private stranded(dt: number) {
@@ -415,6 +417,7 @@ export class RealView implements View {
     // ---- other vessels ----
     for (const g of this.vessels.values()) g.visible = false; // whoever has gone ashore for the night is no longer in the list
     const hulls: Hull[] = [{ x: p.x, y: p.y, h: p.h, len: spec.length, beam: spec.beam * 0.96, spd: wash, id: 0, slam: b.slam }], dc = this.decals, tiny = this.tiny; tiny.length = 0; dc.begin(); this.tags = []; const near: [number, Vessel, number, number][] = [];
+    this.floats.update(sim.flotsam.list, p.x, p.y, this.clock, lead, H);
     let built = 0; for (const v of sim.traffic.list) {
       const x = v.x + v.vx * lead, y = v.y + v.vy * lead, d = Math.hypot(x - p.x, y - p.y), range = this.free && v !== sim.astern?.v && sim.eyes.about(v, p)?.gone !== 0 ? -1 : REACH[v.kind] ?? (v.kind === 'ship' ? 11_000 : v.kind === 'ferry' ? 6000 : v.kind === 'log' ? 500 : v.kind === 'kayak' ? 900 : 3200); let g = this.vessels.get(v.id); if (d > range) { if (g) g.visible = false; continue; } if (!g) { if (d > 700 && built++) continue; /* one a frame, so none of them causes a hitch */ g = realVessel(v.kind, v.len, v.beam, v.id); this.vessels.set(v.id, g); this.scene.add(g); }
       const castaway = v.id === CASTAWAY_ID, list = castaway ? (sim.astern?.hooked ? -0.06 : -0.14) : 0;

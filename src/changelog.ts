@@ -11,6 +11,10 @@ export const CHANGELOG: readonly Release[] = [
     'Steering by hand is steadier at speed, and the waves roll at their own pace',
     'Arrival times are in your own minutes, and the time buttons now go 1\u00d7, 2\u00d7 and 4\u00d7',
   ] },
+  { v: '0.15.1', date: '2026-12-27', name: 'Into the rafts', changes: [
+    'When a boat goes down, her crew wave from an orange life raft',
+    'Planks, drums, cushions and life rings bob up where she sank, drift with the wind and tide, and slide out of your way',
+  ] },
   { v: '0.15.0', date: '2026-12-27', name: 'Bumper boats', changes: [
     'In a multiplayer room, boats are solid: run into a friend and you both feel it, and enough hard hits will sink a boat',
     'Tied up at a dock you are safe, and being sunk by another player costs nothing',
