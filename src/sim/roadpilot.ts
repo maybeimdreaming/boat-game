@@ -5,7 +5,7 @@ import type { Autopilot } from './autopilot.ts';
 import type { BoatSpec } from './boats.ts';
 import type { Controls } from './physics.ts';
 import { Path } from './planner.ts';
-import { STEP } from './shore.ts';
+import { STEP, rideOf } from './shore.ts';
 import type { Shore } from './shore.ts';
 import { clamp, segDist, wrap } from './world.ts';
 import type { World } from './world.ts';
@@ -110,7 +110,7 @@ export class RoadPilot {
   /** One decision. Returns 'there' once she has arrived and 'lost' if she can't get on. */
   step(ap: Autopilot, b: { x: number; y: number; h: number; vx: number; vy: number; heave: number }, spec: BoatSpec, land: Shore, shut: (gate: number) => boolean, name: (gate: number) => string, dt: number): 'there' | 'lost' | null {
     const P = this.route.path, sh = Math.sin(b.h), ch = Math.cos(b.h), u = b.vx * sh + b.vy * ch, [s, off] = P.project(b.x, b.y, ap.s), left = P.length - s, half = spec.length / 2, wide = spec.beam / 2 + 0.7; ap.s = s; const c: Controls = ap.controls;
-    if (left < (this.turning ? 8 : 2.5) && Math.abs(u) < 0.8) return 'there'; if (Math.abs(off) > 45) return 'lost';
+    if (left < (this.turning ? 8 : 2.5) && Math.abs(u) < 0.8) return 'there'; if (Math.abs(off) > 45 || this.height(s) - (b.heave - rideOf(spec)) > 4) return 'lost'; /* far to one side, or down under the bridge she should be on */
     const i = Math.min(this.prof.length - 1.001, s / 10), k = i | 0, road = this.prof[k] + (this.prof[k + 1] - this.prof[k]) * (i - k), cap = ap.landKn * 0.514444; let v = Math.min(cap, road * PACE[ap.profile], Math.sqrt(2 * SLOW * Math.max(0, left - 0.5))), why = '', detail = '';
     // Whoever is in the way, or will be by the time she gets there. She waits her turn, but not for ever: a car that has stopped clear of her is passed slowly.
     let block: OnRoad | null = null, spot: [number, number, number, number] | null = null; const z = this.height(s), see = clamp((u * u) / (2 * SLOW) + 22, 26, 90); let held = false;

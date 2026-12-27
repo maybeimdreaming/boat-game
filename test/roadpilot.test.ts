@@ -46,6 +46,18 @@ test('in traffic she follows, gives way and gets there', () => {
   } assert.equal(there, 2); assert.ok(slowed > 30, 'she met somebody'); assert.ok(hard < 14, `ran into somebody at ${hard.toFixed(1)} m/s`);
 });
 
+test('she turns round on a bridge without dropping off it, and hands back the helm if she ever is in the water', () => {
+  const w = loadWorld('flamingo'), land = new Shore(w, town('flamingo')), R = plain(w); let done = 0;
+  const high = R.map((r) => ({ r, i: r.h!.findIndex((h, k) => k > r.h!.length * 0.4 && k < r.h!.length - 1 && h > 5 && w.height(r.p[2 * k], r.p[2 * k + 1]) < 0) })).filter((q) => q.i > 0); assert.ok(high.length > 5);
+  for (const boat of BOATS) for (const { r, i } of high.slice(0, 8)) for (const back of [false, true]) {
+    const s = makeSim(w, { boat, density: 0, seed: 3 }); s.setLand(land); stand(s, r, i, back); const b = s.boat, sh = Math.sin(b.h), ch = Math.cos(b.h); b.x += ch * r.half * 0.5; b.y -= sh * r.half * 0.5; // on her own side of it, as she drives
+    let g: ReturnType<Sim['reachable']> = null; for (const q of R) { const j = q.h!.length >> 1, dx = q.p[2 * j] - b.x, dy = q.p[2 * j + 1] - b.y, D = Math.hypot(dx, dy); if (D > 700 && D < 9000 && (dx * sh + dy * ch) / D < -0.5 && (g = s.reachable(q.p[2 * j], q.p[2 * j + 1], 'Back there'))) break; } if (!g) continue;
+    s.setDestination(g); assert.ok(s.engage()); for (let t = 0; t < 900 && s.ap.engaged; t++) { s.step(); assert.ok(b.heave > 1.5 && s.ashore, `${boat} fell off ${r.n}`); } assert.deepEqual(bad(s), []); done++;
+  } assert.ok(done > 20, `${done} tried`);
+  const { r, i } = high[0], s = makeSim(w, { boat: 'yacht', density: 0, seed: 3 }); s.setLand(land); stand(s, r, i); let g: ReturnType<Sim['reachable']> = null; for (const q of R) if (q !== r && (g = s.reachable(q.p[0], q.p[1]))) break; s.setDestination(g); assert.ok(s.engage()); const k = Math.atan2(r.p[2 * i + 2] - r.p[2 * i], r.p[2 * i + 3] - r.p[2 * i + 1]); s.boat.x += Math.cos(k) * (r.half + 9); s.boat.y -= Math.sin(k) * (r.half + 9);
+  for (let t = 0; t < 150 && s.ap.engaged; t++) s.step(); assert.ok(!s.ap.engaged, 'self-driving lets go in the water');
+});
+
 test('the helm, the switch and the water all end it, and places without a road are turned down', () => {
   const w = loadWorld('empire-harbor'), land = new Shore(w, town('empire-harbor')), s = makeSim(w, { boat: 'yacht', density: 0, seed: 3 }), R = plain(w), r = R.find((q) => q.h!.length > 20)!, p = w.meta.places.map((q) => ({ x: q.x, y: q.y, n: q.n })); s.setLand(land); stand(s, r, 10);
   const on = land.roadmap.linked(s.boat.x, s.boat.y, s.boat.heave - rideOf(s.spec), p); assert.ok(on.length > 1 && on.length < p.length); for (const q of on) assert.ok(s.reachable(q.x, q.y, q.n), q.n); assert.equal(s.reachable(w.halfX * 4, 0), null);

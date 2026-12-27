@@ -30,7 +30,7 @@ b { font-weight: 600; }
 #hud { position: absolute; inset: 0; pointer-events: none; }
 #hud button, #hud ul { pointer-events: auto; }
 #left { position: absolute; left: calc(22px + var(--sl)); top: calc(15px + var(--st)); }
-[data-theme='night'] :is(#left, #right, #alert, #eta) { text-shadow: 0 0 2px rgba(3, 6, 12, .45), 0 1px 10px rgba(3, 6, 12, .7); }
+[data-theme='night'] :is(#left, #right, #alert, #eta) { text-shadow: 0 0 3px rgba(3, 6, 12, .7), 0 1px 10px rgba(3, 6, 12, .85); }
 [data-theme='night'] #sd { color: #6cabff; } [data-theme='night'] :is(#gear b.on) { color: #6cabff; }
 #stage:has(#alert.show) #tags .goal { opacity: 0; } [data-mode='map'] #shade { background: radial-gradient(ellipse 460px 460px at 0 0, var(--shade) 10%, transparent 78%), linear-gradient(var(--shade), transparent 90px); }
 #row { display: flex; align-items: center; gap: 24px; font-size: 17px; }

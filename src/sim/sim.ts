@@ -273,7 +273,7 @@ export class Sim implements Host {
   private legs(dt: number) {
     const b = this.boat, W = this.wheels, was = W.on; W.on = (!this.ap.engaged || !!this.ap.driver) && feel(b, this.spec, this.coast!, this.feet);
     if (was && !W.on) { b.pitchV = b.rollV = 0; if (b.heaveV < -2) this.emit('splash', '', { zone: 'bow', cost: 0, kn: -b.heaveV / KN, x: b.x, y: b.y }); b.heaveV = Math.max(b.heaveV, -5); b.wet.fill(0.334); b.uWas = b.vx * Math.sin(b.h) + b.vy * Math.cos(b.h); }
-    if (!W.on && this.ap.engaged && this.ap.driver && !W.air) { this.disengage('She is off the road'); }
+    if (!W.on) W.air = false; if (!W.on && this.ap.engaged && this.ap.driver) this.disengage('She is off the road');
     if (!was && W.on) { this.anchor = null; if (this.ap.goal && !this.ap.driver && !this.ap.engaged) this.ap.path = null; } if (!W.on) for (let i = 0; i < 4; i++) W.give[i] *= 0.9;
     W.down = clamp(W.down + (W.on || (!this.ap.engaged && shallow(b, this.spec, this.world)) ? 2.2 : -1.1) * dt, 0, 1);
     if (!W.on && (this.tWet -= dt) <= 0 && this.world.clearance(b.x, b.y) >= 9 && this.world.reachable(b.x, b.y)) { this.tWet = 0.5; this.wetAt = [b.x, b.y, b.h]; }

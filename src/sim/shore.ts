@@ -83,8 +83,8 @@ const ROAD = 24, ROUGH = 15, BACK = 5;
 
 /** Finds what is under each wheel. True if any of them is on something, or she is up in the air. */
 export function feel(b: Boat, s: BoatSpec, land: Shore, out: { z: number[]; paved: number }): boolean {
-  const sh = Math.sin(b.h), ch = Math.cos(b.h), ride = rideOf(s); let most = -Infinity; out.paved = 0;
-  wheelAt(s).forEach(([a, f], i) => { const g = land.ground(b.x + sh * f + ch * a, b.y + ch * f - sh * a, b.heave + b.pitch * f - b.roll * a - ride); out.z[i] = g.z + ride; if (g.paved) out.paved++; most = Math.max(most, g.z + ride); });
+  const sh = Math.sin(b.h), ch = Math.cos(b.h), ride = rideOf(s), mid = land.ground(b.x, b.y, b.heave - ride); let most = -Infinity; out.paved = 0;
+  wheelAt(s).forEach(([a, f], i) => { const g = land.ground(b.x + sh * f + ch * a, b.y + ch * f - sh * a, b.heave + b.pitch * f - b.roll * a - ride); if (mid.paved && mid.z > 1 && mid.z - g.z > 1.5) g.z = mid.z; /* over the edge of a deck, but the middle of her is still on it: the other wheels hold her up */ out.z[i] = g.z + ride; if (g.paved) out.paved++; most = Math.max(most, g.z + ride); });
   return most > 0 || b.heave > 0.8;
 }
 /** Is anything she can reach here within a couple of metres of her wheels? They come down a little early. */
