@@ -1186,8 +1186,9 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       else if (type === 'ground' || type === 'collision') {
         lastContactT = sim.t;
         const k = clamp(((hit?.cost ?? 0) * 2.2 + (hit?.kn ?? 0) / 40), 0.04, 1), hard = (hit?.cost ?? 0) > 0.004; const pan = hit ? clamp(((hit.x - sim.boat.x) * Math.cos(sim.boat.h) - (hit.y - sim.boat.y) * Math.sin(sim.boat.h)) / 10, -1, 1) : 0; chime.crash(k, pan); if (hit) viz.jolt(hit.x, hit.y, k); if (hard) { chime.alert(); setRate(1); }
-        if (type === 'ground') alerts.show('Aground', hard ? msg : 'Back off slowly into deeper water', 'red', 4500); else alerts.show(hard ? 'Collision' : 'Contact', hard ? `${msg}. Hull ${pc(sim.body.hull)}` : msg, hard ? 'red' : 'plain', hard ? 5000 : 2600);
+        if (type === 'ground') alerts.show('Aground', hard ? msg : 'Back off slowly into deeper water', 'red', 4500); else alerts.show(hard ? 'Collision' : 'Contact', hard ? `${msg}. Your hull ${pc(sim.body.hull)}` : msg, hard ? 'red' : 'plain', hard ? 5000 : 2600);
       }
+      else if (type === 'sank') { chime.alert(); setRate(1); alerts.show('You sank a boat', msg, 'red', 6000); }
       else if (type === 'unpaid') { chime.notice(); alerts.show('Self-driving is off', sub.renew ? `It costs ${usd(DAY_PRICE)} a day, and you have ${usd(purse.cash)}` : 'Turn on Renew each day to use it again', 'blue', 5500); if (!sub.renew) panel.open('Self-Driving'); }
       else if (type === 'horn') { chime.horn(); const reply = hornReply(sim); if (reply) { rides.text(reply); chats.take(rides.texts); } if (msg && show) alerts.show(msg.endsWith('timetable') ? msg : `Calling ${msg}`, '', 'plain', 2600); } else if (type === 'bridge') { if (show) { chime.bridgeBell(); alerts.show(msg, '', 'plain', 3200); } }
       else if (type === 'ais') { if (show) { chime.notice(); alerts.show('Patrol AIS', msg, 'blue', 3600); } }

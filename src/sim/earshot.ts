@@ -114,8 +114,8 @@ export class Earshot {
     const engines: Engine[] = [], masts = new Around(); let ship: Heard['ship'] = null;
     for (const v of sim.traffic.list) {
       const dx = v.x - b.x, dy = v.y - b.y; if (Math.abs(dx) > 2600 || Math.abs(dy) > 2600) continue; const d = Math.hypot(dx, dy), run = Math.hypot(v.vx, v.vy);
-      if (v.kind === 'whale') { put('whale', v.id, at(v.x, v.y, REACH.whale)); continue; } if ((v.kind === 'moored' || v.kind === 'sailboat') && d < 260 && run < 1) masts.add(dx, dy, fade(d, 260)); if ((v.kind === 'ship' || v.kind === 'ferry') && run > 1 && d < 2600) { const p = at(v.x, v.y, 2600)!; if (!ship || p.near > ship.near) ship = { ...p, id: v.id }; }
-      const far = CARRY[v.kind]; if (!far || d > far || (run < 0.4 && v.kind !== 'dredger')) continue; engines.push({ id: v.id, kind: v.kind, push: clamp(run / Math.max(1, v.cruise || 5), 0.2, 1), ...at(v.x, v.y, far)! });
+      if (v.kind === 'whale') { put('whale', v.id, at(v.x, v.y, REACH.whale)); continue; } if ((v.kind === 'moored' || v.kind === 'sailboat') && d < 260 && run < 1) masts.add(dx, dy, fade(d, 260)); if ((v.kind === 'ship' || v.kind === 'ferry') && v.sunk === undefined && run > 1 && d < 2600) { const p = at(v.x, v.y, 2600)!; if (!ship || p.near > ship.near) ship = { ...p, id: v.id }; }
+      const far = CARRY[v.kind]; if (!far || v.sunk !== undefined || d > far || (run < 0.4 && v.kind !== 'dredger')) continue; engines.push({ id: v.id, kind: v.kind, push: clamp(run / Math.max(1, v.cruise || 5), 0.2, 1), ...at(v.x, v.y, far)! });
     }
     engines.sort((p, q) => q.near - p.near); engines.length = Math.min(engines.length, 3); spots.sort((p, q) => q.near - p.near);
     if (sim.moored) for (const v of sim.parkedFleet()) { const dx = v.x - b.x, dy = v.y - b.y, d = Math.hypot(dx, dy); if (d < 200) masts.add(dx, dy, 0.6 * fade(d, 260)); }
