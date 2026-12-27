@@ -4,6 +4,11 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.15.0', date: '2026-12-27', name: 'Bumper boats', changes: [
+    'In a multiplayer room, boats are solid: run into a friend and you both feel it, and enough hard hits will sink a boat',
+    'Tied up at a dock you are safe, and being sunk by another player costs nothing',
+    'Time runs at one speed for everyone in a room, and nobody can pause it',
+  ] },
   { v: '0.14.2', date: '2026-12-27', name: 'Out of the way', changes: [
     'On computers, ride requests come up in the bottom left corner, clear of the large alerts at the top',
   ] },

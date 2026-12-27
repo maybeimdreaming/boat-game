@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { colors, type Captain } from '../fleet.ts';
 import { ownBoat } from './models.ts';
 
-// Remote skippers are visual only. They never enter traffic, collision or autopilot lists.
+// Only how they look. What happens when they meet is in src/sim/mates.ts.
 export class FleetView {
   private models = new Map<number, { boat: string; group: THREE.Group; materials: THREE.Material[] }>();
 
@@ -18,7 +18,7 @@ export class FleetView {
       let model = this.models.get(p.id);
       const distance = Math.hypot(p.x - x, p.y - y);
       // Two people may start on the very same berth.
-      if (distance > 1800 || distance < 4) {
+      if (distance > 1800 || distance < 2) {
         if (model) model.group.visible = false;
         continue;
       }
