@@ -12,7 +12,7 @@ import { FLAMINGO, FLAMINGO_MOVES } from './finds-flamingo.ts';
 import { FOGHORN, FOGHORN_MOVES } from './finds-foghorn.ts';
 import { LEAKS, LEAKS_MOVES } from './finds-leaks.ts';
 
-/** Flat things that lie on the ground and follow it, rather than standing level. */ export const FLAT: ReadonlySet<FindKind> = new Set<FindKind>(['pins', 'piano', 'chess', 'golf', 'rink']);
+/** Flat things that lie on the ground and follow it, rather than standing level. */ export const FLAT: ReadonlySet<FindKind> = new Set<FindKind>(['pins', 'piano', 'chess', 'golf', 'rink', 'cablecar', 'crab', 'board', 'fortune', 'icefish', 'cups', 'accordion', 'bean', 'castle', 'tape']);
 type Kind = Exclude<FindKind, (typeof EVERYWHERE)[number]>;
 
 

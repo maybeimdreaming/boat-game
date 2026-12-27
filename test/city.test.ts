@@ -9,7 +9,7 @@ import { roll } from '../src/render/real/finds.ts';
 import { MOVERS } from '../src/render/real/oneoffs.ts';
 import { Walkers } from '../src/render/walkers.ts';
 import { City, NAMES, PATCH, unpackStreets } from '../src/sim/city.ts';
-import { Finder, ROOM, SAYS, WHAT, YARN, findsOf, solids, wanted } from '../src/sim/finds.ts';
+import { AWAY, Finder, ROOM, SAYS, WHAT, YARN, findsOf, solids, wanted } from '../src/sim/finds.ts';
 import { Shore } from '../src/sim/shore.ts';
 import { loadWorld } from './load.ts';
 
@@ -50,12 +50,21 @@ test('ashore, a small street is as good as a road, and the places to find are so
   const c = town('empire-harbor'), g = new Shore(c.world), [[, i, j]] = busy(c, 1), S = c.strips(i, j).find((q) => q.kind === 1)!, { x, y } = S.rows[1], z = c.world.height(x, y); assert.ok(!g.ground(x, y, z).paved); g.streets = (u, v) => c.paved(u, v); assert.ok(g.ground(x, y, z).paved);
   for (const f of findsOf('empire-harbor')) for (const q of solids(f)) g.box(q.x, q.y, q.r * 1.8, q.r * 1.8, -f.a, q.h, WHAT[f.kind]); const f = findsOf('empire-harbor').find((q) => q.kind === 'fountain')!; assert.equal(g.inside(f.x, f.y, c.world.height(f.x, f.y))?.what, 'a fountain');
 });
-test('Empire Harbor has plenty of its own to find, and each is only new once', () => {
-  const id = 'empire-harbor', F = findsOf(id); assert.ok(F.length >= 30); for (const [i, f] of F.entries()) { assert.ok(SAYS[f.kind][0] && SAYS[f.kind][1] && WHAT[f.kind]); for (const g of F.slice(i + 1)) assert.ok(Math.hypot(f.x - g.x, f.y - g.y) > ROOM[f.kind] + ROOM[g.kind] + 60, `${f.kind} and ${g.kind}`); }
+for (const id of ready) test(`${id} has plenty of its own to find, and each is only new once`, () => {
+  const F = findsOf(id); assert.ok(F.length >= (id === 'empire-harbor' ? 30 : 20)); for (const [i, f] of F.entries()) { assert.ok(SAYS[f.kind][0] && SAYS[f.kind][1] && WHAT[f.kind]); for (const g of F.slice(i + 1)) assert.ok(Math.hypot(f.x - g.x, f.y - g.y) > ROOM[f.kind] + ROOM[g.kind] + 60, `${f.kind} and ${g.kind}`); }
   const a = new Finder(null), f = F[9]; assert.equal(a.tick(id, f.x, f.y, false, 1), null); assert.equal(a.tick(id, f.x, f.y, true, 1), f); assert.equal(a.tick(id, f.x, f.y, true, 9), null); const b = new Finder(a.save()); assert.equal(b.tick(id, f.x, f.y, true, 9), null); assert.equal(b.count(id), 1); assert.equal(new Finder('{oops').count(id), 0);
 });
 test('the ducklings keep up with the boat, stay out from under her, and go home again', () => {
   const D = MOVERS.ducks!(), P = D.map((m) => ({ x: m.at[0], y: 0, z: m.at[2], yaw: 0, pitch: 0, roll: 0, u: 0, v: 0, w: 0 })), b = { x: 0, z: 20, d: 20, len: 10, kn: 8, on: true };
   for (let t = 0; t < 600; t++) { b.z += t < 450 ? 4 / 30 : 0; b.d = Math.hypot(b.x, b.z); D.forEach((m, i) => m.tick(P[i], t / 30, 1 / 30, b, P)); for (const p of P) assert.ok(Math.hypot(p.x - b.x, p.z - b.z) > b.len / 2, 'under the boat'); } assert.ok(P[0].z > 55 && P[6].z > 45, `${P[0].z}`);
   b.on = false; for (let t = 0; t < 1200; t++) D.forEach((m, i) => m.tick(P[i], t / 30, 1 / 30, b, P)); assert.ok(Math.hypot(P[0].x + 3, P[0].z - 1.5) < 2);
+});
+const still = (m: { at: readonly [number, number, number] }) => ({ x: m.at[0], y: m.at[1], z: m.at[2], yaw: 0, pitch: 0, roll: 0, u: 0, v: 0, w: 0 });
+test('whatever moves at a find stays put there, with or without a boat driving through', () => {
+  for (const [kind, make] of Object.entries(MOVERS)) { if (kind === 'ducks') continue; const M = make!(), P = M.map(still), b = { x: 1.5, z: 60, d: 60, len: 10, kn: 8, on: true };
+    for (let t = 0; t < 1500; t++) { b.z -= 0.1; b.d = Math.hypot(b.x, b.z); M.forEach((m, i) => { const note = m.tick(P[i], t / 30, 1 / 30, b, P); assert.ok(note === undefined || (Number.isInteger(note) && note >= 0 && note < 14), `${kind} plays ${note}`); }); for (const p of P) { assert.ok(Object.values(p).every(Number.isFinite), kind); assert.ok(Math.hypot(p.x, p.z) < ROOM[kind as keyof typeof ROOM] + 3, `${kind} wandered off to ${p.x}, ${p.z}`); } } }
+});
+test('he ducks behind the table when a boat pulls up, and is gone once the patrol has him', () => {
+  const M = MOVERS.apartment!(), P = M.map(still), b = { x: 0, z: 90, d: 90, len: 10, kn: 0, on: true }, run = (s: number) => { for (let t = 0; t < s * 30; t++) M.forEach((m, i) => m.tick(P[i], t / 30, 1 / 30, b, P)); };
+  run(3); assert.ok(P[0].y > 0 && P[1].y < -10); b.z = b.d = 12; run(1); assert.ok(P[0].y < -0.6); b.z = b.d = 90; run(4); assert.ok(P[0].y > 0); try { AWAY.deckster = true; run(1); assert.ok(P[0].y < -10 && P[1].y > 0); } finally { AWAY.deckster = false; }
 });
