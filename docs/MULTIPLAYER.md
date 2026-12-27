@@ -26,7 +26,7 @@ To pick a place, use `/crew?place=great-leaks`, substituting `foghorn`, `flaming
 
 - Names start with a letter and contain 3–18 ASCII letters, digits or underscores. Names are unique within a room, ignoring case. The filter checks common English profanity and spelling disguises. It can miss words or flag innocent ones.
 - Look for numbered dots on the small chart and names on the full chart. Boats on the same berth separate on the chart. Cast off and move a few metres apart to see each other’s hulls.
-- Open **Chat** or **Trips → Room chat** to talk to the room. Each message is limited to 180 characters and one send per second. Use **Mute** beside a sender to silence that name locally. The boat keeps moving with the chat window open.
+- The chatbox under the map always shows the latest messages. Press it, or open **Trips → Room chat**, to talk to the room. Each message is limited to 180 characters and one send per second. Use **Mute** beside a sender to silence that name locally. The boat keeps moving with the chat window open.
 - **Trips → Leave session** returns to solo play. Closing the page also disconnects. If the connection drops the game keeps running and tries to reconnect.
 - Boats are solid to each other. A crash hurts both, a gentle touch hurts neither, and whoever is hit in the side comes off worse than whoever hits with the bow. A ram in the side at full speed can sink a boat outright, and a hard one can leave her slowly filling. Half speed costs about a quarter of the hull. Hitting piers, rocks and the bottom hurts as it does when sailing alone.
 - Tied up at a dock, nobody can hurt you. Two boats that start on the same berth pass through each other until they are clear.

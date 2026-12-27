@@ -32,7 +32,7 @@ b { font-weight: 600; }
 #left { position: absolute; left: calc(22px + var(--sl)); top: calc(15px + var(--st)); }
 [data-theme='night'] :is(#left, #right, #alert, #eta) { text-shadow: 0 0 3px rgba(3, 6, 12, .7), 0 1px 10px rgba(3, 6, 12, .85); }
 [data-theme='night'] #sd { color: #6cabff; } [data-theme='night'] :is(#gear b.on) { color: #6cabff; }
-#stage:has(#alert.show) #tags .goal { opacity: 0; } [data-mode='map'] #shade { background: radial-gradient(ellipse 460px 460px at 0 0, var(--shade) 10%, transparent 78%), linear-gradient(var(--shade), transparent 90px); }
+#stage:has(#alert.show) #tags .goal { opacity: 0; } #tags div { transition: opacity .25s; } #tags div.under { opacity: 0; } [data-mode='map'] #shade { background: radial-gradient(ellipse 460px 460px at 0 0, var(--shade) 10%, transparent 78%), linear-gradient(var(--shade), transparent 90px); }
 #row { display: flex; align-items: center; gap: 24px; font-size: 17px; }
 #gear { display: flex; gap: 6px; } #gear b { color: var(--dim); transition: color .2s; } #gear b.on { color: var(--blue); }
 #cash.red { color: #ff5a50; } [data-theme='day'] #cash.red { color: #c22a20; }

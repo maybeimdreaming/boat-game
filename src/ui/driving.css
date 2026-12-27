@@ -25,7 +25,7 @@
 @media (min-width: 701px) and (max-width: 1240px) and (min-height: 521px) {
   :is([data-screen='off'], [data-screen='go']) #trip { left: calc(16px + var(--sl)); translate: none; width: 300px; min-width: 0; max-width: calc(100% - 440px); } :is([data-screen='off'], [data-screen='go']) #touch { bottom: calc(166px + var(--sb)); }
 }
-@media (min-width: 701px) and (max-width: 960px) and (min-height: 521px) { /* a tablet held upright: notices and offers go below the picture */
+@media (min-width: 701px) and (max-width: 800px) and (min-height: 521px) { /* a tablet held upright: notices and offers go below the picture */
   :is([data-screen='off'], [data-screen='go']) #stage#stage#stage { --drop: 170px; } :is([data-screen='off'], [data-screen='go']) #stage#stage:has(#alert.show) { --told: 118px; } :is([data-screen='off'], [data-screen='go']) #stage:has(#alert.show) :is(#ride, #chats) { margin-top: var(--told) !important; } :is([data-screen='off'], [data-screen='go']) #stage #alert { top: calc(190px + var(--st)); } :is([data-screen='off'], [data-screen='go']) #stage:has(#fsd-faults:not([hidden])) #fsd-faults { top: auto; bottom: calc(82px + var(--sb)); }
 }
 
@@ -67,7 +67,8 @@ body:not(.underway) :is([data-screen='off'], [data-screen='go']) #stage :is(#qui
 @media (max-width: 1100px) { [data-screen='on'] #streak { display: none; } }
 @media (max-height: 520px) and (orientation: landscape) { :is([data-screen='off'], [data-screen='go']) #stage:has(#chats > *):has(#ride:not([hidden])) :is(#quick, #ctl) { display: none !important; /* for the few seconds a text is up */ } }
 @media (min-width: 701px) and (max-width: 1240px) and (min-height: 521px) { :is([data-screen='off'], [data-screen='go']) #stage #alert { width: min(430px, calc(100% - 550px)); } :is([data-screen='off'], [data-screen='go']) #stage #fsd-faults { width: 270px; } }
-@media (min-width: 701px) and (max-width: 960px) and (min-height: 521px) { :is([data-screen='off'], [data-screen='go']) #stage #alert { width: calc(100% - 440px); } :is([data-screen='off'], [data-screen='go']) #stage #ride, :is([data-screen='off'], [data-screen='go']) #stage #cards #chats { width: min(400px, calc(100% - 440px)) !important; } :is([data-screen='off'], [data-screen='go']) #stage #tie { max-width: 188px; height: auto; min-height: 46px; line-height: 1.2; white-space: normal; } }
+@media (min-width: 701px) and (max-width: 800px) and (min-height: 521px) { :is([data-screen='off'], [data-screen='go']) #stage #alert { width: calc(100% - 440px); } :is([data-screen='off'], [data-screen='go']) #stage #ride, :is([data-screen='off'], [data-screen='go']) #stage #cards #chats { width: min(400px, calc(100% - 440px)) !important; } }
+@media (min-width: 701px) and (max-width: 1100px) and (min-height: 521px) { :is([data-screen='off'], [data-screen='go']) #stage #tie { max-width: 188px; height: auto; min-height: 46px; line-height: 1.2; white-space: normal; } }
 [data-split='map'] #marina-sub { display: none; }
 @media (max-width: 700px) and (orientation: portrait) { [data-screen='on'] #stage #tie { display: none; /* the Anchor label there does it */ } }
 
@@ -89,3 +90,17 @@ body.together #ctl :is(#slow, #pause, #fast) { opacity: .45; }
 @media (hover: hover) and (pointer: fine) and (min-width: 701px) and (max-width: 1240px) and (min-height: 521px) and (max-height: 640px) { /* no room for both, so the request takes the corner until it is answered */
   :is([data-screen='off'], [data-screen='go']) #stage#stage #side.ask #trip { display: none; } :is([data-screen='off'], [data-screen='go']) #stage#stage#stage:has(#touch[hidden]):has(#side.ask) #ride { bottom: calc(14px + var(--sb)); }
 }
+
+/* ---- a small tablet or an unfolded phone, wider than tall: notices, riders and texts go between the speed and the picture, above the boat ---- */
+@media (min-width: 801px) and (max-width: 1240px) and (min-height: 521px) {
+  :is([data-screen='off'], [data-screen='go']) #stage#stage { --drop: 28px; } :is([data-screen='off'], [data-screen='go']) #stage#stage:has(#alert.show) { --drop: 114px; }
+  :is([data-screen='off'], [data-screen='go']) #stage #alert { left: calc(50% - 22px); top: calc(48px + var(--st)); width: min(430px, calc(100% - 484px)); } :is([data-screen='off'], [data-screen='go']) #stage #alert b { font-size: 24px; } :is([data-screen='off'], [data-screen='go']) #stage #alert span { font-size: 18px; }
+  :is([data-screen='off'], [data-screen='go']) #stage #cards #chats { left: calc(50% - 22px) !important; width: min(430px, calc(100% - 484px)) !important; }
+}
+@media (min-width: 801px) and (max-width: 1240px) and (min-height: 521px) and (pointer: coarse) { :is([data-screen='off'], [data-screen='go']) #stage #ride { left: calc(50% - 22px); width: min(430px, calc(100% - 484px)); } }
+@media (min-width: 801px) and (max-width: 1240px) and (min-height: 521px) { :is([data-screen='off'], [data-screen='go']) #stage#stage #fsd-faults { width: 236px; } }
+/* The stick and the arrows only keep clear of what is really under them. */
+@media (min-width: 701px) and (max-width: 1240px) and (min-height: 521px) and (pointer: coarse) {
+  :is([data-screen='off'], [data-screen='go']) #stage#stage #touch { bottom: calc(80px + var(--sb)); } body:not(.underway) :is([data-screen='off'], [data-screen='go']) #stage#stage:has(#trip.has) #touch { bottom: calc(166px + var(--sb)); }
+}
+@media (hover: hover) and (pointer: fine) and (min-width: 701px) and (max-width: 1240px) and (min-height: 521px) and (max-height: 640px) { :is([data-screen='off'], [data-screen='go']) #stage:has(#ride:not([hidden])) #left #limit { position: absolute; left: 184px; top: 126px; margin: 0; } }

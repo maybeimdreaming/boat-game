@@ -23,7 +23,7 @@ export function freeArea(w: number, h: number, page: boolean, card = 0, [st, sr,
 /** Whether the map fits beside the boat, on her own screen. */
 export const roomForMap = (w: number, h: number) => w >= 1100 && h >= 560;
 /** Whether two rows of labels fit between what is above the boat on a phone and what is below her. */
-export const labelsFit = (w: number, h: number, card = 0, st = 0) => (w < 700 && h > w ? h - 464 : h < 520 ? h - 158 : h * 0.56 - 28) - st - card > 100;
+export const labelsFit = (w: number, h: number, card = 0, st = 0) => !(w > 700 && w < 1000 && h > 440 && h < 640) /* an unfolded phone: the cards take that room */ && (w < 700 && h > w ? h - 464 : h < 520 ? h - 158 : h * 0.56 - 28) - st - card > 100;
 /** Puts each label in a corner of its own so that its line runs the shortest way: which corner each of them gets. */
 export function corners(at: readonly (readonly [number, number])[], slots: readonly (readonly [number, number])[], was: readonly number[] = []): number[] {
   let best = Infinity, out: number[] = []; const go = (i: number, got: number[], sum: number) => {

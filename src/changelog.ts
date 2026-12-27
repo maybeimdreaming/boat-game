@@ -4,6 +4,11 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.17.1', date: '2026-12-27', name: 'Keep talking', changes: [
+    'In a multiplayer room, a chatbox under the map always shows the latest messages. Press it to write or read back',
+    'On unfolded phones and other mid-sized screens, riders and alerts come up between the speed and the map, clear of your boat',
+    'The name of where you are going fades out instead of showing through a card',
+  ] },
   { v: '0.17.0', date: '2026-12-27', name: 'Same boat, same sea', changes: [
     'Everyone in a multiplayer room now sails in the same world: the same weather, waves, tide and time of day',
     'Other boats, whales, drifting logs and harbor patrols are in the same place for all of you',
