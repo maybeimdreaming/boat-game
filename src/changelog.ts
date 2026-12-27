@@ -9,6 +9,11 @@ export const CHANGELOG: readonly Release[] = [
     'Other boats, whales, drifting logs and harbor patrols are in the same place for all of you',
     'Call a drawbridge and it opens for everybody. Sink a boat and it is gone for everybody',
   ] },
+  { v: '0.16.2', date: '2026-12-27', name: 'Fully insured', changes: [
+    'In a multiplayer room, one ram in the side at full speed can now sink a boat, and a hard one can leave her slowly filling',
+    'Everyone in a room pays for insurance by the day: more for a dearer boat, and more for each accident you have caused',
+    'If somebody else sinks you, the insurance pays most of the bill. If it was your fault, you pay it all',
+  ] },
   { v: '0.16.1', date: '2026-12-27', name: 'Clean walls', changes: [
     'Some buildings had speckled walls that flickered as you went past. They are clean now',
   ] },
@@ -18,11 +23,6 @@ export const CHANGELOG: readonly Release[] = [
     'The picture opens up and the camera drops closer to the water as she gathers speed',
     'Steering by hand is steadier at speed, and the waves roll at their own pace',
     'Arrival times are in your own minutes, and the time buttons now go 1\u00d7, 2\u00d7 and 4\u00d7',
-    ] },
-  { v: '0.15.2', date: '2026-12-27', name: 'Fully insured', changes: [
-    'In a multiplayer room, one ram in the side at full speed can now sink a boat, and a hard one can leave her slowly filling',
-    'Everyone in a room pays for insurance by the day: more for a dearer boat, and more for each accident you have caused',
-    'If somebody else sinks you, the insurance pays most of the bill. If it was your fault, you pay it all',
   ] },
   { v: '0.15.1', date: '2026-12-27', name: 'Into the rafts', changes: [
     'When a boat goes down, her crew wave from an orange life raft',

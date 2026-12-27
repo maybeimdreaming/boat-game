@@ -157,6 +157,15 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 - **Still separate** — Riders, careers, cars and people ashore, trees knocked over, floating debris and rafts.
 - **Not checked** — Two real devices, a phone, a slow connection, a real graphics card, and docking by hand or wheels in a room on screen.
 
+### NET-04 · Claude · 2026-12-27
+
+- **Sinking** — `CLASH` in `src/sim/mates.ts` went from 0.35 to 0.55, with no limit for one hit. In the side at full speed, Skipjack into Skipjack or Solstice into Solstice sinks her at once. Three quarters speed leaves her filling for 3 to 4 minutes of game time, about one by the clock at `ROOM_PACE`. Half speed costs about a quarter of the hull.
+- **Blame** — Whoever brought at least 40% of the closing speed (`BLAME`), so both when head on. Each game works out its own half in `Sim.blame()`, with nothing new in the protocol. Over 100 kJ it goes on their record, once in 30 s for each player.
+- **Insurance** — `Policy` in `src/sim/insurance.ts`, saved in the garage as `policy`, so slots and `SOCK1:` codes carry it. A day is 24 minutes by the wall clock in a room, whatever the pace or day length: $10 plus 1.5% of the boat's price, a quarter more for each accident, up to five. A clean day takes one off. It never puts anyone in debt: an unpaid bill waits.
+- **Claims** — Sunk or disabled by somebody else: a quarter of the usual claim or tow. Your own fault: all of it. The free switch to another boat costs the same as the claim in a room.
+- **Checks** — Typecheck, build and the full suite. Two headless Chromium pages on the real server at `ROOM_PACE` 4: a 32 knot ram sank one, who paid $125, against $505 for the one to blame; daily bills paid, and one held over for want of money.
+- **Not checked** — Two real devices, a phone, a real graphics card. The tow price was not clicked through.
+
 ### PACE-01 · Claude · 2026-12-27
 
 - **Changes** — At 1x the world now runs quicker: 5 times in open water, easing to 3 beside a dock, 2 on land, and 1.5 while riders step on or off. The menu offers 1, 2 and 4 on top of that. Knots, map sizes, boat physics, damage and prices are as they were.
@@ -167,15 +176,6 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 - **Checks** — 40 self-driving trips (four boats, four places) with no hits, 4.2 to 4.6 times quicker than before. On an RTX 3060 Ti at 1920 by 1080 and full graphics it held 60 fps at speed and in turns. Tied up it dropped to about 42, because the mooring ropes were worked out at the quicker pace. They run on the player's clock now, which cut most of that in a trial on the same card. The final build has not been measured there.
 - **Seen, not fixed** — Self-driving swings a little from side to side along the Midtown shore, more noticeable at this pace. A mooring line at Argyle Pier loops out past the end of the pier.
 - **Not checked** — A real phone, a real controller, other boats on a real card, docking by hand and driving on wheels on screen, bad weather and night, and a room at the fixed pace.
-
-### NET-04 · Claude · 2026-12-27
-
-- **Sinking** — `CLASH` in `src/sim/mates.ts` went from 0.35 to 0.55, with no limit for one hit. In the side at full speed, Skipjack into Skipjack or Solstice into Solstice sinks her at once. Three quarters speed leaves her filling for 3 to 4 minutes. Half speed costs about a quarter of the hull.
-- **Blame** — Whoever brought at least 40% of the closing speed (`BLAME`), so both when head on. Each game works out its own half in `Sim.blame()`, with nothing new in the protocol. Over 100 kJ it goes on their record, once in 30 s for each player.
-- **Insurance** — `Policy` in `src/sim/insurance.ts`, saved in the garage as `policy`, so slots and `SOCK1:` codes carry it. A day is 24 minutes by the wall clock in a room, whatever the pace or day length: $10 plus 1.5% of the boat's price, a quarter more for each accident, up to five. A clean day takes one off. It never puts anyone in debt: an unpaid bill waits.
-- **Claims** — Sunk or disabled by somebody else: a quarter of the usual claim or tow. Your own fault: all of it. The free switch to another boat costs the same as the claim in a room.
-- **Checks** — Typecheck, build and all 619 tests. Two headless Chromium pages on the real server: a 32 knot ram sank one, who paid $125; daily bills paid, and one held over for want of money.
-- **Not checked** — Two real devices, a phone, a real graphics card. Tow, own-fault and boat-switch prices were not clicked through.
 
 ### LAND-05 · Claude · 2026-12-27
 
