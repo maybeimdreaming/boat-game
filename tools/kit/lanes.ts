@@ -1,4 +1,5 @@
 // The small streets of a place, tidied up for the game: what the drawing lays down twice is kept once, and nothing runs under a main road or through a house.
+import { Net } from '../../src/sim/streetnet.ts';
 import type { World } from '../../src/sim/world.ts';
 import type { Builder } from './build.ts';
 import type { Pt } from './shape.ts';
@@ -38,7 +39,36 @@ export function lanesOf(b: Builder, w: World): Lane[] {
     }
     end(); for (const q of fresh) done.add(q);
   }
-  return out;
+  /** Whether a street can go straight from one spot to another: on dry land, not up a wall, through no house. */
+  const clear = (a: Pt, z: Pt, half: number) => { const L = Math.hypot(z[0] - a[0], z[1] - a[1]), n = Math.ceil(L / 4); for (let i = 1; i <= n; i++) { const x = a[0] + ((z[0] - a[0]) * i) / n, y = a[1] + ((z[1] - a[1]) * i) / n; if (w.height(x, y) < 0.8 || Math.hypot(w.height(x + 8, y) - w.height(x - 8, y), w.height(x, y + 8) - w.height(x, y - 8)) / 16 > 0.4 || housed(x, y, half * 0.7) || b.sights.some((s) => Math.hypot(s.x - x, s.y - y) < 25)) return false; } return true; };
+  return weave(b, w, out, clear);
+}
+
+const REACH = 48, TAIL = 26, SCRAP = 60;
+/** Makes one network of the streets: ends reach for the street across their way, tails and scraps go, and a corner of town that nothing leads to gets a street of its own. */
+function weave(b: Builder, w: World, all: Lane[], clear: (a: Pt, z: Pt, half: number) => boolean): Lane[] {
+  const paths = all.filter((l) => l.kind === 2); let lanes = all.filter((l) => l.kind !== 2);
+  const net = () => new Net(b.roads, lanes.map((l, i) => ({ p: l.p.flat(), half: l.half, street: i })), (x, y) => w.height(x, y)), length = (p: Pt[]) => p.reduce((s, q, i) => (i ? s + Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : 0), 0), first = b.roads.length;
+  /** The part of a line between two distances along it. */
+  const cut = (N: Net, n: number, a: number, z: number): Pt[] => { const l = N.lines[n], p: Pt[] = [N.at(l, a)]; for (let i = 0; i < l.s.length; i++) if (l.s[i] > a + 0.5 && l.s[i] < z - 0.5) p.push([l.p[2 * i], l.p[2 * i + 1]]); p.push(N.at(l, z)); return p; };
+  for (let round = 0; round < 3; round++) {
+    const N = net(), longer = new Map<number, [Pt | null, Pt | null]>();
+    lanes.forEach((l, i) => { const L = N.lines[first + i]; for (const z of [0, 1] as const) {
+      const s = z ? L.len : 0; if (L.stops.some((q) => Math.abs(q.s - s) < 12)) continue; const [x, y] = N.at(L, s), [bx, by] = N.at(L, z ? Math.max(0, L.len - 14) : Math.min(L.len, 14)), m = Math.hypot(x - bx, y - by) || 1, tx = (x - bx) / m, ty = (y - by) / m; let to: Pt | null = null;
+      for (let d = 2; d <= REACH && !to; d += 3) { const X = x + tx * d, Y = y + ty * d, q = N.near(X, Y, 3).find((v) => (v.line !== first + i || Math.abs(v.s - s) > 70) && N.level(N.lines[v.line], v.s, v.x, v.y)); if (q) to = [q.x, q.y]; }
+      if (!to) { const q = N.near(x, y, 34).find((v) => (v.line !== first + i || Math.abs(v.s - s) > 90) && (v.x - x) * tx + (v.y - y) * ty > v.d * 0.1 && N.level(N.lines[v.line], v.s, v.x, v.y)); if (q) to = [q.x, q.y]; }
+      if (to && clear([x, y], to, l.half)) { const e = longer.get(i) ?? [null, null]; e[z] = to; longer.set(i, e); }
+    } });
+    for (const [i, [a, z]] of longer) lanes[i] = { ...lanes[i], p: [...(a ? [a] : []), ...lanes[i].p, ...(z ? [z] : [])] };
+    const M = net(); lanes = lanes.flatMap((l, i) => { const L = M.lines[first + i], q = L.stops; if (q.length < 2 && L.len < SCRAP + (q.length ? 0 : 40)) return []; if (!q.length) return [l]; const a = q[0].s < TAIL ? q[0].s : 0, z = L.len - q[q.length - 1].s < TAIL ? q[q.length - 1].s : L.len; return z - a < 14 ? [] : a > 1 || z < L.len - 1 ? [{ ...l, p: cut(M, first + i, a, z) }] : [l]; });
+  }
+  // Whatever still hangs together with no road at all.
+  for (let round = 0; round < 6; round++) {
+    const N = net(), size = new Map<number, number>(), key = (n: number) => { const p = N.part(n); return p < 0 ? -1 - n : p; }, main = new Set(N.lines.flatMap((l, n) => (l.road >= 0 ? [key(n)] : []))); N.lines.forEach((l, n) => size.set(key(n), (size.get(key(n)) ?? 0) + l.len)); const got = new Map<number, { a: Pt; z: Pt; d: number; half: number; kind: 0 | 1 | 2 }>();
+    lanes.forEach((l, i) => { const k = key(first + i); if (main.has(k)) return; const L = N.lines[first + i]; for (let s = 0; s <= L.len; s += Math.max(9, Math.min(40, L.len / 6))) { const [x, y] = N.at(L, s), had = got.get(k)?.d ?? 260; for (const q of N.near(x, y, had)) { if (q.d >= (got.get(k)?.d ?? 260)) break; if (key(q.line) === k || q.d < 2 || !N.level(N.lines[q.line], q.s, q.x, q.y)) continue; if (!clear([x, y], [q.x, q.y], l.half)) continue; got.set(k, { a: [x, y], z: [q.x, q.y], d: q.d, half: l.half, kind: l.kind }); break; } } });
+    if (!got.size) { lanes = lanes.filter((_, i) => { const k = key(first + i); return main.has(k) || size.get(k)! > 500; }); break; } const used = new Set<string>(); for (const g of got.values()) { const id = `${Math.round(Math.min(g.a[0], g.z[0]))} ${Math.round(Math.min(g.a[1], g.z[1]))}`; if (used.has(id)) continue; used.add(id); lanes.push({ p: [g.a, g.z], half: g.half, kind: g.kind }); }
+  }
+  return [...lanes, ...paths.filter((l) => length(l.p) > SCRAP)];
 }
 
 /** As streets.bin has them: for each its half width, kind and number of points, where it starts, and the way from each point to the next in quarter metres. */

@@ -247,10 +247,10 @@ export default {
 
     // ---- major waterfront avenues ----
     for (const [n, p, wide] of [
-      ['West Side Highway', P(420, 1500, 360, 4200, 340, 7400, 520, 9600), true],
+      ['West Side Highway', P(1950, 1500, 1840, 1290, 1600, 1130, 1250, 1070, 850, 1100, 560, 1260, 420, 1500, 360, 4200, 340, 7400, 520, 9600), true],
       ['East River Drive', P(1950, 1500, 2080, 4400, 2100, 7600, 1950, 9500), true],
       ['Borough Parkway', P(4250, 9200, 4350, 5600, 4240, 2400, 4454, 540), true], ['Borough Parkway', P(4445, 140, 3700, -1400, 2400, -4800), true], // either side of the Foundry Canal Bridge
-      ['Boardwalk Boulevard', P(2400, -6300, 4400, -7000, 6800, -7150, 9600, -7500), false],
+      ['Boardwalk Boulevard', P(2400, -6300, 4400, -7000, 6800, -7150, 9600, -7500, 11_800, -7600, 14_020, -7700), false],
       ['Palisade Drive', P(-2250, 11800, -2350, 7500, -2300, 3200, -2800, 200), true],
       ['Beacon Parkway', P(-1900, -5200, -3400, -6800, -6400, -7800, -8800, -6800), false],
     ] as [string, Pt[], boolean][]) {
@@ -287,7 +287,7 @@ export default {
 
     // Midtown skyscrapers (Financial District south + Midtown core + Upper dense brownstones)
     const DOWNTOWN = curve(P(420, 1150, 1150, 1020, 1920, 1380, 2120, 2300, 2140, 3450, 360, 3450, 340, 2050), true, 30);
-    const MID_CORE = rect(1240, 4950, 900, 1420, 0);
+    const MID_CORE = rect(1290, 4950, 970, 1420, 0);
     const UPPER_WEST = curve(P(260, 6250, 900, 6250, 900, 9550, 560, 9650, 280, 8850), true, 30);
     const UPPER_EAST = curve(P(1620, 6250, 2240, 6250, 2200, 9150, 1900, 9750, 1620, 9650), true, 30);
     b.district({ area: DOWNTOWN, block: [96, 120], street: 14, kinds: [T.supertall, T.tower, T.office], fill: 0.88, seed: 21, back: 18 });
@@ -303,7 +303,7 @@ export default {
       { homes: [T.house, { ...T.brownstone, n: 1 }], fill: 0.5, back: 18 },
     ];
     const coastDepth = (x: number, y: number, maxD: number) => { const d = c.shoreDist(x, y); return d > 12 && d < maxD * (1 + 0.32 * noise(x, y, 1600, 17, 2)); };
-    const eastZone = (x: number, y: number) => x > 1400 && y > -7400 && y < 10400 && b.slope(x, y) < 0.28 && coastDepth(x, y, 3200);
+    const eastZone = (x: number, y: number) => x > (y > 700 ? 2600 : 1400) && y > -7400 && y < 10400 && b.slope(x, y) < 0.28 && coastDepth(x, y, 3200);
     const westZone = (x: number, y: number) => x < -1500 && y > -3800 && y < 9800 && b.slope(x, y) < 0.26 && coastDepth(x, y, 2600);
     const beaconZone = (x: number, y: number) => inside(BEACON, x, y) && b.slope(x, y) < 0.26 && (x > -4200 || coastDepth(x, y, 1300));
     const northZone = (x: number, y: number) => y > 10600 && x > -1600 && x < 4200 && b.slope(x, y) < 0.26 && coastDepth(x, y, 1600);
