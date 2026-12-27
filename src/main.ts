@@ -17,7 +17,7 @@ import type { PlaceFilter } from './ui/hud.ts';
 import { World, clamp, gunzip, wrap } from './sim/world.ts';
 import type { Meta, Place } from './sim/world.ts';
 import { City, unpackStreets } from './sim/city.ts';
-import { Finder, SAYS, WHAT, findsOf, solids } from './sim/finds.ts';
+import { AWAY, Finder, SAYS, WHAT, findsOf, solids } from './sim/finds.ts';
 import { DT, Sim } from './sim/sim.ts';
 import { findBerths } from './sim/berths.ts';
 import type { Berth } from './sim/berths.ts';
@@ -461,7 +461,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   let wail = 0;
   const purse = new Purse(); { const c = Number(store.get('cash') ?? START_CASH); purse.cash = Number.isFinite(c) ? c : START_CASH; } purse.auto = store.get('plug') !== '0'; purse.limit = clamp(Number(store.get('limit')) || 1, 0.4, 1); purse.level = Math.max(0, Math.floor(Number(store.get('debts')) || 0)); let cashKept = purse.cash;
   const sub = new Subscription(); { const l = store.get('plan'); if (l !== null && Number.isFinite(Number(l))) sub.left = clamp(Number(l), 0, FREE_DAYS * DAY); } sub.renew = store.get('renew') !== '0';
-  const castaway = new Shipwrecked(sim.world), finder = new Finder(store.get('finds')), sights = () => { if (!sim.coast) return; const id = world.meta.id, f = finder.tick(id, sim.boat.x, sim.boat.y, sim.ashore, 0.09); if (!f) return; store.set('finds', finder.save()); const [name, line] = SAYS[f.kind]; chime.notice(); alerts.show(name, `${line}${/[.?!]$/.test(line) ? '' : '.'} Found ${finder.count(id)} of ${findsOf(id).length} here`, 'blue', 6500); }, rides = new Rides(), guest = (rides.guest = new Deckster(Math.random, store.get('deckster'), q.get('deckster'))), eggs = (rides.eggs = new LocationEggs(Math.random, store.get('eggs'), q.get('egg'))), gigs = (rides.gigs = new Gigs(Math.random, store.get('gigs'), q.get('gig'))); rides.seats = sim.spec.seats;
+  const castaway = new Shipwrecked(sim.world), finder = new Finder(store.get('finds')), sights = () => { if (!sim.coast) return; AWAY.deckster = guest.caught; const id = world.meta.id, f = finder.tick(id, sim.boat.x, sim.boat.y, sim.ashore, 0.09); if (!f) return; store.set('finds', finder.save()); const [name, line] = SAYS[f.kind]; chime.notice(); alerts.show(name, `${line}${/[.?!]$/.test(line) ? '' : '.'} Found ${finder.count(id)} of ${findsOf(id).length} here`, 'blue', 6500); }, rides = new Rides(), guest = (rides.guest = new Deckster(Math.random, store.get('deckster'), q.get('deckster'))), eggs = (rides.eggs = new LocationEggs(Math.random, store.get('eggs'), q.get('egg'))), gigs = (rides.gigs = new Gigs(Math.random, store.get('gigs'), q.get('gig'))); rides.seats = sim.spec.seats;
   // ---- the hidden page ----
   // Damage, money and the patrol were once ordinary settings, so the first time round the old choices are put away with the page.
   const cheats = new Cheats(), backOn = store.get('cheats') === null ? cheats.carry({ harm: store.get('harm'), money: store.get('money'), police: store.get('police') }) : []; if (backOn.length && store.get('harm') === '0') sim.harm = 0;
