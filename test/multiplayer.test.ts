@@ -10,11 +10,11 @@ import { gameServer } from '../server/main.ts';
 import * as THREE from 'three';
 import { chatError, nameError } from '../src/crew.ts';
 import { FleetView } from '../src/render/fleet.ts';
-import { Fleet, interpolate, LIMIT, position } from '../src/fleet.ts';
+import { Fleet, blow, interpolate, LIMIT, position } from '../src/fleet.ts';
 
 const origin = 'http://harbor.test';
 const path = '/sail?room=boatclub&place=foghorn';
-const pose = { x: 10, y: -20, z: 0, h: 3.1, boat: 'launch' as const };
+const pose = { x: 10, y: -20, z: 0, h: 3.1, vx: 0, vy: 0, tied: false, lost: false, boat: 'launch' as const };
 
 // Use the real HTTP upgrade and masked WebSocket frames without opening a network port.
 function link(server: Server) {
@@ -205,4 +205,44 @@ test('name checks allow ordinary maritime names and catch common disguises', () 
   assert.equal(chatError('Meet at Water Street!'), '');
   assert.ok(chatError('hello\nworld'));
   assert.ok(chatError('x'.repeat(181)));
+});
+
+test('a hit reaches the player it names, unless they are docked, far off or it makes no sense', async t => {
+  const { join, rooms, broadcast } = fleet(t);
+  const connect = () => new Fleet(new URL(path, origin), () => {}, url =>
+    join(new URL(url).pathname + new URL(url).search, origin, '') as unknown as globalThis.WebSocket);
+  const a = connect(), b = connect(), hit = { j: 90000, px: 1000, py: -20, ahead: 2, across: -1, kn: 11 };
+  let where = { ...pose, x: 30 }; const got: unknown[] = [];
+  a.name = 'Nori';
+  b.name = 'Rae';
+  b.onHit = (from, blow) => got.push([from, blow]);
+  const settle = async (n = 40) => { for (let k = 0; k < n; k++) { a.tick(performance.now(), pose); b.tick(performance.now(), where); broadcast(); await new Promise(done => setTimeout(done, 5)); } };
+  await settle();
+  assert.equal(a.rate, 1);
+  assert.equal([...rooms.values()][0].size, 2);
+  a.hit(b.id, hit);
+  await settle();
+  assert.deepEqual(got, [[a.id, hit]]);
+  for (const next of [{ ...where, tied: true }, { ...where, x: 900 }, { ...where, lost: true }]) {
+    where = next;
+    await settle();
+    a.hit(b.id, hit);
+    await settle();
+  }
+  assert.equal(got.length, 1);
+  assert.equal(blow({ ...hit, j: -1 }), null);
+  assert.equal(blow({ ...hit, px: Infinity }), null);
+  assert.equal(position({ ...pose, vx: 90 }), null);
+  a.leave();
+  assert.equal(a.together, false);
+  b.leave();
+});
+
+test('a room on a site without a server is given up, so solo play is not held to its rules', () => {
+  let socket: { onclose?: (e: { code: number; reason: string }) => void } = {}, dials = 0;
+  const f = new Fleet(new URL(path, origin), () => {}, () => { dials++; return (socket = {}) as unknown as globalThis.WebSocket; });
+  f.name = 'Nori';
+  for (let k = 0; k < 8; k++) { f.tick(performance.now() + 1e6, pose); socket.onclose?.({ code: 1006, reason: '' }); socket = {}; if (k < 2) assert.ok(f.together); }
+  assert.equal(dials, 4);
+  assert.equal(f.together, false);
 });

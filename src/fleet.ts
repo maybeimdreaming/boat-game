@@ -1,24 +1,36 @@
 // Shared sailing protocol. No career, input or navigation commands cross this boundary.
 import { chatError, nameError, type ChatLine } from './crew.ts';
-import { BOATS, type BoatId } from './sim/boats.ts';
+import { BOATS } from './sim/boats.ts';
+import { ROOM_RATE, type Blow, type MateState } from './sim/mates.ts';
 
 export const LIMIT = 8, STEP_MS = 100;
 export const validRoom = (s: string) => /^[a-zA-Z0-9_-]{8,48}$/.test(s);
-export interface Position { boat: BoatId; x: number; y: number; z: number; h: number }
-export interface Captain extends Position { id: number; name: string }
+/** Speeds are in game metres a second, never worked out from positions, since game time can run faster than the clock. */
+export type Position = Omit<MateState, 'id' | 'name'>;
+export type Captain = MateState;
+/** Faster than any boat goes, knocked about or not. */
+const FASTEST = 40;
 
 export function position(value: unknown): Position | null {
   if (!value || typeof value !== 'object') return null;
-  const { boat, x, y, z, h } = value as Position;
-  if (!BOATS.some(b => b.id === boat) || ![x, y, z, h].every(Number.isFinite)
+  const { boat, x, y, z, h, vx, vy, tied, lost } = value as Position;
+  if (!BOATS.some(b => b.id === boat) || ![x, y, z, h, vx, vy].every(Number.isFinite) || typeof tied !== 'boolean' || typeof lost !== 'boolean' || Math.hypot(vx, vy) > FASTEST
     || Math.abs(x) > 32768 || Math.abs(y) > 32768 || Math.abs(z) > 4096 || Math.abs(h) > 2 * Math.PI) return null;
-  return { boat, x, y, z, h };
+  return { boat, x, y, z, h, vx, vy, tied, lost };
+}
+/** The other half of a crash, checked before it is passed on and again before it hurts anyone. */
+export function blow(value: unknown): Blow | null {
+  if (!value || typeof value !== 'object') return null;
+  const { j, px, py, ahead, across, kn } = value as Blow;
+  if (![j, px, py, ahead, across, kn].every(Number.isFinite) || j <= 0 || j > 2e7 || Math.hypot(px, py) > 2e6
+    || Math.abs(ahead) > 20 || Math.abs(across) > 20 || kn < 0 || kn > 160) return null;
+  return { j, px, py, ahead, across, kn };
 }
 
 export function interpolate(a: Captain, b: Captain, fraction: number): Captain {
   if (a.name !== b.name || a.boat !== b.boat || Math.hypot(b.x - a.x, b.y - a.y) > 80) return b;
   const t = Math.min(1, Math.max(0, fraction)), dh = b.h - a.h;
-  return { id: b.id, name: b.name, boat: b.boat, x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y),
+  return { ...b, x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y),
     z: a.z + t * (b.z - a.z), h: a.h + t * Math.atan2(Math.sin(dh), Math.cos(dh)) };
 }
 
@@ -29,6 +41,8 @@ export class Fleet {
   private next = 0;
   private retry = 0;
   private delay = 1000;
+  /** Tries at a server that has never answered. */
+  private tries = 0;
   private received = 0;
   private before = new Map<number, Captain>();
   private latest: Captain[] = [];
@@ -39,6 +53,10 @@ export class Fleet {
   onChat: (line: ChatLine) => void = () => {};
   onError: (message: string) => void = () => {};
   onName: (message: string) => void = () => {};
+  /** Another player's boat has hit ours. */
+  onHit: (from: number, blow: Blow) => void = () => {};
+  /** How fast time runs for everyone here. The server decides. */
+  rate = ROOM_RATE;
   id = 0;
   status = 'Connecting';
   players: Captain[] = [];
@@ -57,6 +75,14 @@ export class Fleet {
     return '';
   }
 
+  /** In a room, or trying to get back into one. False once that has been given up. */
+  get together() { return this.retry !== Infinity; }
+
+  /** Tells another player their boat has been hit. */
+  hit(to: number, b: Blow) {
+    if (this.id && this.socket?.readyState === 1) this.socket.send(JSON.stringify({ hit: { to, ...b } }));
+  }
+
   private connect(now: number) {
     let ws: WebSocket;
     try { ws = this.dial(this.address); }
@@ -70,12 +96,19 @@ export class Fleet {
       try { data = JSON.parse(event.data); } catch { ws.close(); return; }
       if (Number.isInteger(data?.welcome) && data.welcome >= 1 && data.welcome <= LIMIT) {
         this.id = data.welcome;
+        if (Number.isFinite(data.rate)) this.rate = Math.min(20, Math.max(1, data.rate));
         this.delay = 1000;
+        this.tries = -Infinity;
         this.status = 'Connected';
         this.notice('You are boat ' + this.id + ' · Invite friends from Trips');
         return;
       }
       if (typeof data?.error === 'string') { this.onError(data.error); return; }
+      if (data?.hit) {
+        const b = blow(data.hit);
+        if (b && Number.isInteger(data.hit.from)) this.onHit(data.hit.from, b);
+        return;
+      }
       if (data?.chat && !nameError(data.chat.name) && !chatError(data.chat.text)) {
         this.onChat(data.chat);
         return;
@@ -94,16 +127,16 @@ export class Fleet {
     };
     ws.onclose = event => {
       if (ws !== this.socket) return;
-      const full = event.code === 4001;
+      const full = event.code === 4001, nobody = !full && event.code !== 4002 && ++this.tries >= 4;
       this.reset();
       if (event.code === 4002) {
         this.name = '';
         this.onName(event.reason);
         return;
       }
-      this.status = full ? 'Session full' : 'Reconnecting';
+      this.status = full ? 'Session full' : nobody ? 'No server here' : 'Reconnecting';
       this.notice(this.status + ' · Solo play continues');
-      this.retry = full ? Infinity : performance.now() + this.delay;
+      this.retry = full || nobody ? Infinity : performance.now() + this.delay;
       this.delay = Math.min(30000, this.delay * 2);
     };
   }
