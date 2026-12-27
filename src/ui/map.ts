@@ -1,4 +1,5 @@
 // The chart panel: a 2D map drawn from the same elevation grid the boat uses. Drag, pinch, wheel, tap to set a destination.
+import { colors, type Fleet } from '../fleet.ts';
 import { stations } from '../sim/stations.ts';
 import { isThing } from '../sim/traffic.ts';
 import { clamp } from '../sim/world.ts';
@@ -10,6 +11,7 @@ const PAL = {
 };
 
 export class ChartMap {
+  fleet?: Fleet;
   onPick: (x: number, y: number) => void = () => {};
   /** Schlooper's little boat with its sock for a flag, about 18 units across. */
   private sloop(g: CanvasRenderingContext2D) { g.fillStyle = g.strokeStyle = '#23262d'; g.beginPath(); g.moveTo(-8.4, 0.5); g.lineTo(8.4, 0.5); g.quadraticCurveTo(7, 7, 2.6, 7); g.lineTo(-3.2, 7); g.quadraticCurveTo(-7.4, 7, -8.4, 0.5); g.fill(); g.lineWidth = 1.7; g.beginPath(); g.moveTo(-4.6, 0.5); g.lineTo(-4.6, -7.4); g.lineTo(1.6, -7.4); g.quadraticCurveTo(3.2, -7.2, 3, -4.4); g.moveTo(1.4, -5.2); g.lineTo(-4.6, -5.2); g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(1, 1.8, 1.9, 0, 7); g.arc(5.2, 1.6, 1.5, 0, 7); g.fill(); }
@@ -275,6 +277,22 @@ export class ChartMap {
     for (const { at, ask, hot } of this.waiting()) {
       const R = this.mini ? 8 : 13, m = R + 4, low = this.h - this.pad, x0 = X(at.x), y0 = Y(at.y) - (this.mini ? 0 : 30), a = clamp(x0, m, this.w - m), b = clamp(y0, m, Math.max(m, low - m)), k = R / 13; g.save(); g.translate(a, b); if (ask) { const t = (now / 1400) % 1; g.globalAlpha = 0.5 * (1 - t); g.fillStyle = '#ffc93c'; g.beginPath(); g.arc(0, 0, R * (1 + t * 0.9), 0, 7); g.fill(); g.globalAlpha = 1; }
       g.scale(k, k); g.fillStyle = hot ? '#ff9d5c' : '#ffc93c'; g.strokeStyle = '#23262d'; g.lineWidth = 2.5; g.beginPath(); g.arc(0, 0, 13, 0, 7); g.fill(); g.stroke(); if (!this.mini && a === x0 && b === y0) { g.beginPath(); g.moveTo(-5, 12.5); g.lineTo(0, 21); g.lineTo(5, 12.5); g.fill(); } this.sloop(g); g.restore();
+    }
+    if (this.fleet) for (const p of this.fleet.players) {
+      // At a shared berth, fan the badges out around our own marker.
+      const close = Math.hypot(X(p.x) - X(pose.x), Y(p.y) - Y(pose.y)) < 23;
+      const angle = p.id * Math.PI / 4;
+      const x = clamp(close ? X(pose.x) + Math.cos(angle) * 31 : X(p.x), 13, this.w - 13);
+      const y = clamp(close ? Y(pose.y) + Math.sin(angle) * 31 : Y(p.y), 13, this.h - this.pad - 13);
+      g.save();
+      g.translate(x, y);
+      g.fillStyle = colors[p.id - 1];
+      g.strokeStyle = '#162339';
+      g.lineWidth = 2;
+      g.beginPath(); g.arc(0, 0, 10, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = '#101829'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = 'bold 13px system-ui'; g.fillText(String(p.id), 0, 0);
+      g.restore();
     }
     g.save(); g.translate(X(pose.x), Y(pose.y)); g.rotate(pose.h); g.strokeStyle = 'rgba(0,0,0,.24)'; g.lineWidth = 3.5; g.fillStyle = '#fff'; g.beginPath(); g.arc(0, 0, 12, 0, 7); g.stroke(); g.fill(); g.fillStyle = pal.own; g.beginPath(); g.moveTo(0, -8); g.lineTo(5.6, 6.4); g.lineTo(0, 3.4); g.lineTo(-5.6, 6.4); g.fill(); g.restore();
   }

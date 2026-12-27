@@ -7,7 +7,9 @@ import { createServer, type Server } from 'node:http';
 import { WebSocket } from 'ws';
 import { sailing } from '../server/sailing.ts';
 import { gameServer } from '../server/main.ts';
-import { interpolate, LIMIT, position } from '../src/fleet.ts';
+import * as THREE from 'three';
+import { FleetView } from '../src/render/fleet.ts';
+import { Fleet, interpolate, LIMIT, position } from '../src/fleet.ts';
 
 const origin = 'http://harbor.test';
 const path = '/sail?room=boatclub&place=foghorn';
@@ -107,4 +109,49 @@ test('poses interpolate along the short turn and snap across a respawn', () => {
   assert.equal(interpolate(a, { ...b, x: 500 }, 0.1).x, 500);
   assert.equal(position({ ...a, z: NaN }), null);
   assert.equal(position({ ...a, h: 6.2 })?.h, 6.2);
+});
+
+test('two game clients exchange poses, exclude themselves and stop sharing on leave', async t => {
+  const { join, rooms, broadcast } = fleet(t);
+  const connect = () => new Fleet(new URL(path, origin), () => {}, url =>
+    join(new URL(url).pathname + new URL(url).search) as unknown as globalThis.WebSocket);
+  const a = connect(), b = connect(), other = { ...pose, x: 150, h: 6.1 };
+  const tick = () => {
+    a.tick(performance.now(), pose);
+    b.tick(performance.now(), other);
+  };
+  async function waitFor(check: () => boolean) {
+    for (let k = 0; k < 100 && !check(); k++) {
+      tick();
+      await new Promise(done => setTimeout(done, 5));
+    }
+    assert.ok(check());
+  }
+  await waitFor(() => [...rooms.values()].some(r => r.size === 2 && [...r.values()].every(p => p.pose)));
+  broadcast();
+  await waitFor(() => a.players.length === 1 && b.players.length === 1);
+  assert.deepEqual(a.players, [{ ...other, id: b.id }]);
+  assert.equal(b.players[0].id, a.id);
+  assert.equal(b.players[0].x, pose.x);
+  a.leave();
+  await waitFor(() => !b.players.length);
+  assert.equal(a.status, 'Disconnected');
+  assert.equal(a.players.length, 0);
+  b.leave();
+});
+
+test('remote hulls change boats, hide at a shared berth and leave the scene', () => {
+  const scene = new THREE.Scene(), view = new FleetView();
+  const p = { ...pose, id: 2 };
+  for (const boat of ['launch', 'yacht', 'catamaran', 'runabout'] as const) {
+    view.update(scene, [{ ...p, boat }], 0, 0);
+    assert.equal(scene.children.length, 1);
+    const model = scene.children[0];
+    assert.deepEqual(model.position.toArray(), [p.x, 0.05, -p.y]);
+    assert.equal(model.rotation.y, -p.h);
+    view.update(scene, [{ ...p, boat }], p.x, p.y);
+    assert.equal(model.visible, false);
+  }
+  view.update(scene, [], 0, 0);
+  assert.equal(scene.children.length, 0);
 });
