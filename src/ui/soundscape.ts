@@ -1,6 +1,5 @@
-// The world around the boat as sound: rain, wind, waves, thunder, towns, traffic, harbors, other boats and animals. All of it is made here
-// from noise and simple tones, so there is nothing to download and nobody else's recording to credit. sim/earshot.ts says what is within
-// hearing; this decides how it sounds. Steady sounds are built when first needed and taken down again once they have been silent a while.
+// Earshot determines what is audible. Local beds fade down as their field recordings arrive.
+import { recordings } from './recordings.ts';
 import { QUIET } from '../sim/earshot.ts';
 import type { Afar, Engine, Heard } from '../sim/earshot.ts';
 import type { Kind } from '../sim/traffic.ts';
@@ -125,6 +124,12 @@ export class Soundscape {
     const { c, n } = this, bed = (k: string, to: AudioNode, make: ConstructorParameters<typeof Bed>[2], loop?: Loop) => { this.beds[k] = new Bed(c, to, make, loop && (() => this.have(loop))); };
     /** Noise through one filter, from the side `pan` says. */
     const from = (k: string, to: AudioNode, buf: AudioBuffer, type: BiquadFilterType, q: number, f: (h: Heard) => number, pan: (h: Heard) => number) => bed(k, to, (g) => { const p = this.panner(0, g), b = this.filter(type, f(QUIET), q, p.in); return { all: [this.loop(buf, b)], tune: (h, t) => { b.frequency.setTargetAtTime(f(h), t, 0.5); p.pan?.setTargetAtTime(clamp(pan(h), -1, 1), t, 0.6); } }; });
+    for (const key of ['rain', 'wind', 'ocean', 'birds'] as const) {
+      const to = key === 'birds' ? this.life : this.sky;
+      this.beds['take_' + key] = new Bed(c, to, (g) => ({
+        all: [this.loop(recordings.get(c, key)!, g)],
+      }), () => !!recordings.get(c, key));
+    }
     bed('hiss', this.sky, (g) => ({ all: this.wide(n.pink, 'highpass', 1500, 0.3, g) }));
     bed('patter', this.sky, (g) => { const b = this.store.get('drops')!; return { all: [this.loop(b, g), this.loop(b, g, 1.37)] }; }, 'drops');
     bed('drum', this.sky, (g) => { const b = this.store.get('roof')!, f = this.filter('lowpass', 1500, 0.5, g); return { all: [this.loop(b, f), this.loop(b, f, 1.31), this.loop(b, f, 0.83)] }; }, 'roof');
@@ -170,13 +175,19 @@ export class Soundscape {
 
     // weather
     const k = sky ? 1 : 0, rain = clamp(h.rain, 0, 1), under = Math.max(h.roof, h.inside * 0.75), open = 1 - 0.55 * h.roof;
-    B.hiss.set(k * 0.17 * rain ** 1.15 * open, h, t, 0.9); B.patter.set(k * 0.3 * rain ** 0.7 * (1 - 0.8 * h.roof) * (rain > 0.02 ? 1 : 0), h, t, 0.9); B.drum.set(k * rain ** 0.7 * (0.05 + 0.5 * under) * (rain > 0.02 ? 1 : 0), h, t, 0.9); B.roar.set(k * 0.17 * rain * rain * (0.5 + 0.5 * h.squall), h, t, 1.2);
-    const gust = 0.72 + 0.56 * this.gust, lee = 1 - 0.35 * h.roof; B.wind.set(k * Math.min(0.2, 0.15 * (h.wind / 20) ** 1.5) * gust * lee, h, t, 0.5);
+    B.take_rain.set(k * 0.19 * rain * open, h, t, 0.9);
+    B.take_ocean.set(k * 0.26 * h.surf.near * open, h, t, 1.2);
+    const drizzle = B.take_rain.on ? k * 0.18 : k;
+    B.hiss.set(drizzle * 0.17 * rain ** 1.15 * open, h, t, 0.9); B.patter.set(drizzle * 0.3 * rain ** 0.7 * (1 - 0.8 * h.roof) * (rain > 0.02 ? 1 : 0), h, t, 0.9); B.drum.set(k * rain ** 0.7 * (0.05 + 0.5 * under) * (rain > 0.02 ? 1 : 0), h, t, 0.9); B.roar.set(k * 0.17 * rain * rain * (0.5 + 0.5 * h.squall), h, t, 1.2);
+    const gust = 0.72 + 0.56 * this.gust, lee = 1 - 0.35 * h.roof; const breeze = k * Math.min(0.2, 0.15 * (h.wind / 20) ** 1.5) * gust * lee;
+    B.take_wind.set(breeze, h, t, 0.5);
+    B.wind.set(B.take_wind.on ? breeze * 0.18 : breeze, h, t, 0.5);
     B.howl.set(k * 0.42 * clamp((h.blow - 8.5) / 9, 0, 1) ** 1.4 * gust * gust * lee, h, t, 0.45); B.rigging.set(k * 0.3 * clamp((h.blow - 11) / 7, 0, 1) ** 1.5 * this.gust * lee, h, t, 0.4);
     if (sky) this.water(h, t);
 
     // ashore
     const q = life ? 1 : 0, busy = bustle(h.hour), dark = 1 - clamp(h.day, 0, 1), still = clamp(1 - rain * 1.6, 0, 1) * clamp(1.25 - h.blow / 14, 0, 1), dusk = h.hour > 4.5 && h.hour < 9 ? 1 : 0.35;
+    B.take_birds.set(q * 0.28 * h.green.near * h.day * still * dusk, h, t, 1.5);
     B.city.set(q * 0.105 * h.town.near * (0.35 + 0.65 * busy), h, t, 1); B.streets.set(q * 0.24 * h.road.near ** 1.3 * (0.2 + 0.8 * busy) * (1 + 0.5 * rain), h, t, 1); B.deck.set(q * 0.4 * h.over * (0.3 + 0.7 * busy), h, t, 0.6); B.span.set(q * 0.32 * (h.spots.find((s) => s.k === 'drawspan')?.near ?? 0), h, t, 0.4);
     const calls = q * h.green.near * dark * still; B.night.set(0.3 * calls * (h.warm ? 0.5 : 1), h, t, 1.5); B.treefrogs.set(h.warm ? 0.3 * calls : 0, h, t, 1.5); B.peepers.set(h.lakes ? 0.24 * calls : 0, h, t, 1.5); B.cicadas.set(h.warm ? q * 0.17 * h.green.near * clamp(h.day * 1.4 - 0.4, 0, 1) * still * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 0.21))) : 0, h, t, 1.5);
     this.boats.forEach((p) => { if (p.id > 0 && !h.engines.some((e) => e.id === p.id)) p.set(undefined, t); }); for (const e of life ? h.engines : []) { const mine = this.boats.find((p) => p.id === e.id) ?? this.boats.find((p) => p.id <= 0); mine?.set(e, t); } for (const p of this.boats) if (p.id <= 0 || !life) p.set(undefined, t);
@@ -185,7 +196,7 @@ export class Soundscape {
 
   private water(h: Heard, t: number) {
     const { n, R } = this, rough = clamp(h.sea, 0, 1.8);
-    if (h.surf.near > 0.03 && this.now('surf', t, 3.2, 6.8)) { const big = 0.7 + 0.6 * R(), len = 3.6 + 1.6 * R(); this.rush(n.pink, 'lowpass', 0.4, [[0, 320], [1.2, 1100 + 1500 * h.surf.near], [len, 380]], t, 0.42 * h.surf.near * big, 1.2, len, this.panner(h.surf.pan * 0.8 + (R() - 0.5) * 0.3, this.sky).in); this.started(t + len); }
+    if (!this.beds.take_ocean.on && h.surf.near > 0.03 && this.now('surf', t, 3.2, 6.8)) { const big = 0.7 + 0.6 * R(), len = 3.6 + 1.6 * R(); this.rush(n.pink, 'lowpass', 0.4, [[0, 320], [1.2, 1100 + 1500 * h.surf.near], [len, 380]], t, 0.42 * h.surf.near * big, 1.2, len, this.panner(h.surf.pan * 0.8 + (R() - 0.5) * 0.3, this.sky).in); this.started(t + len); }
     if (rough > 0.3 && this.now('crest', t, 1.6, 5)) { const p = this.panner(clamp(h.windPan * 1.2, -0.9, 0.9), this.sky), len = 1.8 + 1.2 * R(); p.pan?.setTargetAtTime(clamp(-h.windPan * 1.2, -0.9, 0.9), t + 0.3, 0.8); this.rush(n.pink, 'bandpass', 0.6, [[0, 520], [0.7, 1500], [len, 600]], t, 0.16 * Math.min(1.2, rough) * (0.6 + 0.6 * R()), 0.6, len, p.in); this.started(t + len); }
     // Small water against a hull that is hardly moving: slow, soft washes, never a pitched blip, which sounds like bubbles
     if (h.speed < 2 && this.now('lap', t, 1.4, 4.6 - Math.min(1.6, rough))) {

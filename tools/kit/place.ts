@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
+import { writeStreets } from './streets.ts';
 import { findBerths } from '../../src/sim/berths.ts';
 import { Planner } from '../../src/sim/planner.ts';
 import { CUR_SCALE, SAFE_DEPTH, World, segDist, unpack } from '../../src/sim/world.ts';
@@ -72,8 +73,9 @@ export function packCity(list: Building[], halfX: number, halfY: number, cover: 
 
 const pub = new URL('../../public/data/', import.meta.url), list = new URL('../../src/places.json', import.meta.url);
 /** Writes a place into the game's data folder and its entry into the list of places. */
-export function ship(def: PlaceDef, { meta, bin, b }: Baked) {
+export function ship(def: PlaceDef, { meta, bin, b, world }: Baked) {
   const f = (s: string) => new URL(`${def.id}${s}`, pub), S = b.pic.s, N = b.pic.t; fs.writeFileSync(f('.json'), JSON.stringify(meta)); fs.writeFileSync(f('.bin'), zlib.gzipSync(bin, { level: 9 })); fs.writeFileSync(f('-city.bin'), zlib.gzipSync(packCity(b.buildings, b.c.halfX, b.c.halfY, b.cover, b.cw, b.ch), { level: 9 }));
+  writeStreets(world);
   const magick = ((): string => { for (const m of ['magick', 'convert']) try { execFileSync(m, ['-version'], { stdio: 'ignore' }); return m; } catch { /* try the next */ } throw new Error('ImageMagick is needed to write the picture of the ground'); })();
   for (const [n, s, q] of [['-land.jpg', 1, 80], ['-land-small.jpg', 2, 78]] as const) execFileSync(magick, ['-size', `${S}x${N}`, '-depth', '8', 'rgb:-', '-resize', `${S / s}x${N / s}!`, '-sampling-factor', '4:2:0', '-quality', String(q), f(n).pathname], { input: b.pic.rgb, maxBuffer: 1e9 });
   const all = JSON.parse(fs.readFileSync(list, 'utf8')) as { id: string }[], me = { id: def.id, name: def.name, about: def.about, start: def.start, favourites: def.favourites, ready: def.ready, credit: def.credit, map: `${def.id}.json`, bin: `${def.id}.bin`, city: `${def.id}-city.bin`, land: `${def.id}-land.jpg`, landSmall: `${def.id}-land-small.jpg` }, i = all.findIndex((p) => p.id === def.id); if (i < 0) all.push(me); else all[i] = me; fs.writeFileSync(list, `[\n${all.map((p) => `  ${JSON.stringify(p)}`).join(',\n')}\n]\n`);

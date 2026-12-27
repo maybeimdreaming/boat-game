@@ -1,8 +1,9 @@
-// Chimes, maritime foley, and a quiet bed of water and per-boat electric drive, all synthesised. The weather, towns, harbors and animals
+// Chimes, maritime foley, and a quiet bed of water and per-boat electric drive, with recorded thunder. The weather, towns, harbors and animals
 // around the boat are in soundscape.ts.
 import type { BoatId } from '../sim/boats.ts';
 import { QUIET } from '../sim/earshot.ts';
 import type { Heard } from '../sim/earshot.ts';
+import { recordings } from './recordings.ts';
 import { Soundscape } from './soundscape.ts';
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -486,6 +487,16 @@ export const chime = {
     if (!c) return;
     const bank = getNoiseBank(c), kk = clamp(k, 0, 1), side = pan ?? 0;
     const t = c.currentTime + (1 - kk) * 5;
+    const take = recordings.get(c, 'thunder');
+    if (take) {
+      const source = c.createBufferSource(), gain = c.createGain();
+      source.buffer = take;
+      source.playbackRate.value = 0.84 + 0.18 * kk + Math.random() * 0.08;
+      gain.gain.value = 0.14 + 0.65 * kk;
+      source.connect(gain).connect(route(c, side));
+      source.start(t);
+      return;
+    }
     const roll = (at: number, peak: number, rise: number, len: number, from: number, to: number, where: number) => {
       const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
       s.buffer = bank.brown;

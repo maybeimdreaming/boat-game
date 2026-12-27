@@ -1,0 +1,43 @@
+# Hosting a multiplayer session
+
+Use Node.js 22.18 or newer. From the repository root run
+
+```sh
+npm ci
+npm run build
+npm run multiplayer
+```
+
+Open http://127.0.0.1:8080/crew and pick a username. The server redirects you to an invite URL. Joining the same URL in a second tab with a different name is a quick local test. For independent saves, use different browser profiles or devices.
+
+## Invite another device
+
+On a trusted local network, start the server with a reachable address. For example, if your computer’s LAN address is 192.168.1.20, run
+
+```sh
+HOST=192.168.1.20 PORT=8080 npm run multiplayer
+```
+
+Open the printed address on the host first. **Controls → Trips → Copy invite link** copies the current room link. On browsers without clipboard access, copy the address from the prompt. Share it only with players you trust. Anyone with the link can join while a slot is available. Loopback links work only on the same computer.
+
+To pick a place, use `/crew?place=great-leaks`, substituting `foghorn`, `flamingo` or `empire-harbor` as desired. The default is Foghorn Bay. Each visit to `/crew` creates a fresh invite. Start a new room to change maps.
+
+## Under way
+
+- Names start with a letter and contain 3–18 ASCII letters, digits or underscores. Names are unique within a room, ignoring case. The filter checks common English profanity and spelling disguises. It can miss words or flag innocent ones.
+- Look for numbered dots on the small chart and names on the full chart. Boats on the same berth separate on the chart. Cast off and move a few metres apart to see each other’s hulls.
+- Open **Chat** or **Trips → Room chat** to talk to the room. Each message is limited to 180 characters and one send per second. Use **Mute** beside a sender to silence that name locally. The boat keeps moving with the chat window open.
+- **Trips → Leave session** returns to solo play. Closing the page also disconnects. If the connection drops the game keeps running and tries to reconnect.
+- Players share vessel positions and chat. Weather, time speed, NPCs, careers and collision physics run locally. Remote boats pass through each other. Skippers can have different start locations in their own saves.
+
+## Hosting details
+
+The Node process serves the production build from `dist/` and accepts same-origin WebSocket upgrades at `/sail`. Run it from the project root with its TypeScript source and production dependencies. Rebuild after client changes. The Vite development server and static hosting alone do not provide multiplayer.
+
+For Internet play, put a TLS reverse proxy in front of the loopback listener. Forward the whole site, including WebSocket upgrades on `/sail`, to the same process. Set `PUBLIC_ORIGIN=https://your-game.example` to the exact external origin. Keep the Node listener private, set proxy connection limits and avoid logging invite query strings. Use HTTPS for Internet play. Plain HTTP on the LAN is unencrypted.
+
+The server accepts up to 128 sockets and eight boats per map and room. It sends position snapshots ten times a second. It checks message size, shape, membership and rate. Clients supply their own movement. This is for friendly sessions, with no accounts or verified identity. Empty rooms are discarded. Reusing the same link recreates a room. The server keeps no chat history or save data. Each tab keeps up to 60 chat lines until it leaves.
+
+## Verification
+
+Run `node --test test/multiplayer.test.ts` for the HTTP and WebSocket integration checks. For a live check, open the same invite on two devices, exchange messages, change hulls, drive apart, compare both chart markers and leave one session. Confirm the departed boat disappears.

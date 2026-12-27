@@ -55,8 +55,8 @@ export function roadMaterial() {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vR;').replace('#include <map_fragment>', `
       float u = abs(vR.x), fw = max(fwidth(vR.x), 0.02), n = texture2D(uNoise, vWp.xz / 6.0).g, m = texture2D(uNoise, vWp.xz / 61.0).r, dash = step(0.62, fract(vR.y / 12.0)); vec3 c = mix(vec3(0.070, 0.072, 0.078), vec3(0.125, 0.123, 0.120), m) * (0.75 + 0.5 * n);
       #define LINE(p, wd) clamp((wd - abs(u - p)) / fw + 0.5, 0.0, 1.0) * min(1.0, wd * 2.0 / fw)
-      float wide = step(11.0, vR.z), mid = step(7.0, vR.z), lane = wide > 0.5 ? 6.3 : 4.3; c = mix(c, vec3(0.62, 0.61, 0.57), LINE(lane, 0.08) * dash * mid); c = mix(c, vec3(0.62, 0.61, 0.57), LINE((vR.z - 3.2), 0.08)); c = mix(c, vec3(0.66, 0.47, 0.08), LINE(mix(0.15, 1.0, mid), 0.07) * (1.0 - wide));
-      c = mix(c, mix(vec3(0.27, 0.15, 0.10), vec3(0.075, 0.11, 0.035), step(u, 1.7) * step(0.3, fract(vR.y / 24.0))) * (0.7 + 0.6 * n), wide * smoothstep(2.6 + fw, 2.6 - fw, u)); c = mix(c, vec3(0.36, 0.345, 0.315) * (0.8 + 0.35 * n), smoothstep(vR.z - 2.6 - fw, vR.z - 2.6 + fw, u)); diffuseColor.rgb = c;`)
+      float wide = step(11.0, vR.z), mid = step(7.0, vR.z), lane = wide > 0.5 ? 6.3 : 4.3; c = mix(c, vec3(0.62, 0.61, 0.57), LINE(lane, 0.08) * dash * mid); c = mix(c, vec3(0.62, 0.61, 0.57), LINE((vR.z - mix(1.25, 3.2, mid)), 0.08)); c = mix(c, vec3(0.66, 0.47, 0.08), LINE(mix(0.15, 1.0, mid), 0.07) * (1.0 - wide));
+      c = mix(c, mix(vec3(0.27, 0.15, 0.10), vec3(0.075, 0.11, 0.035), step(u, 1.7) * step(0.3, fract(vR.y / 24.0))) * (0.7 + 0.6 * n), wide * smoothstep(2.6 + fw, 2.6 - fw, u)); c = mix(c, vec3(0.36, 0.345, 0.315) * (0.8 + 0.35 * n), smoothstep(-fw, fw, u - vR.z + mix(0.85, 2.6, mid))); diffuseColor.rgb = c;`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * vec3(1.0, 0.60, 0.28) * diffuseColor.rgb * (0.25 + 1.1 * pow(0.5 + 0.5 * cos(vR.y * 6.28318 / 30.0), 2.0));'); });
 }
 /** A car seen from the water: body, glasshouse, lamps. aK: 0 paint, 1 glass, 2 headlamp, 3 tail lamp, 4 tyre. Faces +z. */

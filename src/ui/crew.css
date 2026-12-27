@@ -1,0 +1,29 @@
+#crew-chat { display: none; }
+[data-screen='off']:not([data-mode='calm']) #crew-chat {
+  display: grid; place-items: center; position: absolute; pointer-events: auto;
+  top: calc(46px + var(--st)); right: calc(56px + var(--sr)); height: 40px;
+  padding: 0 8px; font-size: 13px; border-radius: 9px; background: #101a2ce6; color: white;
+}
+@media (min-width: 701px) and (min-height: 521px) {
+  [data-screen='off'] #stage #crew-chat { right: calc(62px + var(--sr)); top: calc(18px + var(--st)); }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  [data-screen='off'] #stage #crew-chat { top: calc(8px + var(--st)); }
+}
+#crew-dialog {
+  width: min(420px, 94vw); max-height: 92dvh; margin: auto; padding: 20px; overflow: auto;
+  color: #f4f8ff; background: #121c2b; border: 1px solid #3e516a; border-radius: 18px;
+  box-shadow: 0 18px 80px #0007; touch-action: pan-y; overscroll-behavior: contain;
+}
+#crew-dialog::backdrop { background: #06131e77; }
+#crew-dialog h2 { font-size: 21px; letter-spacing: -.5px; margin-bottom: 6px; }
+#crew-dialog > p { color: #b9c8db; font-size: 14px; line-height: 1.4; }
+#crew-dialog section { margin-top: 12px; max-height: 38dvh; overflow-y: auto; }
+#crew-dialog section:empty::after { content: 'No messages yet. Say hello!'; color: #b9c8db; }
+#crew-dialog article { padding: 8px 0; border-top: 1px solid #354357; overflow-wrap: anywhere; }
+#crew-dialog article button { margin-left: 12px; font-size: 13px; color: #bdcde2; min-height: 32px; }
+#crew-dialog small { display: block; min-height: 1.5em; color: #ffce88; margin: 8px 0; }
+#crew-dialog form { display: flex; gap: 8px; }
+#crew-dialog input { flex: 1; min-width: 0; padding: 10px; font: inherit; font-size: 16px; border: 1px solid #55677f; border-radius: 10px; color: white; background: #07121f; user-select: text; }
+#crew-dialog form button { border-radius: 10px; background: #1464dc; padding: 0 18px; min-height: 46px; }
+#crew-dialog > button { margin-top: 10px; color: #c9dcf7; min-height: 40px; }

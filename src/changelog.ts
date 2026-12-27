@@ -4,6 +4,18 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.13.0', date: '2026-12-26', name: 'Sail together', changes: [
+    'On a multiplayer server, open an invite link and choose a username to sail with up to seven other skippers',
+    'Find your friends by their flags and chart labels, then use Chat to plan a rendezvous or mute a player',
+  ] },
+  { v: '0.12.4', date: '2026-12-26', name: 'Around the block', changes: [
+    'Look for striped fish stands, drink counters, bus stops and people out on the sidewalks when you drive through town',
+    'Smaller streets have clearer edges and striped crossings near junctions',
+  ] },
+  { v: '0.12.3', date: '2026-12-26', name: 'Sounds of the coast', changes: [
+    'Hear recorded thunder, wind and rain as storms roll in, breaking waves near the surf and birds near green shores',
+    'Each sound downloads the first time you need it, and the boat still sounds alive offline',
+  ] },
   { v: '0.12.2', date: '2026-12-26', name: 'Softer rain', changes: [
     'Rain is quieter and falls as one steady sound, without loud single drops',
     'Rain on a marina roof is a soft patter instead of a bubbling noise',
