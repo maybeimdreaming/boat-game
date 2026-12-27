@@ -332,6 +332,7 @@ export default {
     b.sight('flags', 1200, 1080, -1.57);
     b.sight('wheel', 5350, -7220, -1.57);
     b.reserve(island(5350, -7220, 70, 70));
+    b.sight('cutter', 5765, -7674, 1.58);
     const boardRoofs: RGB[] = [[196, 74, 62], [236, 196, 92], [84, 150, 170]];
     for (let i = 0; i < 16; i++) {
       b.house(4650 + i * 95, -7360 + (i % 2) * 30, 16, 22, 0, 6 + (i % 3) * 2, { roof: boardRoofs[i % 3], back: 16 });

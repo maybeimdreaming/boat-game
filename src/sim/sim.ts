@@ -315,7 +315,7 @@ export class Sim implements Host {
     const b = this.boat, w = this.world, reach = reachOf(this.spec); let me: Shape | null = null; const hull = () => (me ??= outline(b, this.spec)), seen = new Set<Seg>();
     for (const g of w.near(b.x, b.y, reach + 3)) {
       if (seen.has(g)) continue; seen.add(g); if (segDist(b.x, b.y, g.ax, g.ay, g.bx, g.by) - g.r > reach) continue;
-      const t = hullToLine(hull(), g.ax, g.ay, g.bx, g.by, g.r, b.x, b.y); if (t.gap < 0) { const k = g.s.k; this.collide(t, k === 'pylon' ? 'a bridge pier' : k === 'wall' ? 'a sea wall' : k === 'ruin' ? 'old pilings' : k === 'lowbridge' ? (w.gates.some((q) => q.g === g) ? 'a shut drawbridge' : 'a low bridge') : 'a pier', k === 'pier' || k === 'ruin' ? 1 : 1.3, null, false, dt); me = null; }
+      const t = hullToLine(hull(), g.ax, g.ay, g.bx, g.by, g.r, b.x, b.y); if (t.gap < 0) { const k = g.s.k; this.collide(t, k === 'pylon' ? 'a bridge pier' : k === 'wall' ? 'a sea wall' : k === 'ruin' ? 'old pilings' : k === 'hulk' ? 'the wreck' : k === 'lowbridge' ? (w.gates.some((q) => q.g === g) ? 'a shut drawbridge' : 'a low bridge') : 'a pier', k === 'pier' || k === 'ruin' ? 1 : 1.3, null, false, dt); me = null; }
     }
     for (const q of solidsNear(w, b.x, b.y, reach + 6)) { if (Math.hypot(q.x - b.x, q.y - b.y) - q.r > reach) continue; const t = hullToDisc(hull(), q.x, q.y, q.r); if (t.gap < 0) { this.collide(t, q.what, q.kind === 'rock' ? 1.6 : 0.7, null, q.kind === 'rock', dt); me = null; } }
     for (const q of marinaPilings(w)) { if (Math.hypot(q.x - b.x, q.y - b.y) - q.r > reach) continue; const t = hullToDisc(hull(), q.x, q.y, q.r); if (t.gap < 0) { this.collide(t, q.what, 1.05, null, false, dt); me = null; } }

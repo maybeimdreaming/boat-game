@@ -3,7 +3,7 @@
 
 import type { Wild } from './hazards.ts';
 import type { Climate } from './weather.ts';
-export interface Structure { k: 'pier' | 'wall' | 'ruin' | 'pylon' | 'lowbridge'; r: number; h: number; c: 0 | 1; p: number[] }
+export interface Structure { k: 'pier' | 'wall' | 'ruin' | 'pylon' | 'lowbridge' | 'hulk'; r: number; h: number; c: 0 | 1; p: number[] }
 export interface Navaid { k: 'red' | 'green' | 'yellow' | 'white' | 'mixed'; b: 0 | 1; x: number; y: number; n: string }
 export interface Hazard { k: 'rock' | 'wreck' | 'obstruction'; x: number; y: number; r: number; awash: 0 | 1 }
 /** A great bridge: its deck and towers as x, y and height. `harp` hangs from fans of straight stays, and the usual kind from a swept cable. Its piers are ordinary structures. */
@@ -26,7 +26,7 @@ export interface Label { n: string; x: number; y: number; k: 'land' | 'water' }
 export interface TrafficRoute { k: 'ferry' | 'ship'; n: string; p: number[] }
 /** So many boats of a kind, all over the place or within `at[2]` metres of a spot. */
 export interface Busy { k: 'sailboat' | 'powerboat' | 'kayak' | 'whale' | 'log'; n: number; at?: [number, number, number] }
-export interface Sight { k: 'lighthouse' | 'crane' | 'hut' | 'police' | 'horn' | 'clock' | 'wheel' | 'lions' | 'flags'; x: number; y: number; a?: number; /** The dock it stands by, for a police station: a name from `places`. */ dock?: string }
+export interface Sight { k: 'lighthouse' | 'crane' | 'hut' | 'police' | 'horn' | 'clock' | 'wheel' | 'lions' | 'flags' | 'cutter'; x: number; y: number; a?: number; /** The dock it stands by, for a police station: a name from `places`. */ dock?: string }
 export interface Meta {
   /** The place's name in src/places.json. */ id: string;
   /** The middle of this map in one frame shared by every place, metres east and north, in whole tiles of 640 m, so that places could one day be joined. */ at?: [number, number];
@@ -60,6 +60,9 @@ export function segDist(px: number, py: number, ax: number, ay: number, bx: numb
   const t = l2 ? clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0, 1) : 0;
   const ex = px - ax - t * dx, ey = py - ay - t * dy; return Math.sqrt(ex * ex + ey * ey); // several times quicker than Math.hypot, and asked for thousands of times a second
 }
+
+/** The ship lying wrecked on a beach: `a` is where her bow points, and she lies with her middle on the spot. render/cutter.ts draws her. */
+export const CUTTER = { length: 127.4, beam: 16.5 } as const;
 
 const HASH = 50;
 
@@ -95,7 +98,7 @@ export class World {
     for (const d of meta.drawbridges ?? []) this.gates.push({ d, shut: true, g: { ax: d.a[0], ay: d.a[1], bx: d.b[0], by: d.b[1], r: d.w / 2, s: { k: 'lowbridge', r: d.w / 2, h: d.clear + 1.2, c: 0, p: [...d.a, ...d.b] } } });
     // The pier at each end of the span, standing just clear of the opening.
     for (const { d } of this.gates) { const L = Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]) || 1, tx = (d.b[0] - d.a[0]) / L, ty = (d.b[1] - d.a[1]) / L, w = d.w / 2; for (const [[x, y], k] of [[d.a, -1], [d.b, 1]] as const) { const cx = x + tx * k * 2.4, cy = y + ty * k * 2.4, p = [cx + ty * w, cy - tx * w, cx - ty * w, cy + tx * w]; this.addSeg({ ax: p[0], ay: p[1], bx: p[2], by: p[3], r: 1.8, s: { k: 'pylon', r: 1.8, h: d.clear, c: 0, p } }); } }
-    this.lowDecks();
+    this.lowDecks(); this.hulks();
     this.clear = done?.clear ?? this.buildClearance();
     this.reach = done?.reach ?? this.buildReach();
   }
@@ -109,6 +112,14 @@ export class World {
         const open = (x: number, y: number) => this.gates.some(({ d }) => Math.hypot(d.a[0] - x, d.a[1] - y) < 2 || Math.hypot(d.b[0] - x, d.b[1] - y) < 2), back = Math.min(r, L); if (open(ax, ay)) { ax += tx * back; ay += ty * back; } if (open(bx, by)) { bx -= tx * back; by -= ty * back; }
         this.addSeg({ ax, ay, bx, by, r, s: { k: 'lowbridge', r, h: low, c: 0, p: [ax, ay, bx, by] } });
       }
+    }
+  }
+
+  /** A wrecked ship is as solid as a sea wall: her body, and a narrower stretch for the bow. */
+  private hulks() {
+    for (const s of this.meta.sights ?? []) {
+      if (s.k !== 'cutter') continue; const c = Math.cos(s.a ?? 0), q = Math.sin(s.a ?? 0), half = CUTTER.length / 2;
+      for (const [a, b, r] of [[-half + 8, half * 0.4, CUTTER.beam / 2], [half * 0.4, half - 4, CUTTER.beam / 4]]) { const p = [s.x + c * a, s.y + q * a, s.x + c * b, s.y + q * b]; this.addSeg({ ax: p[0], ay: p[1], bx: p[2], by: p[3], r, s: { k: 'hulk', r, h: 12, c: 0, p } }); }
     }
   }
 

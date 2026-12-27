@@ -11,7 +11,7 @@ export function sights(w: World, m: Paint): { group: THREE.Group; lights: number
   // One set of meshes for each mile or so, so that those out of view cost nothing.
   const kits = new Map<string, Kit>(), lights: number[] = []; let n = 0;
   for (const s of w.meta.sights ?? []) {
-    if (s.k === 'lions' || s.k === 'flags') continue; // real/landmarks.ts has these
+    if (s.k === 'lions' || s.k === 'flags' || s.k === 'cutter') continue; // real/landmarks.ts and cutter.ts have these
     const key = `${Math.floor(s.x / 1600)},${Math.floor(s.y / 1600)}`, K = kits.get(key) ?? new Kit(); kits.set(key, K);
     const h = Math.max(1.2, w.height(s.x, s.y)), c = Math.cos(s.a ?? 0), q = Math.sin(s.a ?? 0);
     const put = (mat: THREE.Material, g: THREE.BufferGeometry, x: number, y: number, z: number, rx = 0, rz = 0, ry = 0) => K.add(mat, at(at(g, x, y, z, rx, ry, rz), s.x, h, -s.y, 0, s.a ?? 0));
