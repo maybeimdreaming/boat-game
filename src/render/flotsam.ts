@@ -20,7 +20,7 @@ const sitter = (x: number, z: number, a: number, skin: number, trousers: number)
   return [[C.orange, on(at(box(0.42, 0.46, 0.28, 0.09), 0, 0.36, 0))], [C.tape, on(at(box(0.43, 0.05, 0.29, 0.02), 0, 0.42, 0))], [C.navy, on(limb([[-0.21, 0.5, 0], [-0.27, 0.14, -0.2]], [0.055, 0.045], 1, 7, 7))], [skin, on(at(cyl(0.05, 0.055, 0.12, 8), 0, 0.62, 0)), on(ball(0.115, 0.76)), on(at(new THREE.SphereGeometry(0.05, 7, 5), -0.27, 0.12, -0.22))], [C.hair, on(ball(0.12, 0.785, 0.022))], [trousers, on(limb([[-0.1, 0.12, 0], [-0.12, 0.1, -0.42]], [0.08, 0.065], 1, 7, 7)), on(limb([[0.1, 0.12, 0], [0.12, 0.1, -0.42]], [0.08, 0.065], 1, 7, 7)), on(limb([[-0.12, 0.1, -0.42], [-0.12, -0.24, -0.46]], [0.065, 0.05], 1, 7, 7)), on(limb([[0.12, 0.1, -0.42], [0.12, -0.24, -0.46]], [0.065, 0.05], 1, 7, 7))]];
 };
 /** Where the waving arm starts on the raft, for each of the two aboard. */
-const SHOULDERS: [number, number, number][] = [[0.21 + 0.42, 0.98, 0.1], [-0.42 + 0.2, 0.98, 0.28]];
+const SHOULDERS: [number, number, number][] = [[0.63, 0.98, 0.2], [-0.21, 0.98, 0.2]];
 const MAKE: Record<BitKind | 'arm', () => THREE.BufferGeometry> = {
   plank: () => painted([C.wood, at(box(0.24, 0.07, 2.1, 0.015), 0, 0.03, 0)], [C.pale, at(box(0.2, 0.06, 0.9, 0.015), 0.14, 0.08, 0.5, 0, 0.5)]),
   panel: () => { const f = (off: number) => (u: number, v: number): [number, number, number] => [(u - 0.5) * 1.5 + 0.09 * Math.sin(v * 9), 0.05 + 0.14 * Math.sin(u * Math.PI) + off, (v - 0.5) * 1.1 + 0.12 * Math.sin(u * 13)]; return painted([C.white, surf(9, 7, f(0.03), false), surf(9, 7, f(0), true)], [C.navy, surf(9, 2, (u, v) => { const p = f(0.036)(u, 0.18 + v * 0.16); return p; }, false)]); },
@@ -30,10 +30,10 @@ const MAKE: Record<BitKind | 'arm', () => THREE.BufferGeometry> = {
   cooler: () => painted([C.red, at(box(0.62, 0.3, 0.4, 0.04), 0, 0.03, 0)], [C.white, at(box(0.65, 0.09, 0.43, 0.03), 0, 0.21, 0)]),
   jacket: () => painted([C.orange, at(box(0.17, 0.1, 0.56, 0.05), -0.13, 0.04, 0), at(box(0.17, 0.1, 0.56, 0.05), 0.13, 0.04, 0), at(box(0.4, 0.11, 0.18, 0.05), 0, 0.05, 0.27)], [C.tape, at(box(0.44, 0.03, 0.05, 0.01), 0, 0.09, -0.08)]),
   raft: () => {
-    // Two tubes, one on the other, and a tent over the back half. The front is open, with two of them looking out.
+    // Two tubes, one on the other, a third across for a seat, and a tent over the back half. The front is open, with two of them looking out.
     const tent = (off: number) => (u: number, v: number): [number, number, number] => { const a = u * Math.PI, e = v * Math.PI * 0.5, r = 1.27 + off; return [Math.cos(a) * r * Math.cos(e), 0.5 + (1.05 + off) * Math.sin(e), 0.3 + Math.sin(a) * (r - 0.32) * Math.cos(e)]; };
     const arch = (y: number): THREE.BufferGeometry[] => [at(new THREE.TorusGeometry(1.25, 0.075, light() ? 5 : 8, light() ? 9 : 20, Math.PI), 0, y, 0.3)];
-    return painted([C.black, hoop(1.32, 0.23, 0.05)], [C.orange, hoop(1.3, 0.2, 0.36), surf(18, 8, tent(0), true)], [C.yellow, surf(18, 8, tent(-0.03), false), ...arch(0.46)], [C.navy, at(cyl(1.2, 1.2, 0.04, 20), 0, 0.16, 0)], [C.tape, ...[-0.7, 0, 0.7].map((x) => at(box(0.34, 0.04, 0.02, 0.005), x * 1.2, 0.42, -Math.sqrt(1.3 ** 2 - (x * 1.2) ** 2) - 0.19, 0, Math.asin((x * 1.2) / 1.3)))], ...sitter(0.42, 0.1, 0, C.skin, C.navy), ...sitter(-0.42, 0.28, 0, C.dark, C.black));
+    return painted([C.black, hoop(1.32, 0.23, 0.05)], [C.orange, hoop(1.3, 0.2, 0.36), surf(18, 8, tent(0), true)], [C.yellow, surf(18, 8, tent(-0.03), false), ...arch(0.46)], [C.navy, at(cyl(1.2, 1.2, 0.04, 20), 0, 0.16, 0)], [C.black, at(cyl(0.18, 0.18, 2.2, 12), 0, 0.36, 0.24, 0, 0, Math.PI / 2)], [C.tape, ...[-0.7, 0, 0.7].map((a) => at(box(0.34, 0.06, 0.03, 0.01), Math.sin(a) * 1.495, 0.36, -Math.cos(a) * 1.495, 0, -a))], ...sitter(0.42, 0.2, 0, C.skin, C.navy), ...sitter(-0.42, 0.2, 0, C.dark, C.black));
   },
   arm: () => painted([C.navy, limb([[0, 0, 0], [0.05, 0.34, 0]], [0.055, 0.042], 1, 7, 7)], [C.skin, at(new THREE.SphereGeometry(0.055, 8, 6), 0.055, 0.38, 0)]),
 };
