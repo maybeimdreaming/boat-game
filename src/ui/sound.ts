@@ -1,5 +1,9 @@
-// Chimes, maritime foley, and a quiet bed of wind, water and per-boat electric drive, all synthesised.
+// Chimes, maritime foley, and a quiet bed of water and per-boat electric drive, all synthesised. The weather, towns, harbors and animals
+// around the boat are in soundscape.ts.
 import type { BoatId } from '../sim/boats.ts';
+import { QUIET } from '../sim/earshot.ts';
+import type { Heard } from '../sim/earshot.ts';
+import { Soundscape } from './soundscape.ts';
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
@@ -163,8 +167,8 @@ function getNoiseBank(c: BaseAudioContext): NoiseBank {
 }
 
 let ctx: AudioContext | null = null, out: GainNode | null = null, limiter: DynamicsCompressorNode | null = null;
-let vol = 0.7, on = true, hushed = false, bedOn = true, activeBoat: BoatId = 'yacht', lastSlam = -Infinity;
-let bed: { wash: GainNode; washF: BiquadFilterNode; wind: GainNode; rain: GainNode; drive: Drive } | null = null;
+let vol = 0.7, on = true, hushed = false, bedOn = true, lifeOn = true, plain = false, activeBoat: BoatId = 'yacht', lastSlam = -Infinity;
+let bed: { wash: GainNode; washF: BiquadFilterNode; drive: Drive; around: Soundscape } | null = null;
 
 /** What the electric drive is doing: motor power -1..1, boat speed in m/s, side thrusters 0..1, and whether she is plugged in. */
 export interface DriveState {
@@ -185,6 +189,8 @@ export interface AmbientOpts {
   boat?: BoatId;
   slam?: number;
   sea?: number;
+  /** Everything within hearing, from sim/earshot.ts. Without it there is only the wind and rain. */
+  heard?: Heard;
 }
 
 export interface Drive {
@@ -371,6 +377,10 @@ export const hush = (v: boolean) => {
   if (ctx) void (v ? ctx.suspend() : ctx.resume()).catch(() => { /* the next touch wakes it */ });
 };
 export const setAmbient = (v: boolean) => { bedOn = v; };
+/** Towns, harbors, other boats and animals, apart from the weather, the water and her own motor. */
+export const setNearby = (v: boolean) => { lifeOn = v; };
+/** Fewer sounds at once, for weak machines. Takes effect when the sound first starts. */
+export const setPlain = (v: boolean) => { plain = v; };
 /** Selects the active boat's electric drive synthesis profile. */
 export const setBoatSound = (id: BoatId) => {
   activeBoat = id in BOAT_SOUND_PROFILES ? id : 'yacht';
@@ -391,6 +401,8 @@ export function resetAudio(): void {
   on = true;
   hushed = false;
   bedOn = true;
+  lifeOn = true;
+  plain = false;
   activeBoat = 'yacht';
   lastSlam = -Infinity;
 }
@@ -468,30 +480,48 @@ export const chime = {
   plop() { tone(170, 0.62, 0.16, 0.22); tone(88, 0.68, 0.34, 0.2); tone(420, 0.84, 0.07, 0.05); },
   /** A lock letting go. */
   latch() { tone(160, 0, 0.07, 0.16, 'square'); tone(90, 0.09, 0.22, 0.2); },
-  /** Thunder, `k` 0..1 for how near, using pre-cached brown noise and optional stereo `pan`. */
+  /** Thunder, `k` 0..1 for how near, optional stereo `pan`: a boom, rolls that wander about the sky after it, and a tearing crack first when it is close. */
   thunder(k: number, pan?: number) {
     const c = on ? audio() : null;
     if (!c) return;
-    const bank = getNoiseBank(c);
-    const kk = clamp(k, 0, 1);
+    const bank = getNoiseBank(c), kk = clamp(k, 0, 1), side = pan ?? 0;
     const t = c.currentTime + (1 - kk) * 5;
-    const len = 2.6 + (1 - kk) * 2;
-    const rise = 0.02 + (1 - kk) * 0.45;
-    const peak = 0.22 + 0.7 * kk;
-    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-    s.buffer = bank.brown;
-    s.loop = true;
-    f.type = 'lowpass';
-    f.frequency.setValueAtTime(260 + 1500 * kk * kk, t);
-    f.frequency.exponentialRampToValueAtTime(110, t + len);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(peak, t + rise);
-    g.gain.linearRampToValueAtTime(peak * 0.55, t + rise + len * 0.3);
-    g.gain.linearRampToValueAtTime(peak * 0.72, t + rise + len * 0.48);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-    s.connect(f).connect(g).connect(route(c, pan));
-    s.start(t, Math.random() * 2.5);
-    s.stop(t + len + 0.1);
+    const roll = (at: number, peak: number, rise: number, len: number, from: number, to: number, where: number) => {
+      const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+      s.buffer = bank.brown;
+      s.loop = true;
+      f.type = 'lowpass';
+      f.frequency.setValueAtTime(from, at);
+      f.frequency.exponentialRampToValueAtTime(to, at + len);
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.linearRampToValueAtTime(peak, at + rise);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+      s.connect(f).connect(g).connect(route(c, where));
+      s.start(at, Math.random() * 2.5);
+      s.stop(at + len + 0.1);
+    };
+    roll(t, 0.2 + 0.62 * kk, 0.02 + (1 - kk) * 0.6, 2.4 + (1 - kk), 240 + 1300 * kk * kk, 90, side);
+    const rolls = 3 + Math.floor(Math.random() * 3);
+    let at = t + 0.35 + 0.3 * Math.random();
+    for (let i = 0; i < rolls; i++) {
+      const fade = 1 - (i / rolls) * 0.65;
+      roll(at, (0.13 + 0.3 * kk) * fade * (0.6 + 0.6 * Math.random()), 0.12 + 0.35 * Math.random(), 1.6 + 1.8 * Math.random(), 200 + 380 * kk * fade, 70, clamp(side + (Math.random() - 0.5) * 1.3, -1, 1));
+      at += 0.45 + 0.9 * Math.random();
+    }
+    if (kk < 0.6) return;
+    const hard = (kk - 0.6) / 0.4, to = route(c, side);
+    for (let i = 0; i < 5; i++) {
+      const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), q = t + i * 0.035 + Math.random() * 0.025, len = i === 4 ? 0.5 : 0.07;
+      s.buffer = bank.white;
+      s.loop = true;
+      f.type = 'highpass';
+      f.frequency.setValueAtTime(1700 - i * 260, q);
+      g.gain.setValueAtTime((0.1 + 0.2 * hard) * (0.6 + 0.4 * Math.random()), q);
+      g.gain.exponentialRampToValueAtTime(0.0001, q + len);
+      s.connect(f).connect(g).connect(to);
+      s.start(q, Math.random() * 1.5);
+      s.stop(q + len + 0.02);
+    }
   },
   /** Something hidden has been found. */
   fanfare() {
@@ -932,23 +962,20 @@ export function wake() {
     return { f, g };
   };
   const w = noise('lowpass', 500, 0.4, bank.brown);
-  const a = noise('bandpass', 420, 0.8, bank.brown);
-  const r = noise('highpass', 2200, 0.2, bank.brown);
-  bed = { wash: w.g, washF: w.f, wind: a.g, rain: r.g, drive: electricDrive(c, out!, bank.brown, activeBoat) };
+  bed = { wash: w.g, washF: w.f, drive: electricDrive(c, out!, bank.brown, activeBoat), around: new Soundscape(c, out!, bank, { plain }) };
 }
 
-/** Water, wind (m/s), rain (0..1), sea state, bow slam and per-boat electric drive. */
+/** Water, wind (m/s), rain (0..1), sea state, bow slam, per-boat electric drive, and whatever else is within hearing. */
 export function ambient(d: DriveState, wind: number, quiet: boolean, rain = 0, opts?: AmbientOpts) {
   const boat = opts?.boat ?? d.boat;
   if (boat && boat !== activeBoat) setBoatSound(boat);
   if (!ctx || !bed) return;
   const t = ctx.currentTime, k = quiet || !bedOn ? 0 : 1, v = Math.min(1, d.speed / 13);
-  const sea = opts?.sea ?? d.sea ?? 0;
+  const sea = opts?.sea ?? opts?.heard?.sea ?? d.sea ?? 0;
   const seaWash = Math.max(0, sea - 0.35) * 0.035;
   bed.wash.gain.setTargetAtTime(k * (0.02 + 0.17 * v + seaWash), t, 0.35);
   bed.washF.frequency.setTargetAtTime(320 + 1700 * v + Math.max(0, sea - 0.35) * 260, t, 0.4);
-  bed.wind.gain.setTargetAtTime(k * Math.min(0.13, 0.004 * wind + 0.0003 * Math.max(0, wind - 9) ** 2 + 0.02 * v), t, 0.8);
-  bed.rain.gain.setTargetAtTime(k * 0.9 * rain, t, 0.9);
+  bed.around.set(opts?.heard ?? { ...QUIET, wind, blow: wind, rain, sea, speed: d.speed }, t, !!k, !quiet && lifeOn);
   bed.drive.set(boat ? { ...d, boat } : d, t, !!k);
 
   const slam = opts?.slam ?? d.slam ?? 0;
