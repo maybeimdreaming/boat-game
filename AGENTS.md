@@ -161,6 +161,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 - **Code** — `src/sim/earshot.ts` says what is within hearing (no sound, no page), `src/ui/soundscape.ts` plays it, and `ambient()` in `sound.ts` joins them. To add a landmark, see Sound in `docs/HOW-IT-WORKS.md`. Two switches under Sound: weather, water and motor; city, harbor and wildlife (`nearby`).
 - **Checks** — 16 scenes from the real maps recorded in headless Chromium and measured: nothing clips, about 3 to 5% of one processor core, under 5 ms at worst per update. Typecheck, build and all 525 tests pass. New `test/soundscape.test.ts`.
 - **Not checked** — Nobody has listened yet, so the balance is by measurement only. Phones, their small speakers, and real weak machines.
+- **After the owner listened (0.12.2)** — Rain drops had a pitch each, which came across as loud drips in the open and as bubbling under a marina roof. They are ticks of noise now, many more and much softer, and hull lapping is a slow wash. Rain in the open is about 3 dB quieter, on a roof about 9 dB.
 - **Tests that compare audio buffers** — Use `assert.ok(a === b)`. `assert.equal` prints the difference when it fails and runs out of memory.
 
 ### VIEW-01 · Claude · 2026-12-27

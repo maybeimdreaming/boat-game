@@ -100,6 +100,7 @@ Every sound is made in code, with nothing recorded and nothing to download. `src
 
 - Steady sounds are built when first needed and taken down after some seconds of silence. Weak machines play fewer single sounds at once.
 - Loops such as rain are worked out a small piece at a time, so the picture never waits for them.
+- Rain and lapping water are made only of noise. Drops with a pitch of their own sound like a dripping tap or a boiling pot.
 - Towns follow the clock, busiest at rush hour. Animals depend on the place, the hour, the greenery ashore, the wind and the rain.
 - To add a landmark's sound, give it a reach in `REACH` and play it in `Soundscape.harbor()` or `animals()`.
 

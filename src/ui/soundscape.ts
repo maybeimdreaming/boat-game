@@ -13,15 +13,18 @@ type Rand = () => number;
 // Each is made a small piece at a time, so that the picture never waits for one: `yield` marks where it may stop for now.
 type Making = Generator<void, AudioBuffer>;
 
-/** Adds a short decaying ring at a random place in a loop, carrying on from the start where it runs off the end. */
-function ring(out: Float32Array[], sr: number, at: number, freq: number, decay: number, amp: number, pan: number) {
-  const [L, Q] = out, n = L.length, m = Math.min(n, Math.floor(decay * 6 * sr)), w = (2 * Math.PI * freq) / sr, l = amp * (1 - Math.max(0, pan)), r = amp * (1 + Math.min(0, pan)), fall = Math.exp(-1 / (decay * sr)), k1 = 2 * fall * Math.cos(w), k2 = fall * fall;
-  let a = 0, b = Math.sin(w) * fall, k = Math.floor(at * sr) % n; for (let i = 0; i < m; i++) { L[k] += a * l; Q[k] += a * r; const c = k1 * b - k2 * a; a = b; b = c; if (++k === n) k = 0; }
-}
-/** Rain landing close by: each drop a tiny ring, most of them faint. `low` for drops on a roof, which booms. */
-function* drops(c: BaseAudioContext, R: Rand, low: boolean): Making {
-  const sr = c.sampleRate, secs = 3.7, b = c.createBuffer(2, Math.floor(sr * secs), sr), d = [b.getChannelData(0), b.getChannelData(1)], n = Math.floor(secs * (low ? 130 : 170));
-  for (let i = 0; i < n; i++) { ring(d, sr, R() * secs, low ? 260 + 900 * R() * R() : 1300 + 5200 * R(), low ? 0.004 + 0.008 * R() : 0.0008 + 0.0022 * R(), 0.06 + 0.6 * R() ** 4, R() * 1.6 - 0.8); if (i % 40 === 39) yield; }
+/**
+ * Rain landing close by. Each drop is a tick of noise with no pitch of its own: a pitched one sounds like a dripping tap, and many of them like a
+ * pot on the boil. There are so many, and so few stand out, that they run together. `low` for drops on a roof, which are duller and longer.
+ */
+export function* drops(c: BaseAudioContext, R: Rand, low: boolean): Making {
+  const sr = c.sampleRate, secs = 3.7, b = c.createBuffer(2, Math.floor(sr * secs), sr), L = b.getChannelData(0), Q = b.getChannelData(1), n = L.length, many = Math.floor(secs * (low ? 420 : 900));
+  for (let i = 0; i < many; i++) {
+    const decay = low ? 0.003 + 0.006 * R() : 0.0006 + 0.0016 * R(), m = Math.floor(decay * 5 * sr), up = Math.max(1, Math.floor((low ? 0.0012 : 0.0002) * sr)), fall = Math.exp(-1 / (decay * sr)), dull = 1 - Math.exp((-2 * Math.PI * (low ? 350 + 900 * R() : 2200 + 5000 * R())) / sr);
+    const amp = (0.25 + 0.75 * R() ** 3) * (low ? 0.6 : 0.3), pan = R() * 1.6 - 0.8, l = amp * (1 - Math.max(0, pan)), r = amp * (1 + Math.min(0, pan));
+    let k = Math.floor(R() * n), e = 1, y = 0; for (let j = 0; j < m; j++) { y += dull * (R() * 2 - 1 - y); const v = y * e * Math.min(1, j / up); L[k] += v * l; Q[k] += v * r; e *= fall; if (++k === n) k = 0; }
+    if (i % 40 === 39) yield;
+  }
   return b;
 }
 interface Singer { /** Notes as start, length, first and last pitch. */ notes: [number, number, number, number][]; every: number; amp: number; pan: number; from: number }
@@ -167,7 +170,7 @@ export class Soundscape {
 
     // weather
     const k = sky ? 1 : 0, rain = clamp(h.rain, 0, 1), under = Math.max(h.roof, h.inside * 0.75), open = 1 - 0.55 * h.roof;
-    B.hiss.set(k * 0.17 * rain ** 1.15 * open, h, t, 0.9); B.patter.set(k * 0.34 * Math.sqrt(rain) * (1 - 0.8 * h.roof) * (rain > 0.02 ? 1 : 0), h, t, 0.9); B.drum.set(k * rain ** 0.7 * (0.09 + 0.48 * under) * (rain > 0.02 ? 1 : 0), h, t, 0.9); B.roar.set(k * 0.17 * rain * rain * (0.5 + 0.5 * h.squall), h, t, 1.2);
+    B.hiss.set(k * 0.17 * rain ** 1.15 * open, h, t, 0.9); B.patter.set(k * 0.3 * rain ** 0.7 * (1 - 0.8 * h.roof) * (rain > 0.02 ? 1 : 0), h, t, 0.9); B.drum.set(k * rain ** 0.7 * (0.05 + 0.5 * under) * (rain > 0.02 ? 1 : 0), h, t, 0.9); B.roar.set(k * 0.17 * rain * rain * (0.5 + 0.5 * h.squall), h, t, 1.2);
     const gust = 0.72 + 0.56 * this.gust, lee = 1 - 0.35 * h.roof; B.wind.set(k * Math.min(0.2, 0.15 * (h.wind / 20) ** 1.5) * gust * lee, h, t, 0.5);
     B.howl.set(k * 0.42 * clamp((h.blow - 8.5) / 9, 0, 1) ** 1.4 * gust * gust * lee, h, t, 0.45); B.rigging.set(k * 0.3 * clamp((h.blow - 11) / 7, 0, 1) ** 1.5 * this.gust * lee, h, t, 0.4);
     if (sky) this.water(h, t);
@@ -184,9 +187,10 @@ export class Soundscape {
     const { n, R } = this, rough = clamp(h.sea, 0, 1.8);
     if (h.surf.near > 0.03 && this.now('surf', t, 3.2, 6.8)) { const big = 0.7 + 0.6 * R(), len = 3.6 + 1.6 * R(); this.rush(n.pink, 'lowpass', 0.4, [[0, 320], [1.2, 1100 + 1500 * h.surf.near], [len, 380]], t, 0.42 * h.surf.near * big, 1.2, len, this.panner(h.surf.pan * 0.8 + (R() - 0.5) * 0.3, this.sky).in); this.started(t + len); }
     if (rough > 0.3 && this.now('crest', t, 1.6, 5)) { const p = this.panner(clamp(h.windPan * 1.2, -0.9, 0.9), this.sky), len = 1.8 + 1.2 * R(); p.pan?.setTargetAtTime(clamp(-h.windPan * 1.2, -0.9, 0.9), t + 0.3, 0.8); this.rush(n.pink, 'bandpass', 0.6, [[0, 520], [0.7, 1500], [len, 600]], t, 0.16 * Math.min(1.2, rough) * (0.6 + 0.6 * R()), 0.6, len, p.in); this.started(t + len); }
-    // Small water against a hull that is hardly moving
-    if (h.speed < 2 && this.now('lap', t, 0.7, 3.1 - Math.min(1.4, rough))) {
-      const to = this.panner((R() - 0.5) * 1.3, this.sky).in, m = 1 + Math.floor(R() * 3); for (let i = 0; i < m; i++) { const s = t + i * (0.13 + 0.12 * R()), f = 230 + 260 * R(), a = (0.022 + 0.03 * Math.min(1, rough)) * (0.5 + 0.7 * R()); this.note('sine', [[0, f], [0.09, f * (1.5 + 0.5 * R())]], s, a, 0.012, 0.13, to); this.rush(n.pink, 'bandpass', 1.1, [[0, 480], [0.16, 950 + 400 * R()]], s, a * 2.6, 0.03, 0.24, to); } this.started(t + 0.8);
+    // Small water against a hull that is hardly moving: slow, soft washes, never a pitched blip, which sounds like bubbles
+    if (h.speed < 2 && this.now('lap', t, 1.4, 4.6 - Math.min(1.6, rough))) {
+      const to = this.panner((R() - 0.5) * 1.3, this.sky).in, len = 0.7 + 0.7 * R(), a = (0.05 + 0.06 * Math.min(1, rough)) * (0.5 + 0.6 * R()), top = 420 + 380 * R();
+      this.rush(n.pink, 'lowpass', 0.3, [[0, 240], [len * 0.35, top], [len, 220]], t, a, len * 0.35, len, to); if (R() < 0.5) this.rush(n.pink, 'lowpass', 0.3, [[0, 220], [len * 0.4, top * 0.8], [len, 200]], t + len * 0.6, a * 0.6, len * 0.4, len, to); this.started(t + len * 1.7);
     }
   }
 

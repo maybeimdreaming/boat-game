@@ -9,7 +9,7 @@ import { Sim } from '../src/sim/sim.ts';
 import { unpack } from '../src/sim/world.ts';
 import type { World } from '../src/sim/world.ts';
 import { unpackCity } from '../src/render/real/land.ts';
-import { Soundscape, bustle, strikes } from '../src/ui/soundscape.ts';
+import { Soundscape, bustle, drops, strikes } from '../src/ui/soundscape.ts';
 
 const file = (f: string) => fs.readFileSync(new URL(`../public/data/${f}`, import.meta.url)), worlds = new Map<string, { w: World; e: Earshot }>();
 const place = (id: string) => { let p = worlds.get(id); if (!p) { const w = unpack(JSON.parse(file(`${id}.json`).toString()), new Uint8Array(zlib.gunzipSync(file(`${id}.bin`)))), e = new Earshot(w); e.town(unpackCity(new Uint8Array(zlib.gunzipSync(file(`${id}-city.bin`))))); worlds.set(id, (p = { w, e })); } return p; };
@@ -68,9 +68,18 @@ test('an engine fades out before it is handed to another boat, and at most three
 });
 test('a busy hour never piles up sounds, and a weak machine gets fewer', () => {
   const busy: Heard = { ...QUIET, rain: 0.3, blow: 12, wind: 14, sea: 1.2, tied: true, fog: 0.8, surf: { near: 1, pan: 0 }, town: { near: 1, pan: 0 }, road: { near: 1, pan: 0 }, over: 1, green: { near: 1, pan: 0 }, shore: { near: 1, pan: 0 }, masts: { near: 1, pan: 0 }, day: 0.7, hour: 8, ship: { id: 1, near: 0.5, pan: 0 }, spots: (['buoy', 'foghorn', 'lions', 'wheel', 'clock', 'crane', 'flags', 'whale', 'drawbell', 'drawspan'] as const).map((k, i) => ({ k, id: i, near: 0.8, pan: 0 })), engines: [1, 2, 3].map((id) => ({ id, kind: 'ship' as const, near: 0.6, pan: 0, push: 1 })) };
-  const full = start().run(busy, 240), plain = start(true).run(busy, 240); assert.ok(full < 150, `${full} at once`); assert.ok(plain < full, `${plain} against ${full}`);
+  const full = start(), plain = start(true), most = full.run(busy, 240); plain.run(busy, 240); assert.ok(most < 150, `${most} at once`);
+  // Counted over the whole time: the most at any one moment comes down to luck, and to how fast this machine works out the loops
+  assert.ok(plain.c.running.length < full.c.running.length * 0.9, `${plain.c.running.length} started against ${full.c.running.length}`);
 });
 test('the town clock and the traffic keep the time of day', () => {
   assert.equal(strikes(11.99, 12.01), 4); assert.equal(strikes(2.99, 3), 1); assert.equal(strikes(12.98, 13.02), 0); assert.equal(strikes(23.99, 0.01), 4); assert.equal(strikes(6, 6.02), 0); assert.equal(strikes(8, 12), 0, 'moving the clock by hand does not ring it');
   assert.ok(bustle(3) < 0.3 && bustle(8) > 0.9 && bustle(17) > 0.9); assert.equal(bustle(24), bustle(0));
+});
+test('rain runs together instead of dripping or bubbling', () => {
+  for (const low of [false, true]) {
+    let a = 9; const R = () => { a = (a * 16807) % 2147483647; return a / 2147483647; }, c = Object.assign(new Fake(), { sampleRate: 32000 }), g = drops(c as unknown as AudioContext, R, low); let r = g.next(); while (!r.done) r = g.next();
+    const d = r.value.getChannelData(0), win = 320, level: number[] = []; for (let i = 0; i + win <= d.length; i += win) { let s = 0; for (let j = i; j < i + win; j++) s += d[j] * d[j]; level.push(Math.sqrt(s / win)); } level.sort((x, y) => x - y);
+    const out = level[Math.floor(level.length * 0.99)] / level[level.length >> 1]; assert.ok(out < 3.2, `${low ? 'roof' : 'open'}: the loudest moments stand ${out.toFixed(1)} times above the rest`);
+  }
 });
