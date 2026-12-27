@@ -68,7 +68,9 @@ test('an engine fades out before it is handed to another boat, and at most three
 });
 test('a busy hour never piles up sounds, and a weak machine gets fewer', () => {
   const busy: Heard = { ...QUIET, rain: 0.3, blow: 12, wind: 14, sea: 1.2, tied: true, fog: 0.8, surf: { near: 1, pan: 0 }, town: { near: 1, pan: 0 }, road: { near: 1, pan: 0 }, over: 1, green: { near: 1, pan: 0 }, shore: { near: 1, pan: 0 }, masts: { near: 1, pan: 0 }, day: 0.7, hour: 8, ship: { id: 1, near: 0.5, pan: 0 }, spots: (['buoy', 'foghorn', 'lions', 'wheel', 'clock', 'crane', 'flags', 'whale', 'drawbell', 'drawspan'] as const).map((k, i) => ({ k, id: i, near: 0.8, pan: 0 })), engines: [1, 2, 3].map((id) => ({ id, kind: 'ship' as const, near: 0.6, pan: 0, push: 1 })) };
-  const full = start().run(busy, 240), plain = start(true).run(busy, 240); assert.ok(full < 150, `${full} at once`); assert.ok(plain < full, `${plain} against ${full}`);
+  const full = start(), plain = start(true), most = full.run(busy, 240); plain.run(busy, 240); assert.ok(most < 150, `${most} at once`);
+  // Counted over the whole time: the most at any one moment comes down to luck, and to how fast this machine works out the loops
+  assert.ok(plain.c.running.length < full.c.running.length * 0.9, `${plain.c.running.length} started against ${full.c.running.length}`);
 });
 test('the town clock and the traffic keep the time of day', () => {
   assert.equal(strikes(11.99, 12.01), 4); assert.equal(strikes(2.99, 3), 1); assert.equal(strikes(12.98, 13.02), 0); assert.equal(strikes(23.99, 0.01), 4); assert.equal(strikes(6, 6.02), 0); assert.equal(strikes(8, 12), 0, 'moving the clock by hand does not ring it');
