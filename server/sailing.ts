@@ -2,10 +2,13 @@ import { WebSocket, WebSocketServer } from 'ws';
 import type { Server } from 'node:http';
 import { chatError, nameError } from '../src/crew.ts';
 import { PLACES } from '../src/places.ts';
-import { LIMIT, STEP_MS, position, validRoom, type Captain } from '../src/fleet.ts';
+import { ROOM_RATE } from '../src/sim/mates.ts';
+import { LIMIT, STEP_MS, blow, position, validRoom, type Captain } from '../src/fleet.ts';
 
 export const playable = (id: string) => PLACES.some(p => p.ready && p.id === id);
 type Peer = { socket: WebSocket; last: number; name?: string; pose?: Captain };
+/** Metres between two boats' last known middles at which a crash is still believable, with game time running fast and news arriving late. */
+const NEAR = 80;
 type Room = Map<number, Peer>;
 
 // The server owns membership, seat numbers and publication cadence. Each skipper owns their pose.
@@ -31,11 +34,12 @@ export function sailing(server: Server, origin?: string) {
       while (members.has(id)) id++;
       const peer: Peer = { socket: ws, last: performance.now() };
       members.set(id, peer);
-      let tokens = 20, at = peer.last, chatted = -Infinity;
+      let tokens = 20, at = peer.last, chatted = -Infinity, hits = 10;
       ws.on('message', (raw, binary) => {
         if (ws.readyState !== WebSocket.OPEN) return;
         const now = performance.now();
         tokens = Math.min(20, tokens + (now - at) * 0.02) - 1;
+        hits = Math.min(10, hits + (now - at) * 0.005);
         at = now;
         if (binary || tokens < 0) return ws.close(1008, 'Invalid traffic');
         let data;
@@ -47,7 +51,7 @@ export function sailing(server: Server, origin?: string) {
           if ([...members.values()].some(p => p.name?.toLowerCase() === name.toLowerCase()))
             return ws.close(4002, 'That username is taken in this room.');
           peer.name = name;
-          ws.send(JSON.stringify({ welcome: id }));
+          ws.send(JSON.stringify({ welcome: id, rate: ROOM_RATE }));
           return;
         }
         if (data && typeof data === 'object' && 'chat' in data) {
@@ -56,6 +60,16 @@ export function sailing(server: Server, origin?: string) {
           chatted = now;
           const line = JSON.stringify({ chat: { id, name: peer.name, text: data.chat.trim() } });
           for (const p of members.values()) if (p.name && p.socket.readyState === WebSocket.OPEN && p.socket.bufferedAmount < 16384) p.socket.send(line);
+          return;
+        }
+        if (data && typeof data === 'object' && 'hit' in data) {
+          // Only somebody close by, out on the water, can be hit. Anything else is dropped without a fuss: they may just have left.
+          const b = blow(data.hit), to = members.get(data.hit?.to);
+          if (!b) return ws.close(1008, 'Invalid hit');
+          if (hits < 1 || !to?.pose || to === peer || !peer.pose || peer.pose.lost || to.pose.lost || to.pose.tied
+            || Math.hypot(to.pose.x - peer.pose.x, to.pose.y - peer.pose.y) > NEAR) return;
+          hits--;
+          if (to.socket.readyState === WebSocket.OPEN && to.socket.bufferedAmount < 16384) to.socket.send(JSON.stringify({ hit: { from: id, ...b } }));
           return;
         }
         const next = position(data);

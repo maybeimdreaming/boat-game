@@ -10,6 +10,11 @@ export const CHANGELOG: readonly Release[] = [
     'The picture opens up and the camera drops closer to the water as she gathers speed',
     'Steering by hand is steadier at speed, and the waves roll at their own pace',
     'Arrival times are in your own minutes, and the time buttons now go 1\u00d7, 2\u00d7 and 4\u00d7',
+    ] },
+  { v: '0.15.0', date: '2026-12-27', name: 'Bumper boats', changes: [
+    'In a multiplayer room, boats are solid: run into a friend and you both feel it, and enough hard hits will sink a boat',
+    'Tied up at a dock you are safe, and being sunk by another player costs nothing',
+    'Time runs at one speed for everyone in a room, and nobody can pause it',
   ] },
   { v: '0.14.2', date: '2026-12-27', name: 'Out of the way', changes: [
     'On computers, ride requests come up in the bottom left corner, clear of the large alerts at the top',
