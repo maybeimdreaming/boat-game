@@ -58,7 +58,7 @@ Drag the view to look around; scroll or pinch to zoom. On a phone, a stick and t
 
 Tap the water, in the view or on the map, to send the boat there. Near a harbour, white arrows mark open berths: tap one to dock there instead.
 
-The driving view keeps what a trip needs, and a small live picture of what the self-driving sees ([src/ui/see.ts](src/ui/see.ts), [src/ui/driving.css](src/ui/driving.css)). **Menu** flies the camera to the display at the helm ([src/ui/screen.ts](src/ui/screen.ts), [src/render/dive.ts](src/render/dive.ts)), where everything else is around a 360 view painted from the boat's cameras ([src/render/real/surround.ts](src/render/real/surround.ts)). Opening it pauses while you steer by hand, not while she drives herself.
+The driving view keeps what a trip needs, and a small live picture of what the self-driving sees ([src/ui/see.ts](src/ui/see.ts), [src/ui/driving.css](src/ui/driving.css)). **Menu** flies the camera to the display at the helm ([src/ui/screen.ts](src/ui/screen.ts), [src/render/dive.ts](src/render/dive.ts)), where everything else is around a 360 view of the boat (`survey()` in [src/render/real/real.ts](src/render/real/real.ts)). Opening it pauses while you steer by hand, not while she drives herself.
 
 The boat button on the bottom bar there opens Controls: speed profile, top speed, learning, view, camera, length of the day, sound, trips and shortcuts. The clock runs with the game, so the light changes as you travel. Tap the dots on the left-hand card for trip and energy figures.
 

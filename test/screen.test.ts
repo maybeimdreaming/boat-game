@@ -4,10 +4,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { BOATS } from '../src/sim/boats.ts';
-import { corners as edges, dive, fillAt, layOn } from '../src/render/dive.ts';
+import { corners as edges, dive, fillAt, inTheWay, layOn } from '../src/render/dive.ts';
 import type { Glass, Shot } from '../src/render/dive.ts';
 import { corners, freeArea, labelsFit, spotsOn } from '../src/ui/screen.ts';
-import { pictureAt } from '../src/render/real/surround.ts';
 
 const GLASS: Glass = { x: 0.36, y: 1.32, z: -1.4, tilt: -0.22, w: 0.62, h: 0.36 }, OUT: Shot = { at: [4, 7, 24], look: [0, 1.5, -12], fov: 50 }, ids = BOATS.map((b) => b.id);
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8'), has = (id: string) => assert.ok(html.includes(`id="${id}"`), `#${id}`);
@@ -40,9 +39,9 @@ test('each label gets a corner to itself, and points at its own part of the boat
   const slots = [[0, 0], [100, 0], [0, 100], [100, 100]] as const; assert.deepEqual(corners([[90, 10], [10, 10], [90, 90], [10, 90]], slots), [1, 0, 3, 2]); assert.equal(new Set(corners([[50, 50], [50, 50], [50, 50], [50, 50]], slots)).size, 4);
   for (const id of ids) { const l = spotsOn(BOATS.find((b) => b.id === id)!); assert.equal(l.length, 4); assert.ok(l[0][2] < 0 && l[3][2] > 0, 'the anchor is forward and the motors aft'); }
 });
-test('every way you look is in one of the five pictures from the boat', () => {
-  for (let i = 0; i < 400; i++) { const a = i * 2.399, y = 0.35 - (i / 400) * 1.35, r = Math.sqrt(Math.max(0, 1 - y * y)), p = pictureAt(Math.sin(a) * r, y, Math.cos(a) * r); assert.ok(p.way >= 0 && p.way < 5); assert.ok(p.u > 0 && p.u < 1 && p.v > 0 && p.v < 1, `${p.u}, ${p.v}`); }
-  assert.equal(pictureAt(0, 0, -1).way, 0); assert.equal(pictureAt(1, 0, 0).way, 1); assert.equal(pictureAt(0, -1, 0).way, 4);
+test('only what stands between you and the boat is taken out of the view round her', () => {
+  const c = { x: 0, y: 8, z: 25 }, b = { x: 0, y: 0, z: 0 }, at = (x: number, z: number, len = 10, tall = 4) => inTheWay(c, b, 9, { x, y: 0, z }, len, tall);
+  assert.ok(at(0, 10), 'a boat right in front of her'); assert.ok(!at(0, -12), 'one behind her'); assert.ok(!at(16, 10), 'one off to the side'); assert.ok(!at(0, 60), 'one behind the camera'); assert.ok(!at(0, 12, 3, 0.5), 'something low enough to look over'); assert.ok(at(2, 24, 60, 40), 'a ship the camera is inside');
 });
 test('everything that left the driving view is on the screen, and there is a way there and back', () => {
   for (const id of ['menu', 'take', 'drive', 'points', 'panchor', 'pcam', 'phorn', 'phull', 'rattle', 'held', 'bound', 'bar', 'bmap', 'bsch', 'bboat', 'bcam', 'bhorn', 'bmenu', 'now', 'trip', 'start', 'alert', 'touch']) has(id);

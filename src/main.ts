@@ -205,8 +205,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const setHour = (h: number) => { hour = h % 24; hourT = sim.t; store.set('hour', String(h)); paint(); };
   const TIMES = [['Dawn', 6.05], ['Day', 13.5], ['Sunset', 18.35], ['Night', 22]] as const;
   const CAMS = [['chase', 'Chase'], ['helm', 'Helm'], ['orbit', 'Cinematic'], ['top', 'Overhead']] as const, setCam = (m: CamMode) => { camMode = m; viz.setCam(m); };
-  /** How the boat's own screen draws what is around her: the pictures from her cameras painted on, or the plain shapes. A weak machine has only the shapes. */
-  type Look3 = 'real' | 'simple'; let style: Look3 = store.get('view') === 'simple' ? 'simple' : 'real'; const onScreen = (): Look3 => (real && !real.plain ? style : 'simple');
+  /** How the boat's own screen draws what is around her: as her cameras see it, or as plain shapes. */
+  type Look3 = 'real' | 'simple'; let style: Look3 = store.get('view') === 'simple' ? 'simple' : 'real'; const onScreen = (): Look3 => (real ? style : 'simple');
   const setStyle = async (k: Look3) => { style = k; store.set('view', k); if (screen.stage === 'on') { await showView(onScreen()); screen.refit(); } panel.redraw(); };
   /** The clear schematic view, made the first time anything wants it. */
   const getSimple = async () => {
@@ -263,7 +263,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   };
   // ---- what the self-driving sees, in the corner of the driving view ----
   const see = new See($<HTMLCanvasElement>('vis'), store.get('see') === 'map' ? 'map' : 'view', beat(phone, lower()), {
-    make: getSimple, renderer, hour: () => hour, able: () => !!real && !real.plain && viz === real && !real.tired,
+    make: getSimple, renderer, hour: () => hour, able: () => !!real && drawing.level !== 'light' && viz === real && !real.tired,
     up: () => mode === 'reality' && screen.stage === 'off' && !swapping && !posing && !sim.over && !document.body.classList.contains('titled') && $('load').classList.contains('done'),
   });
   const flip = () => { see.want = see.shown === 'view' ? 'map' : 'view'; store.set('see', see.want); chime.tap(); fit(); hud(); };
@@ -274,7 +274,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const pageOpen = () => panel.isOpen || schloop.isOpen, screen: BoatScreen = new BoatScreen({
     view: () => viz, spec: () => sim.spec, flies: () => viz === real && !!real && !still.matches && mode === 'reality', page: pageOpen, card: () => Math.max(0, ridH), shown: () => mode === 'reality' && !sim.over,
     swap: async (on) => { await showView(on ? onScreen() : real ? 'real' : 'simple'); viz.zoom = 1; },
-    opening: () => { closeSearch(); hidePick(); keys.clear(); readKeys(); hold(); if (style === 'simple' || real?.plain) void simpleCode().then((m) => { Simple ??= m; }).catch(() => { /* showView says so */ }); },
+    opening: () => { closeSearch(); hidePick(); keys.clear(); readKeys(); hold(); if (style === 'simple') void simpleCode().then((m) => { Simple ??= m; }).catch(() => { /* showView says so */ }); },
     closed: () => { if (holding && paused) setPause(false); holding = letGo = false; fit(); }, changed: () => { document.activeElement instanceof HTMLElement && document.activeElement.offsetParent === null && document.activeElement.blur(); fit(); hud(); },
   }); const still = matchMedia('(prefers-reduced-motion: reduce)');
   const leaveScreen = () => { closeOverlays(); if (mode !== 'reality') setMode('reality'); screen.leave(); };
@@ -716,7 +716,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     } },
     { icon: 'note', name: 'Artifact', draw: (p: Panel) => hunt.log(p) },
     { icon: 'screen', name: 'Display', draw: (p: Panel) => {
-      if (real && !real.plain) { p.head('On this screen'); p.seg([['real', '360 cameras'], ['simple', 'Simple']] as const, () => style, (v) => void setStyle(v)); }
+      if (real) { p.head('On this screen'); p.seg([['real', '360 cameras'], ['simple', 'Simple']] as const, () => style, (v) => void setStyle(v)); }
       drawGraphics(p, gfxPage);
       const wxHead = p.head('Weather', sky.name); p.note('It pushes the boat about, raises the sea, and cuts how far you, the cameras and everyone else can see.');
       p.head('Length of a day'); p.seg(DAYS, () => dayLen, (v) => { dayLen = v; hourT = sim.t; store.set('day', v); });
@@ -810,8 +810,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     const at = e.target as HTMLInputElement, on = at.tagName; if ((on === 'INPUT' && (at.type !== 'range' || /^(Arrow|Home|End|Page)/.test(e.code))) || (on === 'BUTTON' && (e.code === 'Space' || e.code === 'Enter'))) return; /* the focused control keeps its own keys */
     if (!$('search').hidden) return;
     if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
-    if (paused) { if (!e.repeat && e.code === 'KeyP') setPause(false); else if (!e.repeat && screen.stage === 'on' && ['KeyM', 'KeyV'].includes(e.code)) { if (e.code === 'KeyM') $('bmap').click(); else if (real && !real.plain) void setStyle(style === 'real' ? 'simple' : 'real'); } return; }
-    const w = e.repeat || cheats.unlocked ? 'now' : gate.hear(e.key, e.timeStamp, ap.engaged || !!sim.moored || !!sim.tying || !!sim.anchor); if (gate.fresh && w !== 'now') was = { self: ap.engaged, tied: !!sim.moored || !!sim.tying, hook: !!sim.anchor }; if (w === 'done') { typedIt(); return; } if (!e.repeat) { if (e.code === 'KeyF' || e.code === 'Space') toggle(); else if (e.code === 'KeyT') tieUp(); else if (e.code === 'KeyM') $('bmap').click(); else if (e.code === 'KeyK') $('bcalm').click(); else if (e.code === 'KeyH') sim.horn(); else if (e.code === 'KeyP') setPause(!paused); else if (e.code === 'KeyC') nextCam(); else if (e.code === 'KeyV') { if (screen.stage === 'on' && real && !real.plain) void setStyle(style === 'real' ? 'simple' : 'real'); } else if (e.code === 'Period') step(1); else if (e.code === 'Comma') step(-1); } if (w === 'wait') gate.hold(e.code); else press(e.code);
+    if (paused) { if (!e.repeat && e.code === 'KeyP') setPause(false); else if (!e.repeat && screen.stage === 'on' && ['KeyM', 'KeyV'].includes(e.code)) { if (e.code === 'KeyM') $('bmap').click(); else if (real) void setStyle(style === 'real' ? 'simple' : 'real'); } return; }
+    const w = e.repeat || cheats.unlocked ? 'now' : gate.hear(e.key, e.timeStamp, ap.engaged || !!sim.moored || !!sim.tying || !!sim.anchor); if (gate.fresh && w !== 'now') was = { self: ap.engaged, tied: !!sim.moored || !!sim.tying, hook: !!sim.anchor }; if (w === 'done') { typedIt(); return; } if (!e.repeat) { if (e.code === 'KeyF' || e.code === 'Space') toggle(); else if (e.code === 'KeyT') tieUp(); else if (e.code === 'KeyM') $('bmap').click(); else if (e.code === 'KeyK') $('bcalm').click(); else if (e.code === 'KeyH') sim.horn(); else if (e.code === 'KeyP') setPause(!paused); else if (e.code === 'KeyC') nextCam(); else if (e.code === 'KeyV') { if (screen.stage === 'on' && real) void setStyle(style === 'real' ? 'simple' : 'real'); } else if (e.code === 'Period') step(1); else if (e.code === 'Comma') step(-1); } if (w === 'wait') gate.hold(e.code); else press(e.code);
   });
   addEventListener('keyup', (e) => { gate.drop(e.code); keys.delete(e.code); readKeys(); }); addEventListener('blur', () => { gate.drop(); keys.clear(); stick.x = stick.y = side = 0; stickId = -1; knob.style.transform = ''; vp.clear(); map.clearPointers(); mini.clearPointers(); readKeys(); });
   const st = $('stick'), knob = st.firstElementChild as HTMLElement, mv = (e: PointerEvent) => { const r = st.getBoundingClientRect(), R = r.width / 2; let x = (e.clientX - r.left - R) / R, y = (R - (e.clientY - r.top)) / R; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } stick.x = Math.abs(x) < 0.12 ? 0 : x; stick.y = Math.abs(y) < 0.12 ? 0 : y; knob.style.transform = `translate(${x * R * 0.6}px, ${-y * R * 0.6}px)`; readKeys(); }, end = (e: PointerEvent) => { if (e.pointerId !== stickId) return; stickId = -1; stick.x = stick.y = 0; knob.style.transform = ''; readKeys(); };
@@ -1179,7 +1179,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (ap.goal) { const s = ap.eta(); text('tname', ap.goal.name); text('tat', !ap.path ? 'Planning route' : realTime() ? clockAt(s) : mins(s)); text('tleft', !ap.path ? '' : realTime() ? `${mins(s)}   ${near(ap.remaining)}` : near(ap.remaining)); { const left = Math.round((sim.charge - sim.chargeFor(ap.remaining, ap.cruiseKn)) * 100); text('tbat', !ap.path ? '' : left < 1 ? 'Charge needed' : `${left}% on arrival`); } const a = $('arrive'); if (!a.hidden) { const s0 = a.querySelectorAll('small'); s0[0].textContent = 'Tie up at the nearest open berth'; s0[1].textContent = 'Swing on the hook off the shore'; a.querySelectorAll('button').forEach((n) => n.classList.toggle('on', n.dataset.a === ap.goal!.mode)); } }
     if (mode === 'calm') { const x = $('eta'); x.children[0].textContent = ap.goal && ap.path ? (realTime() ? `Arriving ${clockAt(ap.eta())}` : `Arriving in ${mins(ap.eta())}`) : clockAt(); x.children[1].textContent = ap.goal ? ap.goal.name : parked ? place || (sim.anchor ? 'At anchor' : 'Docked') : ''; }
     text('bound', ap.goal && (ap.engaged || !parked) ? (ap.engaged && ap.path ? `${ap.goal.name}, ${mins(ap.eta())}` : `${ap.goal.name}, ${near(far(ap.goal.x, ap.goal.y))}`) : '');
-    app.dataset.see = screen.stage === 'on' ? 'map' : see.shown; $('flip').hidden = !real || real.plain || real.tired; const toMap = see.shown === 'view'; $('flipi').setAttribute('href', toMap ? '#i-map' : '#i-road'); $('flip').setAttribute('aria-label', toMap ? 'Show the map here' : 'Show what she sees here');
+    app.dataset.see = screen.stage === 'on' ? 'map' : see.shown; $('flip').hidden = !real || drawing.level === 'light' || real.tired; const toMap = see.shown === 'view'; $('flipi').setAttribute('href', toMap ? '#i-map' : '#i-road'); $('flip').setAttribute('aria-label', toMap ? 'Show the map here' : 'Show what she sees here');
     { const d = Math.max(0, world.depth(b.x, b.y)), box = $('deep'); box.hidden = parked; box.dataset.tone = depthTone(d, sim.spec.draft); (box.lastElementChild as HTMLElement).textContent = `${d.toFixed(1)} m`; $('qanchor').classList.toggle('on', !!sim.anchor || !!sim.moored); }
     if (screen.stage === 'on') { text('panchor-s', sim.anchor ? 'Down' : sim.moored ? 'Tied up' : sim.tying ? 'Tying up' : ap.engaged ? 'Up' : sim.tieSpot() ? 'Tie up here' : sim.anchorSpot() ? 'Drop it here' : 'Up'); text('pcam-s', CAMS.find(([m]) => m === camMode)![1]); const h = sim.body; text('phull-s', h.water > 0.02 ? `Water ${pc(Math.min(1, h.water))}` : pc(Math.min(h.hull, h.motors, h.steering))); }
     const pg = $('now').dataset.page; if (pg === '1') drawTrip(); else if (pg === '2') drawEnergy();

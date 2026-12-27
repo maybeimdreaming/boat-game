@@ -9,6 +9,11 @@ export const CHANGELOG: readonly Release[] = [
     'Battery, money, depth, pause, time speed, anchor, camera and horn are back on the driving view, on computers and phones',
     'On a wide window the boat\u2019s screen has a live map beside your boat, and pages open over it',
   ] },
+  { v: '0.10.3', date: '2026-12-26', name: 'A clearer look around', changes: [
+    'The 360 view on the boat\u2019s screen shows the real scene around you, with no more streaks on the water at night or cut-up piers',
+    'Tied up at a dock, the driving view looks at your boat from the water instead of from behind the pier',
+    'The 360 view also works on the lightest graphics setting',
+  ] },
   { v: '0.10.2', date: '2026-12-26', name: 'Man the lifeboats', changes: [
     'Other boats take damage when you hit them: they slow down, take on water, lean over and can sink',
     'Small boats go down after one hard ram. Ferries, tugs and ships take a great deal more',

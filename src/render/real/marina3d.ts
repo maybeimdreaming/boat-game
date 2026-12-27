@@ -40,6 +40,7 @@ export interface MarinaEntry {
   outSign: 1 | -1;
   group: THREE.Group;
   canopyGroup: THREE.Group;
+  /** The glow of its lamps, if any. */ lights: THREE.Object3D[];
   fleetGroup: THREE.Group;
   slots: FleetSlot[];
   boats: Map<BoatId, DockedFleetBoat>;
@@ -593,12 +594,14 @@ export class MarinaStructures {
       canopyGroup.add(signMesh); this.signs.push(signMesh);
 
       entryGroup.add(canopyGroup);
+      const lights: THREE.Object3D[] = [];
 
       // 4. Optional subtle dusk/night work-light halos in Reality View (Points, 0 extra Mesh draw calls)
       if (style === 'real' && lamps.length) {
         const hPts = halos(lamps);
         this.ownedGeos.push(hPts.geometry);
         entryGroup.add(hPts);
+        lights.push(hPts);
       }
 
       // Docked non-active fleet boats in the marina's other berths (shared single source of truth with sim)
@@ -640,6 +643,7 @@ export class MarinaStructures {
         outSign,
         group: entryGroup,
         canopyGroup,
+        lights,
         fleetGroup,
         slots,
         boats,
@@ -698,6 +702,19 @@ export class MarinaStructures {
       if (b.group.visible) out.push(id);
     }
     return out;
+  }
+
+  /** Leaves out the canopy at this spot, to see a boat under it from all round. Without a spot, every canopy goes back up. */
+  open(x?: number, y?: number) {
+    for (const m of this.marinas) {
+      const off = x !== undefined && Math.hypot(m.berth.x - x, m.berth.y - y!) < 45;
+      m.canopyGroup.visible = !off;
+      for (const o of m.lights) o.visible = !off;
+    }
+  }
+  /** The boats on show at marinas near this spot. */
+  nearby(x: number, y: number, far: number): DockedFleetBoat[] {
+    return this.marinas.flatMap((m) => (Math.hypot(m.berth.x - x, m.berth.y - y) < far ? [...m.boats.values()] : []));
   }
 
   /** Updates distance culling (> 1800 m), warm dusk/night work lights, and wave bobbing (< 600 m). */
