@@ -62,7 +62,7 @@ export class Earshot {
     }
     const deck = (p: readonly number[], wide: number) => { for (let i = 0; i + 5 < p.length; i += 3) this.decks.push([p[i], p[i + 1], p[i + 3], p[i + 4], wide / 2]); };
     for (const s of w.meta.spans ?? []) deck(s.p, s.w); for (const b of w.meta.bridges) deck(b.deck.flat(), b.w);
-    for (const s of w.meta.sights ?? []) { const k = s.k === 'horn' || s.k === 'lighthouse' ? 'foghorn' : s.k; if (k === 'hut' || k === 'police') continue; this.fixed.push({ k, x: s.x, y: s.y, id: id++ }); }
+    for (const s of w.meta.sights ?? []) { const k = s.k === 'horn' || s.k === 'lighthouse' ? 'foghorn' : s.k; if (k === 'hut' || k === 'police' || k === 'cutter') continue; this.fixed.push({ k, x: s.x, y: s.y, id: id++ }); }
     // Most buoys only float there. Every third one carries a bell, spread along each channel.
     w.meta.navaids.forEach((a, i) => { if (a.b && (a.k === 'white' || a.k === 'mixed' || i % 3 === 0)) this.fixed.push({ k: 'buoy', x: a.x, y: a.y, id: 1000 + i }); });
   }
