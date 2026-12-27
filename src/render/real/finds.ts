@@ -10,7 +10,7 @@ import { drawing, light } from '../level.ts';
 import type { Level } from '../level.ts';
 import { GLASS, GREY, IRON, PALE, WOOD, box, part, rod } from './townkit.ts';
 import type { Paint } from './townkit.ts';
-import { MOVERS, ONE_OFFS } from './oneoffs.ts';
+import { FLAT, MOVERS, ONE_OFFS } from './oneoffs.ts';
 import type { Bit, Guest, Mover, Pose } from './oneoffs.ts';
 
 /** How far off they are built, in metres. The big ones stand out from a good way off. */
@@ -68,7 +68,7 @@ export class Finds {
   private build(q: Site): THREE.Group {
     const f = q.f, G = new THREE.Group(), s = Math.sin(f.a), c = Math.cos(f.a), floor = new THREE.Mesh(this.floor(f), this.street); floor.receiveShadow = true; G.add(floor); const own = (g: THREE.BufferGeometry) => { g.setAttribute('aS', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count), 1)); return g; };
     if (f.kind === 'yarn') { if (!this.balls.length) { const mesh = new THREE.Mesh(own(placed(new THREE.SphereGeometry(YARN, light() ? 14 : 36, light() ? 9 : 24), 5, (x, y, z) => [x / YARN / 2 + 0.5, y / YARN / 2 + 0.5, z / YARN / 2 + 0.5])), this.kit), b = { x: f.x, y: f.y, z: this.ground(f.x, f.y) + YARN - 0.12, vx: 0, vy: 0 }; mesh.position.set(b.x, b.z, -b.y); mesh.updateMatrixWorld(); this.balls.push({ b, mesh }); this.group.add(mesh); } }
-    else { const all = BUILD[f.kind]().map(([g, x, z]) => { const X = f.x - c * x + s * z, Y = f.y + s * x + c * z; return g.rotateY(Math.PI - f.a).translate(X, this.ground(X, Y) + 0.09, -Y); }), m = new THREE.Mesh(own(mergeGeometries(all)!), this.kit); m.receiveShadow = !light(); G.add(m);
+    else { const all = BUILD[f.kind]().map(([g, x, z]) => { const X = f.x - c * x + s * z, Y = f.y + s * x + c * z; const z0 = this.ground(X, Y) + 0.09, q = g.rotateY(Math.PI - f.a).translate(X, z0, -Y), p = q.attributes.position; if (FLAT.has(f.kind)) for (let i = 0; i < p.count; i++) if (p.getY(i) < z0 + 0.3) p.setY(i, p.getY(i) + this.ground(p.getX(i), -p.getZ(i)) + 0.09 - z0); return q; }), m = new THREE.Mesh(own(mergeGeometries(all)!), this.kit); m.receiveShadow = !light(); G.add(m);
       q.moving = (MOVERS[f.kind as keyof typeof MOVERS]?.() ?? []).map((v) => { const mesh = new THREE.Mesh(own(v.g), this.kit); mesh.rotation.order = 'YXZ'; mesh.receiveShadow = !light(); G.add(mesh); return { m: v, mesh, p: { x: v.at[0], y: v.at[1], z: v.at[2], yaw: 0, pitch: 0, roll: 0, u: 0, v: 0, w: 0 } }; }); this.move(q, 0, { x: 1e4, z: 0, d: 1e4, len: 1, kn: 0, on: false }); }
     this.group.add(G); return G;
   }

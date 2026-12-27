@@ -83,3 +83,24 @@ test('rain runs together instead of dripping or bubbling', () => {
     const out = level[Math.floor(level.length * 0.99)] / level[level.length >> 1]; assert.ok(out < 3.2, `${low ? 'roof' : 'open'}: the loudest moments stand ${out.toFixed(1)} times above the rest`);
   }
 });
+
+test('recordings wait for audible weather and wildlife, then reuse decoded clips', async (t) => {
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    calls.push(url);
+    return new Response(new Uint8Array([1]));
+  });
+  const { c, run } = start();
+  Object.assign(c, { decodeAudioData: async () => ({ duration: 15 }) });
+  const close = { near: 1, pan: 0 };
+  const h = { ...QUIET, day: 1, hour: 6, rain: 0.1, wind: 10, surf: close, green: close };
+  run(h, 1, false, false);
+  assert.deepEqual(calls, []);
+  run(h, 1, true, false);
+  assert.deepEqual(calls.slice().sort(), ['./sounds/ocean.mp3', './sounds/rain.mp3', './sounds/wind.mp3']);
+  run(h, 1, false, true);
+  assert.equal(calls.at(-1), './sounds/birds.mp3');
+  await new Promise((done) => setImmediate(done));
+  run(h, 2);
+  assert.equal(calls.length, 4);
+});
