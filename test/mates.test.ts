@@ -88,3 +88,11 @@ test('in a room the hidden page keeps Drive on Land and nothing else, and gives 
   assert.equal(c.now.harm, '1'); assert.equal(c.now.endless, false); assert.equal(c.now.allBoats, false); assert.equal(c.now.driveOnLand, true); c.unlocked = false; assert.equal(c.now.driveOnLand, false);
   c.unlocked = true; c.shared = false; assert.equal(c.now.harm, '0'); assert.equal(c.now.endless, true);
 });
+test('joining puts her at a dock as she was, and nobody is put back on top of another player', () => {
+  const s = makeSim(world, { density: 0, seed: 3 }), docks = world.meta.places.filter((p) => p.mode === 'dock'), at = (i: number) => findBerths(world, docks[i].x, docks[i].y, 450, 1, s.spec)[0];
+  s.startAtBerth(at(0)); s.moored = null; s.boat.y += 400; s.charge = 0.4; s.body.hull = 0.7; const b = at(3); s.spawn(b);
+  assert.equal(s.moored, b); assert.equal(s.charge, 0.4); assert.equal(s.body.hull, 0.7); assert.ok(!s.ap.engaged);
+  const other: MateState = { id: 2, name: 'Rae', boat: 'yacht', x: b.x, y: b.y, z: 0, h: b.h, vx: 0, vy: 0, tied: true, lost: false }, gap = () => Math.hypot(s.boat.x - b.x, s.boat.y - b.y);
+  s.release(); assert.ok(gap() < 1); s.mates.on = true; s.mates.sync([other]);
+  s.release(); assert.ok(s.moored && gap() > 15, `released ${gap()}`); s.spawn(b); s.mates.sync([other]); s.restart(); assert.ok(s.moored && gap() > 15, `restarted ${gap()}`);
+});

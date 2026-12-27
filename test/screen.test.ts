@@ -33,7 +33,7 @@ test('the boat has room on the screen at every size, with or without a page or a
   }
   // Phones, with the bar along the bottom taken off: clear of the speed and Start, of the cards, and of the notch.
   for (const [w, h, st, sr, sl] of [[390, 610, 0, 0, 0], [390, 756, 47, 0, 0], [844, 323, 0, 47, 47], [667, 285, 0, 0, 0]]) { const [x, y, a, b] = freeArea(w, h, false, 0, [st, sr, sl]), up = h > w; assert.ok(labelsFit(w, h, 0, st)); assert.ok(y * h >= st + (up ? 180 : 46) - 1e-6); assert.ok((y + b) * h <= h - (up ? 284 : 112) + 1e-6); assert.ok(x * w >= sl + 9 && (x + a) * w <= w - sr - 7); }
-  assert.ok(!labelsFit(375, 499) && !labelsFit(390, 610, 72), 'too little room for them'); assert.ok(labelsFit(1280, 720, 200));
+  assert.ok(!labelsFit(375, 499) && !labelsFit(390, 610, 72), 'too little room for them'); assert.ok(labelsFit(1280, 720, 200)); assert.ok(!labelsFit(866, 488) && labelsFit(1024, 700), 'an unfolded phone has no room for them, a tablet does');
 });
 test('each label gets a corner to itself, and points at its own part of the boat', () => {
   const slots = [[0, 0], [100, 0], [0, 100], [100, 100]] as const; assert.deepEqual(corners([[90, 10], [10, 10], [90, 90], [10, 90]], slots), [1, 0, 3, 2]); assert.equal(new Set(corners([[50, 50], [50, 50], [50, 50], [50, 50]], slots)).size, 4);

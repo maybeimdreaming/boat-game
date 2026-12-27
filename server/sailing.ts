@@ -7,10 +7,10 @@ import { loadWorld } from './world.ts';
 import { Ear, OneWorld } from '../src/sim/oneworld.ts';
 import { act } from '../src/sim/wire.ts';
 import type { World } from '../src/sim/world.ts';
-import { LIMIT, STEP_MS, blow, position, validRoom, type Captain } from '../src/fleet.ts';
+import { LIMIT, STEP_MS, blow, freeDock, position, validRoom, type Captain } from '../src/fleet.ts';
 
 export const playable = (id: string) => PLACES.some(p => p.ready && p.id === id);
-type Peer = { socket: WebSocket; last: number; name?: string; pose?: Captain; ear: Ear };
+type Peer = { socket: WebSocket; last: number; name?: string; pose?: Captain; ear: Ear; /** Where they were told to start, until they say where they are. */ dock?: { x: number; y: number } };
 /** Metres between two boats' last known middles at which a crash is still believable, with game time running fast and news arriving late. */
 const NEAR = 80;
 type Room = Map<number, Peer>;
@@ -60,8 +60,13 @@ export function sailing(server: Server, origin?: string, worldOf: (place: string
           if ([...members.values()].some(p => p.name?.toLowerCase() === name.toLowerCase()))
             return ws.close(4002, 'That username is taken in this room.');
           peer.name = name;
-          if (!seas.has(key)) { const w = worldOf(place); if (w) seas.set(key, { world: new OneWorld(w, seedOf(key)), empty: 0 }); }
-          ws.send(JSON.stringify({ welcome: id, rate: ROOM_RATE }));
+          const w = worldOf(place);
+          if (!seas.has(key)) { if (w) seas.set(key, { world: new OneWorld(w, seedOf(key)), empty: 0 }); }
+          // Nobody starts where somebody else is, or is about to be.
+          const taken = [...members.values()].flatMap(p => p.pose ?? p.dock ?? []);
+          const dock = w ? freeDock(w.meta.places.filter(p => p.mode === 'dock'), taken) : undefined;
+          peer.dock = dock;
+          ws.send(JSON.stringify({ welcome: id, rate: ROOM_RATE, dock: dock?.n }));
           return;
         }
         if (data && typeof data === 'object' && 'chat' in data) {
