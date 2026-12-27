@@ -4,6 +4,10 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.15.1', date: '2026-12-27', name: 'Into the rafts', changes: [
+    'When a boat goes down, her crew wave from an orange life raft',
+    'Planks, drums, cushions and life rings bob up where she sank, drift with the wind and tide, and slide out of your way',
+  ] },
   { v: '0.15.0', date: '2026-12-27', name: 'Bumper boats', changes: [
     'In a multiplayer room, boats are solid: run into a friend and you both feel it, and enough hard hits will sink a boat',
     'Tied up at a dock you are safe, and being sunk by another player costs nothing',

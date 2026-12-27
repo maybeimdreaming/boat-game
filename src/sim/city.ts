@@ -17,10 +17,10 @@ export function unpackStreets(b: Uint8Array): Streets {
 /** The buildings, as city.bin has them (`CityData` in render/real/land.ts). */
 export interface Blocks { n: number; x: Int16Array; y: Int16Array; w: Uint8Array; l: Uint8Array; a: Uint8Array; h: Uint8Array; polys: Int16Array; k: number }
 
-export type ThingKind = 'lamp' | 'tree' | 'bench' | 'bin' | 'hydrant' | 'post' | 'stand' | 'cart' | 'shelter' | 'car' | 'pin' | 'gnome';
+export type ThingKind = 'lamp' | 'tree' | 'bench' | 'bin' | 'hydrant' | 'post' | 'stand' | 'cart' | 'shelter' | 'car' | 'pin' | 'gnome' | 'pink' | 'bucket';
 /** Something standing in a street. `r` is about how far it reaches, `h` how tall it is. */
 export interface Thing { kind: ThingKind; x: number; y: number; /** The ground it stands on. */ z: number; a: number; r: number; h: number; /** 0 to 1, for its colours. */ look: number; /** Stops a boat on wheels. The rest gives way. */ solid: boolean }
-export const SIZE: Record<ThingKind, readonly [r: number, h: number]> = { lamp: [0.2, 6], tree: [0.4, 6], bench: [0.9, 0.9], bin: [0.4, 1.1], hydrant: [0.3, 0.8], post: [0.4, 1.3], stand: [1.4, 2.6], cart: [1.2, 2.4], shelter: [1.8, 2.6], car: [2.3, 1.5], pin: [0.75, 2.4], gnome: [0.35, 1.1] };
+export const SIZE: Record<ThingKind, readonly [r: number, h: number]> = { lamp: [0.2, 6], tree: [0.4, 6], bench: [0.9, 0.9], bin: [0.4, 1.1], hydrant: [0.3, 0.8], post: [0.4, 1.3], stand: [1.4, 2.6], cart: [1.2, 2.4], shelter: [1.8, 2.6], car: [2.3, 1.5], pin: [0.75, 2.4], gnome: [0.35, 1.1], pink: [0.4, 1.7], bucket: [0.35, 0.7] };
 /** One shop front: the middle of its foot on the wall, the way it looks out, how wide it is and which name is over the door. */
 export interface Shop { x: number; y: number; z: number; a: number; w: number; name: number; look: number }
 /** One step across a street: the middle, square to the right of the way it runs, how far along it is, and metres to the nearest crossing's edge, below 0 inside it. */
@@ -53,6 +53,10 @@ const LOOSE: Partial<Record<FindKind, readonly (readonly [ThingKind, right: numb
   gnomes: [['gnome', 0, -4.4, 0], ...Array.from({ length: 13 }, (_, i) => { const a = ((i % 7) / 6 - 0.5) * 2.2, r = i < 7 ? 3 : 4.6; return ['gnome', Math.sin(a) * r, Math.cos(a) * r - 1.5, Math.PI + a] as const; })],
   chess: [['lamp', -9.5, 0, Math.PI / 2], ['lamp', 9.5, 0, -Math.PI / 2]], lady: [['bench', -5, 5, 0.5], ['bench', 5, 5, -0.5], ['lamp', -6, -4, 0.8], ['lamp', 6, -4, -0.8]], stage: [['bench', -3, 3.5, Math.PI], ['bench', 0, 3.5, Math.PI], ['bench', 3, 3.5, Math.PI], ['bench', -3, 5.5, Math.PI], ['bench', 0, 5.5, Math.PI], ['bench', 3, 5.5, Math.PI]],
   bones: [['bench', -4, 9, 0], ['bench', 4, 9, 0], ['lamp', -9, 7, 0.5], ['lamp', 9, 7, -0.5]], hotdog: [['bin', 5, 3, 0], ['bench', 0, 5, 0]], phone: [['bin', 2.6, 0, 0]], piano: [['bench', 0, -8.5, 0], ['lamp', -8, -7, 0], ['lamp', 8, -7, 0]], carousel: [['bench', -6, 7, 0], ['bench', 6, 7, 0]], cabs: [['lamp', 5.5, 0, 0]], pigeon: [['bench', 0, 5.5, 0], ['bench', 5, 3, 0]], ducks: [['bench', 0, -7, 0]], washer: [['bench', -6, 2, 1], ['bench', 6, 2, -1]],
+  // Twenty of them, not quite in rows.
+  flock: Array.from({ length: 20 }, (_, i) => ['pink', (i % 5 - 2) * 2.1 + 0.8 * Math.sin(i * 2.7), Math.floor(i / 5) * 2.3 - 3 + 0.6 * Math.cos(i * 1.9), 0.9 * Math.sin(i * 3.1)] as const),
+  buckets: [['bucket', 2, 1.5, 0], ['bucket', -1.4, 2.1, 0], ['bucket', -2.9, 1.2, 0], ['bucket', 0.5, 0.4, 0], ['bucket', 2.7, 4.2, 0], ['bin', 6, -2, 0]],
+  flamingo: [['bench', -5, 4.5, 0.4], ['bench', 5, 4.5, -0.4]], hotel: [['bin', 7, 0, 0]], castle: [['bench', 7.4, 5, -0.6]], lifeguard: [['bench', -4.6, 4.6, 0.4]], buoy: [['bench', 0, 5.6, 0]], cafecito: [['bench', -5, 4.2, 0.4], ['bin', 6, 1, 0]], orange: [['bin', 4.6, 3.8, 0]], gate: [['lamp', -11, 4, Math.PI], ['lamp', 11, -4, 0]], ladies: [['lamp', -8.4, 1.5, 0], ['lamp', 8.4, 1.5, 0]], chowder: [['bench', -5, 4.4, 0.4], ['bin', 5.6, 0, 0]], cablecar: [['bench', -6.6, 5.6, 0.6]], fortune: [['bench', 0, 5.8, 0]], bean: [['bench', -5, 4.4, 0.4]], rink: [['bench', -7, 0, 1.57], ['bench', 7, 0, -1.57]], cups: [['bench', -5.6, 6.2, 0.5]], monster: [['bench', 0, 7.2, Math.PI], ['bench', -6.6, 2.6, 1.9]], accordion: [['bench', -3, 6.4, 0.2], ['bench', 3, 6.4, -0.2]], faucet: [['bench', -6, 5, 0.6]],
 };
 export class City {
   readonly world: World; readonly streets: Streets; private runs = new Map<number, number[]>(); private houses = new Map<number, House[]>(); private roads = new Map<number, Piece[]>(); /** Benches and such round the finds. */ private extra = new Map<number, Thing[]>(); private patches = new Map<number, Patch>(); /** Reach of the largest building from its middle. */ private big = 0;
