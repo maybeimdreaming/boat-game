@@ -3,7 +3,7 @@ import list from './places.json' with { type: 'json' };
 
 export interface PlaceInfo {
   id: string; name: string; /** One line for the menu. */ about: string; /** The harbour a first trip starts from, and the ones offered first. */ start: string; favourites: string[];
-  /** Not in the menu yet when false, but `?place=<id>` opens it. */ ready: boolean; credit: string; map: string; bin: string; city: string; land: string; landSmall: string;
+  /** Not in the menu yet when false, but `?place=<id>` opens it. */ ready: boolean; credit: string; map: string; bin: string; city: string; land: string; landSmall: string; /** Its small streets. Not every place has them. */ streets?: string;
 }
 export const PLACES: readonly PlaceInfo[] = list;
 export const FIRST = PLACES[0];

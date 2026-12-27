@@ -4,10 +4,17 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
-  { v: '0.13.1', date: '2026-12-27', name: 'Real thunder', changes: [
+  { v: '0.14.1', date: '2026-12-27', name: 'Real thunder', changes: [
     'Thunder is recorded from real storms: a hard crack when it strikes close by, a long roll when it is far off',
     'Rain, downpours, rain on a roof, gales, wakes and water along a dock are real recordings too',
     'So are city traffic, passing cars, gulls, crickets, tree frogs, foghorns, ship horns and creaking docks',
+  ] },
+  { v: '0.14.0', date: '2026-12-27', name: 'Life in the streets', changes: [
+    'Every city has proper streets now, with pavements, crossings, street lights and parked cars',
+    'Shops have opened along them, with signs, awnings and windows that light up at night',
+    'People are out walking, on balanced and full graphics',
+    'Trees near you have leaves instead of smudges',
+    'There are a few new things in each city to look out for',
   ] },
   { v: '0.13.0', date: '2026-12-26', name: 'Sail together', changes: [
     'On a multiplayer server, open an invite link and choose a username to sail with up to seven other skippers',
