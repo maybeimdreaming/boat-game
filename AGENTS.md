@@ -183,7 +183,9 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 - **Code** — One file for each place, `finds-flamingo.ts`, `finds-foghorn.ts` and `finds-leaks.ts` in `src/render/real/`, on shared shapes in `findkit.ts`: `words()` and `sign()` for lettering, `fella()`, `palm()`, `disc()`. Lists, words and solid parts are in `src/sim/finds.ts`. `AWAY` there tells a find what has happened on the trips.
 - **Adding one** — As in `SECRETS-01`. If it has a wide flat floor, add it to `FLAT` in `oneoffs.ts` so that the floor follows the ground. Nothing placed earlier has moved.
 - **Checks** — Every one looked at in the game on balanced graphics in a software renderer, nine at night, and nine driven up to on light graphics. New tests in `test/city.test.ts`. Typecheck, build and the full suite pass.
-- **Not checked** — A real graphics card for these 43, and a real phone.
+- **Seen on an RTX 3060 Ti** (1920 by 1080, full graphics) — Being beside one costs no more than lying at the starting dock. That look found a teapot built inside out, claws that came off their arms, signs that were covered or stuck out, and no shadows. All fixed, and looked at since only in a software renderer. Finds cast shadows now, except the ones in `SHADELESS` in `finds.ts`, which are too big for the shadow map.
+- **Speckled walls** — Some ordinary buildings flickered between two sets of windows: what a wall is came to each pixel a hair off. `facade.ts` rounds it now (`vFace`). Do the same with any value that picks a pattern for a whole wall.
+- **Not checked** — A real phone.
 - **Next** — A page in the logbook for what has been found is an idea waiting for the owner.
 
 ### SECRETS-01 · Claude · 2026-12-27
