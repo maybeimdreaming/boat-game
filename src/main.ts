@@ -203,8 +203,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const setHour = (h: number) => { hour = h % 24; hourT = sim.t; store.set('hour', String(h)); paint(); };
   const TIMES = [['Dawn', 6.05], ['Day', 13.5], ['Sunset', 18.35], ['Night', 22]] as const;
   const CAMS = [['chase', 'Chase'], ['helm', 'Helm'], ['orbit', 'Cinematic'], ['top', 'Overhead']] as const, setCam = (m: CamMode) => { camMode = m; viz.setCam(m); };
-  /** How the boat's own screen draws what is around her: the pictures from her cameras painted on, or the plain shapes. A weak machine has only the shapes. */
-  type Look3 = 'real' | 'simple'; let style: Look3 = store.get('view') === 'simple' ? 'simple' : 'real'; const onScreen = (): Look3 => (real && !real.plain ? style : 'simple');
+  /** How the boat's own screen draws what is around her: as her cameras see it, or as plain shapes. */
+  type Look3 = 'real' | 'simple'; let style: Look3 = store.get('view') === 'simple' ? 'simple' : 'real'; const onScreen = (): Look3 => (real ? style : 'simple');
   const setStyle = async (k: Look3) => { style = k; store.set('view', k); if (screen.stage === 'on') { await showView(onScreen()); screen.refit(); } panel.redraw(); };
   const showView = async (k: Look3) => {
     if (k === 'real' && !real) {
@@ -261,7 +261,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const pageOpen = () => panel.isOpen || schloop.isOpen, screen: BoatScreen = new BoatScreen({
     view: () => viz, spec: () => sim.spec, flies: () => viz === real && !!real && !still.matches && mode === 'reality', page: pageOpen, card: () => Math.max(0, ridH), shown: () => mode === 'reality' && !sim.over,
     swap: async (on) => { await showView(on ? onScreen() : real ? 'real' : 'simple'); viz.zoom = 1; },
-    opening: () => { closeSearch(); hidePick(); keys.clear(); readKeys(); hold(); if (style === 'simple' || real?.plain) void simpleCode().then((m) => { Simple ??= m; }).catch(() => { /* showView says so */ }); },
+    opening: () => { closeSearch(); hidePick(); keys.clear(); readKeys(); hold(); if (style === 'simple') void simpleCode().then((m) => { Simple ??= m; }).catch(() => { /* showView says so */ }); },
     closed: () => { if (holding && paused) setPause(false); holding = letGo = false; fit(); }, changed: () => { document.activeElement instanceof HTMLElement && document.activeElement.offsetParent === null && document.activeElement.blur(); fit(); hud(); },
   }); const still = matchMedia('(prefers-reduced-motion: reduce)');
   const leaveScreen = () => { closeOverlays(); if (mode !== 'reality') setMode('reality'); screen.leave(); };
@@ -702,7 +702,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     } },
     { icon: 'note', name: 'Artifact', draw: (p: Panel) => hunt.log(p) },
     { icon: 'screen', name: 'Display', draw: (p: Panel) => {
-      if (real && !real.plain) { p.head('On this screen'); p.seg([['real', '360 cameras'], ['simple', 'Simple']] as const, () => style, (v) => void setStyle(v)); }
+      if (real) { p.head('On this screen'); p.seg([['real', '360 cameras'], ['simple', 'Simple']] as const, () => style, (v) => void setStyle(v)); }
       drawGraphics(p, gfxPage);
       const wxHead = p.head('Weather', sky.name); p.note('It pushes the boat about, raises the sea, and cuts how far you, the cameras and everyone else can see.');
       p.head('Length of a day'); p.seg(DAYS, () => dayLen, (v) => { dayLen = v; hourT = sim.t; store.set('day', v); });
@@ -796,8 +796,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     const at = e.target as HTMLInputElement, on = at.tagName; if ((on === 'INPUT' && (at.type !== 'range' || /^(Arrow|Home|End|Page)/.test(e.code))) || (on === 'BUTTON' && (e.code === 'Space' || e.code === 'Enter'))) return; /* the focused control keeps its own keys */
     if (!$('search').hidden) return;
     if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
-    if (paused) { if (!e.repeat && e.code === 'KeyP') setPause(false); else if (!e.repeat && screen.stage === 'on' && ['KeyM', 'KeyV'].includes(e.code)) { if (e.code === 'KeyM') $('bmap').click(); else if (real && !real.plain) void setStyle(style === 'real' ? 'simple' : 'real'); } return; }
-    const w = e.repeat || cheats.unlocked ? 'now' : gate.hear(e.key, e.timeStamp, ap.engaged || !!sim.moored || !!sim.tying || !!sim.anchor); if (gate.fresh && w !== 'now') was = { self: ap.engaged, tied: !!sim.moored || !!sim.tying, hook: !!sim.anchor }; if (w === 'done') { typedIt(); return; } if (!e.repeat) { if (e.code === 'KeyF' || e.code === 'Space') toggle(); else if (e.code === 'KeyT') tieUp(); else if (e.code === 'KeyM') $('bmap').click(); else if (e.code === 'KeyK') $('bcalm').click(); else if (e.code === 'KeyH') sim.horn(); else if (e.code === 'KeyP') setPause(!paused); else if (e.code === 'KeyC') nextCam(); else if (e.code === 'KeyV') { if (screen.stage === 'on' && real && !real.plain) void setStyle(style === 'real' ? 'simple' : 'real'); } else if (e.code === 'Period') step(1); else if (e.code === 'Comma') step(-1); } if (w === 'wait') gate.hold(e.code); else press(e.code);
+    if (paused) { if (!e.repeat && e.code === 'KeyP') setPause(false); else if (!e.repeat && screen.stage === 'on' && ['KeyM', 'KeyV'].includes(e.code)) { if (e.code === 'KeyM') $('bmap').click(); else if (real) void setStyle(style === 'real' ? 'simple' : 'real'); } return; }
+    const w = e.repeat || cheats.unlocked ? 'now' : gate.hear(e.key, e.timeStamp, ap.engaged || !!sim.moored || !!sim.tying || !!sim.anchor); if (gate.fresh && w !== 'now') was = { self: ap.engaged, tied: !!sim.moored || !!sim.tying, hook: !!sim.anchor }; if (w === 'done') { typedIt(); return; } if (!e.repeat) { if (e.code === 'KeyF' || e.code === 'Space') toggle(); else if (e.code === 'KeyT') tieUp(); else if (e.code === 'KeyM') $('bmap').click(); else if (e.code === 'KeyK') $('bcalm').click(); else if (e.code === 'KeyH') sim.horn(); else if (e.code === 'KeyP') setPause(!paused); else if (e.code === 'KeyC') nextCam(); else if (e.code === 'KeyV') { if (screen.stage === 'on' && real) void setStyle(style === 'real' ? 'simple' : 'real'); } else if (e.code === 'Period') step(1); else if (e.code === 'Comma') step(-1); } if (w === 'wait') gate.hold(e.code); else press(e.code);
   });
   addEventListener('keyup', (e) => { gate.drop(e.code); keys.delete(e.code); readKeys(); }); addEventListener('blur', () => { gate.drop(); keys.clear(); stick.x = stick.y = side = 0; stickId = -1; knob.style.transform = ''; vp.clear(); map.clearPointers(); mini.clearPointers(); readKeys(); });
   const st = $('stick'), knob = st.firstElementChild as HTMLElement, mv = (e: PointerEvent) => { const r = st.getBoundingClientRect(), R = r.width / 2; let x = (e.clientX - r.left - R) / R, y = (R - (e.clientY - r.top)) / R; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } stick.x = Math.abs(x) < 0.12 ? 0 : x; stick.y = Math.abs(y) < 0.12 ? 0 : y; knob.style.transform = `translate(${x * R * 0.6}px, ${-y * R * 0.6}px)`; readKeys(); }, end = (e: PointerEvent) => { if (e.pointerId !== stickId) return; stickId = -1; stick.x = stick.y = 0; knob.style.transform = ''; readKeys(); };

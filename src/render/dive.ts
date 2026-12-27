@@ -52,3 +52,11 @@ export function layOn(q: readonly P2[], g: Glass, W: number, H: number, u: numbe
   const h = square(([[l, t], [l + a, t], [l + a, t + b], [l, t + b]] as const).map((p, i) => { const s = put(m, p[0], p[1]); return [mix(s[0], edge[i][0], z), mix(s[1], edge[i][1], z)] as const; }));
   return `matrix3d(${[h[0] / W, h[3] / W, 0, h[6] / W, h[1] / H, h[4] / H, 0, h[7] / H, 0, 0, 1, 0, h[2], h[5], 0, 1].map((v) => +v.toPrecision(9)).join(',')})`;
 }
+
+interface Spot { x: number; y: number; z: number }
+/** Whether something `len` long and `tall` high at `at` hides a boat of length `boat` at `b` from a camera at `c`. All in the scene's own metres, `y` up. */
+export function inTheWay(c: Spot, b: Spot, boat: number, at: Spot, len: number, tall: number): boolean {
+  const dx = b.x - c.x, dz = b.z - c.z, L = Math.hypot(dx, dz) || 1, t = ((at.x - c.x) * dx + (at.z - c.z) * dz) / (L * L), off = Math.abs((at.x - c.x) * dz - (at.z - c.z) * dx) / L;
+  if (t < -len / 2 / L || t > 1 - (boat * 0.3) / L || off > len / 2 + boat * 0.35 * Math.max(0, t)) return false; const near = Math.min(1, Math.max(0, t));
+  return c.y + (1 - c.y) * near < tall + 0.8;
+}
