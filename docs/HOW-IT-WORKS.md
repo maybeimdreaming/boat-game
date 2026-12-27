@@ -94,6 +94,15 @@ A drawbridge that is down is as solid as a pier. Sound the horn (H) within about
 
 Weather changes as you go. Wind pushes the hull, the sea builds and settles over a minute or two, and rain, fog and darkness cut what people, patrols and the cameras can see. The self-driving slows down when it cannot see far or the sea is rough. A crab pot fouls the propeller for 25 seconds. Hitting a swimmer or a jet skier ends the trip.
 
+## Sound
+
+Every sound is made in code, with nothing recorded and nothing to download. `src/sim/earshot.ts` works out what is within hearing: buildings, roads, trees and shore from the map, then landmarks, buoys, bridges, animals and other boats, each with how near it is and on which side. `src/ui/soundscape.ts` turns that into sound, and `src/ui/sound.ts` has the boat's own motor, the chimes and the overall volume.
+
+- Steady sounds are built when first needed and taken down after some seconds of silence. Weak machines play fewer single sounds at once.
+- Loops such as rain are worked out a small piece at a time, so the picture never waits for them.
+- Towns follow the clock, busiest at rush hour. Animals depend on the place, the hour, the greenery ashore, the wind and the rain.
+- To add a landmark's sound, give it a reach in `REACH` and play it in `Soundscape.harbor()` or `animals()`.
+
 ## Damage, and how a trip can end
 
 When a trip ends in disaster, the camera circles the boat. Some failures trigger a distress flare. The recovery screen offers a backup boat, a saved game or a return to the title. Deductibles vary by boat and repeated claims cost more.

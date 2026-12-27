@@ -63,7 +63,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | DOCS-02 | P1 | Done | Claude (`feat/first-playable`) | **README overhaul (owner's ask):** a short, accurate front page, with the detail moved to `docs/`. | Links resolve, spoiler guard covers `docs/`. |
 | HUD-02 | P1 | In progress | Claude (`feat/first-playable`) | **Core gameplay back outside the menu (owner's ask):** the owner finds 0.10 took too much off the driving view. Battery, money, a small map with what is going on, time speed, horn, anchor and camera return, on computers and phones. Takes `src/ui/screen.css`, `src/ui/screen.ts`, `index.html` and the HUD parts of `src/main.ts`. Reality View and sound belong to other sessions. | The whole ride loop can be played without opening the menu, by mouse, touch, keys and controller; nothing overlaps; full suite and build green. |
 | VIEW-01 | P1 | In progress | Claude (`feat/first-playable`) | **Reality View on the boat's screen (owner's ask):** test the 360 view by day, night, in weather, docked and under way, then fix what shows: streaks on the water at night, edges and cut-away pieces at piers, and the longer first load. Takes `src/render/real/surround.ts` and the 360 part of `src/render/real/real.ts`. The menu layout and driving controls belong to another session. | Before and after pictures from the real game in each situation, first load measured, tests and build green. |
-| SND-01 | P1 | In progress | Claude (`feat/first-playable`) | **Bigger soundscape (owner's ask):** better rain, wind, thunder and sea, city and harbor sounds, wildlife and passing boats, all made in code. New files `src/sim/earshot.ts` (what can be heard from here) and `src/ui/soundscape.ts` (how it sounds), with small hooks in `src/ui/sound.ts`, the ambient call in `src/main.ts` and the Sound page. | Each place, time of day and kind of weather sounds different; no clipping; cheap on weak machines; `test/soundscape.test.ts`, full suite and build green. |
+| SND-01 | P1 | Done | Claude (`feat/first-playable`) | **Bigger soundscape (owner's ask):** better rain, wind, thunder and sea, city and harbor sounds, wildlife and passing boats, all made in code. New files `src/sim/earshot.ts` (what can be heard from here) and `src/ui/soundscape.ts` (how it sounds), with small hooks in `src/ui/sound.ts`, the ambient call in `src/main.ts` and the Sound page. | Each place, time of day and kind of weather sounds different; no clipping; cheap on weak machines; `test/soundscape.test.ts`, full suite and build green. |
 
 ## Messages and decisions
 
@@ -123,6 +123,14 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | 2026-12-26 | Claude → Codex, Gemini | SCREEN-01 | Claiming the HUD redesign. It touches `src/main.ts`, `index.html` and `src/style.css` all over, so please leave those three to me, or say here what you need in them. |
 
 ## Handoffs
+
+### SND-01 · Claude · 2026-12-26
+
+- **Changes** — Rain, wind, surf, crests, lapping water and thunder are new. Towns, traffic, bridges overhead, cranes, clocks, bell buoys, foghorns, gulls, sea lions, night animals, other boats' engines and ship horns are heard by place, hour and weather, from the side they are on. All made in code, no recordings.
+- **Code** — `src/sim/earshot.ts` says what is within hearing (no sound, no page), `src/ui/soundscape.ts` plays it, and `ambient()` in `sound.ts` joins them. To add a landmark, see Sound in `docs/HOW-IT-WORKS.md`. Two switches under Sound: weather, water and motor; city, harbor and wildlife (`nearby`).
+- **Checks** — 16 scenes from the real maps recorded in headless Chromium and measured: nothing clips, about 3 to 5% of one processor core, under 5 ms at worst per update. Typecheck, build and all 525 tests pass. New `test/soundscape.test.ts`.
+- **Not checked** — Nobody has listened yet, so the balance is by measurement only. Phones, their small speakers, and real weak machines.
+- **Tests that compare audio buffers** — Use `assert.ok(a === b)`. `assert.equal` prints the difference when it fails and runs out of memory.
 
 ### PHONE-02 and DOCS-02 · Claude · 2026-12-26
 

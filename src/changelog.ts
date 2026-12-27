@@ -4,6 +4,15 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.11', date: '2026-12-26', name: 'A world of sound', changes: [
+    'Rain you can hear landing, drumming louder under a marina roof, with gusts that howl in the rigging and thunder that cracks close by or rolls in from far away',
+    'Waves break on nearby shores, and small water laps at the hull when you stop',
+    'Cities hum with traffic, car horns and clock bells, busiest at rush hour and quiet before dawn',
+    'Harbors have gulls, ringing masts, creaking lines, cranes and bell buoys, and foghorns answer each other in fog',
+    'Engines, ship horns, bridges overhead and drawbridge bells come from the side they are on',
+    'Each place has its own animals by day and by night',
+    'A new switch under Sound turns the city, harbor and wildlife off and leaves the weather and water',
+  ] },
   { v: '0.10.1', date: '2026-12-26', name: 'Phones, tidied up', changes: [
     'On phones, the stick, ride offers, notices, warnings and texts each keep to their own place, upright and sideways',
     'The labels around your boat on her screen stay clear of the speed, the buttons and the notch',

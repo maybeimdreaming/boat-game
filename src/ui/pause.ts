@@ -20,6 +20,8 @@ export interface PauseOptionsHost {
   setVolume(v: number): void;
   getAmbient(): boolean;
   setAmbient(on: boolean): void;
+  getNearby(): boolean;
+  setNearby(on: boolean): void;
   getDayLen(): string;
   setDayLen(v: string): void;
   getSat(): boolean;
@@ -571,7 +573,8 @@ export class PauseMenu {
     this.body.append(volHead, slider);
 
     addToggle('Sound Effects', 'Horns, chimes, and maritime cues', () => o.getSound(), (v) => o.setSound(v));
-    addToggle('Water & Electric Motor', 'Ambient sea wash and electric drive hum', () => o.getAmbient(), (v) => o.setAmbient(v));
+    addToggle('Weather, Water & Motor', 'Rain, wind, waves and the electric drive', () => o.getAmbient(), (v) => o.setAmbient(v));
+    addToggle('City, Harbor & Wildlife', 'Traffic, bells, passing boats and animals nearby', () => o.getNearby(), (v) => o.setNearby(v));
 
     this.body.append(el('h3', 'psec', 'Controller, Skipper & Story'));
     const extras = el('div', 'pextras');

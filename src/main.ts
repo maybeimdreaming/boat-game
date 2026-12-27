@@ -8,7 +8,7 @@ import { BOATS, boatById } from './sim/boats.ts';
 import type { BoatId } from './sim/boats.ts';
 import { fitImageSize } from './render/texfit.ts';
 import { frameGap, readTuning } from './render/tuning.ts'; import { drawGraphics } from './ui/graphics.ts'; import type { GraphicsPage } from './ui/graphics.ts';
-import { below, drawing, needsTest, readSaved, startLevel } from './render/level.ts';
+import { below, drawing, light, needsTest, readSaved, startLevel } from './render/level.ts';
 import type { Choice, Level } from './render/level.ts';
 import { probe } from './render/machine.ts';
 import { filterPlaces, fsdFaults, fsdSlowReason, fsdWheelState, nextRate, weatherSymbol } from './ui/hud.ts';
@@ -88,7 +88,8 @@ import { awaken, newborn } from './sim/brain.ts';
 import { createLearner } from './sim/learner.ts';
 import { PLACES, keyFor, placeInfo } from './places.ts';
 import { PLACE, choosePlace } from './ui/places.ts';
-import { ambient, chime, hush, onRumble, setAmbient, setBoatSound, setSound, setVolume, wake } from './ui/sound.ts';
+import { ambient, chime, hush, onRumble, setAmbient, setBoatSound, setNearby, setPlain, setSound, setVolume, wake } from './ui/sound.ts';
+import { Earshot, QUIET } from './sim/earshot.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const text = (id: string, v: string) => { const e = $(id); if (e && e.textContent !== v) e.textContent = v; };
@@ -186,6 +187,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const touch = phone, vizC = $<HTMLCanvasElement>('viz'), mapC = $<HTMLCanvasElement>('map'), stage = $('stage'), map = new ChartMap(mapC, sim), miniC = $<HTMLCanvasElement>('mini'), mini = new ChartMap(miniC, sim, true);
   let real: RealView | null = null, simple: SimpleView | null = null, Simple: Awaited<ReturnType<typeof simpleCode>> | null = null, viz!: View, camMode: CamMode = 'chase', loadingReal: Promise<void> | null = null;
   if (land) try { real = await land.make(sim); real.dress(player(store.get('me'))); real.setCosmetics(garage.cosmeticsFor(sim.spec.id)); real.tune(tuning); } catch (e) { console.error(e); } if (!real) Simple = await simpleCode();
+  const ears = new Earshot(world); let heard = QUIET; if (land) ears.town(land.city); setPlain(light());
   const alerts = new Alerts($('alert'), $('glow')), lockdown = new Lockdown($('alert')), trips = new Trips(sim, store.get, store.set);
   type Mode = 'reality' | 'map' | 'calm'; let mode: Mode = 'reality', back: Mode = 'reality';
   let paused = false, rate = clamp(Number(q.get('rate')) || 1, 1, 20), hour = startHour(), dark = false, evN = 0, arrivedAt: { name: string; t: number } | null = null, legLen = 1;
@@ -213,6 +215,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         loadingReal = (async () => {
           try {
             land = await scenery();
+            ears.town(land.city);
             real = await land.make(sim); real.tune(tuning);
             real.dress(player(store.get('me')));
             real.setBoat(sim.spec.id);
@@ -291,7 +294,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   let sound = store.get('sound') !== 'off', volume = clamp(Number(store.get('volume') ?? 0.7), 0, 1);
   const setSnd = (on: boolean) => { sound = on; setSound(on); store.set('sound', on ? 'on' : 'off'); $('bvol').classList.toggle('off', !on); $('volw').setAttribute('d', on ? 'M14.5 9a4.5 4.5 0 0 1 0 6M17 6.500a8 8 0 0 1 0 11'.replace('.500', '.5') : 'M15 9.5l5 5M20 9.5l-5 5'); };
   const setVol = (v: number) => { volume = clamp(Math.round(v * 10) / 10, 0, 1); store.set('volume', String(volume)); setVolume(volume); if (volume && !sound) setSnd(true); }, bumpVol = (d: number) => { setVol(volume + d); chime.tap(); alerts.show('Volume', `${Math.round(volume * 100)}%`, 'plain', 900); };
-  setAmbient(flag('ambient')); setBoatSound(sim.spec.id); setVolume(volume); setRate(rate); setSnd(sound); setProfile(names.find((p) => p === (store.get('profile') ?? '').replace('Drift', 'Sloth')) ?? 'Standard');
+  setAmbient(flag('ambient')); setNearby(flag('nearby')); setBoatSound(sim.spec.id); setVolume(volume); setRate(rate); setSnd(sound); setProfile(names.find((p) => p === (store.get('profile') ?? '').replace('Drift', 'Sloth')) ?? 'Standard');
 
   // ---- destinations ----
   const near = (m: number) => (m < 185 ? `${Math.round(m / 10) * 10} m` : `${(m / 1852).toFixed(1)} nmi`), far = (x: number, y: number) => Math.hypot(x - sim.boat.x, y - sim.boat.y);
@@ -710,7 +713,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       p.head('Performance'); p.toggle('Frame rate', 'How many pictures a second, and how sharp they are drawn', () => flag('fps', false), (v) => { setFlag('fps', v); meter.on(v); });
       live = () => wxHead(sky.name);
     } },
-    { icon: 'vol', name: 'Sound', draw: (p: Panel) => { const set = p.head('Volume', `${Math.round(volume * 100)}%`); p.slider('Volume', 0, 1, 0.1, volume, (v) => { setVol(v); set(`${Math.round(volume * 100)}%`); }); p.toggle('Sound', '', () => sound, setSnd); p.toggle('Water and electric motor', 'A quiet background that follows your speed', () => flag('ambient'), (v) => { setFlag('ambient', v); setAmbient(v); }); } },
+    { icon: 'vol', name: 'Sound', draw: (p: Panel) => { const set = p.head('Volume', `${Math.round(volume * 100)}%`); p.slider('Volume', 0, 1, 0.1, volume, (v) => { setVol(v); set(`${Math.round(volume * 100)}%`); }); p.toggle('Sound', '', () => sound, setSnd); p.toggle('Weather, water and motor', 'Rain, wind and waves, and a motor that follows your speed', () => flag('ambient'), (v) => { setFlag('ambient', v); setAmbient(v); }); p.toggle('City, harbor and wildlife', 'Traffic, bells, passing boats and animals nearby', () => flag('nearby'), (v) => { setFlag('nearby', v); setNearby(v); }); } },
     { icon: 'trip', name: 'Trips', draw: (p: Panel) => {
       const s = sim.stats, n = (m: number) => `${(m / 1852).toFixed(1)} nmi`;
       drawLogbook(p, {
@@ -1076,7 +1079,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     }
     wasMoored = !!sim.moored; wasAnchored = !!sim.anchor;
     const b = sim.boat, sh = Math.sin(b.h), ch = Math.cos(b.h), fwd = b.vx * sh + b.vy * ch, parked = !!(sim.moored || sim.anchor) && !ap.engaged, e = sim.env(), clr = world.clearance(b.x, b.y), lim = zoneLimit(clr), body = document.body.classList;
-    if (sim.over && screen.stage !== 'off') { if (mode !== 'reality') setMode('reality'); void screen.snap(); } hold(); body.toggle('underway', ap.engaged || (sim.speedKn > 3 && !sim.moored && !sim.anchor)); body.toggle('engaged', ap.engaged); body.toggle('lost', !!sim.over); body.toggle('follow', map.follow); drawWheel(); trips.tick(); alerts.tick(paused); chats.tick(paused); lockdown.update(law.holding, law.raid?.phase === 'aboard', law.gap, !body.contains('titled') && !sim.over, paused); if (!paused && law.holding && Math.abs(sim.manual.throttle) + Math.abs(sim.manual.rudder) + Math.abs(sim.manual.sway) > 0.3) lockdown.refuse(); findSpots(); { const c = ap.engaged ? ap.controls : sim.manual, dead = sim.charge <= 0 || !!sim.over; ambient({ throttle: dead || sim.moored ? 0 : b.throttle, speed: sim.moored || sim.anchor ? 0 : Math.hypot(b.vx, b.vy), thrust: dead || sim.moored ? 0 : clamp(Math.abs(c.sway) + Math.abs(c.yaw) * 0.5, 0, 1), charging: !!sim.moored && sim.charge < sim.shore.charge - 0.002, boat: sim.spec.id, slam: b.slam, sea: e.sea }, Math.hypot(e.wx, e.wy), paused || document.hidden, sky.here.rain); if (sky.flashes !== bolts) { bolts = sky.flashes; if (!paused && !document.hidden && !body.contains('titled')) chime.thunder(sky.strike); } }
+    if (sim.over && screen.stage !== 'off') { if (mode !== 'reality') setMode('reality'); void screen.snap(); } hold(); body.toggle('underway', ap.engaged || (sim.speedKn > 3 && !sim.moored && !sim.anchor)); body.toggle('engaged', ap.engaged); body.toggle('lost', !!sim.over); body.toggle('follow', map.follow); drawWheel(); trips.tick(); alerts.tick(paused); chats.tick(paused); lockdown.update(law.holding, law.raid?.phase === 'aboard', law.gap, !body.contains('titled') && !sim.over, paused); if (!paused && law.holding && Math.abs(sim.manual.throttle) + Math.abs(sim.manual.rudder) + Math.abs(sim.manual.sway) > 0.3) lockdown.refuse(); findSpots(); { const c = ap.engaged ? ap.controls : sim.manual, dead = sim.charge <= 0 || !!sim.over; heard = paused || document.hidden ? heard : ears.hear(sim, hour, clamp((sunAt(hour)[1] + 0.1) / 0.3, 0, 1), camMode === 'helm' || screen.stage === 'on' ? 1 : 0); ambient({ throttle: dead || sim.moored ? 0 : b.throttle, speed: sim.moored || sim.anchor ? 0 : Math.hypot(b.vx, b.vy), thrust: dead || sim.moored ? 0 : clamp(Math.abs(c.sway) + Math.abs(c.yaw) * 0.5, 0, 1), charging: !!sim.moored && sim.charge < sim.shore.charge - 0.002, boat: sim.spec.id, slam: b.slam, sea: e.sea }, Math.hypot(e.wx, e.wy), paused || document.hidden, sky.here.rain, { heard }); if (sky.flashes !== bolts) { bolts = sky.flashes; if (!paused && !document.hidden && !body.contains('titled')) chime.thunder(sky.strike, heard.stormPan); } }
     text('speed', String(Math.round(sim.speedKn))); const m = $('meter').firstElementChild as HTMLElement; m.style.transform = `scaleY(${Math.abs(b.throttle).toFixed(3)})`; m.classList.toggle('rev', b.throttle < 0); const gear = parked ? 'P' : fwd < -0.25 ? 'R' : ap.engaged || b.throttle > 0.03 ? 'D' : 'N'; for (const g of $('gear').children) g.classList.toggle('on', (g as HTMLElement).dataset.g === gear);
     const pct = Math.round(sim.charge * 100); text('bpct', `${pct}%`); $('bfill').style.width = `${pct}%`; $('batt').classList.toggle('low', pct < 20); { const h = sim.body, wet = h.water > 0.02, worst = Math.min(h.hull, h.motors, h.steering, wet ? 1 - h.water * 3 : 1); $('cond').hidden = worst > 0.985; $('cond').className = wet ? 'bad' : tier(worst); if (worst <= 0.985) { small.set(h); text('condv', wet ? `Water ${pc(Math.min(1, h.water))}` : pc(worst)); } }
     if (panel.isOpen) {
@@ -1378,6 +1381,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       setVolume: (v) => setVol(v),
       getAmbient: () => flag('ambient'),
       setAmbient: (on) => { setFlag('ambient', on); setAmbient(on); },
+      getNearby: () => flag('nearby'),
+      setNearby: (on) => { setFlag('nearby', on); setNearby(on); },
       getDayLen: () => dayLen,
       setDayLen: (v) => { dayLen = v as DayLen; hourT = sim.t; store.set('day', v); },
       getSat: () => map.sat,
