@@ -851,6 +851,7 @@ export class SimpleView implements View {
   }
 
   private tag(id: string, x: number, z: number, y: number, title: string, sub: string, kind: SimpleTag['kind']) {
+    if (this.sim.ashore && id[0] === 'v') return; // boats are no concern of hers up there
     const v = this.projV.set(x, z, -y).project(this.cam);
     if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) return;
     const X = ((v.x + 1) / 2) * this.size[0], Yp = ((1 - v.y) / 2) * this.size[1];

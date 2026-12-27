@@ -69,3 +69,6 @@ body:not(.underway) :is([data-screen='off'], [data-screen='go']) #stage :is(#qui
 @media (min-width: 701px) and (max-width: 960px) and (min-height: 521px) { :is([data-screen='off'], [data-screen='go']) #stage #alert { width: calc(100% - 440px); } :is([data-screen='off'], [data-screen='go']) #stage #ride, :is([data-screen='off'], [data-screen='go']) #stage #cards #chats { width: min(400px, calc(100% - 440px)) !important; } :is([data-screen='off'], [data-screen='go']) #stage #tie { max-width: 188px; height: auto; min-height: 46px; line-height: 1.2; white-space: normal; } }
 [data-split='map'] #marina-sub { display: none; }
 @media (max-width: 700px) and (orientation: portrait) { [data-screen='on'] #stage #tie { display: none; /* the Anchor label there does it */ } }
+
+/* On wheels there is nothing to anchor to, and she doesn't drive herself. */
+body.ashore :is(#start, #qanchor, #panchor) { display: none !important; }
