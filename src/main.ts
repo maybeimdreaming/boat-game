@@ -205,6 +205,9 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const ears = new Earshot(world); let heard = QUIET; if (land) ears.town(land.city); setPlain(light());
   const alerts = new Alerts($('alert'), $('glow')), lockdown = new Lockdown($('alert')), trips = new Trips(sim, store.get, store.set);
   const room = q.get('room') ?? '', /** The world everybody in the room has, once the server tells of it. */ shared = new Follow(sim);
+  /** The room this browser tab is in, so reloading the page carries on from where she was. */
+  const tab = { get: () => { try { return sessionStorage.getItem('room') ?? ''; } catch { return ''; } }, set: (v: string) => { try { sessionStorage.setItem('room', v); } catch { /* private mode */ } } };
+  const berthed = here.id + ':' + room, reloaded = !!saved && tab.get() === berthed; if (!validRoom(room)) tab.set('');
   let fleet: Fleet | undefined, crew: ReturnType<typeof crewUI> | undefined;
   function leaveFleet() {
     fleet?.leave();
@@ -212,6 +215,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     crew?.remove();
     crew = undefined;
     q.delete('room');
+    tab.set('');
     history.replaceState(null, '', '?' + q.toString());
   }
   let fleetViews: import('./render/fleet.ts').FleetViews | undefined;
@@ -222,6 +226,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     fleet = new Fleet(endpoint, message => alerts.show('Multiplayer', message, 'blue'));
     map.fleet = mini.fleet = fleet;
     fleet.onWorld = (news, me, at) => shared.hear(news, me, at); fleet.act = (me) => shared.act(me);
+    fleet.onDock = (name) => startAt(name);
     fleet.onHit = (from, blow) => { if (!asleep) sim.struck(from, blow); };
     void import('./render/fleet.ts').then(m => { fleetViews = new m.FleetViews(); });
     addEventListener('pagehide', e => { if (!e.persisted) fleet?.leave(); });
@@ -801,7 +806,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         const session = fleet, status = p.head('Multiplayer', session.status);
         live = () => status(session.id ? 'Boat ' + session.id + ' · ' + (1 + session.players.length) + '/8' : session.status);
         live();
-        p.note('Sail together on ' + here.name + '. Look for colored flags and numbered chart markers. Your boats can hit, damage and sink each other, except at a dock. Time runs at one speed for everyone. Traffic, weather and careers stay your own.');
+        p.note('Sail together on ' + here.name + '. Look for colored flags and numbered chart markers. Everybody starts at a dock of their own, and has the same weather and traffic. Your boats can hit, damage and sink each other, except at a dock. Time runs at one speed for everyone. Careers stay your own.');
         const c = garage.policy, left = Math.max(1, Math.ceil((POLICY_DAY - c.t) / 60));
         p.head('Insurance', `${usd(policyRate())} a day`);
         p.note(`${c.due ? `You owe ${usd(c.due)}. It comes out once you have it. ` : `Next bill in ${left} min. `}The price goes by your boat${c.accidents ? ` and the ${c.accidents === 1 ? 'accident' : `${c.accidents} accidents`} on your record` : ' and any accidents you cause'}. A day without one takes one off. If somebody else sinks you, it pays ${COVERED * 100}% of the claim.`);
@@ -926,9 +931,17 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const me = player(store.get('me')); let posing = false, simpleBefore = false, wasPaused = false, modeBefore: Mode = 'reality'; const aimMe = () => { if (!posing || !real) return; const s = stage.getBoundingClientRect(), m = $('me').getBoundingClientRect(), tall = m.width > s.width * 0.8; real.portrait(true, tall ? 0 : -(s.right - m.left) / 2 / s.width, tall ? -(s.bottom - m.top) / 2 / s.height : 0.01); };
   const drawMe = () => drawCharacter($('mebody'), me, (l) => { chime.tap(); real!.dress(l); store.set('me', JSON.stringify(l)); }, hunt.hunt.open, (z) => { viz.zoom = z; });
   const editMe = async () => { if (posing) return; closeOverlays(); startScreen?.stop(); if (mode !== 'reality') setMode('reality'); await screen.snap(); simpleBefore = viz !== real; modeBefore = mode; if (simpleBefore) await showView('real'); if (!real) { if (document.body.classList.contains('titled')) startScreen?.start(); return; } if (mode !== 'reality') setMode('reality'); wasPaused = paused; if (!sim.moored) setPause(true); posing = true; document.body.classList.add('posing'); $('me').hidden = false; viz.zoom = zoomOf(); if (sunAt(hour)[1] < 0.25) viz.setHour(16, true); aimMe(); drawMe(); $('medone').focus({ preventScroll: true }); };
-  const doneMe = () => { if (!posing) return; posing = false; $('me').hidden = true; document.body.classList.remove('posing'); real!.portrait(false); viz.zoom = 1; viz.setHour(hour, true); viz.setCam(document.body.classList.contains('titled') ? 'orbit' : camMode); if (!wasPaused) setPause(false); if (simpleBefore) void showView('simple'); if (modeBefore !== mode) setMode(modeBefore); if (document.body.classList.contains('titled')) startScreen?.start(); fit(); };
+  /** Nobody joins a room before making a character. One made earlier will do, and so will a machine that can't show him. */
+  let making: 'no' | 'yes' | 'done' = store.get('me') ? 'done' : 'no'; const labelMe = (join: boolean) => { $('met').textContent = join ? 'Make your character' : 'Character'; $('medone').textContent = join ? 'Continue' : 'Done'; };
+  const madeMe = () => {
+    if (making === 'no' && !posing && $('load').classList.contains('done')) { making = 'yes'; labelMe(true); void editMe().catch(console.error).then(() => { if (!posing) { making = 'done'; labelMe(false); } }); }
+    return making === 'done';
+  };
+  /** Escape, or back on a controller. While joining it means sailing alone instead, as it does on the page for the name. */
+  const backMe = () => { if (making === 'yes') { leaveFleet(); making = 'no'; labelMe(false); } doneMe(); };
+  const doneMe = () => { if (!posing) return; if (making === 'yes') { making = 'done'; store.set('me', JSON.stringify(me)); labelMe(false); } posing = false; $('me').hidden = true; document.body.classList.remove('posing'); real!.portrait(false); viz.zoom = 1; viz.setHour(hour, true); viz.setCam(document.body.classList.contains('titled') ? 'orbit' : camMode); if (!wasPaused) setPause(false); if (simpleBefore) void showView('simple'); if (modeBefore !== mode) setMode(modeBefore); if (document.body.classList.contains('titled')) startScreen?.start(); fit(); };
   $('medone').onclick = doneMe; $('mereset').onclick = () => { Object.assign(me, fresh()); real?.dress(me); store.set('me', JSON.stringify(me)); chime.tap(); drawMe(); };
-  $('me').addEventListener('keydown', (e) => { if (e.key === 'Escape') doneMe(); e.stopPropagation(); });
+  $('me').addEventListener('keydown', (e) => { if (e.key === 'Escape') backMe(); e.stopPropagation(); });
 
   const lens = new Lens(() => viz, () => stage.getBoundingClientRect());
   // Defer WebGL canvas resizing until the top of frame() right before viz.render(), because writing canvas.width
@@ -970,7 +983,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const speedBy = (d: number) => { step(d); if (!together()) alerts.show(`Game speed ${rate}\u00d7`, '', 'plain', 1000); }, capBy = (d: number) => { setCap(capKn() + d); alerts.show(`Top speed ${$('capv').textContent} kn`, '', 'plain', 900); };
   const DOES: Record<Action, () => void> = { drive: () => { if (!paused) toggle(); }, horn: () => { if (!paused) sim.horn(); }, tie: tieUp, cam: () => { if (!paused) nextCam(); }, map: () => $('bmap').click(), find: openSearch, hud: () => { hudRing = !hudRing; }, slower: () => speedBy(-1), faster: () => speedBy(1), capup: () => capBy(1), capdown: () => capBy(-1), rides: () => $('bsch').click(), controls: () => { if (screen.stage === 'on') $('bboat').click(); else screen.enter(); }, calm: () => $('bcalm').click(), sky: nextTime, stop: playPause, photo: () => { if (sim.over) return; if (mode !== 'reality') setMode('reality'); void screen.snap().then(() => photo.enter()); }, mute: () => $('bvol').click() };
   const padScope = (): Scope | null => {
-      const tablet = document.getElementById('tablet'), open = (id: string) => !$(id).hidden; if (open('bye')) return { root: $('bye'), whole: true }; if (tablet) return { root: tablet, whole: true }; if (open('places2')) return { root: $('places2'), whole: true, back: () => { $('places2').hidden = true; }, scroll: $('places2').querySelector<HTMLElement>('.sheet') ?? $('places2') }; if (open('debt')) return { root: $('debt'), whole: true }; if (posing) return { root: $('me'), whole: true, back: doneMe, scroll: $('mebody') };
+      const tablet = document.getElementById('tablet'), open = (id: string) => !$(id).hidden; if (open('bye')) return { root: $('bye'), whole: true }; if (tablet) return { root: tablet, whole: true }; if (open('places2')) return { root: $('places2'), whole: true, back: () => { $('places2').hidden = true; }, scroll: $('places2').querySelector<HTMLElement>('.sheet') ?? $('places2') }; if (open('debt')) return { root: $('debt'), whole: true }; if (posing) return { root: $('me'), whole: true, back: backMe, scroll: $('mebody') };
       if (pauseMenu.isOpen) return { root: $('pause-menu'), whole: true, back: () => pauseMenu.back(), scroll: pauseMenu.scrollEl };
       if (document.body.classList.contains('titled')) return { root: $(open('story') ? 'story' : 'tbox'), whole: true }; if (open('over')) return { root: $('over'), whole: true };
       if (photo.active) return { root: document.getElementById('photobar') ?? stage, whole: true, back: () => photo.exit() };
@@ -1015,6 +1028,14 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     chime.arrive();
     alerts.clear();
     alerts.show(say, sub, 'plain', 4200);
+  };
+  /** Joining a room: she starts at the dock the server picked, once the room's boats are there to keep clear of. False means not yet. */
+  let landing = 0; const startAt = (name: string) => {
+    landing ||= performance.now(); if (!shared.on && performance.now() - landing < 2000) return false;
+    sim.mates.sync(fleet!.players); tab.set(berthed); if (sim.over || (reloaded && !sim.mates.near(sim.boat.x, sim.boat.y, 60))) return true;
+    const p = world.meta.places.find((o) => o.n === name && o.mode === 'dock'), at = p && berthAt(world, p.x, p.y, 450, sim.berthBlockers(), sim.spec); if (!p || !at) return true;
+    rides.towed(sim, 0, true); sim.dropTow(); sim.spawn(at); Object.assign(prev, { x: at.x, y: at.y, h: sim.boat.h }); viz.setTowTarget?.(null); viz.setCam(camMode); arrivedAt = null; legLen = 1; trips.start();
+    alerts.show(`You start at ${p.n}`, `Boat ${fleet!.id} \u00b7 Invite friends from Trips`, 'blue', 5000); return true;
   };
   const showOver = () => {
     const o = sim.over!, t = trips.since(trips.trip), dl = $('overs');
@@ -1371,7 +1392,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (!paused && !asleep) { const to = rides.ride && sim.moored && (rides.ride.leg === 'board' || rides.ride.leg === 'leave') ? PACE.step : paceAt(world, sim.boat.x, sim.boat.y, sim.ashore); sim.pace = together() ? ROOM_PACE : sim.moored && to !== PACE.step && !(rides.ride) ? to : ease(sim.pace, to, dt); acc += dt * rate * sim.pace; if (shared.on) shared.aim(performance.now()); } let n = 0; const b = sim.boat;
     while (acc >= DT) { prev.x = b.x; prev.y = b.y; prev.h = b.h; prev.z = b.heave; prev.pitch = b.pitch; prev.roll = b.roll; sim.step(); if (document.body.classList.contains('titled')) sim.shore.charge = sim.shore.mend = 0; /* nothing is used up or billed behind the title */ else till(); acc -= DT; if (++n >= 80) { acc = 0; break; } }
     const a = acc / DT, pose = { x: prev.x + (b.x - prev.x) * a, y: prev.y + (b.y - prev.y) * a, h: prev.h + wrap(b.h - prev.h) * a, z: prev.z + (b.heave - prev.z) * a, pitch: prev.pitch + (b.pitch - prev.pitch) * a, roll: prev.roll + (b.roll - prev.roll) * a }; steady(pose, dt);
-    if (fleet && !document.body.classList.contains('titled')) {
+    if (fleet && !document.body.classList.contains('titled') && madeMe()) {
       crew ??= crewUI(fleet, here.name, leaveFleet);
       fleet.tick(now, { boat: sim.spec.id, x: pose.x, y: pose.y, z: pose.z, h: wrap(pose.h), vx: b.vx, vy: b.vy, tied: !!(sim.moored || sim.tying), lost: !!sim.over });
     }
