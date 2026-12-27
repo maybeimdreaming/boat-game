@@ -44,7 +44,7 @@ function shapes(): Record<Exclude<ThingKind, 'tree'>, THREE.BufferGeometry> {
 function shopGeometry() {
   const k = (g: THREE.BufferGeometry, v: number, uv?: number[]) => { const q = g.index ? g.toNonIndexed() : g, n = q.attributes.position.count; q.setAttribute('aK', new THREE.Float32BufferAttribute(new Float32Array(n).fill(v), 1)); if (uv) q.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); return q; };
   const a = k(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 3.1, 0.1, 0.5, 2.55, 1.25, 0.5, 3.1, 0.1, -0.5, 3.1, 0.1, -0.5, 2.55, 1.25, 0.5, 2.55, 1.25, -0.5, 2.55, 1.25, -0.5, 2.33, 1.25, 0.5, 2.55, 1.25, 0.5, 2.55, 1.25, -0.5, 2.33, 1.25, 0.5, 2.33, 1.25], 3)), 2, [0, 1, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0]); a.computeVertexNormals();
-  return mergeGeometries([k(box(1, 3.95, 0.12, 0, 1.97, 0.02), 0), k(new THREE.PlaneGeometry(0.62, 2.1).translate(-0.15, 1.5, 0.09), 1), k(new THREE.PlaneGeometry(0.2, 2.35).translate(0.33, 1.18, 0.09), 4), k(new THREE.PlaneGeometry(0.94, 0.66).translate(0, 3.55, 0.1), 3), a])!;
+  return mergeGeometries([k(box(1, 5.75, 0.12, 0, 1.07, 0.02), 0) /* down into the ground, for hills */, k(new THREE.PlaneGeometry(0.62, 2.1).translate(-0.15, 1.5, 0.09), 1), k(new THREE.PlaneGeometry(0.2, 2.35).translate(0.33, 1.18, 0.09), 4), k(new THREE.PlaneGeometry(0.94, 0.66).translate(0, 3.55, 0.1), 3), a])!;
 }
 function signs(): THREE.Texture {
   const W = light() ? 256 : 512, H = 56 * (W / 512), c = document.createElement('canvas'); c.width = W * 2; c.height = 1024 * (W / 512); const g = c.getContext('2d'); const t = new THREE.CanvasTexture(c); if (!g) return t;
@@ -54,8 +54,8 @@ function signs(): THREE.Texture {
 function shopMaterial(names: THREE.Texture) {
   return air(new THREE.MeshStandardMaterial({ roughness: 0.7, side: THREE.DoubleSide }), 'town-shop', (s) => {
     s.uniforms.uNames = { value: names };
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute float aK; attribute vec3 aS; varying float vK; varying vec2 vQ; varying vec3 vS; varying vec3 vT; ${tints}`).replace('#include <begin_vertex>', '#include <begin_vertex>\nvK = aK; vQ = uv; vS = vec3(aS.x + 0.01, aS.yz); vT = gay(aS.y);');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uNames; varying float vK; varying vec2 vQ; varying vec3 vS; varying vec3 vT;').replace('#include <color_fragment>', `
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute float aK; attribute vec3 aS; varying float vK; varying vec2 vQ; flat varying vec3 vS; varying vec3 vT; ${tints}`).replace('#include <begin_vertex>', '#include <begin_vertex>\nvK = aK; vQ = uv; vS = vec3(aS.x + 0.01, aS.yz); vT = gay(aS.y);');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uNames; varying float vK; varying vec2 vQ; flat varying vec3 vS; varying vec3 vT;').replace('#include <color_fragment>', `
       vec3 lit = vec3(0.0); float w = vS.z, open_ = step(0.18, fract(vS.y * 71.3)); vec3 frame = mix(vT * 0.35, vec3(0.30, 0.28, 0.25), step(0.6, fract(vS.y * 13.7)));
       if (vK < 0.5) diffuseColor.rgb = frame;
       else if (vK < 1.5) { // a lit room behind the glass, shelves of something colourful, and bars

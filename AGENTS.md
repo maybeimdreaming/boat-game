@@ -150,7 +150,9 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 - **Code** — `src/sim/city.ts` says what stands where, `src/render/walkers.ts` moves the people, `src/render/real/city.ts` and `finds.ts` draw it, from the painted shapes in `townkit.ts`. The streets come from `public/data/<place>-streets.bin`, which baking a place writes. People get out of the way and are never hit. Small things and parked cars are knocked aside. Trees and lamp posts don't stop her.
 - **After changing a map** — Bake it, then run `node tools/finds.ts` and `test/city.test.ts`.
 - **Drive on Land** — `coast()` in `main.ts` adds the solid parts of the finds, and small streets count as paved (`Shore.streets`).
-- **Still open** — A speed check on a real graphics card and a real phone. No shadows are cast by the new things, and Simple View does not show them.
+- **Checked on an RTX 3060 Ti** (1920 by 1080, full graphics) — About 1 ms more for each picture ashore, no clear difference afloat, 0.1 to 0.2 s longer to load. That check found goods in shop windows flickering and gaps under shops on hills. Both are fixed, and looked at since only in a software renderer.
+- **Seen, not fixed** — Trees close to the camera can fill a corner of the view, and are nearly black at night.
+- **Still open** — A real phone. No shadows are cast by the new things, and Simple View does not show them.
 
 ### NET-01 · Codex · 2026-12-26
 
