@@ -4,6 +4,11 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.10.2', date: '2026-12-26', name: 'Man the lifeboats', changes: [
+    'Other boats take damage when you hit them: they slow down, take on water, lean over and can sink',
+    'Small boats go down after one hard ram. Ferries, tugs and ships take a great deal more',
+    'Sink somebody and the harbor patrol comes looking for you, with a much bigger fine',
+  ] },
   { v: '0.10.1', date: '2026-12-26', name: 'Phones, tidied up', changes: [
     'On phones, the stick, ride offers, notices, warnings and texts each keep to their own place, upright and sideways',
     'The labels around your boat on her screen stay clear of the speed, the buttons and the notch',

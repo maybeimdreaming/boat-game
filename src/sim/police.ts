@@ -5,6 +5,7 @@ import type { Sim } from './sim.ts';
 import { isThing, rng } from './traffic.ts';
 import type { Vessel } from './traffic.ts';
 import { BOATS, Raid } from './raid.ts';
+import { adrift, mended } from './wreck.ts';
 import { clamp, wrap } from './world.ts';
 
 const AWAY = 1e7, TOP = 18.5, RUSH = 32, SLACK = 3, STOPPED = 3 * KN, FEWEST = 12, MOST = 28, PATCH = 1500;
@@ -35,13 +36,13 @@ export class Police {
   surround(sim: Sim) { if (this.raid?.phase === 'lurking') this.raid.pounce(); else this.muster(sim, false); }
   /** The same few creep up with their lights out, ready for that. It has to be asked for again and again, or they go back to their rounds. */
   shadow(sim: Sim) { if (this.raid) this.raid.keep(); else if (this.state === 'off') this.muster(sim, true); }
-  private muster(sim: Sim, quiet: boolean) { if (!this.rnd) this.post(sim); this.stand(); const b = sim.boat, far = (u: Vessel) => Math.hypot(u.x - b.x, u.y - b.y); this.raid = new Raid(sim, this.units.slice().sort((p, q) => far(p) - far(q)).slice(0, BOATS), quiet); }
+  private muster(sim: Sim, quiet: boolean) { if (!this.rnd) this.post(sim); this.stand(); const b = sim.boat, far = (u: Vessel) => Math.hypot(u.x - b.x, u.y - b.y); this.raid = new Raid(sim, this.units.slice().sort((p, q) => far(p) - far(q) + (Number(adrift(p)) - Number(adrift(q))) * 1e8).slice(0, BOATS), quiet); }
   /** Whether she may not move until they say so. */
   get holding() { return !!this.raid?.holds; }
   /** Whether this one has its blue lights on. */
   lit(v: Vessel) { return this.raid ? this.raid.loud && this.raid.has(v) : v === this.v && (this.state === 'called' || this.state === 'chase' || this.state === 'ticket'); }
   /** Takes them all off the water. They start their rounds afresh the next time they are asked to step. */
-  clear() { for (const v of this.units) Object.assign(v, { x: AWAY, y: AWAY, spd: 0, vx: 0, vy: 0, turn: 0, px: 0, py: 0, halt: 0 }); this.beats.clear(); this.jam.clear(); this.crumbs.length = 0; this.rnd = null; this.raid = null; this.stand(); }
+  clear() { for (const v of this.units) { mended(v); v.x = v.y = AWAY; } this.beats.clear(); this.jam.clear(); this.crumbs.length = 0; this.rnd = null; this.raid = null; this.stand(); }
   /** Lets you go, and goes back to its rounds. */
   private stand() { this.state = 'off'; this.heat = this.worst = this.writing = this.t = this.lost = this.grab = 0; this.warned = false; this.away = AWAY; this.risk = 0; this.route = []; this.ask = 0; this.waySeq++; }
 
@@ -61,6 +62,7 @@ export class Police {
       if (who === 'patrol') this.chase(sim); else { this.state = 'called'; sim.emit('reported', who === 'boat' ? 'Another boat has called you in' : 'Somebody on shore has called you in'); }
       return;
     }
+    if (this.state !== 'leave' && adrift(this.v)) { const u = this.nearest(sim, HAIL); if (!u) { this.stand(); return; } this.v = u; if (this.state !== 'called') this.chase(sim); } // theirs is sinking, so another comes
     const v = this.v, d = (this.away = Math.hypot(v.x - b.x, v.y - b.y)); this.t += dt;
     if (this.state === 'leave') { this.drive(sim, v.x + Math.sin(this.a) * 90, v.y + Math.cos(this.a) * 90, 11, dt); if (d > 500 || this.t > 60) this.stand(); return; }
     // Answering a call, they only know where you were. They have to get there and still find you.
@@ -89,11 +91,16 @@ export class Police {
   /** Who takes notice this second, if anyone. The nearer they are, the likelier. Stealth upgrades shrink effective sight & notice rate. */
   private noticed(sim: Sim, what: Offence): 'patrol' | 'boat' | 'shore' | null {
     const b = sim.boat, N = NOTICE[what], stealth = sim.garage?.patrolSightScale() ?? 1, dim = (0.45 + 0.55 * this.light) * this.haze * stealth, k = (this.strict ** 1.5) * stealth, chance = (d: number, far: number, p: number) => (d < far * dim ? p * k * (1 - d / (far * dim)) : 0);
-    for (const u of this.units) { const p = chance(Math.hypot(u.x - b.x, u.y - b.y), SIGHT.patrol, N.patrol); if (p && this.rnd!() < p * 2 && this.sees(sim, u)) return 'patrol'; }
+    for (const u of this.units) { if (adrift(u)) continue; const p = chance(Math.hypot(u.x - b.x, u.y - b.y), SIGHT.patrol, N.patrol); if (p && this.rnd!() < p * 2 && this.sees(sim, u)) return 'patrol'; }
     for (const o of sim.traffic.list) { if (o.kind === 'patrol' || isThing(o.kind) || o.kind === 'whale') continue; const p = chance(Math.hypot(o.x - b.x, o.y - b.y), SIGHT.boat, N.boat); if (p && this.rnd!() < p && this.sees(sim, o)) return 'boat'; }
     for (const q of sim.world.meta.places) { if (q.mode !== 'dock') continue; const p = chance(Math.max(0, Math.hypot(q.x - b.x, q.y - b.y) - 200), SIGHT.shore, N.shore); if (p && this.rnd!() < p && this.sees(sim, q)) return 'shore'; } return null;
   }
-  private nearest(sim: Sim, far: number): Vessel | null { const b = sim.boat; let best: Vessel | null = null; for (const u of this.units) { const d = Math.hypot(u.x - b.x, u.y - b.y); if (d < far) { far = d; best = u; } } return best; }
+  private nearest(sim: Sim, far: number): Vessel | null { const b = sim.boat; let best: Vessel | null = null; for (const u of this.units) { const d = Math.hypot(u.x - b.x, u.y - b.y); if (d < far && !adrift(u)) { far = d; best = u; } } return best; }
+  /** She has sunk somebody. For a while anyone who sees her calls it in, whatever she was let off before, and the fine is a big one. Sinking one of theirs brings the next one at once. */
+  sank(sim: Sim, v: Vessel) {
+    if (this.raid || sim.over || !this.rnd) return; this.rest = 0; this.heat = 20; this.worst = Math.min(400, this.worst + 90); this.risk = 60; this.offence = 'danger';
+    if (v.kind !== 'patrol' || (this.state !== 'off' && this.state !== 'leave')) return; const u = this.nearest(sim, HAIL); if (u) { this.v = u; this.witness = 'patrol'; this.away = Math.hypot(u.x - sim.boat.x, u.y - sim.boat.y); this.chase(sim); }
+  }
   /** Each patrol has a harbor to mind, where boats come and go and the limits are low. */
   private homes: { x: number; y: number }[] = [];
   /** Puts the patrols out on the water, one or two to a harbor and none too close. */
@@ -124,6 +131,7 @@ export class Police {
     this.crowd.set(v, { t: sim.t - (c ? 0 : (v.id % 8) / 8), n: all.length, list }); return list; // not all in the same step
   }
   private drive(sim: Sim, tx: number, ty: number, want: number, dt: number, v = this.v, push = 1) {
+    if (adrift(v)) { const k = Math.exp(-dt / 4); v.spd *= k; v.px = (v.px ?? 0) * k; v.py = (v.py ?? 0) * k; v.turn = 0; v.vx = Math.sin(v.h) * v.spd + v.px; v.vy = Math.cos(v.h) * v.spd + v.py; if (sim.world.depth(v.x + v.vx * dt, v.y + v.vy * dt) > 0.8) { v.x += v.vx * dt; v.y += v.vy * dt; } return; }
     let aim = Math.atan2(tx - v.x, ty - v.y); if (want <= 0.1) aim = v.h;
     // Round other boats rather than through them.
     for (const o of this.around(sim, v)) { const dx = o.x - v.x, dy = o.y - v.y, near = o.len / 2 + 25 + v.spd * 4; if (dx > near || dx < -near || dy > near || dy < -near || o === v || dx * dx + dy * dy > near * near) continue; const off = wrap(Math.atan2(dx, dy) - aim); if (Math.abs(off) < 0.7) aim -= (off < 0 ? -1 : 1) * (0.8 - Math.abs(off)); }

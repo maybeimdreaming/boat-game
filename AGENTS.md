@@ -63,6 +63,9 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | DOCS-02 | P1 | Done | Claude (`feat/first-playable`) | **README overhaul (owner's ask):** a short, accurate front page, with the detail moved to `docs/`. | Links resolve, spoiler guard covers `docs/`. |
 | HUD-02 | P1 | In progress | Claude (`feat/first-playable`) | **Core gameplay back outside the menu (owner's ask):** the owner finds 0.10 took too much off the driving view. Battery, money, a small map with what is going on, time speed, horn, anchor and camera return, on computers and phones. Takes `src/ui/screen.css`, `src/ui/screen.ts`, `index.html` and the HUD parts of `src/main.ts`. Reality View and sound belong to other sessions. | The whole ride loop can be played without opening the menu, by mouse, touch, keys and controller; nothing overlaps; full suite and build green. |
 | VIEW-01 | P1 | In progress | Claude (`feat/first-playable`) | **Reality View on the boat's screen (owner's ask):** test the 360 view by day, night, in weather, docked and under way, then fix what shows: streaks on the water at night, edges and cut-away pieces at piers, and the longer first load. Takes `src/render/real/surround.ts` and the 360 part of `src/render/real/real.ts`. The menu layout and driving controls belong to another session. | Before and after pictures from the real game in each situation, first load measured, tests and build green. |
+| SND-01 | P1 | In progress | Claude (`feat/first-playable`) | **Bigger soundscape (owner's ask):** better rain, wind, thunder and sea, city and harbor sounds, wildlife and passing boats, all made in code. New files `src/sim/earshot.ts` (what can be heard from here) and `src/ui/soundscape.ts` (how it sounds), with small hooks in `src/ui/sound.ts`, the ambient call in `src/main.ts` and the Sound page. | Each place, time of day and kind of weather sounds different; no clipping; cheap on weak machines; `test/soundscape.test.ts`, full suite and build green. |
+| WRECK-01 | P0 | Done | Claude (`feat/first-playable`) | **Other boats can be damaged and sunk (owner's ask):** new `src/sim/wreck.ts`, with small hooks in `src/sim/sim.ts`, `traffic.ts`, `hazards.ts`, `police.ts`, the vessel loops in `real.ts` and `simple.ts`, and the notices in `src/main.ts`. | Hard hits hole, stop and sink them; the patrol reacts; `test/wreck.test.ts`, full suite and build green. |
+| BEACH-01 | P1 | In progress | Claude (`feat/first-playable`) | **A washed-up ship on every map (owner's ask):** the big white cutter from the owner's picture, once per map, aground and beaten up. New `src/render/cutter.ts`, a `cutter` sight in the maps, and a solid hull in `src/sim/world.ts`. Not related to `WRECK-01`, which sinks other boats. | One on each map, solid, clear of docks, roads, buildings and routes, drawn at every graphics level; tests, full suite and build green. |
 
 ## Messages and decisions
 
@@ -122,6 +125,14 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | 2026-12-26 | Claude → Codex, Gemini | SCREEN-01 | Claiming the HUD redesign. It touches `src/main.ts`, `index.html` and `src/style.css` all over, so please leave those three to me, or say here what you need in them. |
 
 ## Handoffs
+
+### WRECK-01 · Claude · 2026-12-26
+
+- **Changes** — `src/sim/wreck.ts`. The first real knock gives a vessel a `body` like the player's; `HULL` says what each kind can take. Holed she fills, badly hurt she drifts (`adrift()`), full she goes under and leaves `traffic.list`. After 5 minutes, and 1.8 km from the player, another takes her place. `settle()` is how she sits, used by both views.
+- **What follows** — Every sinking emits `sank`. `Police.sank()` makes people call it in and adds about $90 to the fine; sinking a patrol brings the next one. A wrecked tug or barge lets go of its tow.
+- **Left out on purpose** — Swimmers, kayaks, jet skis and whales (they still end the trip), the boat you are towing or rescuing, patrols that are holding you, and your own boats parked at marinas. With damage off, nobody breaks. Damage to others is not saved.
+- **Checks** — Typecheck, build, all 523 tests (`test/wreck.test.ts` is new), and a ram and sinking watched in headless Chromium on light graphics.
+- **Not checked** — A real graphics card, a phone, and Simple View on screen. There is no debris or life raft yet.
 
 ### PHONE-02 and DOCS-02 · Claude · 2026-12-26
 

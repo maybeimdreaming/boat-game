@@ -11,6 +11,7 @@ import type { BoatId, BoatSpec } from '../sim/boats.ts';
 import type { BoatCosmetics } from '../sim/upgrades.ts';
 import { isSmall, isThing, label } from '../sim/traffic.ts';
 import type { Vessel } from '../sim/traffic.ts';
+import { settle, under } from '../sim/wreck.ts';
 import { DAY, themeAt } from './theme.ts';
 import type { Theme } from './theme.ts';
 import type { Seg } from '../sim/world.ts';
@@ -940,6 +941,7 @@ export class SimpleView implements View {
       e.g.position.set(x, v.kind === 'whale' ? Math.sin(t * 0.25 + v.id) * 1.1 - 0.5 : z, -y);
       const list = castaway ? (sim.astern?.hooked ? -0.06 : -0.14) : 0;
       e.g.rotation.set(big ? (H(x + Math.sin(v.h) * 4, y + Math.cos(v.h) * 4) - z) * 0.12 : 0, -v.h, v.kind === 'sailboat' ? 0.16 : list, 'YXZ');
+      if (v.body) { const q = settle(v); e.g.position.y -= q.down; e.g.rotation.x -= q.dip; e.g.rotation.z -= q.lean; if (under(v)) continue; }
 
       const gone = track ? track.gone : 3;
       const trackRange = v.kind === 'ship' ? 2200 : v.kind === 'ferry' ? 1500 : 720;
