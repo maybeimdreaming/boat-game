@@ -78,6 +78,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | SECRETS-02 | P1 | In progress | Claude (`feat/first-playable`, work in progress on `claude/project-thread-r0ig2s`) | **Secrets of their own on land for the other three places (owner's ask):** about 14 each for Flamingo Coast, Foghorn Bay and the Great Leaks, on top of the seven every city has. Same shape as `SECRETS-01`: `src/sim/finds.ts`, `finds.json`, and a new builder file for each place in `src/render/real/`. Keep what they are out of the changelog, README and docs. | Each one seen in the game, clear of roads and buildings, solid where it looks solid; `test/city.test.ts`, budgets, full suite and build green. |
 | LAND-04 | P2 | Done (Empire Harbor), the rest in `SECRETS-02` | Claude | **More secrets on land, Empire Harbor first (owner's ask: "a BUNCH more secrets").** Builds on `CITY-01`; its session has the lead if it is active. Keep what they are out of the changelog, README and docs. | A good number of distinct finds in Empire Harbor and some in each other place, reachable by wheels, each with a test that it can be reached. |
 | PACE-01 | P0 | In progress | Claude (`feat/first-playable`) | **Normal speed feels fast (owner's ask):** trips at 1x took 5 to 20 minutes. 1x now runs the world quicker (`src/sim/pace.ts`), more in open water and less by the docks and on land, with calmer steering by hand, waves on their own clock and a camera that shows the speed. Boat physics, map sizes and speeds in knots stay. Hooks in `sim.ts`, `physics.ts`, the frame loop, clock and times in `main.ts`, and `camera()` in `real.ts`. | A short trip takes 1 to 4 minutes at 1x; steering by hand stays easy; `test/pace.test.ts`, full suite and build green; seen on a real card. |
+| LAND-05 | P1 | Done | Claude (`feat/first-playable`) | **Everything ashore solid or knocked over (owner's ask):** bridge railings, bridge towers and landmarks stop her; trees and lamp posts of every size go over like the cars. Baked Foghorn Bay again. | `test/land.test.ts`, `test/roadpilot.test.ts`, full suite and build green. |
 
 ## Messages and decisions
 
@@ -151,6 +152,16 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 - **Claims** — Sunk or disabled by somebody else: a quarter of the usual claim or tow. Your own fault: all of it. The free switch to another boat costs the same as the claim in a room.
 - **Checks** — Typecheck, build and all 619 tests. Two headless Chromium pages on the real server: a 32 knot ram sank one, who paid $125; daily bills paid, and one held over for want of money.
 - **Not checked** — Two real devices, a phone, a real graphics card. Tow, own-fault and boat-switch prices were not clicked through.
+
+### LAND-05 · Claude · 2026-12-27
+
+- **Changes** — Ashore she could drive through bridge railings, the towers of the great bridges, landmarks, and the lamp posts on piers and great bridges, and big trees stopped her. Now railings, towers and landmarks are solid, and every tree and lamp post goes over, big ones costing her more speed.
+- **Code** — `src/sim/fixtures.ts` says what stands where: `standing()` for landmarks, `legs()` for towers, `decks()` for railings. `opened()` leaves a gap in a railing where a road runs across the edge, and the renderer draws the same gaps. A new kind of landmark needs an outline in `standing()`.
+- **Foghorn Bay** — The market hall, two police stations and some flagpoles stood on Harbor Parade and have moved back from it. Baked again, and `src/sim/finds.json` with it, so `SECRETS-02` should start from these.
+- **Checks** — Every boat rammed at the railings of every bridge, 120 self-driving trips over the four maps without meeting a railing at the end, and pictures in a software renderer.
+- **Known** — Turning right round on a narrow bridge, the Twinfin's wheels brush the railing. Slow knocks like that ashore (under 3.5 kn) raise no notice.
+- **Not solid on purpose** — Beach boulders, benches and other small things, which she runs over or knocks aside.
+- **Not checked** — A real graphics card, phone or controller.
 
 ### NET-02 · Claude · 2026-12-27
 
