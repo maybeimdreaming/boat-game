@@ -31,6 +31,7 @@ import { Rain } from './rain.ts';
 import { Bags } from './bags.ts';
 import type { Rides } from '../sim/rides.ts';
 import { REACH, RIDE } from './hazards.ts';
+import { WheelSet } from './wheels.ts';
 
 export interface SimpleTag {
   id: string;
@@ -453,6 +454,7 @@ export class SimpleView implements View {
   private boatId: BoatId;
   private spec: BoatSpec;
   private customHull: number | null = null;
+  private legs: WheelSet | null = null; /** How far the camera has been carried up with her, ashore. */ private lift = 0;
   private own = new THREE.Group();
   private ownModel: THREE.Group;
   private ghost: THREE.Group;
@@ -815,6 +817,7 @@ export class SimpleView implements View {
       }
     }
 
+    { const up = sim.ashore ? Math.max(0, pose.z) : 0; this.lift = this.first ? up : this.lift + (up - this.lift) * (1 - Math.exp(-dt * 7)); if (this.free || this.mode !== 'helm') { to.y += this.lift; at.y += this.lift; } }
     if (this.mode !== 'helm' && !this.free) {
       const g = sim.world.height(to.x, -to.z);
       to.y = Math.max(to.y, (g > 0 ? g + 3 : 0) + 2.0 + H(to.x, -to.z));
@@ -887,6 +890,8 @@ export class SimpleView implements View {
     this.terrain.update(pose.x, pose.y, this.first ? 2000 : 3);
     this.own.position.set(pose.x, pose.z + 0.05, -pose.y);
     this.own.rotation.set(pose.pitch, -pose.h, -pose.roll, 'YXZ');
+
+    if (sim.wheels.down > 0) { if (this.legs?.id !== this.spec.id) { this.legs?.dispose(); this.legs = new WheelSet(this.spec, (color, roughness) => new THREE.MeshStandardMaterial({ color, roughness }), false); this.own.add(this.legs.group); } this.legs.update(sim.wheels, wdt); } else if (this.legs) this.legs.group.visible = false;
 
     // Update camera first so tag screen projections and 3D billboards are frame-accurate.
     this.updateCamera(pose, wdt, sp, H);

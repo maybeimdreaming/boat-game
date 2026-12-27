@@ -26,9 +26,9 @@ const pack = (b: Berth): Spot => [cm(b.x), cm(b.y), fine(b.h), fine(b.ox), fine(
 const phase = (sim: Sim) => fine((sim.tide + sim.t / 44_712) % 1);
 
 export function save(sim: Sim, law?: Police): Saved {
-  const b = sim.boat, g = sim.ap.goal, running = law && (law.state === 'chase' || law.state === 'ticket');
+  const [ax, ay, ah] = sim.afloatAt, g = sim.ap.goal, running = law && (law.state === 'chase' || law.state === 'ticket');
   return {
-    v: 1, map: sim.world.meta.name, boat: sim.spec.id, at: [cm(b.x), cm(b.y), fine(b.h)], charge: fine(sim.charge), body: { ...sim.body }, tide: phase(sim), wind: cm(sim.wind),
+    v: 1, map: sim.world.meta.name, boat: sim.spec.id, at: [cm(ax), cm(ay), fine(ah)], charge: fine(sim.charge), body: { ...sim.body }, tide: phase(sim), wind: cm(sim.wind),
     ...(sim.fouled > 0.1 && { fouled: cm(sim.fouled) }),
     ...(sim.moored && { moored: pack(sim.moored) }), ...(sim.home && { home: pack(sim.home) }), ...(sim.anchor && { anchor: [cm(sim.anchor.x), cm(sim.anchor.y), cm(sim.anchor.horiz), cm(sim.anchor.depth)] as [number, number, number, number] }), ...(sim.over && { over: { ...sim.over } }),
     ...(sim.bridges.list.length && { bridges: sim.bridges.save() }),
