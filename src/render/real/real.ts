@@ -44,8 +44,7 @@ import { fixedScale, plain } from '../tuning.ts';
 import type { Tuning } from '../tuning.ts';
 import { D, Decals, Dots, Ribbon, beacon, turnSign, uOver } from './overlay.ts';
 import { Post } from './post.ts';
-import { Surround } from './surround.ts';
-import { corners, dive, ease } from '../dive.ts';
+import { corners, dive, ease, inTheWay } from '../dive.ts';
 import type { Shot } from '../dive.ts';
 import { CASTAWAY_ID, realNavaid, realVessel } from './vessels.ts';
 import { Wakes } from './wakes.ts';
@@ -148,7 +147,7 @@ export class RealView implements View {
   private mode: CamMode = 'chase'; private yaw = 0; private orbit = 2.3; private tilt = 0; private touch = -3.5; /* opens on a sweep round the boat */ private pos = new THREE.Vector3(); private look = new THREE.Vector3(); private first = true; private clock = 0; private size: [number, number] = [1, 1]; private sharp: Sharpness; private pendingScale: number | null = null; private seen = 0; private tiny: THREE.Object3D[] = []; private lidarT = 0; private roll = 0; private blend = 1;
   private poseOff: [number, number] = [0, 0];
   // What the boat's own screen shows, and the flight to it.
-  private around: Surround | null = null; private free: readonly [number, number, number, number] | null = null; private turned = 0.62; private lean2 = 0.27; private near2 = 1; private deep = 0; private from: Shot | null = null; private unseen: THREE.Object3D[] = [];
+  private free: readonly [number, number, number, number] | null = null; private turned = 0.62; private lean2 = 0.27; /** How far up it has gone to look over the pier. */ private over = 0; private lastDt = 0; /** How far round towards the water it has gone, tied up at a pier. */ private side = 0; private near2 = 1; private deep = 0; private from: Shot | null = null; private unseen: THREE.Object3D[] = [];
   // Reusable scratch objects to keep render() allocation-free
   private _to = new THREE.Vector3(); private _at = new THREE.Vector3(); private _e = new THREE.Vector3(); private _d = new THREE.Vector3(); private _mv = new THREE.Vector3();
   private _sRight = new THREE.Vector3(); private _sUp = new THREE.Vector3(); private _sPos = new THREE.Vector3();
@@ -156,6 +155,7 @@ export class RealView implements View {
 
   constructor(r: THREE.WebGLRenderer, sim: Sim, city: CityData, photo: THREE.Texture, low: boolean, prep: Prep) {
     this.r = r; this.prep = prep; this.scene = prep.scene; this.atmo = prep.atmo; this.yacht = prep.yacht; this.sim = sim; const w = sim.world; this.low = low; this.scale = Math.min(devicePixelRatio, low ? 1.6 : 1.75); this.sharp = new Sharpness(low ? Math.min(devicePixelRatio, 2) : Math.max(1.4, Math.min(devicePixelRatio * 1.4, 2)), this.scale, low ? MOBILE_SHARPNESS_FLOOR : DESKTOP_SHARPNESS_FLOOR); this.sharp.relief = (last) => this.lighten(last); /* a fast machine draws more finely than the screen can show, which steadies edges and far windows */ this.cam.layers.enable(FAR); this.scene.matrixWorldAutoUpdate = false; /* done once a frame, below */
+    if (sim.moored) this.orbit = Math.sign(facing(sim)) * 0.6; /* round from the bow, on the side of the water */
     this.wn = prep.wn; this.wakes = prep.wakes; this.post = prep.post; this.ocean = prep.sea(w); this.ocean.setHull(this.yacht.spec); this.splash.setBoat(this.yacht.spec); setLook(w); this.land = new Land(w, city, photo, low); this.land.update(sim.boat.x, sim.boat.y, 5000, 900); this.shade = prep.lite ? null : new Shade(low);
     this.dockLife = new DockLife(w);
     this.marinas = new MarinaStructures(w, this.yacht.spec.id, 'real');
@@ -210,7 +210,7 @@ export class RealView implements View {
     else this.yacht.applyCosmetics(this.cosmetics);
   }
   /** Draws one hidden frame and resolves when it, and every shader it needs, is finished; or after a while regardless, so a slow driver can't hold up the start. */
-  async ready(w: number, h: number): Promise<void> { await Promise.race([this.prep.compile(), new Promise((ok) => setTimeout(ok, 6000))]); this.prep.touch(); const b = this.sim.boat; if (w > 1 && h > 1) this.resize(w, h); this.render({ x: b.x, y: b.y, h: b.h, z: b.heave, pitch: b.pitch, roll: b.roll }, 0, 0, 0); this.first = true; await this.prepareAround(); await this.prep.settled(); }
+  async ready(w: number, h: number): Promise<void> { await Promise.race([this.prep.compile(), new Promise((ok) => setTimeout(ok, 6000))]); this.prep.touch(); const b = this.sim.boat; if (w > 1 && h > 1) this.resize(w, h); this.render({ x: b.x, y: b.y, h: b.h, z: b.heave, pitch: b.pitch, roll: b.roll }, 0, 0, 0); this.first = true; await this.prep.settled(); }
   setHour(h: number, instant = false) { this.atmo.setHour(h, instant || this.first); }
   private shake = 0;
   setTowTarget(target: TowTarget | null) {
@@ -248,7 +248,7 @@ export class RealView implements View {
   /** What a phone that can't keep up gives away besides sharpness. First the shore's reflection and far-off trees and houses; then, if it still can't hold 60 frames a second, every other frame: an even 30 looks smoother than a wavering 45. */
   private lean = 0; pace: 60 | 30 = 60; /** Set once even the last of that was not enough, so that whoever built this view can build a lighter one. */ tired = false;
   private lighten(last: boolean): boolean {
-    if (this.free || this.deep) return false; // the boat's own screen takes more drawing than driving does, so it is no guide
+    if (this.deep) return false; // the flight to the boat's own screen is no guide
     if (this.low && !this.lean) { this.lean = 1; if (this.tuning.water === 'auto') this.ocean.still = true; this.land.thin(); return true; }
     if (!last || this.seen < 300) return false;
     if (this.low && this.lean < 2) { this.lean = 2; this.pace = 30; this.sharp.halve(); return true; }
@@ -302,13 +302,13 @@ export class RealView implements View {
   private camera(p: Pose, dt: number) {
     const { sim } = this, b = sim.boat, sp = Math.hypot(b.vx, b.vy), ap = sim.ap, idle = this.clock - this.touch > 6, k = 1 - Math.exp(-dt * 0.9); if (idle && this.mode !== 'orbit' && !this.posing) { this.orbit *= 1 - k; this.tilt *= 1 - k; }
     const dockCam = ap.phase === 'align' || ap.phase === 'dock', close = dockCam || ['align', 'dock', 'undock', 'anchor-approach', 'anchor-set'].includes(ap.phase); this.yaw = this.first ? p.h : this.yaw + wrap(p.h - this.yaw) * (1 - Math.exp(-dt * 1.7));
-    const to = this._to, at = this._at, z = this.zoom;
+    const to = this._to, at = this._at, z = this.zoom, tied = !!sim.moored && this.mode === 'chase' && !this.posing; { const f = tied ? facing(sim) : 0, want = f + Math.sign(f) * 0.32; /* nearly square on, between a marina's posts */ this.side = this.first ? want : this.side + (want - this.side) * (1 - Math.exp(-dt * 1.1)); }
     const setPolar = (out: THREE.Vector3, a: number, d: number, h: number) => out.set(p.x + Math.sin(a) * d, h, -(p.y + Math.cos(a) * d));
     let rate = 2.4, roll = 0;
     if (this.posing) { const o = this.yacht.group, [px, py, pz] = this.yacht.platform, d = (this.size[0] < this.size[1] ? 4.5 : 3.5) * clamp(z, 0.45, 1.3); o.updateMatrixWorld(); to.set(px, py + 1.30 + this.tilt, pz + d).applyMatrix4(o.matrixWorld); at.set(px, py + 0.96 + (1 - Math.min(1, z)) * 0.75, pz).applyMatrix4(o.matrixWorld); this.yacht.skipper.mesh.rotation.y = Math.PI + this.orbit; rate = 0; }
     else if (this.mode === 'helm') { const o = this.yacht.group, [ex, ey, ez] = this.yacht.helmEye; to.copy(this._e.set(ex, ey, ez)).applyMatrix4(o.matrixWorld); const a = p.h + this.orbit; this._d.set(Math.sin(a), -0.13 - this.tilt * 0.6 + p.pitch * 0.45, -Math.cos(a)); at.copy(to).addScaledVector(this._d, 30); rate = 0; roll = -p.roll * 0.55; }
     else if (this.mode === 'top') { const a = this.yaw + this.orbit; setPolar(to, a, -26 * z, 88 * z * (1 - this.tilt * 0.3)); setPolar(at, a, 16 * z, 0); }
-    else { if (this.mode === 'orbit') this.orbit = wrap(this.orbit + dt * 0.055); const orb = this.mode === 'orbit', m = this.sim.moored, a = orb && m && idle ? Math.atan2(m.ox, m.oy) + Math.PI + Math.sin(this.clock * 0.06 + 0.6) * 1.05 : this.yaw + this.orbit, R = (orb ? 27 + 5 * Math.sin(this.clock * 0.07) : dockCam ? 13 : close ? 23 : 21.5 + sp * 0.42) * z, H = (orb ? 5.6 + 2.8 * Math.sin(this.clock * 0.11) : dockCam ? 38 : close ? 15 : 7.2 + sp * 0.12) * Math.pow(z, 0.9) * (1 + this.tilt * 2.6), F = (orb ? 0 : dockCam ? 1.5 : close ? 3 : 15 + sp * 1.2) * Math.max(0, Math.cos(this.orbit)); setPolar(to, a, -R * Math.cos(clamp(this.tilt, 0, 1.3)), Math.max(1.6, H)); setPolar(at, a, F, orb ? 2.2 : 2.6); const q = sim.ap.goal?.mode === 'dock' && (ap.phase === 'align' || ap.phase === 'dock') ? sim.ap.goal.berth : null; if (q && !orb) { const kx = (q.x - p.x) * 0.42, ky = (q.y - p.y) * 0.42; at.x += kx; at.z -= ky; to.x += kx; to.z -= ky; } }
+    else { if (this.mode === 'orbit') this.orbit = wrap(this.orbit + dt * 0.055); const orb = this.mode === 'orbit', m = this.sim.moored, a = orb && m && idle ? Math.atan2(m.ox, m.oy) + Math.PI + Math.sin(this.clock * 0.06 + 0.6) * 1.05 : this.yaw + this.side + this.orbit, R = (orb ? 27 + 5 * Math.sin(this.clock * 0.07) : tied ? 19 : dockCam ? 13 : close ? 23 : 21.5 + sp * 0.42) * z, H = (orb ? 5.6 + 2.8 * Math.sin(this.clock * 0.11) : tied ? 5.2 /* low enough to see in under a marina's roof */ : dockCam ? 38 : close ? 15 : 7.2 + sp * 0.12) * Math.pow(z, 0.9) * (1 + this.tilt * 2.6), F = (orb || tied ? 0 : dockCam ? 1.5 : close ? 3 : 15 + sp * 1.2) * Math.max(0, Math.cos(this.orbit)); setPolar(to, a, -R * Math.cos(clamp(this.tilt, 0, 1.3)), Math.max(1.6, H)); setPolar(at, a, F, orb || tied ? 2.2 : 2.6); const q = sim.ap.goal?.mode === 'dock' && (ap.phase === 'align' || ap.phase === 'dock') ? sim.ap.goal.berth : null; if (q && !orb) { const kx = (q.x - p.x) * 0.42, ky = (q.y - p.y) * 0.42; at.x += kx; at.z -= ky; to.x += kx; to.z -= ky; } }
     const g = sim.world.height(to.x, -to.z); if (this.mode !== 'helm' && !this.posing) to.y = Math.max(to.y, (g > 0 ? g + 3 : 0) + 1.6 + waveHeight(to.x, -to.z, sim.t, sim.env().sea * sim.world.shelter(to.x, -to.z)));
     if (this.first || rate === 0) { this.pos.copy(to); this.look.copy(at); } else { this.blend = Math.min(1, this.blend + dt * 0.7); const q = 1 - Math.exp(-dt * rate * (0.35 + this.blend * 3)), mv = this._mv.set(b.vx, 0, -b.vy).multiplyScalar(dt); this.pos.add(mv).lerp(to, q); this.look.add(mv).lerp(at, q); }
     const inside = this.mode === 'helm' && !this.posing; this.cam.near = inside ? 0.12 : this.posing ? 0.3 : 0.8; this.yacht.pane.opacity = inside ? 0.05 : 0.62; this.yacht.pane.envMapIntensity = inside ? 0.1 : 1.7; this.roll += (roll - this.roll) * (1 - Math.exp(-dt * 5)); this.cam.position.copy(this.pos); this.cam.up.set(0, 1, 0); this.cam.lookAt(this.look); this.cam.rotateZ(this.roll); if (this.shake > 0.01) { this.shake *= Math.exp(-dt * 4.5); const s = this.shake, c = this.clock; this.cam.position.x += Math.sin(c * 61) * s * 0.42; this.cam.position.y = Math.max(0.6, this.cam.position.y + Math.sin(c * 73 + 1) * s * 0.34); this.cam.rotateZ(Math.sin(c * 47) * s * 0.022); }
@@ -316,8 +316,9 @@ export class RealView implements View {
   }
   /** The camera for the boat's own screen: round and round her, as far off as it takes to fit her in the free part of the picture. */
   private circle(p: Pose) {
-    const c = this.cam, [, , fw, fh] = this.free!, L = this.yacht.spec.length, t = Math.tan((c.fov * Math.PI) / 360), R = Math.max((L * 1.45) / (2 * t * c.aspect * fw), (L * 0.95) / (2 * t * fh)) * this.zoom, a = p.h + Math.PI + this.turned, e = this.lean2; c.near = 0.5; this.yacht.pane.opacity = 0.62; this.yacht.pane.envMapIntensity = 1.7;
-    c.position.set(p.x + Math.sin(a) * Math.cos(e) * R, 1.2 + Math.sin(e) * R, -(p.y + Math.cos(a) * Math.cos(e) * R)); c.up.set(0, 1, 0); c.lookAt(p.x, p.z * 0.5 + 1.1, -p.y);
+    const c = this.cam, [, , fw, fh] = this.free!, L = this.yacht.spec.length, t = Math.tan((c.fov * Math.PI) / 360), R = Math.max((L * 1.45) / (2 * t * c.aspect * fw), (L * 0.95) / (2 * t * fh)) * this.zoom, a = p.h + Math.PI + this.turned, m = this.sim.moored, k = this.first ? 1 : 1 - Math.exp(-this.lastDt * 9); this.over += ((m ? 0.95 * ease(-0.15, 0.6, -(Math.sin(a) * m.ox + Math.cos(a) * m.oy) / (Math.hypot(m.ox, m.oy) || 1)) : 0) - this.over) * k; const e = Math.max(this.lean2, this.over); /* from the pier's side it looks down over the pier */ c.near = 0.5; this.yacht.pane.opacity = 0.62; this.yacht.pane.envMapIntensity = 1.7;
+    const x = p.x + Math.sin(a) * Math.cos(e) * R, y = p.y + Math.cos(a) * Math.cos(e) * R, w = this.sim.world, over = Math.max(w.height(x, y), 0) + 2 + 2.6 * ease(8, 2, w.structDist(x, y, 10)); // never in the ground or a pier
+    c.position.set(x, Math.max(1.2 + Math.sin(e) * R, over), -y); c.up.set(0, 1, 0); c.lookAt(p.x, p.z * 0.5 + 1.1, -p.y);
   }
   /** The camera on its way in or out. The boat carries the path along with her. */
   private fly(p: Pose) {
@@ -327,40 +328,18 @@ export class RealView implements View {
     const shift = this.shift() * (1 - ease(0, 0.6, this.deep)); c.setViewOffset(this.size[0], this.size[1], 0, shift, this.size[0], this.size[1]);
   }
   private _inv = new THREE.Matrix4();
-  dive(u: number) { if (u === this.deep) return; if (!this.deep) this.helmT = 0; if (u > 0 && this.post) this.around ??= this.surround(); if (!u && !this.free) this.around?.fresh(); this.deep = u; if (!u) this.updateCameraOffset(...this.size); }
-  survey(free: readonly [number, number, number, number] | null) { if (free && !this.free) this.turned = facing(this.sim); if (!!free !== !!this.free) this.near2 = [this.zoom, (this.zoom = this.near2)][0]; if (free && this.post) this.around ??= this.surround(); this.free = free; this.updateCameraOffset(...this.size); }
-  /** Whether the light level is on, which has no pictures to paint with. */
-  get plain() { return !this.post; }
+  dive(u: number) { if (u === this.deep) return; if (!this.deep) this.helmT = 0; this.deep = u; if (!u) this.updateCameraOffset(...this.size); }
+  survey(free: readonly [number, number, number, number] | null) { if (free && !this.free) this.turned = facing(this.sim); if (!!free !== !!this.free) this.near2 = [this.zoom, (this.zoom = this.near2)][0]; this.free = free; this.updateCameraOffset(...this.size); }
   glass() { const g = this.yacht.glassAt, q = corners(g).map((c) => this.onBoard(...c)); return q.every(Boolean) ? { q: q as [number, number][], g } : null; }
   onBoard(x: number, y: number, z: number): [number, number] | null { const v = this.v.set(x, y, z).applyMatrix4(this.yacht.group.matrixWorld).applyMatrix4(this.cam.matrixWorldInverse); if (v.z > -this.cam.near) return null; v.applyMatrix4(this.cam.projectionMatrix); return [((v.x + 1) / 2) * this.size[0], ((1 - v.y) / 2) * this.size[1]]; }
-  /** Builds what the all-round view needs and takes a first look, so that opening the boat's screen doesn't stop the game for it. */
-  private async prepareAround() {
-    if (!this.post || this.around) return; const s = (this.around = this.surround()), r = this.r, sc = this.scene, was = r.getRenderTarget(), seen = new Set<string>(), jobs: Promise<unknown>[] = [], off: THREE.Object3D[] = [], at = this.atmo; this.dulled = 0; this.dull();
-    for (const o of [at.sun, at.hemi]) if (o.visible) { o.visible = false; off.push(o); } r.setRenderTarget(this.post.main); s.water.visible = true; jobs.push(r.compileAsync(s.water, this.cam, sc)); s.water.visible = false;
-    sc.traverse((o) => { // one of each kind of shape, since each is a shader of its own
-      const m = o as THREE.InstancedMesh & THREE.BatchedMesh & THREE.SkinnedMesh; if (!m.isMesh || o === s.water || Array.isArray(m.material) || m.material.allowOverride === false) return; const kind = [m.isInstancedMesh && 'i', m.isInstancedMesh && m.instanceColor && 'c', m.isBatchedMesh && 'b', m.isSkinnedMesh && 's', Object.keys(m.geometry.morphAttributes).length, !!m.geometry.attributes.color, !!m.geometry.attributes.tangent].join(); if (seen.has(kind)) return; seen.add(kind);
-      const own = m.material; m.material = s.paint; try { jobs.push(r.compileAsync(m, this.cam, sc)); } finally { m.material = own; }
-    }); r.setRenderTarget(was); for (const o of off) o.visible = true;
-    await Promise.race([Promise.all(jobs), new Promise((ok) => setTimeout(ok, 5000))]); for (let i = 0; i < 5; i++) this.snap(false); this.paintAround(at); r.setRenderTarget(null); s.fresh();
+  /** For the all-round view: takes away the driver's signs, and whatever stands between you and the boat. Returns what it hid, to be shown again. */
+  private clearView(): THREE.Object3D[] {
+    const off = this.unseen, c = this.cam.position, b = this.yacht.group.position, L = this.yacht.spec.length; off.length = 0;
+    const hide = (o: THREE.Object3D) => { if (o.visible) { o.visible = false; off.push(o); } }; hide(this.beam); hide(this.sign);
+    for (const v of this.sim.traffic.list) { const g = this.vessels.get(v.id); if (g?.visible && inTheWay(c, b, L, g.position, v.len, v.kind === 'ship' ? 40 : v.kind === 'sailboat' ? v.len * 1.3 : v.len * 0.4)) hide(g); }
+    for (const g of this.marinas.nearby(b.x, -b.z, 90)) if (inTheWay(c, b, L, g.group.position, g.spec.length, g.spec.airDraft)) hide(g.group);
+    return off;
   }
-  private surround() { const u = (this.ocean.mesh.material as THREE.ShaderMaterial).uniforms, s = new Surround(Math.min(this.wn === 384 ? 512 : 896, Math.floor(this.r.capabilities.maxTextureSize / 3)), { uShip: u.uShip, uAtt: u.uAtt, uHullScale: u.uHullScale, uHullMode: u.uHullMode }); this.scene.add(s.water); return s; }
-  /** Things that are only there for the driver, and the boat herself: her cameras see neither. */
-  private get ours(): THREE.Object3D[] { return [this.yacht.group, this.riders.group, this.bags.group, this.moor.group]; }
-  private get marks(): THREE.Object3D[] { return [this.near.mesh, this.far.mesh, this.decals.mesh]; }
-  /** Takes the next picture of what is around her. */
-  private snap(few: boolean) {
-    const r = this.r, s = this.around!, o = this.yacht.group.position, off = this.unseen, hide = (q: THREE.Object3D) => { if (q.visible) { q.visible = false; off.push(q); } }; off.length = 0; for (const q of [...this.ours, ...this.marks, this.lidar.pts, this.beam, this.sign, this.spray.pts, this.rain.mesh]) hide(q); s.layers(this.cam.layers);
-    r.shadowMap.needsUpdate = this.tuning.shadows !== 'off'; s.take(r, o.x, Math.max(3.4, this.yacht.spec.airDraft) + o.y + 0.4, o.z, (c) => { this.land.mirror(true, few); this.ocean.reflect(r, this.scene, c); this.land.mirror(false, few); r.setClearColor(0, 1); }, this.scene, !!this.free); for (const q of off) q.visible = true; off.length = 0;
-  }
-  /** Draws the shapes around her with those pictures on them, and then the boat as she is. */
-  private paintAround(at: Atmosphere) {
-    const r = this.r, s = this.around!, sc = this.scene, off = this.unseen, auto = r.autoClear; off.length = 0; this.dull(); { const o = this.yacht.group.position; s.middle(o.x, 1.4, o.z, this.yacht.spec.length * 0.62); } s.dark(this.v3.copy(U.uAmb.value).multiplyScalar(0.1)); const mine = new Set<THREE.Object3D>([...this.ours, ...this.marks, at.dome, at.sun, at.sun.target, at.hemi, this.lidar.pts]);
-    for (const o of sc.children) if (o.visible && (mine.has(o) || o === this.ocean.mesh || o === this.rain.mesh || o === this.beam || o === this.sign || o === this.spray.pts)) { o.visible = false; off.push(o); }
-    s.water.visible = true; r.setRenderTarget(this.post!.main); r.setClearColor(0, 1); r.clear(); r.autoClear = false; sc.overrideMaterial = s.paint; r.shadowMap.needsUpdate = false; r.render(sc, this.cam); sc.overrideMaterial = null; s.water.visible = false; for (const o of off) o.visible = true; off.length = 0;
-    for (const o of sc.children) if (o.visible && !mine.has(o)) { o.visible = false; off.push(o); } r.shadowMap.needsUpdate = this.tuning.shadows !== 'off'; r.render(sc, this.cam); for (const o of off) o.visible = true; off.length = 0; r.autoClear = auto;
-  }
-  /** Glass, glows and points of light are drawn as they are, since a picture painted on them would hide what is behind. */
-  private dulled = 0; private dull() { if (this.clock - this.dulled < 1 && this.dulled && this.clock >= this.dulled) return; this.dulled = this.clock || 1e-6; this.scene.traverse((o) => { const m = (o as THREE.Mesh).material; if (!m) return; for (const q of Array.isArray(m) ? m : [m]) if (q.transparent || !(o as THREE.Mesh).isMesh) q.allowOverride = false; }); }
 
   render(p: Pose, lead: number, dt: number, rate: number) {
     if (this.pendingScale !== null) {
@@ -369,7 +348,7 @@ export class RealView implements View {
       this.resize(this.size[0], this.size[1]);
     }
     const { sim } = this, b = sim.boat, ap = sim.ap, w = sim.world, spec = this.yacht.spec, t = sim.t + lead, env = sim.env(), sea = env.sea, sp = Math.hypot(b.vx, b.vy), H = (x: number, y: number) => waveHeight(x, y, t, sea * w.shelter(x, y)), sh = Math.sin(p.h), ch = Math.cos(p.h);
-    const active = rate > 0 || this.posing, wdt = active ? dt : 0;
+    const active = rate > 0 || this.posing, wdt = active ? dt : 0; this.lastDt = dt;
     this.clock += wdt; setWaves(t, sea);
     const at = this.atmo, sky = sim.weather?.here; if (sky) { const k = this.first ? 1 : 1 - Math.exp(-wdt * 0.9); at.murk += (Math.max(sky.cloud > 0.35 ? (sky.cloud - 0.35) / 0.65 : 0, sky.fog * 0.8) - at.murk) * k; at.sight = 1 / (1 / at.sight + (1 / sky.sight - 1 / at.sight) * k); if (sim.weather!.flashes !== this.bolts) { this.bolts = sim.weather!.flashes; if (!this.first) at.bolt = sim.weather!.strike; } } else { at.murk = 0; at.sight = Infinity; }
     at.update(this.first ? 0 : wdt, this.clock, this.scene, rate); this.scene.environmentIntensity = at.envK * 0.62; const night = U.uNight.value, stopping = ap.engaged && ap.phase === 'cruise' && (ap.target < 0.3 || ap.braking); uOver.uEx.value = at.exposure; uOver.uTime.value = this.clock;
@@ -475,14 +454,13 @@ export class RealView implements View {
       if (o === this.land.group) { if (this.land.dirty) { o.updateMatrixWorld(); this.land.dirty = false; } }
       else o.updateMatrixWorld();
     }
-    if (!this.post) { for (const o of tiny) o.visible = true; r.shadowMap.enabled = false; r.setRenderTarget(null); curve(r, at.exposure); r.render(this.scene, this.cam); curve(r, null); this.first = false; if (active && ++this.seen > 0 && document.visibilityState === 'visible' && this.tuning.sharp === 'auto' && this.sharp.tick(dt)) this.pendingScale = this.sharp.scale; return; }
+    if (this.free) this.marinas.open(p.x, p.y); else this.marinas.open(); const hid = this.free ? this.clearView() : this.unseen;
+    if (!this.post) { for (const o of tiny) o.visible = true; r.shadowMap.enabled = false; r.setRenderTarget(null); curve(r, at.exposure); r.render(this.scene, this.cam); curve(r, null); for (const o of hid) o.visible = true; hid.length = 0; this.first = false; if (active && ++this.seen > 0 && document.visibilityState === 'visible' && this.tuning.sharp === 'auto' && this.sharp.tick(dt)) this.pendingScale = this.sharp.scale; return; }
     r.shadowMap.enabled = true;
     r.shadowMap.autoUpdate = false;
-    const few = this.wn === 384; this.ocean.every = this.tuning.water === 'full' ? 1 : few || this.tuning.water === 'half' ? 2 : 1; for (const o of tiny) o.visible = false; this.land.mirror(true, few); if (!this.free) this.ocean.reflect(r, this.scene, this.cam); this.land.mirror(false, few); for (const o of tiny) o.visible = true; /* specks in the water's reflection */
-    if (this.around && (this.free || (this.deep > 0 && !this.around.ready))) this.snap(few);
-    if (this.free) this.paintAround(at); else {
+    const few = this.wn === 384; this.ocean.every = this.tuning.water === 'full' ? 1 : few || this.tuning.water === 'half' ? 2 : 1; for (const o of tiny) o.visible = false; this.land.mirror(true, few); this.ocean.reflect(r, this.scene, this.cam); this.land.mirror(false, few); for (const o of tiny) o.visible = true; /* specks in the water's reflection */
     r.shadowMap.needsUpdate = this.tuning.shadows !== 'off';
-    r.setRenderTarget(this.post.main); r.setClearColor(0, 1); r.clear(); r.render(this.scene, this.cam); } this.post.shafts(this.cam, U.uSun.value, this.v3.copy(U.uSunC.value).multiplyScalar(0.065), clamp((at.alt + 3) / 4, 0, 1) * clamp((26 - at.alt) / 16, 0, 1) * (1 - at.murk)); this.post.finish(r, this.cam, at.exposure, 0.055 + night * 0.06, this.clock); this.first = false;
+    r.setRenderTarget(this.post.main); r.setClearColor(0, 1); r.clear(); r.render(this.scene, this.cam); for (const o of hid) o.visible = true; hid.length = 0; this.post.shafts(this.cam, U.uSun.value, this.v3.copy(U.uSunC.value).multiplyScalar(0.065), clamp((at.alt + 3) / 4, 0, 1) * clamp((26 - at.alt) / 16, 0, 1) * (1 - at.murk)); this.post.finish(r, this.cam, at.exposure, 0.055 + night * 0.06, this.clock); this.first = false;
     // Defer resolution change until the start of the next frame so resizing never clears the just-presented frame to black.
     if (active && ++this.seen > 0 && document.visibilityState === 'visible' && this.tuning.sharp === 'auto' && this.sharp.tick(dt)) this.pendingScale = this.sharp.scale;
   }
