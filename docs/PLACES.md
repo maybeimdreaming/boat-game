@@ -13,7 +13,9 @@ The five connected lakes cover a map 51.2 km wide and 49.92 km tall. Head west u
 
 ## Adding a place
 
-The game loads one place at a time. `src/places.json` lists them, and the title screen offers the ones marked ready; `?place=<id>` opens any of them. Each has five files in `public/data/`, fetched only when somebody sails there and kept for later without a connection.
+The game loads one place at a time. `src/places.json` lists them, and the title screen offers the ones marked ready; `?place=<id>` opens any of them. Each place has six files in `public/data/`. The game caches the files it uses for offline play. Reality View requests the sixth file, `<id>-streets.bin`, only when you drive ashore.
+
+The map kit builds street scenery in `tools/kit/streets.ts`. It places crossings near junctions and checks each roadside footprint against building outlines, adjacent roads and slopes. Rebuild the place after changing its streets or buildings. The parked cars, stalls and street furniture are scenery and do not affect collisions.
 
 New places are drawn in code, not taken from charts. A drawing in `tools/places/` puts land, canals, channels, bridges, docks and streets on a canvas with the tools in `tools/kit/`, and one command turns it into the files and the list entry, with nothing in the game to change:
 

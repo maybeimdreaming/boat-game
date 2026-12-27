@@ -13,6 +13,7 @@ import { dotTree, farTree, palmTree, plainSpecies, species, treeMaterial, warmSp
 import { cutters } from '../cutter.ts';
 import { sights } from '../sights.ts';
 import { wharf } from './landmarks.ts';
+import { City } from './city.ts';
 import { Traffic, streets } from './streets.ts';
 import { builtMap, coverTexture, groundMaterial, uCover } from './ground.ts';
 import { WALL, boulders, seaWalls, trace } from './shore.ts';
@@ -37,6 +38,7 @@ const TREE = [[7, 8, 1.1, 0.24, 0.24, 0.080], [14, 18, 0.95, 0.215, 0.19, 0.092]
 const WARM = [[8, 9, 0.95, 0.225, 0.42, 0.062], [9, 8, 1.35, 0.265, 0.36, 0.062], [5, 5, 1.15, 0.25, 0.38, 0.072], [4, 4, 1.5, 0.28, 0.40, 0.056]];
 interface Cell { x: number; y: number; r: number; inst: THREE.InstancedMesh | null; n: number; extra: { visible: boolean; layers?: THREE.Layers }[]; trees: THREE.InstancedMesh | null; near: THREE.InstancedMesh[]; plant: (() => void) | null; nt: number; pts: THREE.Points | null; /** How many trees of each kind, and the step their order was shuffled with. */ kinds: number[]; step: number; /** So far off that a simpler tree will do. */ far?: boolean }
 export class Land {
+  readonly city = new City();
   readonly group = new THREE.Group(); dirty = true; private terrain: Terrain; private cells: Cell[] = []; private q: number; private palmy = false; /** How far off buildings and towers are drawn, in metres. */ private homes = 13_000; private towers = 15_000; private lamps: THREE.ShaderMaterial; private traffic: THREE.Points; readonly cars: Traffic; private bridges: THREE.Group; private crown = light() ? dotTree() : farTree(); private speck = dotTree(); private solid: THREE.Object3D[] = [];
   private swapped: Cell[] = []; private small: THREE.Object3D[] = [];
   /** Simplifies the shore while it is drawn in the water: plain trees for detailed ones, and nothing small when `few`. Call again with `on` false afterwards. */
@@ -50,6 +52,7 @@ export class Land {
   casters(): THREE.Object3D[] { const l = [this.terrain.group, ...this.solid]; for (const c of this.cells) { for (const o of [c.inst, c.trees, ...c.near]) if (o) l.push(o); for (const e of c.extra) if (e instanceof THREE.Object3D) l.push(e); } return l.filter((o) => o.visible); }
 
   constructor(w: World, c: CityData, photo: THREE.Texture, low: boolean) {
+    this.group.add(this.city.group);
     this.q = light() ? 0.2 : low ? 0.45 : 1; if (light()) { this.homes = 4600; this.towers = 8000; } const warm = (this.palmy = w.meta.look === 'tropic'); uLand.uPhoto.value = photo; uLand.uSize.value.set(w.halfX, w.halfY);
     const built = builtMap(c); uCover.value = coverTexture(c, built); const ground = groundMaterial(uLand, low);
     this.terrain = new Terrain(w, ground, drawing.level); for (const o of this.terrain.group.children) o.renderOrder = 20; /* after what stands on it, so ground hidden behind houses costs nothing */ this.group.add(this.terrain.group);

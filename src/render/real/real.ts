@@ -160,8 +160,9 @@ export class RealView implements View {
   constructor(r: THREE.WebGLRenderer, sim: Sim, city: CityData, photo: THREE.Texture, low: boolean, prep: Prep) {
     this.r = r; this.prep = prep; this.scene = prep.scene; this.atmo = prep.atmo; this.yacht = prep.yacht; this.sim = sim; const w = sim.world; this.low = low; this.scale = Math.min(devicePixelRatio, low ? 1.6 : 1.75); this.sharp = new Sharpness(low ? Math.min(devicePixelRatio, 2) : Math.max(1.4, Math.min(devicePixelRatio * 1.4, 2)), this.scale, low ? MOBILE_SHARPNESS_FLOOR : DESKTOP_SHARPNESS_FLOOR); this.sharp.relief = (last) => this.lighten(last); /* a fast machine draws more finely than the screen can show, which steadies edges and far windows */ this.cam.layers.enable(FAR); this.scene.matrixWorldAutoUpdate = false; /* done once a frame, below */
     if (sim.moored) this.orbit = Math.sign(facing(sim)) * 0.6; /* round from the bow, on the side of the water */
+    this.his = seat(w); if (this.his && !sim.moored && Math.hypot(sim.boat.x - this.his.x, sim.boat.y - this.his.y) < EARSHOT) this.orbit = 0; /* straight at the man on the shore */
     this.wn = prep.wn; this.wakes = prep.wakes; this.post = prep.post; this.ocean = prep.sea(w); this.ocean.setHull(this.yacht.spec); this.splash.setBoat(this.yacht.spec); setLook(w); this.land = new Land(w, city, photo, low); this.land.update(sim.boat.x, sim.boat.y, 5000, 900); this.shade = prep.lite ? null : new Shade(low);
-    this.dockLife = new DockLife(w); this.his = seat(w);
+    this.dockLife = new DockLife(w);
     this.marinas = new MarinaStructures(w, this.yacht.spec.id, 'real');
     this.coastal = new CoastalLife(w);
     this.flash = new Dots(200, true); const fm = this.flash.pts.material as THREE.ShaderMaterial; fm.uniforms.uEx = uOver.uEx; fm.uniforms.uPx = this.flash.px; fm.blending = THREE.AdditiveBlending; fm.fragmentShader = 'varying vec4 vC; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vC.rgb * 3.0, vC.a * exp(-r * r * 6.0)); }';
@@ -400,6 +401,7 @@ export class RealView implements View {
       at.sun.target.position.copy(this._sRight).multiplyScalar(su).addScaledVector(this._sUp, sv).addScaledVector(key, sw);
       at.sun.position.copy(at.sun.target.position).addScaledVector(key, 45);
     }
+    this.land.city.update(sim.ashore ? sim.world.meta.id : null, p.x, p.y);
     this.camera(p, wdt); this.dryness = sky ? clamp(1 - sky.rain * 6, 0, 1) : 1; if (sky) this.rain.update(rate > 0 ? dt * Math.min(rate, 2) : 0, this.cam.position, sky.rain, env.wx, env.wy, 0.5 + 0.35 * (1 - night), at.exposure); const px = this.size[1] * this.scale / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); this.land.shaded(!!sim.coast); if (sim.coast) sim.coast.stems = this.land.stems; this.land.topple(wdt); this.land.update(this.pos.x, -this.pos.z, this.first ? 5000 : this.low ? 1 : 4, px, p.x, p.y); for (const d of [this.spray, this.lidar, this.flash, ...(this.dust ? [this.dust] : [])]) d.px.value = px; { const L = sim.bridges.list; const shore = sim.ashore ? sim.coast : null, h = sim.boat.h, hit = this.land.cars.update(wdt * Math.max(1, rate), p.x, p.y, (k) => L[k]?.state === 'shut', shore && { x: sim.boat.x, y: sim.boat.y, h: sim.boat.heave - rideOf(sim.spec), long: sim.spec.length / 2, wide: sim.spec.beam / 2 + 0.7, s: Math.sin(h), c: Math.cos(h), vx: sim.boat.vx, vy: sim.boat.vy, floor: (x, y, z) => shore.ground(x, y, z).z - 0.14 }); if (hit > 0) sim.emit('thump', '', { zone: 'bow', cost: 0, kn: hit * 1.94, x: sim.boat.x, y: sim.boat.y }); }
 
     // ---- other vessels ----

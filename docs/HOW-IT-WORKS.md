@@ -96,11 +96,11 @@ Weather changes as you go. Wind pushes the hull, the sea builds and settles over
 
 ## Sound
 
-Every sound is made in code, with nothing recorded and nothing to download. `src/sim/earshot.ts` works out what is within hearing: buildings, roads, trees and shore from the map, then landmarks, buoys, bridges, animals and other boats, each with how near it is and on which side. `src/ui/soundscape.ts` turns that into sound, and `src/ui/sound.ts` has the boat's own motor, the chimes and the overall volume.
+Thunder, rain, surf, birds and wind use [field recordings](../public/sounds/SOURCES.txt). Each clip loads on first use and the service worker keeps a copy. Local sounds cover loading and offline play. `src/sim/earshot.ts` works out what is within hearing: buildings, roads, trees and shore from the map, then landmarks, buoys, bridges, animals and other boats, each with how near it is and on which side. `src/ui/soundscape.ts` turns that into sound, and `src/ui/sound.ts` has the boat's own motor, the chimes and the overall volume.
 
 - Steady sounds are built when first needed and taken down after some seconds of silence. Weak machines play fewer single sounds at once.
 - Loops such as rain are worked out a small piece at a time, so the picture never waits for them.
-- Rain and lapping water are made only of noise. Drops with a pitch of their own sound like a dripping tap or a boiling pot.
+- The fallback for rain and lapping water uses filtered noise. Drops with a pitch of their own sound like a dripping tap or a boiling pot.
 - Towns follow the clock, busiest at rush hour. Animals depend on the place, the hour, the greenery ashore, the wind and the rain.
 - To add a landmark's sound, give it a reach in `REACH` and play it in `Soundscape.harbor()` or `animals()`.
 

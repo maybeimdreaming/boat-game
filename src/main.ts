@@ -42,7 +42,7 @@ import { drawCharacter, fresh, zoomOf } from './ui/character.ts';
 import { OFFER, Rides, heads, listed, partyName, waiting, worth } from './sim/rides.ts';
 import { Deckster } from './sim/deckster.ts';
 import { LocationEggs, hornReply } from './sim/eggs.ts';
-import { Shipwrecked } from './sim/shipwrecked.ts';
+import { Shipwrecked, offshore } from './sim/shipwrecked.ts';
 import { Gigs, unmanned } from './sim/gigs.ts';
 import { CLEAN_DOCK_BONUS, Logbook, encodeTransfer, rankFor } from './sim/progress.ts';
 import {
@@ -93,6 +93,8 @@ import { createLearner } from './sim/learner.ts';
 import { PLACES, keyFor, placeInfo } from './places.ts';
 import { PLACE, choosePlace } from './ui/places.ts';
 import { ambient, chime, hush, onRumble, setAmbient, setBoatSound, setNearby, setPlain, setSound, setVolume, wake } from './ui/sound.ts';
+import { crewUI } from './ui/crew.ts';
+import { Fleet, validRoom } from './fleet.ts';
 import { Earshot, QUIET } from './sim/earshot.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -184,6 +186,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const sim = new Sim(world, { seed, weather: true, hazards: 1, boat: chosenBoat, plan }), ap = sim.ap;
   sim.setGarage(garage);
   const home = world.meta.places.find((p) => p.n === (q.get('from') ?? store.get('last') ?? here.start) && p.mode === 'dock') ?? world.meta.places[0]; sim.startAtBerth(berthAt(world, home.x, home.y, 450, sim.berthBlockers(), sim.spec) ?? findBerths(world, home.x, home.y, 450, 1)[0]);
+  if (q.get('from') === 'wreck') { const o = offshore(world); if (o) { sim.moored = null; Object.assign(sim.boat, o); } }
   if (!garage.homePort) { garage.setHomePort(home.n); store.set('garage', garage.save()); }
   // The trip carries on where it was left. A link that sets up a trip of its own neither reads the saved one nor writes over it.
   const law = new Police(), keep = !['from', 'to', 'seed'].some((k) => q.has(k)), saved = keep ? read(store.get('trip'), world) : null; if (keep && !saved) carry(sim, store.get('trip'), PLACES.map((p) => p.name), law); let resume = !!saved && restore(sim, saved, law); if (!q.has('boat') && sim.spec.id !== chosenBoat) { chosenBoat = sim.spec.id;  } else if (q.has('boat')) { sim.setBoat(chosenBoat); } if (saved?.boat && newToBoats) { garage.grantBoat(sim.spec.id); store.set('garage', garage.save()); } let asleep = titled && !!saved && !sim.moored && !sim.over; // out on the water, she waits for the title screen
@@ -193,6 +196,27 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   if (land) try { real = await land.make(sim); real.dress(player(store.get('me'))); real.setCosmetics(garage.cosmeticsFor(sim.spec.id)); real.tune(tuning); } catch (e) { console.error(e); } if (!real) Simple = await simpleCode();
   const ears = new Earshot(world); let heard = QUIET; if (land) ears.town(land.city); setPlain(light());
   const alerts = new Alerts($('alert'), $('glow')), lockdown = new Lockdown($('alert')), trips = new Trips(sim, store.get, store.set);
+  const room = q.get('room') ?? '';
+  let fleet: Fleet | undefined, crew: ReturnType<typeof crewUI> | undefined;
+  function leaveFleet() {
+    fleet?.leave();
+    fleet = map.fleet = mini.fleet = undefined;
+    crew?.remove();
+    crew = undefined;
+    q.delete('room');
+    history.replaceState(null, '', '?' + q.toString());
+  }
+  let fleetViews: import('./render/fleet.ts').FleetViews | undefined;
+  if (validRoom(room) && here.ready) {
+    const endpoint = new URL('/sail', location.href);
+    endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    endpoint.search = new URLSearchParams({ room, place: here.id }).toString();
+    fleet = new Fleet(endpoint, message => alerts.show('Multiplayer', message, 'blue'));
+    map.fleet = mini.fleet = fleet;
+    void import('./render/fleet.ts').then(m => { fleetViews = new m.FleetViews(); });
+    addEventListener('pagehide', e => { if (!e.persisted) fleet?.leave(); });
+  }
+
   type Mode = 'reality' | 'map' | 'calm'; let mode: Mode = 'reality', back: Mode = 'reality';
   let paused = false, rate = clamp(Number(q.get('rate')) || 1, 1, 20), hour = startHour(), dark = false, evN = 0, arrivedAt: { name: string; t: number } | null = null, legLen = 1;
   const flag = (k: string, d = true) => { const v = store.get(k); return v === null ? d : v === '1'; }, setFlag = (k: string, v: boolean) => store.set(k, v ? '1' : '0');
@@ -734,6 +758,23 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     { icon: 'vol', name: 'Sound', draw: (p: Panel) => { const set = p.head('Volume', `${Math.round(volume * 100)}%`); p.slider('Volume', 0, 1, 0.1, volume, (v) => { setVol(v); set(`${Math.round(volume * 100)}%`); }); p.toggle('Sound', '', () => sound, setSnd); p.toggle('Weather, water and motor', 'Rain, wind and waves, and a motor that follows your speed', () => flag('ambient'), (v) => { setFlag('ambient', v); setAmbient(v); }); p.toggle('City, harbor and wildlife', 'Traffic, bells, passing boats and animals nearby', () => flag('nearby'), (v) => { setFlag('nearby', v); setNearby(v); }); } },
     { icon: 'trip', name: 'Trips', draw: (p: Panel) => {
       const s = sim.stats, n = (m: number) => `${(m / 1852).toFixed(1)} nmi`;
+      if (fleet) {
+        const session = fleet, status = p.head('Multiplayer', session.status);
+        live = () => status(session.id ? 'Boat ' + session.id + ' · ' + (1 + session.players.length) + '/8' : session.status);
+        live();
+        p.note('Sail together on ' + here.name + '. Look for colored flags and numbered chart markers. Traffic and careers stay local.');
+        const invite = new URL('/', location.origin);
+        invite.search = new URLSearchParams({ title: '0', place: here.id, room }).toString();
+        p.button('Room chat', () => { panel.close(); crew?.chat(); });
+        p.button('Copy invite link', async () => {
+          try { await navigator.clipboard.writeText(invite.href); alerts.show('Invite link copied'); }
+          catch { window.prompt('Copy this invite link', invite.href); }
+        });
+        p.button('Leave session', () => {
+          leaveFleet();
+          panel.close();
+        });
+      }
       drawLogbook(p, {
         logbook,
         placeId: world.meta.id,
@@ -1276,6 +1317,15 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (!paused && !asleep) acc += dt * rate; let n = 0; const b = sim.boat;
     while (acc >= DT) { prev.x = b.x; prev.y = b.y; prev.h = b.h; prev.z = b.heave; prev.pitch = b.pitch; prev.roll = b.roll; sim.step(); if (document.body.classList.contains('titled')) sim.shore.charge = sim.shore.mend = 0; /* nothing is used up or billed behind the title */ else till(); acc -= DT; if (++n >= 80) { acc = 0; break; } }
     const a = acc / DT, pose = { x: prev.x + (b.x - prev.x) * a, y: prev.y + (b.y - prev.y) * a, h: prev.h + wrap(b.h - prev.h) * a, z: prev.z + (b.heave - prev.z) * a, pitch: prev.pitch + (b.pitch - prev.pitch) * a, roll: prev.roll + (b.roll - prev.roll) * a };
+    if (fleet && !document.body.classList.contains('titled')) {
+      crew ??= crewUI(fleet, here.name, leaveFleet);
+      fleet.tick(now, { boat: sim.spec.id, x: pose.x, y: pose.y, z: pose.z, h: wrap(pose.h) });
+    }
+    if (fleetViews) {
+      if (real) fleetViews.update(real.scene, fleet?.players ?? [], pose.x, pose.y);
+      if (simple) fleetViews.update(simple.scene, fleet?.players ?? [], pose.x, pose.y);
+      if (!fleet) fleetViews = undefined;
+    }
     const loadEl = $('load'), fsdCovers = !!startScreen && !loadEl.classList.contains('done') && !loadEl.classList.contains('telling') && !posing;
     if (mode === 'reality' && !fsdCovers) {
       if (sim.over && !paused && !asleep) {

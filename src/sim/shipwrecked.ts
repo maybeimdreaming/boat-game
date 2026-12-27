@@ -16,6 +16,13 @@ export function seat(w: World): Seat | null {
   return null;
 }
 
+/** Where a boat can float close by with a view of him and the ship, with the beach to port of her bow. The link `?from=wreck` starts there. */
+export function offshore(w: World): { x: number; y: number; h: number } | null {
+  const s = seat(w); if (!s) return null; let best = null, m = Infinity;
+  for (let d = 50; d <= 110; d += 5) for (let t = -1; t <= 1; t += 0.1) { const x = s.x + Math.sin(s.a + t) * d, y = s.y + Math.cos(s.a + t) * d, k = Math.abs(d - 80) + Math.abs(t) * 20; if (k < m && w.reachable(x, y) && w.clearance(x, y) > 15) { m = k; best = { x, y, h: Math.atan2(s.x - x, s.y - y) + 0.28 }; } }
+  return best;
+}
+
 const WHO = 'Guy on the beach';
 /** One lot for each time she comes by. The first is always the same. */
 export const LINES: readonly (readonly string[])[] = [
