@@ -59,22 +59,24 @@ export class Bridges {
       if (b.d.every && (b.clock += dt) >= b.d.every) { b.clock -= b.d.every; b.asked = true; }
       const busy = this.busy.get(b)!;
       if (b.state === 'shut') { if (b.asked && b.t > ROAD) { b.asked = false; to('warning'); say(`${b.d.n} is about to open`); } }
-      else if (b.state === 'warning') { if (b.t > BELLS) to('opening'); }
+      else if (b.state === 'warning') { if (b.t > BELLS && !this.onto(sim, b)) to('opening'); }
       else if (b.state === 'opening') { b.up = Math.min(1, b.up + dt / RISE); if (b.up >= 1) { to('open'); say(`${b.d.n} is open`); } }
       else if (b.state === 'open') { b.asked = false; if (b.t > LEAST && !busy && !this.under(sim, b, KEEP)) to('closing'); else if (b.t > MOST && !this.under(sim, b, KEEP, tall)) { to('closing'); say(`${b.d.n} is closing`); } }
       else if (this.under(sim, b, KEEP, tall)) { to('opening'); say(`${b.d.n} stopped for a boat`); } else { b.up = Math.max(0, b.up - dt / FALL); if (b.up <= 0) to('shut'); }
     }
     this.solid(tall);
   }
+  /** On her wheels she is up on the span, not under it, and it stays down until she is off. */
+  private onto(sim: Sim, b: Draw): boolean { if (!sim.ashore) return false; const [a, c] = b.from(sim.boat.x, sim.boat.y); return Math.abs(a) < b.d.w / 2 + 6 && Math.abs(c) < b.half + sim.spec.length / 2; }
   /** A tall boat beneath the span, or within `m` metres of it. */
   private under(sim: Sim, b: Draw, m: number, tall = headroom(sim.spec)): boolean {
     const is = (x: number, y: number, len: number) => { const [a, c] = b.from(x, y); return Math.abs(a) < b.d.w / 2 + len / 2 + m && Math.abs(c) < b.half + 2; };
-    return (b.mattersFor(tall) && is(sim.boat.x, sim.boat.y, sim.spec.length)) || this.high.some((v) => is(v.x, v.y, v.len));
+    return (!sim.ashore && b.mattersFor(tall) && is(sim.boat.x, sim.boat.y, sim.spec.length)) || this.high.some((v) => is(v.x, v.y, v.len));
   }
   /** Whether somebody is under it or on the way through. Boats that need it open also ask for it, and lie off until it is. */
   private wanted(sim: Sim, b: Draw, tall = headroom(sim.spec)): boolean {
     let any = this.under(sim, b, 14, tall); const coming = (x: number, y: number, vx: number, vy: number, len: number) => { const [a, c] = b.from(x, y), v = -(vx * b.nx + vy * b.ny) * Math.sign(a), t = v > 0.4 ? (Math.abs(a) - len / 2) / v : 1e9; return Math.abs(a) < 420 && t < 40 && Math.abs(c + (vx * b.ny - vy * b.nx) * t) < b.half + 6; };
-    const o = sim.boat; if (b.mattersFor(tall) && !sim.moored && coming(o.x, o.y, o.vx, o.vy, sim.spec.length)) any = true;
+    const o = sim.boat; if (b.mattersFor(tall) && !sim.moored && !sim.ashore && coming(o.x, o.y, o.vx, o.vy, sim.spec.length)) any = true;
     for (const v of this.high) {
       if (Math.abs(v.x - b.x) > 420 || Math.abs(v.y - b.y) > 420) { if (v.held === b) v.held = undefined; continue; }
       const held = v.held === b, go = coming(v.x, v.y, v.vx, v.vy, v.len) || held;

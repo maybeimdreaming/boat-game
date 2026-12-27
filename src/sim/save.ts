@@ -33,7 +33,7 @@ export function save(sim: Sim, law?: Police): Saved {
     ...(sim.moored && { moored: pack(sim.moored) }), ...(sim.home && { home: pack(sim.home) }), ...(sim.anchor && { anchor: [cm(sim.anchor.x), cm(sim.anchor.y), cm(sim.anchor.horiz), cm(sim.anchor.depth)] as [number, number, number, number] }), ...(sim.over && { over: { ...sim.over } }),
     ...(sim.bridges.list.length && { bridges: sim.bridges.save() }),
     ...(sim.weather && { sky: sim.weather.save() }),
-    ...(g && !sim.over && { goal: { x: cm(g.x), y: cm(g.y), n: g.name, m: g.mode, self: sim.ap.engaged } }),
+    ...(g && !sim.over && { goal: g.mode === 'hold' && g.road ? { x: cm(g.road.to[0]), y: cm(g.road.to[1]), n: g.name, m: g.road.to[2], self: false } : { x: cm(g.x), y: cm(g.y), n: g.name, m: g.mode, self: sim.ap.engaged } }),
     ...(law && { law: { tickets: law.tickets, heat: fine(law.heat), worst: fine(law.worst), ...(law.rest > 0 && { rest: Math.round(law.rest) }), ...(running && { run: true }) } }), // leaving in the middle of a chase does not shake them off
   };
 }

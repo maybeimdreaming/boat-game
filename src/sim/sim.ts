@@ -25,7 +25,8 @@ import type { Goal, Host, PlanFn } from './autopilot.ts';
 import { HAUL, anchorSpot, haul, tieSpot } from './moor.ts';
 import { berthOccupied, findAnchorSpot, findOpenBerths } from './berths.ts';
 import type { Berth } from './berths.ts';
-import { STEP, feel, roll, shallow, stowed } from './shore.ts';
+import { STEP, feel, rideOf, roll, shallow, stowed } from './shore.ts';
+import { clearWay } from './roadpilot.ts';
 import type { Shore, Wheels } from './shore.ts';
 
 /** `hit` comes with a collision: which side, what it cost the hull, and how fast they closed. */
@@ -121,10 +122,10 @@ export class Sim implements Host {
   /** Where a trip should carry on from: here, or where she left the water. */
   get afloatAt(): [x: number, y: number, h: number] { const b = this.boat; return this.ashore && this.wetAt ? this.wetAt : [b.x, b.y, b.h]; }
   /** Gives her wheels, or takes them away and puts her back in the water. True if she had to be moved. */
-  setLand(s: Shore | null): boolean { this.coast = s; return !s && this.relaunch(); }
+  setLand(s: Shore | null): boolean { if (!s && this.ap.driver) { if (this.ap.engaged) this.disengage(); this.ap.setGoal(null); } this.coast = s; return !s && this.relaunch(); }
   /** Back in the water where she left it. */
   relaunch(): boolean {
-    const was = this.ashore; this.wheels = stowed(); if (!was) return false;
+    const was = this.ashore; this.wheels = stowed(); if (this.ap.driver) { this.ap.disengage(); this.ap.setGoal(null); } if (!was) return false;
     if (this.wetAt) { Object.assign(this.boat, newBoat(...this.wetAt)); this.updateEnv(); } else { const b = this.home ?? this.nearestDock()?.berth; if (b) this.startAtBerth(b); } this.manual = idle(); return true;
   }
   setTow(v: Vessel) { this.dropTow(); this.traffic.list.push(v); this.astern = { v, hooked: false }; }
@@ -185,10 +186,19 @@ export class Sim implements Host {
     for (const p of [...this.world.meta.places, ...this.world.meta.labels.filter((l) => l.k === 'water' || kind === 'dock')]) { const q = Math.hypot(p.x - x, p.y - y); if (q < d && p.n !== this.world.meta.name) { d = q; best = p.n; } }
     return best || 'Dropped pin';
   }
-  setDestination(g: Goal | null) { this.diverted = false; this.saveKn = 99; this.ap.setGoal(g); }
+  setDestination(g: Goal | null) {
+    this.diverted = false; this.saveKn = 99; if (g && this.ashore && !(g.mode === 'hold' && g.road)) { const r = this.byRoad(g.x, g.y, g.name, g.mode); if (!r) { if (this.ap.engaged) this.disengage('No way there by road'); this.ap.setGoal(null); return; } g = r; } this.ap.setGoal(g);
+  }
+  /** The way by road to wherever is nearest to a point, for when she is on her wheels. */
+  byRoad(x: number, y: number, name = '', mode: Goal['mode'] = 'hold'): Goal | null {
+    const land = this.coast, b = this.boat; if (!land || !this.ashore) return null; const route = land.roadmap.route(b.x, b.y, b.h, b.heave - rideOf(this.spec), [x, y], this.spec, (px, py) => clearWay(land, b.x, b.y, px, py, this.spec.beam / 2 + 0.8)); if (!route) return null;
+    const [ex, ey] = route.path.at(route.path.length); return { mode: 'hold', name: name || route.names[route.names.length - 1]?.n || 'Dropped pin', x: ex, y: ey, road: { route, to: [x, y, mode] } };
+  }
+  /** Somewhere to go, by water or by road, whichever she can use from here. */
+  reachable(x: number, y: number, name = '', prefer: Place['mode'] | null = null): Goal | null { return this.ashore ? this.byRoad(x, y, name, prefer ?? 'hold') : this.resolve(x, y, name, prefer); }
   engage(): boolean {
     this.tying = null;
-    if (this.over || this.ap.engaged || !this.ap.goal || this.police?.holding) return false; if (this.ashore) { this.emit('wait', 'She only drives herself on the water'); return false; } if (!this.selfDriving) { this.emit('unpaid', 'Self-driving is not paid for'); return false; }
+    if (this.over || this.ap.engaged || !this.ap.goal || this.police?.holding) return false; { /* a way worked out on the water is no good on land, or the other way round, or from somewhere else */ const g = this.ap.goal, r = g.mode === 'hold' ? g.road : undefined; if (this.ashore) { const n = this.byRoad(...(r ? r.to : [g.x, g.y] as const).slice(0, 2) as [number, number], g.name, r ? r.to[2] : g.mode); if (!n) { this.emit('wait', this.wheels.air ? 'Wait until she is down' : 'No road near enough. Drive her to one first'); return false; } this.ap.setGoal(n); } else if (r) { const n = this.resolve(r.to[0], r.to[1], g.name, r.to[2] === 'hold' ? null : r.to[2]); if (!n) { this.emit('wait', 'No way there by water'); return false; } this.ap.setGoal(n); } } if (!this.selfDriving) { this.emit('unpaid', 'Self-driving is not paid for'); return false; }
     if (this.moored && this.harm) {
       const g = this.ap.goal, d = this.ap.path ? this.ap.path.length : Math.hypot(g.x - this.boat.x, g.y - this.boat.y) * 1.25; if (this.chargeFor(d, 8) > this.charge - 0.05) { this.emit('wait', `Charge to ${Math.min(100, Math.ceil(this.chargeFor(d, 8) * 100 + 6))}% to reach ${g.name}`); return false; }
       if (crippled(this.body) && this.shore.mend) { this.emit('wait', 'Too damaged to leave. Repairs are under way'); return false; }
@@ -261,9 +271,10 @@ export class Sim implements Host {
   // ---- on land ----
   /** Sees whether she is on her wheels, and has them come down in time or fold away. */
   private legs(dt: number) {
-    const b = this.boat, W = this.wheels, was = W.on; W.on = !this.ap.engaged && feel(b, this.spec, this.coast!, this.feet);
+    const b = this.boat, W = this.wheels, was = W.on; W.on = (!this.ap.engaged || !!this.ap.driver) && feel(b, this.spec, this.coast!, this.feet);
     if (was && !W.on) { b.pitchV = b.rollV = 0; if (b.heaveV < -2) this.emit('splash', '', { zone: 'bow', cost: 0, kn: -b.heaveV / KN, x: b.x, y: b.y }); b.heaveV = Math.max(b.heaveV, -5); b.wet.fill(0.334); b.uWas = b.vx * Math.sin(b.h) + b.vy * Math.cos(b.h); }
-    if (!was && W.on) this.anchor = null; if (!W.on) for (let i = 0; i < 4; i++) W.give[i] *= 0.9;
+    if (!W.on && this.ap.engaged && this.ap.driver && !W.air) { this.disengage('She is off the road'); }
+    if (!was && W.on) { this.anchor = null; if (this.ap.goal && !this.ap.driver && !this.ap.engaged) this.ap.path = null; } if (!W.on) for (let i = 0; i < 4; i++) W.give[i] *= 0.9;
     W.down = clamp(W.down + (W.on || (!this.ap.engaged && shallow(b, this.spec, this.world)) ? 2.2 : -1.1) * dt, 0, 1);
     if (!W.on && (this.tWet -= dt) <= 0 && this.world.clearance(b.x, b.y) >= 9 && this.world.reachable(b.x, b.y)) { this.tWet = 0.5; this.wetAt = [b.x, b.y, b.h]; }
   }
@@ -303,6 +314,7 @@ export class Sim implements Host {
   private get paceNow() { return Math.min(this.harm ? safeKn(this.body) : 99, this.weather ? skyKn(this.weather.here) : 99); }
   /** Once a second: hold the self-driving to a speed the boat and battery can take, auto-duck past patrols with Stealth Radar, and head for the nearest dock when neither will do. */
   private mindTheBoat() {
+    if (this.ap.driver) { this.wasKn = this.saveKn = 99; this.ap.limpKn = 99; this.patrolDuck = false; return; } // rolling takes next to nothing, and hurts nothing
     const ap = this.ap, was = this.wasKn, sky = this.weather ? skyKn(this.weather.here) : 99, hurt = Math.min(this.paceNow, this.towKn);
     this.patrolDuck = false;
     let patrolCap = 99;

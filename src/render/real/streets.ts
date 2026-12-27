@@ -42,6 +42,8 @@ export class Traffic {
     const most = MOST[drawing.level]; this.cars = new Cars(w.meta.roads ?? [], w.halfX, w.halfY, most, SIGHT[drawing.level]); const g = carGeometry(); this.look = new THREE.InstancedBufferAttribute(new Float32Array(most), 1); this.look.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aS', this.look);
     this.mesh = new THREE.InstancedMesh(g, carMaterial(), most); this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.frustumCulled = false; this.mesh.count = 0;
   }
+  /** Every car there is just now, those shoved aside as well. */ get all() { return this.cars.loose.length ? [...this.cars.list, ...this.cars.loose] : this.cars.list; }
+  aside(c: object, to: [number, number] | null) { this.cars.aside(c, to); }
   /** `down` tells whether an opening span is shut, by its place on the map's list, and `block` is anything big out on the road. Returns how hard that hit a car, in m/s. */
   update(dt: number, x: number, y: number, down: (gate: number) => boolean, block: Block | null = null): number {
     if (!this.cars.lanes.length) return 0; this.cars.block = block; const hard = this.cars.step(dt, x, y, down), l = this.cars.loose.length ? [...this.cars.loose, ...this.cars.list].slice(0, this.look.count) : this.cars.list, m = this.mesh.instanceMatrix.array as Float32Array, k = this.look.array as Float32Array;

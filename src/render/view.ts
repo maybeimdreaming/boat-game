@@ -66,9 +66,9 @@ export function facing(sim: Sim): number {
   return side - Math.sign(side) * 0.55;
 }
 const ray = new THREE.Raycaster(), p2 = new THREE.Vector2(), p3 = new THREE.Vector3(), sea = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-/** The point on the water under a screen position, or null when that is sky. */
-export function waterAt(cam: THREE.PerspectiveCamera, px: number, py: number, w: number, h: number): [number, number] | null {
-  ray.setFromCamera(p2.set((px / w) * 2 - 1, 1 - (py / h) * 2), cam); const p = ray.ray.intersectPlane(sea, p3); return p && p.distanceTo(cam.position) < 4000 ? [p.x, -p.z] : null;
+/** The point on the water under a screen position, or null when that is sky. `up` is how high the ground is, for when she is on land. */
+export function waterAt(cam: THREE.PerspectiveCamera, px: number, py: number, w: number, h: number, up = 0): [number, number] | null {
+  ray.setFromCamera(p2.set((px / w) * 2 - 1, 1 - (py / h) * 2), cam); sea.constant = -up; const p = ray.ray.intersectPlane(sea, p3); return p && p.distanceTo(cam.position) < 4000 ? [p.x, -p.z] : null;
 }
 /** Where a point in the world falls on screen, or null when it is behind the camera or out of frame. */
 export function screenAt(cam: THREE.PerspectiveCamera, x: number, y: number, z: number, w: number, h: number): [number, number] | null {

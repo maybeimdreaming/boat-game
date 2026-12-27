@@ -15,7 +15,7 @@ export class Ribbon {
   constructor(max: number, order: number, solid: boolean) {
     this.max = max; this.solid = solid; this.x = new Float32Array(max); this.y = new Float32Array(max); this.p = new Float32Array(max * 5 * 3); this.a = new Float32Array(max * 5 * 4); const ix: number[] = []; for (let i = 0; i < max - 1; i++) for (let k = 0; k < 4; k++) { const a = i * 5 + k; ix.push(a, a + 1, a + 5, a + 1, a + 6, a + 5); }
     this.g.setAttribute('position', new THREE.BufferAttribute(this.p, 3).setUsage(THREE.DynamicDrawUsage)); this.g.setAttribute('aA', new THREE.BufferAttribute(this.a, 4).setUsage(THREE.DynamicDrawUsage)); this.g.setIndex(ix);
-    const m = lit({ uniforms: { uC: { value: this.color }, uFlow: { value: 0 } }, vertexShader: `${HEAD} attribute vec4 aA; varying vec4 vA; void main() { vec2 q = vec2(position.x, -position.z); float dist = distance(q, vec2(cameraPosition.x, -cameraPosition.z)), h = 0.0; vec2 n = vec2(0.0); ${WAVE_GLSL} vA = aA; vec4 vp = viewMatrix * vec4(position.x, h * 0.6 + 0.30 + dist * 0.0022, position.z, 1.0); vp.xyz *= 0.95; /* same pixel, slightly nearer, so wave crests never cut into it */ gl_Position = projectionMatrix * vp; }`,
+    const m = lit({ uniforms: { uC: { value: this.color }, uFlow: { value: 0 } }, vertexShader: `${HEAD} attribute vec4 aA; varying vec4 vA; void main() { vec2 q = vec2(position.x, -position.z); float dist = distance(q, vec2(cameraPosition.x, -cameraPosition.z)), h = 0.0; vec2 n = vec2(0.0); ${WAVE_GLSL} vA = aA; vec4 vp = viewMatrix * vec4(position.x, (position.y > 0.01 ? position.y : h * 0.6) + 0.30 + dist * 0.0022, position.z, 1.0); vp.xyz *= 0.95; /* same pixel, slightly nearer, so wave crests never cut into it */ gl_Position = projectionMatrix * vp; }`,
       fragmentShader: `uniform vec3 uC; uniform float uEx, uFlow; varying vec4 vA; void main() {
         ${solid ? `float x = abs(vA.x) * ${SPREAD.toFixed(2)}, e = max(fwidth(x), 0.02), body = smoothstep(1.0 + e, 1.0 - e, x), rim = smoothstep(0.52, 0.97, x) * body, line = smoothstep(0.90 - e, 0.95, x) * body, halo = pow(clamp((${SPREAD.toFixed(2)} - x) / ${(SPREAD - 1).toFixed(2)}, 0.0, 1.0), 2.4) * (1.0 - body);
         float run = pow(max(0.0, 0.5 + 0.5 * sin((vA.y - uFlow - x * 3.2) * 0.224)), 7.0) * (1.0 - 0.75 * vA.w), grey = 1.0 - clamp((max(uC.r, max(uC.g, uC.b)) - min(uC.r, min(uC.g, uC.b))) * 1.6, 0.0, 1.0);
@@ -24,14 +24,14 @@ export class Ribbon {
         gl_FragColor = vec4(c * 1.35 / uEx, clamp(a, 0.0, 1.0)); }` });
     this.mesh = new THREE.Mesh(this.g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = order;
   }
-  /** pts: [x, y, halfWidth, alpha]. `s0` keeps the pattern fixed to the water; `flow` slides it forward. */
+  /** pts: [x, y, halfWidth, alpha], and how high the ground is where it runs along a road. `s0` keeps the pattern fixed to the water; `flow` slides it forward. */
   set(pts: number[][], s0: number, flow: number) {
     const n = Math.min(pts.length, this.max), X = this.x, Y = this.y; let s = s0; for (let i = 0; i < n; i++) { X[i] = pts[i][0]; Y[i] = pts[i][1]; }
     round(X, Y, n, this.solid ? 9 : 3); // no angular corners between planned points
     for (let i = 0; i < n; i++) {
       const j = Math.max(0, i - 1), q = Math.min(n - 1, i + 1), dx = X[q] - X[j], dy = Y[q] - Y[j], L = Math.hypot(dx, dy) || 1, nx = dy / L, ny = -dx / L, ax = X[i] - X[j], ay = Y[i] - Y[j], bx = X[q] - X[i], by = Y[q] - Y[i], turn = (ax * by - ay * bx) / ((Math.hypot(ax, ay) * Math.hypot(bx, by) || 1) * L * 0.5); if (i) s += Math.hypot(ax, ay);
       const end = this.solid ? Math.min(1, (n - 1 - i) / 14) : 1, w0 = pts[i][2] * (this.solid ? SPREAD : 1), bend = Math.min(1, Math.abs(turn) * 14); // turn is one over the radius
-      for (let k = 0; k < 5; k++) { const v = k / 2 - 1, o = i * 5 + k, w = v * turn < 0 ? Math.min(w0, 0.9 / Math.max(1e-6, Math.abs(turn))) : w0; this.p[o * 3] = X[i] + nx * w * v; this.p[o * 3 + 1] = 0; this.p[o * 3 + 2] = -(Y[i] + ny * w * v); this.a[o * 4] = v; this.a[o * 4 + 1] = s; this.a[o * 4 + 2] = pts[i][3] * end * end * (3 - 2 * end); this.a[o * 4 + 3] = bend; }
+      for (let k = 0; k < 5; k++) { const v = k / 2 - 1, o = i * 5 + k, w = v * turn < 0 ? Math.min(w0, 0.9 / Math.max(1e-6, Math.abs(turn))) : w0; this.p[o * 3] = X[i] + nx * w * v; this.p[o * 3 + 1] = pts[i][4] ?? 0; this.p[o * 3 + 2] = -(Y[i] + ny * w * v); this.a[o * 4] = v; this.a[o * 4 + 1] = s; this.a[o * 4 + 2] = pts[i][3] * end * end * (3 - 2 * end); this.a[o * 4 + 3] = bend; }
     }
     this.g.setDrawRange(0, Math.max(0, n - 1) * 24); this.g.attributes.position.needsUpdate = this.g.attributes.aA.needsUpdate = true; this.mesh.visible = n > 1; (this.mesh.material as THREE.ShaderMaterial).uniforms.uFlow.value = flow % 1122.05;
   }

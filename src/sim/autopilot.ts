@@ -20,11 +20,11 @@ import type { Brain, Decision, DockSet, Pace } from './brain.ts';
 import { SHIPPED, SHIPPED_VERSION } from './weights.ts';
 
 export const KN = 0.514444;
-export type Phase = 'idle' | 'planning' | 'undock' | 'weigh' | 'cruise' | 'align' | 'dock' | 'anchor-approach' | 'anchor-set' | 'hold';
+export type Phase = 'idle' | 'planning' | 'undock' | 'weigh' | 'cruise' | 'align' | 'dock' | 'anchor-approach' | 'anchor-set' | 'hold' | 'road';
 export type Goal =
   | { mode: 'dock'; name: string; berth: Berth; x: number; y: number }
   | { mode: 'anchor'; name: string; spot: AnchorSpot; x: number; y: number }
-  | { mode: 'hold'; name: string; x: number; y: number };
+  | { mode: 'hold'; name: string; x: number; y: number; /** Going there by road, on her wheels: the way, and what was asked for. */ road?: { route: RoadRoute; to: [x: number, y: number, mode: 'dock' | 'anchor' | 'hold'] } };
 export type ProfileName = 'Sloth' | 'Chill' | 'Standard' | 'Hurry';
 /** Cruise speed (kn), preferred gap to other vessels (m), braking (m/s2). */
 export const PROFILES: Record<ProfileName, { kn: number; gap: number; brake: number }> = {
@@ -33,7 +33,11 @@ export const PROFILES: Record<ProfileName, { kn: number; gap: number; brake: num
 export type PlanFn = (sx: number, sy: number, gx: number, gy: number) => number[] | null | Promise<number[] | null>;
 import type { BoatSpec } from './boats.ts';
 import type { Garage } from './upgrades.ts';
+import { RoadPilot } from './roadpilot.ts';
+import type { RoadRoute } from './roadpilot.ts';
+import type { Shore } from './shore.ts';
 export interface Host {
+  /** The land, while she can drive on it. */ readonly coast?: Shore | null;
   world: World; boat: Boat; spec?: BoatSpec; garage?: Garage | null; /** What the cameras make out. The driver has no other way to know who is about. */ eyes: Eyes; bridges: Bridges; horn(): boolean; env(): Env; plan: PlanFn;
   secureLines(b: Berth): void; dropAnchor(depth: number, horiz: number): void; weighAnchor(): void; castOff(): void;
   /** The berth she is tied up at, if any. */ readonly moored?: Berth | null;
@@ -95,20 +99,23 @@ export class Autopilot {
 
   /** Speed the boat can take just now: lower when she is damaged or short of charge. */
   limpKn = 99;
+  /** The road she is on, and how long she has waited there. */ driver: RoadPilot | null = null; waited = 0;
+  /** The most she will do on land. */ get landKn() { return Math.min(this.maxKn ?? 99, 40, this.limpKn); }
   get cruiseKn() {
+    if (this.driver) return this.landKn;
     const top = this.host.spec?.topKn ?? 99, prof = this.profile === 'Hurry' ? Math.max(PROFILES.Hurry.kn, top === 99 ? 27 : top) : PROFILES[this.profile].kn;
     return Math.min(this.maxKn ?? 99, prof, top, this.limpKn);
   }
   get remaining() { return this.path ? Math.max(0, this.path.length - this.s) : 0; }
   /** Estimated seconds to arrival from the speed profile. */
   eta(): number {
-    if (this.path && this.profProfile !== this.profile) this.buildProf();
+    if (this.path && !this.driver && this.profProfile !== this.profile) this.buildProf();
     if (!this.path) return 0; let t = 0; const c = this.cruiseKn * KN;
     for (let i = Math.floor(this.s / 10); i < this.prof.length; i++) t += 10 / Math.max(0.8, Math.min(c, this.prof[i]));
-    return t + (this.goal?.mode === 'dock' ? 60 : 30);
+    return t + (this.driver ? 3 : this.goal?.mode === 'dock' ? 60 : 30);
   }
 
-  setGoal(g: Goal | null) { this.seq++; /* a route still being worked out was for the old one */ this.goal = g; this.path = null; this.ribbon = []; this.replans = 0; if (this.engaged && g) this.start(); else this.preview(); }
+  setGoal(g: Goal | null) { this.seq++; /* a route still being worked out was for the old one */ this.goal = g; this.path = null; this.ribbon = []; this.replans = 0; this.driver = null; const r = g?.mode === 'hold' ? g.road : undefined; if (r) { this.driver = new RoadPilot(r.route); this.path = r.route.path; this.prof = this.driver.speeds; this.profProfile = this.profile; this.s = 0; this.waited = 0; if (this.engaged) this.phase = 'road'; return; } if (this.engaged && g) this.start(); else this.preview(); }
   setSpeedCap(kn: number | null) { this.maxKn = kn; }
 
   // A berth is indexed from the boat origin. The physical stern extends
@@ -132,7 +139,7 @@ export class Autopilot {
 
   engage(moored: Berth | null, anchored: boolean): boolean {
     if (!this.goal) return false;
-    this.recent = []; this.engaged = true; this.start(moored, anchored); return true;
+    this.recent = []; this.engaged = true; if (this.driver) { this.phase = 'road'; this.status = 'Driving'; this.detail = ''; } else this.start(moored, anchored); return true;
   }
   disengage() {
     if (this.engaged && this.recent.length) {
@@ -255,6 +262,10 @@ export class Autopilot {
   step(dt: number): Controls {
     if (!this.engaged || !this.goal) return this.controls;
     this.tPhase += dt; this.tPlan -= dt; this.tCtl -= dt; if (this.tCtl > 0) return this.controls; this.tCtl = 0.1;
+    if (this.driver) {
+      const land = this.host.coast; if (!land) { this.disengage(); return this.controls; } const got = this.driver.step(this, this.host.boat, this.host.spec!, land, land.shut, (k) => this.host.bridges.list[k]?.d.n ?? 'the bridge', 0.1);
+      if (got === 'there') this.arrive(`Arrived near ${this.goal.name}`); else if (got) { this.disengage(); this.host.emit('takeover', 'She has lost the road. Drive on yourself'); } return this.controls;
+    }
     if (this.path && this.profProfile !== this.profile) this.buildProf();
     const { boat, world } = this.host, sp = Math.hypot(boat.vx, boat.vy); this.limitKn = zoneLimit(world.clearance(boat.x, boat.y));
     switch (this.phase) {
@@ -358,7 +369,7 @@ export class Autopilot {
     return this.controls;
   }
 
-  private arrive(msg: string) { this.engaged = false; this.phase = 'idle'; this.controls = idle(); this.status = msg; this.detail = ''; this.path = null; this.ribbon = []; this.goal = null; this.focus = null; this.host.emit('arrived', msg); }
+  private arrive(msg: string) { this.engaged = false; this.phase = 'idle'; this.controls = idle(); this.status = msg; this.detail = ''; this.path = null; this.driver = null; this.ribbon = []; this.goal = null; this.focus = null; this.host.emit('arrived', msg); }
 
   private intoWeather(): number {
     const e = this.host.env(), x = -e.cx * 900 - e.wx * 14, y = -e.cy * 900 - e.wy * 14; return Math.hypot(x, y) < 20 ? this.host.boat.h : Math.atan2(x, y);

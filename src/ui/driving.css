@@ -70,5 +70,5 @@ body:not(.underway) :is([data-screen='off'], [data-screen='go']) #stage :is(#qui
 [data-split='map'] #marina-sub { display: none; }
 @media (max-width: 700px) and (orientation: portrait) { [data-screen='on'] #stage #tie { display: none; /* the Anchor label there does it */ } }
 
-/* On wheels there is nothing to anchor to, and she doesn't drive herself. */
-body.ashore :is(#start, #qanchor, #panchor) { display: none !important; }
+/* On wheels there is nothing to anchor to. */
+body.ashore :is(#qanchor, #panchor) { display: none !important; }
