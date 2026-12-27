@@ -880,9 +880,9 @@ export class SimpleView implements View {
     return null;
   }
 
-  /** Where she was in the last picture. Put somewhere else altogether, the camera goes with her at once. */ private seenAt: [number, number] | null = null;
+  /** Where she was in the last picture, if that was ashore. Put back in the water, the camera goes with her at once. */ private landed: [number, number] | null = null;
   render(pose: Pose, lead: number, dt: number, rate = 1) {
-    if (this.seenAt && Math.hypot(pose.x - this.seenAt[0], pose.y - this.seenAt[1]) > 120) this.first = true; this.seenAt = [pose.x, pose.y];
+    if (this.landed && Math.hypot(pose.x - this.landed[0], pose.y - this.landed[1]) > 120) this.first = true; this.landed = this.sim.ashore ? [pose.x, pose.y] : null;
     const { sim, th } = this, b = sim.boat, ap = sim.ap, w = sim.world, t = sim.t, env = sim.env(), sea = env.sea;
     const H = (x: number, y: number) => waveHeight(x, y, t, sea * w.shelter(x, y));
     const sp = Math.hypot(b.vx, b.vy), sh = Math.sin(pose.h), ch = Math.cos(pose.h), night = th.name === 'night' ? 1 : 0;

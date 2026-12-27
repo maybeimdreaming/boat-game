@@ -365,9 +365,9 @@ export class RealView implements View {
     return off;
   }
 
-  /** Where she was in the last picture. Put somewhere else altogether, the camera goes with her at once. */ private seenAt: [number, number] | null = null;
+  /** Where she was in the last picture, if that was ashore. Put back in the water, the camera goes with her at once. */ private landed: [number, number] | null = null;
   render(p: Pose, lead: number, dt: number, rate: number) {
-    if (this.seenAt && Math.hypot(p.x - this.seenAt[0], p.y - this.seenAt[1]) > 120) this.first = true; this.seenAt = [p.x, p.y];
+    if (this.landed && Math.hypot(p.x - this.landed[0], p.y - this.landed[1]) > 120) this.first = true; this.landed = this.sim.ashore ? [p.x, p.y] : null;
     if (this.pendingScale !== null) {
       this.scale = this.pendingScale;
       this.pendingScale = null;
