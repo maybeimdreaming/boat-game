@@ -10,6 +10,7 @@ import { CELL } from './shape.ts';
 import type { Pt } from './shape.ts';
 import type { Builder, Building } from './build.ts';
 import { landDocks } from './docks.ts';
+import { lanesOf, packLanes } from './lanes.ts';
 import { Net } from './net.ts';
 
 export interface PlaceDef {
@@ -72,10 +73,10 @@ export function packCity(list: Building[], halfX: number, halfY: number, cover: 
 
 const pub = new URL('../../public/data/', import.meta.url), list = new URL('../../src/places.json', import.meta.url);
 /** Writes a place into the game's data folder and its entry into the list of places. */
-export function ship(def: PlaceDef, { meta, bin, b }: Baked) {
-  const f = (s: string) => new URL(`${def.id}${s}`, pub), S = b.pic.s, N = b.pic.t; fs.writeFileSync(f('.json'), JSON.stringify(meta)); fs.writeFileSync(f('.bin'), zlib.gzipSync(bin, { level: 9 })); fs.writeFileSync(f('-city.bin'), zlib.gzipSync(packCity(b.buildings, b.c.halfX, b.c.halfY, b.cover, b.cw, b.ch), { level: 9 }));
+export function ship(def: PlaceDef, { meta, bin, b, world }: Baked) {
+  const f = (s: string) => new URL(`${def.id}${s}`, pub), S = b.pic.s, N = b.pic.t; fs.writeFileSync(f('.json'), JSON.stringify(meta)); fs.writeFileSync(f('.bin'), zlib.gzipSync(bin, { level: 9 })); fs.writeFileSync(f('-city.bin'), zlib.gzipSync(packCity(b.buildings, b.c.halfX, b.c.halfY, b.cover, b.cw, b.ch), { level: 9 })); fs.writeFileSync(f('-streets.bin'), zlib.gzipSync(packLanes(lanesOf(b, world)), { level: 9 }));
   const magick = ((): string => { for (const m of ['magick', 'convert']) try { execFileSync(m, ['-version'], { stdio: 'ignore' }); return m; } catch { /* try the next */ } throw new Error('ImageMagick is needed to write the picture of the ground'); })();
   for (const [n, s, q] of [['-land.jpg', 1, 80], ['-land-small.jpg', 2, 78]] as const) execFileSync(magick, ['-size', `${S}x${N}`, '-depth', '8', 'rgb:-', '-resize', `${S / s}x${N / s}!`, '-sampling-factor', '4:2:0', '-quality', String(q), f(n).pathname], { input: b.pic.rgb, maxBuffer: 1e9 });
-  const all = JSON.parse(fs.readFileSync(list, 'utf8')) as { id: string }[], me = { id: def.id, name: def.name, about: def.about, start: def.start, favourites: def.favourites, ready: def.ready, credit: def.credit, map: `${def.id}.json`, bin: `${def.id}.bin`, city: `${def.id}-city.bin`, land: `${def.id}-land.jpg`, landSmall: `${def.id}-land-small.jpg` }, i = all.findIndex((p) => p.id === def.id); if (i < 0) all.push(me); else all[i] = me; fs.writeFileSync(list, `[\n${all.map((p) => `  ${JSON.stringify(p)}`).join(',\n')}\n]\n`);
-  const mb = (s: string) => +(fs.statSync(f(s)).size / 1e6).toFixed(2); return { map: mb('.json') + mb('.bin'), city: mb('-city.bin'), land: mb('-land.jpg'), small: mb('-land-small.jpg') };
+  const all = JSON.parse(fs.readFileSync(list, 'utf8')) as { id: string }[], me = { id: def.id, name: def.name, about: def.about, start: def.start, favourites: def.favourites, ready: def.ready, credit: def.credit, map: `${def.id}.json`, bin: `${def.id}.bin`, city: `${def.id}-city.bin`, streets: `${def.id}-streets.bin`, land: `${def.id}-land.jpg`, landSmall: `${def.id}-land-small.jpg` }, i = all.findIndex((p) => p.id === def.id); if (i < 0) all.push(me); else all[i] = me; fs.writeFileSync(list, `[\n${all.map((p) => `  ${JSON.stringify(p)}`).join(',\n')}\n]\n`);
+  const mb = (s: string) => +(fs.statSync(f(s)).size / 1e6).toFixed(2); return { map: mb('.json') + mb('.bin'), city: mb('-city.bin'), streets: mb('-streets.bin'), land: mb('-land.jpg'), small: mb('-land-small.jpg') };
 }
