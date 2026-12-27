@@ -10,15 +10,15 @@ import { loadWorld } from './load.ts';
 
 test('nextRate clamps on desktop and wraps back to 1x in portrait single-button mode', () => {
   assert.equal(nextRate(1, -1, false), 1);
-  assert.equal(nextRate(20, 1, false), 20);
+  assert.equal(nextRate(4, 1, false), 4);
   let r = 1;
   const seen: number[] = [r];
   for (let i = 0; i < RATES.length; i++) {
     r = nextRate(r, 1, true);
     seen.push(r);
   }
-  assert.deepEqual(seen, [1, 2, 5, 10, 20, 1]);
-  assert.equal(nextRate(1, -1, true), 20);
+  assert.deepEqual(seen, [1, 2, 4, 1]);
+  assert.equal(nextRate(1, -1, true), 4);
 });
 
 test('filterPlaces narrows 52 Great Leaks destinations by name, subtitle, and mode chip', () => {

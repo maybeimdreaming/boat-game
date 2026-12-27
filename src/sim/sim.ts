@@ -5,7 +5,7 @@ import type { Place } from './world.ts';
 import { boatById } from './boats.ts';
 import type { BoatId, BoatSpec } from './boats.ts';
 import type { Garage } from './upgrades.ts';
-import { boatScales, idle, newBoat, stepBoat, surgeDrag } from './physics.ts';
+import { boatScales, helmShare, idle, newBoat, stepBoat, surgeDrag } from './physics.ts';
 import type { Boat, Controls, Env, Extra } from './physics.ts';
 import { hullOf, hullToDisc, hullToHull, hullToLine, outline, reachOf, solidsNear } from './contact.ts';
 import { berthAt, marinaFleetBoats, marinaPilings, nearestMarina, stationAt, stations } from './stations.ts';
@@ -33,6 +33,8 @@ import type { Shore, Wheels } from './shore.ts';
 export interface SimEvent { t: number; type: string; msg: string; hit?: { zone: Zone; cost: number; kn: number; x: number; y: number } }
 export interface SimOpts { seed?: number; density?: number; tide?: number; wind?: number; /** Weather that changes as you go. Without it the wind stays as it starts. */ weather?: boolean; /** Swimmers, crab pots, races, tows and the like: 1 for the usual amount, 0 for none. */ hazards?: number; /** Playable boat type. Defaults to 'yacht'. */ boat?: BoatId; plan: PlanFn }
 export const DT = 1 / 30;
+/** The quickest she turns by hand, in radians for each second the player sees, and how long the wheel takes to go right over. */
+const TURN = 1.15, WHEEL = 0.28;
 /** Metres of tow line. */
 export const TOWLINE = 30;
 const BREACH_SAFE = 0.45; // scraping alone never opens her up
@@ -42,6 +44,7 @@ const WEIGHT: Record<Kind, number> = { ferry: 190_000, ship: 60_000_000, sailboa
 export class Sim implements Host {
   readonly world: World; readonly boat: Boat; spec: BoatSpec; private baseSpec: BoatSpec; garage: Garage | null = null; readonly traffic: Traffic; readonly eyes = new Eyes(); readonly bridges: Bridges; readonly weather: Weather | null; readonly hazards: Hazards | null; /** Seconds until a line round the propeller is cut away. */ fouled = 0; readonly ap: Autopilot; readonly plan: PlanFn;
   t = 0; events: SimEvent[] = []; /** How many of the oldest events have been let go, so whoever reads them in turn can tell where the list now starts. */ dropped = 0; moored: Berth | null = null; anchor: { x: number; y: number; horiz: number; depth: number } | null = null;
+  /** Seconds of the sim that pass in each second of play. The game sets it (see pace.ts); 1 is true to life. The waves and the player's own hands keep to real time. */ pace = 1; /** The clock the waves run on. */ swell = 0; private wheel = 0;
   manual: Controls = idle(); charge = 1; streak = 0;
   stats = { distance: 0, selfDriven: 0, interventions: 0, collisions: 0, groundings: 0, failures: 0, minSep: Infinity, minSepKind: '' };
   /** The state of the boat, and why the trip is over once it is. */
@@ -106,7 +109,7 @@ export class Sim implements Host {
   }
   private updateEnv() {
     const phase = Math.sin(this.tide * 2 * Math.PI + (this.t * 2 * Math.PI) / 44_712), [cx, cy] = this.world.peakCurrent(this.boat.x, this.boat.y), gust = 1 + 0.18 * Math.sin(this.t * 0.31) + 0.1 * Math.sin(this.t * 0.83 + 1);
-    const w = this.wind * gust, e = this._env; e.cx = cx * phase; e.cy = cy * phase; e.wx = Math.sin(this.windDir) * w; e.wy = Math.cos(this.windDir) * w; e.t = this.t;
+    const w = this.wind * gust, e = this._env; e.cx = cx * phase; e.cy = cy * phase; e.wx = Math.sin(this.windDir) * w; e.wy = Math.cos(this.windDir) * w; e.t = this.swell; e.run = 1 / this.pace;
     e.sea = clamp(this.wind / 8, 0.3, 1.4); // shelter() then calms it near shore
     if (this.weather) { const l = this.weather.here; [e.wx, e.wy] = gusty(l.wx, l.wy, this.t, l.squall); e.sea = l.sea; this.wind = Math.hypot(l.wx, l.wy); this.eyes.sight = l.sight; if (this.police) this.police.haze = clamp(l.sight / 1400, 0.12, 1); }
     this.wakers = this.traffic.list.filter((v) => Math.hypot(v.vx, v.vy) > 3 && Math.hypot(v.x - this.boat.x, v.y - this.boat.y) < 600);
@@ -212,8 +215,8 @@ export class Sim implements Host {
   disengage(why = 'You took over') { if (!this.ap.engaged) return; this.ap.disengage(); this.stats.interventions++; this.streak = 0; this.emit('disengage', why); }
 
   step() {
-    const dt = DT, b = this.boat, hurt = this.body; this.t += dt; if (this.fouled > 0 && (this.fouled -= dt) <= 0) { this.fouled = 0; this.emit('info', 'Propeller clear'); }
-    if ((this.tEnv -= dt) <= 0) { this.tEnv = 0.2; const news = this.weather?.step(0.2, b.x, b.y); if (news) this.emit('weather', news); this.updateEnv(); } this._env.t = this.t;
+    const dt = DT, b = this.boat, hurt = this.body; this.t += dt; this.swell += dt / this.pace; if (this.fouled > 0 && (this.fouled -= dt) <= 0) { this.fouled = 0; this.emit('info', 'Propeller clear'); }
+    if ((this.tEnv -= dt) <= 0) { this.tEnv = 0.2; const news = this.weather?.step(0.2, b.x, b.y); if (news) this.emit('weather', news); this.updateEnv(); } this._env.t = this.swell;
     this.bridges.step(this, dt); this.trail(dt);
     const fleet = this.parkedFleet();
     const playerBerth = this.moored ?? this.tying ?? (this.ap.goal?.mode === 'dock' ? this.ap.goal.berth : null);
@@ -227,7 +230,7 @@ export class Sim implements Host {
       if (haul(b, this.tying, HAUL * dt)) { const to = this.tying; this.tying = null; this.secureLines(to); this.ap.setGoal(null); this.emit('arrived', `Docked at ${this.nameNear(to.x, to.y, 'dock')}`); }
       return;
     }
-    const c: Controls = this.over ? idle() : held || this.ap.engaged ? (held || pulled ? { throttle: clamp(-(b.vx * Math.sin(b.h) + b.vy * Math.cos(b.h)) * 0.35, -0.6, 0), rudder: 0, sway: 0, yaw: clamp(-b.r * 3, -1, 1) } : this.ap.step(dt)) : { ...m, yaw: m.rudder * 0.8 };
+    const c: Controls = this.over ? idle() : held || this.ap.engaged ? (held || pulled ? { throttle: clamp(-(b.vx * Math.sin(b.h) + b.vy * Math.cos(b.h)) * 0.35, -0.6, 0), rudder: 0, sway: 0, yaw: clamp(-b.r * 3, -1, 1) } : this.ap.step(dt)) : this.byHand(m, dt);
     if (this.moored) { { const S = this.shore; if (this.charge < S.charge) this.charge = Math.min(S.charge, this.charge + dt / this.chargeSeconds(S.fast)); } if (this.charge > this.warned + 0.05) this.warned = this.charge; mend(hurt, dt * (this.shore.quick ? (this.shore.marina ? 2 : 1) : 0.4), this.shore.mend); this.stuckT = this.flatT = 0; this.saveKn = this.wasKn = 99; this.ap.limpKn = this.paceNow; /* mended and charged, she is quick again */ const x = b.x, y = b.y, h = b.h; stepBoat(b, idle(), this._env, dt, undefined, this.spec); b.x = x; b.y = y; b.h = h; b.vx = b.vy = b.r = 0; return; }
     const extra: Extra = { fx: 0, fy: 0, n: 0, ...(this.garage && this.garage.gyroScale() < 1 && { gyro: this.garage.gyroScale() }) };
     if (this.anchor && !this.ap.engaged) {
@@ -266,6 +269,13 @@ export class Sim implements Host {
     }
     const v = Math.hypot(b.vx, b.vy) * dt; this.stats.distance += v; if (this.ap.engaged) { this.stats.selfDriven += v; this.streak += v; }
     this.watch(dt);
+  }
+
+  /** What the player's hands do to the controls. When the world goes by quicker than life the wheel is eased, or she would spin like a top. */
+  private byHand(m: Controls, dt: number): Controls {
+    if (this.pace <= 1) { this.wheel = m.rudder; return { ...m, yaw: m.rudder * 0.8 }; }
+    const b = this.boat, u = b.vx * Math.sin(b.h) + b.vy * Math.cos(b.h), most = this.ashore ? 1 : helmShare(u, TURN / this.pace, this.spec), by = dt / this.pace / WHEEL;
+    this.wheel += clamp(m.rudder * most - this.wheel, -by, by); return { ...m, rudder: this.wheel, yaw: this.wheel * 0.8 };
   }
 
   // ---- on land ----

@@ -64,7 +64,7 @@ Everyone leaves a review when they get off ([src/sim/reviews.ts](../src/sim/revi
 
 A place with a police station by one of its docks may bring out one more kind of passenger. **Spoilers are in [src/sim/deckster.ts](../src/sim/deckster.ts).**
 
-Self-driving costs $35 of game money for each game day, about what one passenger or small group pays, after three free ones ([src/sim/subscription.ts](../src/sim/subscription.ts)). It never borrows. If it can't be paid, she finishes the trip or ride she is on and then it switches off until there is money again.
+Self-driving costs $35 of game money for each 24 minutes of sailing (about five minutes of play at normal speed), about what one passenger or small group pays, after three free ones ([src/sim/subscription.ts](../src/sim/subscription.ts)). It never borrows. If it can't be paid, she finishes the trip or ride she is on and then it switches off until there is money again.
 
 ## Money
 
@@ -75,6 +75,16 @@ Riders and other jobs pay ([src/sim/rides.ts](../src/sim/rides.ts), [src/sim/gig
 - **A tow** always ends at the nearest marina. It costs $45 plus $14 a nautical mile, quoted before you agree, and it can go on credit, so nobody is ever stranded.
 
 `node tools/balance.ts 4 foghorn careful` plays four hours of rides and prints what came in and what went out. Try `reckless` and `hand` too, and other places.
+
+## Normal speed
+
+The boats do the speeds real boats do, and the maps are tens of kilometres across, so at a true pace a short ride takes ten minutes or more. As other open world games do, each second of play covers more than a second of sailing ([src/sim/pace.ts](../src/sim/pace.ts)): five on open water, three beside a dock, two on land. It depends only on where the boat is. The buttons for speeding time up (2× and 4×) work on top of that.
+
+- The simulation runs the same steps as ever, only more of them, so the self-driving, traffic, battery, fares and damage all keep their proportions. `sim.pace` is 1 in tests and practice. Speeds in knots, limits and tickets are the boat's own.
+- `sim.swell` is the player's own time. The waves run on it, or they would race.
+- By hand, `helmShare()` holds back the rudder so that she never turns faster than the eye can follow.
+- Estimates on screen are in the player's time. Anything from the sim goes through `wait()` first.
+- The picture widens and the camera comes down as she gathers speed (`widen()` in [src/render/real/real.ts](../src/render/real/real.ts)), except with reduced motion on.
 
 ## Speed limits and the patrol
 
