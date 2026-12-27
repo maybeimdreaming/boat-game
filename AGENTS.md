@@ -61,6 +61,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | LOG-01 | P2 | Done | Claude (`feat/first-playable`) | **Changelog in About (owner's ask):** every version so far with its date and what changed. New files `src/changelog.ts`, `src/ui/changelog.ts` and `src/ui/changelog.css`, and one call in the About tab. | `test/changelog.test.ts`; full suite and build green. |
 | PHONE-02 | P1 | Review | Claude (`feat/first-playable`) | **Overlaps on phones after `SCREEN-01` (owner's ask):** every control on the driving view and the boat's screen, upright and sideways. | Nothing sits on anything else from 360 by 640 to 932 by 430, notches included. The owner on a real phone. |
 | DOCS-02 | P1 | Done | Claude (`feat/first-playable`) | **README overhaul (owner's ask):** a short, accurate front page, with the detail moved to `docs/`. | Links resolve, spoiler guard covers `docs/`. |
+| HUD-02 | P1 | In progress | Claude (`feat/first-playable`) | **Core gameplay back outside the menu (owner's ask):** the owner finds 0.10 took too much off the driving view. Battery, money, a small map with what is going on, time speed, horn, anchor and camera return, on computers and phones. Takes `src/ui/screen.css`, `src/ui/screen.ts`, `index.html` and the HUD parts of `src/main.ts`. Reality View and sound belong to other sessions. | The whole ride loop can be played without opening the menu, by mouse, touch, keys and controller; nothing overlaps; full suite and build green. |
 
 ## Messages and decisions
 
