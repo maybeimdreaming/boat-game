@@ -26,7 +26,7 @@ const within = (p: Shape, x: number, y: number) => { for (let i = 0, n = p.lengt
 export class Shore {
   readonly world: World; readonly blocks: Block[] = []; private grid = new Map<number, Block[]>(); private roads = new Map<number, [road: number, i: number][]>();
   /** Whether an opening span can be driven on just now, by its place in `drawbridges`. */
-  private shut: (gate: number) => boolean;
+  private shut: (gate: number) => boolean; /** Small streets, which the map's own list of roads leaves out. */ streets: ((x: number, y: number) => boolean) | null = null;
   constructor(world: World, town: Town | null = null, shut: (gate: number) => boolean = () => true) {
     this.world = world; this.shut = shut;
     (world.meta.roads ?? []).forEach((r, n) => { for (let i = 0; i + 3 < r.p.length; i += 2) this.cells(Math.min(r.p[i], r.p[i + 2]) - r.half, Math.min(r.p[i + 1], r.p[i + 3]) - r.half, Math.max(r.p[i], r.p[i + 2]) + r.half, Math.max(r.p[i + 1], r.p[i + 3]) + r.half, (k) => { const l = this.roads.get(k); if (l) l.push([n, i / 2]); else this.roads.set(k, [[n, i / 2]]); }); });
@@ -60,7 +60,7 @@ export class Shore {
       if (Math.hypot(x - ax - dx * t, y - ay - dy * t) > r.half + 0.5 || (r.gate !== undefined && !this.shut(r.gate))) continue; const a = r.h?.[i] ?? 2; up(a + ((r.h?.[i + 1] ?? 2) - a) * t + TAR);
     }
     for (const s of w.near(x, y, 0.1)) if ((s.s.k === 'pier' || s.s.k === 'wall') && segDist(x, y, s.ax, s.ay, s.bx, s.by) < s.r) up(s.s.h);
-    return g;
+    if (!g.paved && this.streets?.(x, y)) { g.paved = true; g.z += TAR; } return g;
   }
   /** How much of the way from one point to another is clear of buildings, 0 to 1. Points are east, north, up. */
   sight(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number {

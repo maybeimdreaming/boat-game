@@ -1,6 +1,8 @@
 // The streets of a town, up close: where they run and cross, what stands along them, which walls have shops, and the places worth finding.
 // It is worked out a patch at a time, from the streets file and the buildings, and is the same on every visit. Nothing here draws or touches
 // the page. Metres, x east and y north. A facing `a` is a compass bearing in radians: 0 looks north.
+import { ROOM, findsOf } from './finds.ts';
+import type { FindKind } from './finds.ts';
 import type { World } from './world.ts';
 
 /** Every small street of a place. The main roads are in `Meta.roads`. */
@@ -38,13 +40,23 @@ const cellOf = (i: number, j: number) => (i + 5000) * 10000 + j + 5000;
 const near = (q: { ax: number; ay: number; bx: number; by: number }, x: number, y: number) => { const dx = q.bx - q.ax, dy = q.by - q.ay, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((x - q.ax) * dx + (y - q.ay) * dy) / l)) : 0, ex = x - q.ax - dx * t, ey = y - q.ay - dy * t; return Math.sqrt(ex * ex + ey * ey); };
 
 interface Patch { pieces: Piece[]; strips?: Strip[]; things?: Thing[]; shops?: Shop[] }
+/** What stands about loose at the finds: metres to the right and out in front, and which way it is turned. */
+const LOOSE: Record<FindKind, readonly (readonly [ThingKind, right: number, front: number, turn: number])[]> = {
+  sock: [['bench', -6, 4, 0.6], ['bench', 6, 4, -0.6], ['lamp', -7.5, -5, 0.8], ['lamp', 7.5, -5, -0.8]], yarn: [['bench', -6, -4, 0.8], ['bench', 6, -4, -0.8]],
+  fountain: [['bench', 0, 8.5, 0], ['bench', 0, -8.5, Math.PI], ['bench', 8.5, 0, Math.PI / 2], ['bench', -8.5, 0, -Math.PI / 2], ['lamp', 7.6, 7.6, Math.PI * 1.25], ['lamp', -7.6, 7.6, Math.PI * 0.75], ['lamp', 7.6, -7.6, -Math.PI / 4], ['lamp', -7.6, -7.6, Math.PI / 4], ['cart', 10, 4.4, 0.4]],
+  market: [['lamp', -12.5, -7.5, 0], ['lamp', 12.5, -7.5, 0], ['lamp', -12.5, 7.5, Math.PI], ['lamp', 12.5, 7.5, Math.PI], ['bin', -11.2, 5, 0], ['bin', 11.2, -5, 0], ['cart', 0, -8, 0]],
+  trucks: [['bench', -9, -1, Math.PI], ['bench', -6, 1.2, 0.3], ['bench', 0, -1, Math.PI], ['bench', 3, 1.4, -0.4], ['bench', 9, -1, Math.PI], ['bin', -4.4, -5, 0], ['bin', 4.4, -5, 0], ['lamp', -12.5, -4, 0], ['lamp', 12.5, -4, 0]],
+  court: [['bench', -4, 9.2, Math.PI], ['bench', 4, 9.2, Math.PI], ['bin', 0, 9.4, 0], ['lamp', -9, 9, Math.PI], ['lamp', 9, 9, Math.PI], ['lamp', -9, -9, 0], ['lamp', 9, -9, 0]],
+  drivein: [...[-6, 2, 10].flatMap((v, r) => [-14, -10.5, -7, 7, 10.5, 14].slice(r === 2 ? 1 : 0, r === 2 ? 5 : 6).map((u) => ['car', u, v, Math.PI] as const)), ['cart', -4, 19, Math.PI], ['bin', 4, 20, 0]],
+};
 export class City {
-  readonly world: World; private st: Streets; private runs = new Map<number, number[]>(); private houses = new Map<number, House[]>(); private roads = new Map<number, Piece[]>(); private patches = new Map<number, Patch>(); /** Reach of the largest building from its middle. */ private big = 0;
+  readonly world: World; readonly streets: Streets; private runs = new Map<number, number[]>(); private houses = new Map<number, House[]>(); private roads = new Map<number, Piece[]>(); /** Benches and such round the finds. */ private extra = new Map<number, Thing[]>(); private patches = new Map<number, Patch>(); /** Reach of the largest building from its middle. */ private big = 0;
   constructor(world: World, streets: Streets, blocks?: Blocks) {
-    this.world = world; this.st = streets; const { from, s } = streets;
+    this.world = world; this.streets = streets; const { from, s } = streets;
     for (let i = 0; i < streets.n; i++) { const L = s[from[i + 1] - 1]; for (let k = 0; k * RUN < L; k++) { const [x, y] = this.at(i, Math.min(L, (k + 0.5) * RUN)), q = cellOf(Math.floor(x / PATCH), Math.floor(y / PATCH)), l = this.runs.get(q); if (l) l.push(i, k); else this.runs.set(q, [i, k]); } }
     for (const r of world.meta.roads ?? []) for (let i = 0; i + 3 < r.p.length; i += 2) { const [ax, ay, bx, by] = r.p.slice(i, i + 4), L = Math.hypot(bx - ax, by - ay), h = ((r.h?.[i / 2] ?? 2) + (r.h?.[i / 2 + 1] ?? 2)) / 2; if (h - world.height((ax + bx) / 2, (ay + by) / 2) > 6) continue; const q: Piece = { ax, ay, bx, by, half: r.half, kind: 3, lane: -1, s: 0 }; let last = NaN; for (let d = 0; d <= L; d += 25) { const k = cellOf(Math.floor((ax + ((bx - ax) * d) / (L || 1)) / ROAD), Math.floor((ay + ((by - ay) * d) / (L || 1)) / ROAD)); if (k === last) continue; last = k; const l = this.roads.get(k); if (l) l.push(q); else this.roads.set(k, [q]); } }
     if (blocks) this.build(blocks);
+    for (const f of findsOf(world.meta.id)) { const s = Math.sin(f.a), t = Math.cos(f.a); for (const [k, right, front, turn] of LOOSE[f.kind]) { const x = f.x + t * right + s * front, y = f.y - s * right + t * front, q = cellOf(Math.floor(x / PATCH), Math.floor(y / PATCH)), l = this.extra.get(q) ?? []; l.push({ kind: k, x, y, z: world.height(x, y), a: f.a + turn, r: SIZE[k][0], h: SIZE[k][1], look: chance(Math.round(x * 10), Math.round(y * 10)), solid: false }); this.extra.set(q, l); } }
   }
   private build(c: Blocks) {
     const add = (h: House) => { this.big = Math.max(this.big, h.r); const k = cellOf(Math.floor(h.x / PATCH), Math.floor(h.y / PATCH)), l = this.houses.get(k); if (l) l.push(h); else this.houses.set(k, [h]); };
@@ -52,13 +64,13 @@ export class City {
     for (let i = 0, id = c.n; i < c.polys.length; id++) { const n = c.polys[i++], h = c.polys[i++] / 10, p: number[] = []; let x = 0, y = 0, turn = 0; for (let k = 0; k < 2 * n; k += 2) { p.push(c.polys[i + k] / c.k, c.polys[i + k + 1] / c.k); x += p[k] / n; y += p[k + 1] / n; } i += 2 * n; for (let k = 0; k < n; k++) { const m = (k + 1) % n; turn += p[2 * k] * p[2 * m + 1] - p[2 * m] * p[2 * k + 1]; } if (turn < 0) { const q: number[] = []; for (let k = n - 1; k >= 0; k--) q.push(p[2 * k], p[2 * k + 1]); p.splice(0, p.length, ...q); } let r = 0; for (let k = 0; k < n; k++) r = Math.max(r, Math.hypot(p[2 * k] - x, p[2 * k + 1] - y)); add({ x, y, r, h, id, p }); }
   }
   /** A spot so far along a street. */
-  at(i: number, d: number): [number, number] { const { from, x, y, s } = this.st; let a = from[i], b = from[i + 1] - 1; while (b - a > 1) { const m = (a + b) >> 1; if (s[m] <= d) a = m; else b = m; } const t = Math.max(0, Math.min(1, (d - s[a]) / (s[b] - s[a] || 1))); return [x[a] + (x[b] - x[a]) * t, y[a] + (y[b] - y[a]) * t]; }
+  at(i: number, d: number): [number, number] { const { from, x, y, s } = this.streets; let a = from[i], b = from[i + 1] - 1; while (b - a > 1) { const m = (a + b) >> 1; if (s[m] <= d) a = m; else b = m; } const t = Math.max(0, Math.min(1, (d - s[a]) / (s[b] - s[a] || 1))); return [x[a] + (x[b] - x[a]) * t, y[a] + (y[b] - y[a]) * t]; }
   /** Half the width of a street, and how long it is. */
-  width(i: number) { return this.st.half[i]; }
-  long(i: number) { return this.st.s[this.st.from[i + 1] - 1]; }
+  width(i: number) { return this.streets.half[i]; }
+  long(i: number) { return this.streets.s[this.streets.from[i + 1] - 1]; }
   private patch(i: number, j: number): Patch | null {
     const k = cellOf(i, j); let p = this.patches.get(k); if (p) return p; const runs = this.runs.get(k); if (!runs && !this.houses.has(k)) return null; const pieces: Piece[] = [];
-    for (let q = 0; q < (runs?.length ?? 0); q += 2) { const n = runs![q], s0 = runs![q + 1] * RUN, L = this.long(n), end = Math.min(L, s0 + RUN); for (let s = s0; s < end - 0.01; s += STEP) { const [ax, ay] = this.at(n, s), [bx, by] = this.at(n, Math.min(L, s + STEP)); pieces.push({ ax, ay, bx, by, half: this.st.half[n], kind: this.st.kind[n], lane: n, s }); } }
+    for (let q = 0; q < (runs?.length ?? 0); q += 2) { const n = runs![q], s0 = runs![q + 1] * RUN, L = this.long(n), end = Math.min(L, s0 + RUN); for (let s = s0; s < end - 0.01; s += STEP) { const [ax, ay] = this.at(n, s), [bx, by] = this.at(n, Math.min(L, s + STEP)); pieces.push({ ax, ay, bx, by, half: this.streets.half[n], kind: this.streets.kind[n], lane: n, s }); } }
     if (this.patches.size > KEEP) for (const o of this.patches.keys()) { this.patches.delete(o); if (this.patches.size <= KEEP * 0.7) break; } this.patches.set(k, (p = { pieces })); return p;
   }
   /** Stretches of street that may come within `r` of a spot. */
@@ -69,6 +81,8 @@ export class City {
   housed(x: number, y: number, m = 0): boolean { for (const { p } of this.homes(x, y, m)) { let far = -1e9; for (let i = 0; i < p.length; i += 2) { const k = (i + 2) % p.length, dx = p[k] - p[i], dy = p[k + 1] - p[i + 1], l = Math.hypot(dx, dy) || 1; far = Math.max(far, ((x - p[i]) * dy - (y - p[i + 1]) * dx) / l); } if (far < m) return true; } return false; }
   /** Metres from a spot to the edge of the nearest carriageway, main roads included, up to `r`. Below 0 on one. */
   kerb(x: number, y: number, r = 20): number { let m = r; for (const q of this.pieces(x, y, r + 8)) if (Math.abs(q.ax - x) < r + 20 && Math.abs(q.ay - y) < r + 20) m = Math.min(m, near(q, x, y) - q.half); for (const q of this.mains(x, y, r + 12)) m = Math.min(m, near(q, x, y) - q.half); return m; }
+  /** On the tarmac of a small street or the floor of a place to find. */
+  paved(x: number, y: number): boolean { for (const q of this.pieces(x, y, 10)) if (near(q, x, y) < q.half) return true; return findsOf(this.world.meta.id).some((f) => Math.hypot(f.x - x, f.y - y) < ROOM[f.kind]); }
   /** Room for something that reaches `r`: on dry land, off the road and out of every house. */
   free(x: number, y: number, r: number): boolean { return this.world.height(x, y) > 0.7 && this.kerb(x, y, r + 1) >= r && !this.housed(x, y, r); }
 
@@ -86,16 +100,16 @@ export class City {
   strips(i: number, j: number): Strip[] {
     const p = this.patch(i, j); if (!p) return []; if (p.strips) return p.strips; const out: Strip[] = [], runs = this.runs.get(cellOf(i, j)) ?? [];
     for (let q = 0; q < runs.length; q += 2) {
-      const n = runs[q], s0 = runs[q + 1] * RUN, L = this.long(n), end = Math.min(L, s0 + RUN), X = this.st.kind[n] === 2 ? [] : this.crossings(n, s0, end), rows: Row[] = [];
+      const n = runs[q], s0 = runs[q + 1] * RUN, L = this.long(n), end = Math.min(L, s0 + RUN), X = this.streets.kind[n] === 2 ? [] : this.crossings(n, s0, end), rows: Row[] = [];
       for (let s = s0; ; s = Math.min(end, s + STEP)) { const [x, y] = this.at(n, s), [ax, ay] = this.at(n, Math.max(0, s - STEP)), [bx, by] = this.at(n, Math.min(L, s + STEP)), l = Math.hypot(bx - ax, by - ay) || 1; rows.push({ x, y, nx: (by - ay) / l, ny: -(bx - ax) / l, s, j: X.reduce((m, [c, w]) => Math.min(m, Math.abs(s - c) - w), 40) }); if (s >= end) break; }
-      out.push({ half: this.st.half[n], kind: this.st.kind[n], rows });
+      out.push({ half: this.streets.half[n], kind: this.streets.kind[n], rows });
     } return (p.strips = out);
   }
   /** What stands in the streets of one patch. */
   things(i: number, j: number): Thing[] {
-    const p = this.patch(i, j); if (!p) return []; if (p.things) return p.things; const out: Thing[] = [], runs = this.runs.get(cellOf(i, j)) ?? [];
+    const p = this.patch(i, j), more = this.extra.get(cellOf(i, j)) ?? []; if (!p) return more; if (p.things) return p.things; const out: Thing[] = [...more], runs = this.runs.get(cellOf(i, j)) ?? [];
     for (let q = 0; q < runs.length; q += 2) {
-      const n = runs[q], kind = this.st.kind[n], half = this.st.half[n], s0 = runs[q + 1] * RUN, L = this.long(n), s1 = Math.min(L, s0 + RUN), town = kind === 1, X = kind === 2 ? [] : this.crossings(n, s0, s1); if (L < 40) continue;
+      const n = runs[q], kind = this.streets.kind[n], half = this.streets.half[n], s0 = runs[q + 1] * RUN, L = this.long(n), s1 = Math.min(L, s0 + RUN), town = kind === 1, X = kind === 2 ? [] : this.crossings(n, s0, s1); if (L < 40) continue;
       const put = (k: ThingKind, s: number, side: number, out_: number, look: number, turn = 0, clear = 4) => {
         if (s < s0 || s >= s1 || s < 5 || s > L - 5 || X.some(([c, w]) => Math.abs(s - c) < w + clear)) return; const [x, y] = this.at(n, s), [bx, by] = this.at(n, Math.min(L, s + 2)), [ax, ay] = this.at(n, Math.max(0, s - 2)), l = Math.hypot(bx - ax, by - ay) || 1, tx = (bx - ax) / l, ty = (by - ay) / l, X0 = x + ty * side * out_, Y0 = y - tx * side * out_, [r, h] = SIZE[k];
         if (k === 'car') { if (this.kerb(X0 + ty * side * (half - out_ + 0.4), Y0 - tx * side * (half - out_ + 0.4), 3) < 0 || this.housed(X0, Y0, 1.2) || this.world.height(X0, Y0) < 0.8) return; } else if (this.kerb(X0, Y0, 3) < 0.25 || this.housed(X0, Y0, Math.min(r, 0.8)) || this.world.height(X0, Y0) < 0.8) return;

@@ -60,7 +60,7 @@ export function roadMaterial() {
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * vec3(1.0, 0.60, 0.28) * diffuseColor.rgb * (0.25 + 1.1 * pow(0.5 + 0.5 * cos(vR.y * 6.28318 / 30.0), 2.0));'); });
 }
 /** A car seen from the water: body, glasshouse, lamps. aK: 0 paint, 1 glass, 2 headlamp, 3 tail lamp, 4 tyre. Faces +z. */
-export function carGeometry(): THREE.BufferGeometry {
+function carGeometry(): THREE.BufferGeometry {
   const part = (g: THREE.BufferGeometry, k: number) => { g.deleteAttribute('uv'); g.setAttribute('aK', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(k), 1)); return g; }, B = (w: number, h: number, l: number, y: number, z: number, x = 0) => new THREE.BoxGeometry(w, h, l).translate(x, y, z), cab = new THREE.CylinderGeometry(0.88, 1.28, 0.62, 4, 1).rotateY(Math.PI / 4).scale(0.88, 1, 1.5).translate(0, 1.18, -0.25);
   if (light()) return mergeGeometries([part(B(1.8, 0.75, 4.5, 0.58, 0), 0), part(cab, 1), part(B(1.6, 0.16, 0.06, 0.68, 2.26), 2), part(B(1.6, 0.14, 0.06, 0.74, -2.26), 3)])!;
   return mergeGeometries([part(B(1.8, 0.62, 4.5, 0.60, 0), 0), part(cab, 1), part(B(1.2, 0.05, 1.7, 1.50, -0.25), 0), part(B(1.6, 0.16, 0.06, 0.68, 2.26), 2), part(B(1.6, 0.14, 0.06, 0.74, -2.26), 3), part(B(1.84, 0.5, 0.62, 0.30, 1.4), 4), part(B(1.84, 0.5, 0.62, 0.30, -1.4), 4)])!;

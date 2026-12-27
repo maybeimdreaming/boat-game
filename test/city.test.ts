@@ -1,0 +1,47 @@
+// The streets of each town up close: where things stand, who walks there, and the places to find.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import zlib from 'node:zlib';
+import { PLACES } from '../src/places.ts';
+import { unpackCity } from '../src/render/real/land.ts';
+import { roll } from '../src/render/real/finds.ts';
+import { Walkers } from '../src/render/walkers.ts';
+import { City, NAMES, PATCH, unpackStreets } from '../src/sim/city.ts';
+import { ROOM, YARN, findsOf, solids } from '../src/sim/finds.ts';
+import type { FindKind } from '../src/sim/finds.ts';
+import { loadWorld } from './load.ts';
+
+const open = (f: string) => new Uint8Array(zlib.gunzipSync(fs.readFileSync(new URL(`../public/data/${f}`, import.meta.url)))), towns = new Map<string, City>();
+const town = (id: string) => { let t = towns.get(id); if (!t) { const p = PLACES.find((q) => q.id === id)!; t = new City(loadWorld(id), unpackStreets(open(p.streets!)), unpackCity(open(p.city))); towns.set(id, t); } return t; };
+const ready = PLACES.filter((p) => p.ready).map((p) => p.id);
+/** The busiest patches of a town, with its middle first. */
+const busy = (c: City, n: number) => { const l: [number, number, number][] = []; for (let i = Math.floor(-c.world.halfX / PATCH); i * PATCH < c.world.halfX; i++) for (let j = Math.floor(-c.world.halfY / PATCH); j * PATCH < c.world.halfY; j++) { const s = c.shops(i, j).length; if (s) l.push([s, i, j]); } return l.sort((a, b) => b[0] - a[0]).filter((_, k) => k % 7 === 0).slice(0, n); };
+
+for (const id of ready) test(`${id}: nothing stands in a road or a building, and shops look out on a street`, () => {
+  const c = town(id), B = busy(c, 24); assert.ok(B.length >= 20, 'shops in plenty of places'); const seen = new Set<string>(); let n = 0;
+  for (const [, i, j] of B) {
+    for (const t of c.things(i, j)) { n++; seen.add(t.kind); assert.ok(t.z > 0.5, 'on dry land'); assert.ok(!c.housed(t.x, t.y), `${t.kind} inside a building at ${t.x}, ${t.y}`); if (t.kind !== 'car') assert.ok(c.kerb(t.x, t.y, 4) > 0.2, `${t.kind} in the road at ${t.x}, ${t.y}`); }
+    for (const s of c.shops(i, j)) { assert.ok(s.name >= 0 && s.name < NAMES.length && s.w > 2); assert.ok(c.kerb(s.x, s.y, 9) < 7, 'a street in front'); assert.ok(!c.housed(s.x + Math.sin(s.a) * 1.3, s.y + Math.cos(s.a) * 1.3), 'not facing a wall'); }
+  }
+  assert.ok(n > 400, `${n} things`); for (const k of ['lamp', 'tree', 'car', 'bench', 'bin', 'hydrant']) assert.ok(seen.has(k), k);
+});
+for (const id of ready) test(`${id}: every place to find has open, level ground and a way in`, () => {
+  const c = town(id), F = findsOf(id); assert.deepEqual(F.map((f) => f.kind).sort(), (Object.keys(ROOM) as FindKind[]).sort());
+  for (const f of F) { const R = ROOM[f.kind], at = `${f.kind} at ${f.x}, ${f.y}`; assert.ok(c.world.height(f.x, f.y) > 1, at); assert.ok(!c.housed(f.x, f.y, R), at); const k = c.kerb(f.x, f.y, R + 20); assert.ok(k >= R && k < R + 18, `${at}: ${k} m to the street`);
+    const S = solids(f); for (const s of S) assert.ok(Math.hypot(s.x - f.x, s.y - f.y) < R, at); if (f.kind === 'market') { const [a, b] = S; assert.ok(Math.hypot(a.x - b.x, a.y - b.y) - a.r - b.r > 8, 'room for a boat between the stalls'); } }
+});
+test('a town is the same on every visit, and streets have crossings', () => {
+  const p = PLACES.find((q) => q.id === 'foghorn')!, a = town('foghorn'), b = new City(a.world, unpackStreets(open(p.streets!)), unpackCity(open(p.city))), [[, i, j]] = busy(a, 1); assert.ok(JSON.stringify(a.things(i, j)) === JSON.stringify(b.things(i, j))); assert.ok(JSON.stringify(a.shops(i, j)) === JSON.stringify(b.shops(i, j)));
+  const J = busy(a, 10).flatMap(([, u, v]) => a.strips(u, v)).flatMap((s) => s.rows.map((r) => r.j)); assert.ok(J.some((q) => q < 0) && J.some((q) => q > 20));
+});
+test('people keep to the pavement, and nobody is ever run over', () => {
+  const c = town('empire-harbor'), [[, i, j]] = busy(c, 1), x = (i + 0.5) * PATCH, y = (j + 0.5) * PATCH, off = { x: 0, y: 0, h: 0, vx: 0, vy: 0, len: 13, beam: 5, on: false }, w = new Walkers(c, 60, 150);
+  for (let t = 0; t < 200; t++) w.step(0.1, x, y, off); assert.ok(w.list.length > 40, `${w.list.length} people`); assert.ok(w.list.filter((p) => c.kerb(p.x, p.y, 3) > 0.3).length > w.list.length * 0.8);
+  // Straight at one after another, flat out.
+  let scared = 0; for (let k = 0; k < 6; k++) { const p = w.list[(k * 7) % w.list.length], h = k * 1.1, v = 14, boat = { ...off, on: true, h, vx: Math.sin(h) * v, vy: Math.cos(h) * v, x: p.x - Math.sin(h) * 40, y: p.y - Math.cos(h) * 40 }; for (let t = 0; t < 160; t++) { boat.x += boat.vx / 30; boat.y += boat.vy / 30; w.step(1 / 30, x, y, boat); for (const q of w.list) { const dx = q.x - boat.x, dy = q.y - boat.y; assert.ok(Math.abs(dx * Math.sin(h) + dy * Math.cos(h)) >= boat.len / 2 || Math.abs(dx * Math.cos(h) - dy * Math.sin(h)) >= boat.beam / 2, 'under the boat'); if (q.fright > 0.5) scared++; } } } assert.ok(scared > 0);
+});
+test('the ball of yarn rolls when pushed, stops, and comes back off a wall', () => {
+  const boat = { x: 0, y: -14, h: 0, vx: 0, vy: 6, len: 10, beam: 4, on: true }, b = { x: 0, y: 0, z: 0, vx: 0, vy: 0 }; let far = 0;
+  for (let t = 0; t < 3000; t++) { if (t < 60) boat.y += 0.2; else boat.on = false; roll(b, 1 / 30, boat, () => 3, (_x, y) => y > 30); far = Math.max(far, b.y); assert.ok(b.y < 31); } assert.ok(far > 20, `${far}`); assert.equal(b.vy, 0); assert.ok(Math.abs(b.z - 3 - YARN) < 0.2);
+});
