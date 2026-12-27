@@ -78,7 +78,7 @@ Riders and other jobs pay ([src/sim/rides.ts](../src/sim/rides.ts), [src/sim/gig
 
 ## Normal speed
 
-The boats do the speeds real boats do, and the maps are tens of kilometres across, so at a true pace a short ride takes ten minutes or more. As other open world games do, each second of play covers more than a second of sailing ([src/sim/pace.ts](../src/sim/pace.ts)): five on open water, three beside a dock, two on land. It depends only on where the boat is. In a room with other players it is five for everybody, everywhere. The buttons for speeding time up (2× and 4×) work on top of that.
+The boats do the speeds real boats do, and the maps are tens of kilometres across, so at a true pace a short ride takes ten minutes or more. As other open world games do, each second of play covers more than a second of sailing ([src/sim/pace.ts](../src/sim/pace.ts)): five on open water, three beside a dock, two on land. It depends only on where the boat is. In a room with other players it is four for everybody, everywhere. The buttons for speeding time up (2× and 4×) work on top of that.
 
 - The simulation runs the same steps as ever, only more of them, so the self-driving, traffic, battery, fares and damage all keep their proportions. `sim.pace` is 1 in tests and practice. Speeds in knots, limits and tickets are the boat's own.
 - `sim.swell` is the player's own time. The waves run on it, or they would race.
