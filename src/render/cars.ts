@@ -7,6 +7,9 @@ export interface Lane { road: number; to: number; from: number; /** Points in sp
 /** The way across a junction, from the end of one lane to the start of another. */
 export interface Turn { a: Lane; b: Lane; p: Float32Array; s: Float32Array; len: number; v: number; id: number; /** Other ways across that come too close to this one. */ hit: Set<number>; cars: Car[] }
 export interface Car { x: number; y: number; h: number; /** The way it faces, along the ground and up it. */ dx: number; dy: number; dh: number; v: number; s: number; on: Lane | Turn; next: Turn | null; look: number; idle: number }
+/** Something that drives where cars do. `s` and `c` are the way it faces, `vx` and `vy` how it moves, `floor` how high the ground is under a car. */
+export interface Block { x: number; y: number; h: number; long: number; wide: number; s: number; c: number; vx: number; vy: number; floor: (x: number, y: number, h: number) => number }
+export interface Loose { x: number; y: number; h: number; dx: number; dy: number; dh: number; look: number; vx: number; vy: number; vh: number; spin: number; t: number }
 interface Junction { x: number; y: number; arms: number[]; into: number[]; turns: Turn[]; inside: Car[]; green: number; t: number; round: number }
 
 const HALF = 2.4, GAP = 1.4, SPACE = 2 * HALF + GAP, WIDE = 2.3; // half a car, the least gap between two, and how far apart two lanes have to be
@@ -28,6 +31,26 @@ export function centre(r: Road, step = 6): { x: number; y: number; h: number; tx
 
 export class Cars {
   readonly lanes: Lane[] = []; readonly list: Car[] = []; readonly junctions = new Map<number, Junction>(); /** Places where a car can join, so that new ones can be put in at a distance. */ private slots: { l: Lane; s: number; x: number; y: number }[] = [];
+  /** Something big in the road that they stop for, if there is one: where it is, its height and half its length and width. */ block: Block | null = null;
+  /** Cars she has shoved off the road. They slide, spin and come to rest, and are gone once she has left them behind. */ readonly loose: Loose[] = [];
+  /** How far ahead of a car the thing in the road is, or a very long way. */
+  private ahead(c: Car): number {
+    const b = this.block; if (!b) return 1e9; const dx = b.x - c.x, dy = b.y - c.y; if (Math.abs(dx) > 60 || Math.abs(dy) > 60 || Math.abs(b.h - c.h) > 4) return 1e9; const f = Math.hypot(c.dx, c.dy) || 1, ux = c.dx / f, uy = c.dy / f, on = dx * ux + dy * uy, off = Math.abs(dx * uy - dy * ux), k = Math.abs(ux * b.s + uy * b.c), q = Math.sqrt(Math.max(0, 1 - k * k)); // how far it reaches along the car's way, and across it
+    return on > 0 && off < b.long * q + b.wide * k + 1.3 ? Math.max(0, on - b.long * k - b.wide * q) : 1e9;
+  }
+  /** Where a car stands against the thing in the road, if they touch: metres to its right and ahead of its middle. */
+  private touch(c: { x: number; y: number; h: number }): [number, number] | null { const b = this.block!, dx = c.x - b.x, dy = c.y - b.y, f = dx * b.s + dy * b.c, a = dx * b.c - dy * b.s; return Math.abs(f) < b.long + 1.2 && Math.abs(a) < b.wide + 1.1 && Math.abs(c.h - b.h) < 3.5 ? [a, f] : null; }
+  /** Sends whatever she runs into out of her way. Returns how fast the hardest of them was hit. */
+  private shove(dt: number): number {
+    const b = this.block; let hard = 0; if (b) for (let i = this.list.length - 1; i >= 0; i--) { const c = this.list[i], at = this.touch(c); if (!at) continue; const v = Math.hypot(b.vx - c.dx * c.v, b.vy - c.dy * c.v); if (v < 0.5) continue; hard = Math.max(hard, v); this.drop(i); const side = (Math.sign(at[0]) || 1) * (1 + v * 0.3); this.loose.push({ x: c.x, y: c.y, h: c.h, dx: c.dx, dy: c.dy, dh: 0, look: c.look, vx: b.vx * 1.15 + b.c * side, vy: b.vy * 1.15 - b.s * side, vh: Math.min(4, v * 0.28), spin: (Math.sign(at[0]) || 1) * Math.min(5, v * 0.35), t: 0 }); }
+    for (let i = this.loose.length - 1; i >= 0; i--) {
+      const c = this.loose[i]; c.t += dt; if ((c.t > 12 && Math.hypot(c.x - this.bx, c.y - this.by) > 160) || this.loose.length > 24) { this.loose.splice(i, 1); continue; }
+      const at = b && this.touch(c); if (at) { const side = Math.sign(at[0]) || 1, out = b.wide + 1.15 - Math.abs(at[0]); c.x += b.c * side * out * Math.min(1, dt * 8); c.y -= b.s * side * out * Math.min(1, dt * 8); c.vx = b.vx + b.c * side * 2; c.vy = b.vy - b.s * side * 2; }
+      const floor = b ? b.floor(c.x, c.y, c.h) : c.h; c.vh -= 9.81 * dt; c.h += c.vh * dt; if (c.h <= floor) { c.h = Math.min(floor, c.h + 6 * dt); c.vh = c.vh < -2 ? -c.vh * 0.25 : 0; const v = Math.hypot(c.vx, c.vy), k = v > 0 ? Math.max(0, 1 - (7 * dt) / v) : 0; c.vx *= k; c.vy *= k; c.spin *= Math.exp(-dt * 2.2) * (k ? 1 : 0); }
+      c.x += c.vx * dt; c.y += c.vy * dt; const s = Math.sin(c.spin * dt), k = Math.cos(c.spin * dt), dx = c.dx * k + c.dy * s; c.dy = c.dy * k - c.dx * s; c.dx = dx; const m = Math.hypot(c.dx, c.dy) || 1; c.dx /= m; c.dy /= m; c.dh = 0;
+    }
+    return hard;
+  }
   private seed = 7; private wait = 0; private near: { l: Lane; s: number; x: number; y: number }[] = []; private bx = 0; private by = 0; private cx = 1e9; private cy = 1e9; private want: number; private reach: number;
   /** Trim at each end of each road: how far from the middle of the junction its lanes stop. */ readonly trim: [number, number][];
   /** `most` is how many cars there are at once at the most, `reach` how far off the last of them is. */
@@ -104,15 +127,15 @@ export class Cars {
     return true;
   }
 
-  /** `shut` tells whether an opening span is down and clear to drive on. */
-  step(dt: number, x: number, y: number, shut: (gate: number) => boolean) {
-    this.bx = x; this.by = y; if (!this.slots.length || !(dt > 0)) return; if (Math.hypot(x - this.cx, y - this.cy) > this.reach * 0.6) this.fill(x, y, true); else if ((this.wait -= dt) <= 0) { this.wait = 0.4; this.fill(x, y, false); }
-    const n = Math.min(4, Math.ceil(dt / 0.05)), d = Math.min(dt, 0.4) / n; for (let k = 0; k < n; k++) this.move(d, shut);
+  /** `shut` tells whether an opening span is down and clear to drive on. Returns how hard the thing in the road ran into anybody, in m/s. */
+  step(dt: number, x: number, y: number, shut: (gate: number) => boolean): number {
+    this.bx = x; this.by = y; if (!this.slots.length || !(dt > 0)) return 0; if (Math.hypot(x - this.cx, y - this.cy) > this.reach * 0.6) this.fill(x, y, true); else if ((this.wait -= dt) <= 0) { this.wait = 0.4; this.fill(x, y, false); }
+    const n = Math.min(4, Math.ceil(dt / 0.05)), d = Math.min(dt, 0.4) / n; let hard = 0; for (let k = 0; k < n; k++) { this.move(d, shut); if (this.block || this.loose.length) hard = Math.max(hard, this.shove(d)); } return hard;
   }
   private busy = new Set<Junction>();
   private move(dt: number, shut: (gate: number) => boolean) {
     this.busy.clear(); for (let i = this.list.length - 1; i >= 0; i--) {
-      const c = this.list[i], o = c.on, turning = isTurn(o), at = o.cars.indexOf(c), lead = o.cars[at + 1]; let gap = 1e9, lv = 0, top = o.v * (0.86 + 0.24 * c.look), hold = 1e9;
+      const c = this.list[i], o = c.on, turning = isTurn(o), at = o.cars.indexOf(c), lead = o.cars[at + 1]; let gap = 1e9, lv = 0, top = o.v * (0.86 + 0.24 * c.look), hold = 1e9; const wall = this.ahead(c);
       if (lead) { gap = lead.s - c.s; lv = lead.v; } const left = o.len - c.s;
       if (turning) { if (!lead) { const f = o.b.cars[0]; if (f) { gap = left + f.s; lv = f.v; } } }
       else if (!lead) {
@@ -120,8 +143,8 @@ export class Cars {
         else if (o.edge && left < 4) { this.drop(i); continue; } else if (!o.edge) hold = left;
       } else if (c.next && left < 60) top = Math.min(top, Math.sqrt(c.next.v * c.next.v + 4 * left));
       // Keeps a time behind the car ahead, and eases up to a stop line.
-      const near = (g: number, v: number, s0: number) => { const s = s0 + Math.max(0, c.v * 1.1 + (c.v * (c.v - v)) / 4.2); return (s / Math.max(0.3, g)) ** 2; }; let acc = ((turning ? o.b.gate : o.gate) >= 0 ? 2.6 : 1.7) * (1 - (c.v / top) ** 4 - Math.max(gap < 1e8 ? near(gap - 2 * HALF, lv, 2.2) : 0, hold < 1e8 ? near(hold + 1.2, 0, 1.4) : 0)); acc = Math.max(-7, acc);
-      let go = Math.max(0, c.v * dt + (acc * dt * dt) / 2); c.v = Math.max(0, c.v + acc * dt); const free = Math.min(gap - SPACE, hold); if (go > free) { go = Math.max(0, free); c.v = Math.min(c.v, go / dt); } c.s += go; c.idle = c.v < 0.2 ? c.idle + dt : 0;
+      const near = (g: number, v: number, s0: number) => { const s = s0 + Math.max(0, c.v * 1.1 + (c.v * (c.v - v)) / 4.2); return (s / Math.max(0.3, g)) ** 2; }; let acc = ((turning ? o.b.gate : o.gate) >= 0 ? 2.6 : 1.7) * (1 - (c.v / top) ** 4 - Math.max(gap < 1e8 ? near(gap - 2 * HALF, lv, 2.2) : 0, wall < 1e8 ? near(wall - HALF, 0, 2.5) : 0, hold < 1e8 ? near(hold + 1.2, 0, 1.4) : 0)); acc = Math.max(-7, acc);
+      let go = Math.max(0, c.v * dt + (acc * dt * dt) / 2); c.v = Math.max(0, c.v + acc * dt); const free = Math.min(gap - SPACE, hold, wall < 1e8 ? wall - HALF - 0.6 : 1e9); if (go > free) { go = Math.max(0, free); c.v = Math.min(c.v, go / dt); } c.s += go; c.idle = c.v < 0.2 ? c.idle + dt : 0;
       if (turning && c.s >= o.len) { const J = this.junctions.get(o.a.to)!; o.cars.splice(at, 1); J.inside.splice(J.inside.indexOf(c), 1); c.s -= o.len; c.on = o.b; o.b.cars.unshift(c); c.next = this.choose(o.b); } this.place(c);
     }
     // One road at a time has its turn, and hands over early when nobody on it is waiting.

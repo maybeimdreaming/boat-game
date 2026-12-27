@@ -32,6 +32,7 @@ import { Rain } from './rain.ts';
 import { Bags } from './bags.ts';
 import type { Rides } from '../sim/rides.ts';
 import { REACH, RIDE } from './hazards.ts';
+import { WheelSet } from './wheels.ts';
 
 export interface SimpleTag {
   id: string;
@@ -454,6 +455,7 @@ export class SimpleView implements View {
   private boatId: BoatId;
   private spec: BoatSpec;
   private customHull: number | null = null;
+  private legs: WheelSet | null = null; /** How far the camera has been carried up with her, ashore. */ private lift = 0;
   private own = new THREE.Group();
   private ownModel: THREE.Group;
   private ghost: THREE.Group;
@@ -817,6 +819,7 @@ export class SimpleView implements View {
       }
     }
 
+    { const up = sim.ashore ? Math.max(0, pose.z) : 0; this.lift = this.first ? up : this.lift + (up - this.lift) * (1 - Math.exp(-dt * 7)); if (this.free || this.mode !== 'helm') { to.y += this.lift; at.y += this.lift; } }
     if (this.mode !== 'helm' && !this.free) {
       const g = sim.world.height(to.x, -to.z);
       to.y = Math.max(to.y, (g > 0 ? g + 3 : 0) + 2.0 + H(to.x, -to.z));
@@ -877,7 +880,9 @@ export class SimpleView implements View {
     return null;
   }
 
+  /** Where she was in the last picture, if that was ashore. Put back in the water, the camera goes with her at once. */ private landed: [number, number] | null = null;
   render(pose: Pose, lead: number, dt: number, rate = 1) {
+    if (this.landed && Math.hypot(pose.x - this.landed[0], pose.y - this.landed[1]) > 120) this.first = true; this.landed = this.sim.ashore ? [pose.x, pose.y] : null;
     const { sim, th } = this, b = sim.boat, ap = sim.ap, w = sim.world, t = sim.t, env = sim.env(), sea = env.sea;
     const H = (x: number, y: number) => waveHeight(x, y, t, sea * w.shelter(x, y));
     const sp = Math.hypot(b.vx, b.vy), sh = Math.sin(pose.h), ch = Math.cos(pose.h), night = th.name === 'night' ? 1 : 0;
@@ -889,6 +894,8 @@ export class SimpleView implements View {
     this.terrain.update(pose.x, pose.y, this.first ? 2000 : 3);
     this.own.position.set(pose.x, pose.z + 0.05, -pose.y);
     this.own.rotation.set(pose.pitch, -pose.h, -pose.roll, 'YXZ');
+
+    if (sim.wheels.down > 0) { if (this.legs?.id !== this.spec.id) { this.legs?.dispose(); this.legs = new WheelSet(this.spec, (color, roughness) => new THREE.MeshStandardMaterial({ color, roughness }), false); this.own.add(this.legs.group); } this.legs.update(sim.wheels, wdt); } else if (this.legs) this.legs.group.visible = false;
 
     // Update camera first so tag screen projections and 3D billboards are frame-accurate.
     this.updateCamera(pose, wdt, sp, H);

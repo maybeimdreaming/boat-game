@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { World } from '../../sim/world.ts';
 import { air } from './atmosphere.ts';
 import { Cars } from '../cars.ts';
+import type { Block } from '../cars.ts';
 import { drawing, light } from '../level.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -41,11 +42,11 @@ export class Traffic {
     const most = MOST[drawing.level]; this.cars = new Cars(w.meta.roads ?? [], w.halfX, w.halfY, most, SIGHT[drawing.level]); const g = carGeometry(); this.look = new THREE.InstancedBufferAttribute(new Float32Array(most), 1); this.look.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aS', this.look);
     this.mesh = new THREE.InstancedMesh(g, carMaterial(), most); this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.frustumCulled = false; this.mesh.count = 0;
   }
-  /** `down` tells whether an opening span is shut, by its place on the map's list. */
-  update(dt: number, x: number, y: number, down: (gate: number) => boolean) {
-    if (!this.cars.lanes.length) return; this.cars.step(dt, x, y, down); const l = this.cars.list, m = this.mesh.instanceMatrix.array as Float32Array, k = this.look.array as Float32Array;
+  /** `down` tells whether an opening span is shut, by its place on the map's list, and `block` is anything big out on the road. Returns how hard that hit a car, in m/s. */
+  update(dt: number, x: number, y: number, down: (gate: number) => boolean, block: Block | null = null): number {
+    if (!this.cars.lanes.length) return 0; this.cars.block = block; const hard = this.cars.step(dt, x, y, down), l = this.cars.loose.length ? [...this.cars.loose, ...this.cars.list].slice(0, this.look.count) : this.cars.list, m = this.mesh.instanceMatrix.array as Float32Array, k = this.look.array as Float32Array;
     for (let i = 0; i < l.length; i++) { const c = l[i], a = i * 16, f = Math.hypot(c.dx, c.dy) || 1, sx = -c.dy / f, sz = -c.dx / f; m[a] = sx; m[a + 1] = 0; m[a + 2] = sz; m[a + 3] = 0; m[a + 4] = -c.dh * c.dx / f; m[a + 5] = f; m[a + 6] = c.dh * c.dy / f; m[a + 7] = 0; m[a + 8] = c.dx; m[a + 9] = c.dh; m[a + 10] = -c.dy; m[a + 11] = 0; m[a + 12] = c.x; m[a + 13] = c.h + 0.14; m[a + 14] = -c.y; m[a + 15] = 1; k[i] = c.look; }
-    this.mesh.count = l.length; this.mesh.instanceMatrix.needsUpdate = true; this.look.needsUpdate = true;
+    this.mesh.count = l.length; this.mesh.instanceMatrix.needsUpdate = true; this.look.needsUpdate = true; return hard;
   }
 }
 export function roadMaterial() {

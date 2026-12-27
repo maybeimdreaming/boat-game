@@ -21,6 +21,7 @@ export function drawCheats(p: Panel, { cheats, use, clock, cash, sky, hide }: Ch
     flip('freePower', 'Free charging', 'At every dock'); flip('freeRepairs', 'Free repairs', 'Any dock mends everything while you\u2019re tied up'); flip('freeDriving', 'Free self-driving', 'No subscription'); flip('allBoats', 'Unlock all boats', 'Switch between every boat without buying them');
     p.button(`Add $${GIFT}`, () => cash(GIFT));
   }
+  p.head('Dry land'); flip('driveOnLand', 'Drive on land', 'Head for the shore and wheels come down. Nothing hurts her up there');
   p.head('Harbor patrol'); flip('noPatrol', 'No patrol', 'Nobody stops you, however fast you go');
   p.head('Schlooper'); flip('noRides', 'No Schlooper', 'Nobody at the docks asks for a lift');
   const now = p.head('Weather', sky()); p.seg(SKIES, () => cheats.now.weather, (v) => { set('weather', v); now(sky()); }); p.note('A change takes a minute or two to come on.');
