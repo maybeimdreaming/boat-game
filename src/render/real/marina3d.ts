@@ -440,6 +440,7 @@ export class MarinaStructures {
   private style: MarinaStyle;
   private glow = glowSet();
   private canopyMat: THREE.Material;
+  private signs: THREE.Mesh[] = [];
   private skylightMat: THREE.Material;
   private glassMat: THREE.Material;
   private deckMat: THREE.Material;
@@ -450,6 +451,11 @@ export class MarinaStructures {
   private signMats: THREE.MeshStandardMaterial[] = [];
   private disposed = false;
 
+  /** Lets you see the boat under a roof, for a small picture from above. Only in the simple style. */
+  seeThrough(on: boolean) {
+    if (this.style === 'real') return;
+    this.canopyMat.opacity = on ? 0.16 : 1; this.canopyMat.depthWrite = !on; this.skylightMat.opacity = on ? 0.05 : 0.55; for (const s of this.signs) s.visible = !on;
+  }
   constructor(world: World, activeBoatId: BoatId = 'yacht', style: MarinaStyle = 'real') {
     this._activeBoatId = boatById(activeBoatId).id;
     this.style = style;
@@ -477,7 +483,7 @@ export class MarinaStructures {
         'plain',
       );
     } else {
-      this.canopyMat = clay({ vertexColors: true });
+      this.canopyMat = clay({ vertexColors: true, transparent: true });
       this.skylightMat = new THREE.MeshLambertMaterial({
         color: 0xbfdbfe,
         transparent: true,
@@ -584,7 +590,7 @@ export class MarinaStructures {
       }
       this.ownedMats.push(signMat);
       const signMesh = new THREE.Mesh(signGeo, signMat);
-      canopyGroup.add(signMesh);
+      canopyGroup.add(signMesh); this.signs.push(signMesh);
 
       entryGroup.add(canopyGroup);
 

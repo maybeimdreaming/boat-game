@@ -516,6 +516,7 @@ export class SimpleView implements View {
   private tmpAt = new THREE.Vector3();
   private tmpV = new THREE.Vector3();
   private tmpC = new THREE.Color();
+  private tmpS = new THREE.Vector2();
   private terrainMode: 'day' | 'night' | null = null;
   private lastHour = NaN;
   private nearBuf: number[][] = [];
@@ -528,7 +529,7 @@ export class SimpleView implements View {
     this.sim = sim; this.renderer = renderer; this.pr = Math.min(devicePixelRatio, low ? 1.5 : 2);
     this.boatId = boatId; this.spec = boatById(boatId);
     const w = sim.world;
-    this.water = new Water(w, renderer.capabilities.maxTextureSize);
+    this.water = new Water(w, Math.min(renderer.capabilities.maxTextureSize, low ? 2048 : 4096));
     this.terrain = new Terrain(w);
     this.pathNear = new Strip(150, 3, 'solid', this.water.waveU, 0.42);
     this.pathFar = new Strip(150, 2, 'dashed', this.water.waveU, 0.34);
@@ -685,7 +686,20 @@ export class SimpleView implements View {
   jolt(_x: number, _y: number, k: number) { this.shake = Math.max(this.shake, k); }
   artifact() { /* her cabin is solid here, so there is nothing to see */ }
   setTowTarget(target: TowTarget | null) { this.moorings.setTowTarget(target); }
-  setCam(m: CamMode) { if (m === this.mode) return; this.mode = m; this.orbit = this.tilt = 0; this.zoom = 1; this.blend = 0; }
+  setCam(m: CamMode) { if (this.boxed) { this.boxed = false; this.marinas.seeThrough(false); this.zoom = 1; this.first = true; } if (m === this.mode) return; this.mode = m; this.orbit = this.tilt = 0; this.zoom = 1; this.blend = 0; }
+
+  /** Drawing small, for a corner of the picture outside. */
+  private boxed = false;
+  /** Draws the view small onto `out`. It borrows a corner of the shared canvas, so whatever else belongs there has to be drawn after it. */
+  inset(out: CanvasRenderingContext2D, pose: Pose, lead: number, dt: number, rate: number) {
+    const r = this.renderer, el = r.domElement, pr = r.getPixelRatio(), W = Math.min(out.canvas.width, el.width), H = Math.min(out.canvas.height, el.height);
+    if (!this.boxed) { this.free = null; this.setCam('chase'); this.boxed = true; this.marinas.seeThrough(true); this.orbit = this.tilt = 0; this.zoom = 0.74; this.first = true; }
+    this.size = [W / pr, H / pr];
+    this.cam.clearViewOffset(); this.cam.aspect = W / H; this.cam.fov = 44; this.cam.updateProjectionMatrix();
+    this.lidar.px.value = H / (2 * Math.tan((this.cam.fov * Math.PI) / 360));
+    this.render(pose, lead, dt, rate);
+    out.drawImage(el, 0, el.height - H, W, H, 0, 0, out.canvas.width, out.canvas.height);
+  }
 
   resize(w: number, h: number) {
     if (w < 1 || h < 1) return;
@@ -1132,9 +1146,11 @@ export class SimpleView implements View {
     }
 
     this.renderer.shadowMap.enabled = false;
-    this.renderer.setScissorTest(false);
+    this.renderer.setScissorTest(this.boxed);
     this.renderer.setRenderTarget(null);
     this.renderer.setClearColor((this.scene.fog as THREE.Fog).color, 1);
+    if (this.boxed) { this.renderer.setViewport(0, 0, ...this.size); this.renderer.setScissor(0, 0, ...this.size); }
     this.renderer.render(this.scene, this.cam);
+    if (this.boxed) { const full = this.renderer.getSize(this.tmpS); this.renderer.setScissorTest(false); this.renderer.setViewport(0, 0, full.x, full.y); }
   }
 }

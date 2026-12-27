@@ -1,6 +1,7 @@
 import '@fontsource-variable/inter';
 import './style.css';
 import './ui/screen.css';
+import './ui/driving.css';
 import * as THREE from 'three';
 import { boatDiagram, tier } from './ui/condition.ts';
 import { StartScreen } from './ui/start.ts';
@@ -71,7 +72,8 @@ import { carry, read, restore, save } from './sim/save.ts';
 import { knit } from './ui/knit.ts';
 import { HuntPages } from './ui/hunt.ts';
 import { SALESMAN } from './sim/hunt.ts';
-import { BoatScreen } from './ui/screen.ts';
+import { BoatScreen, roomForMap } from './ui/screen.ts';
+import { beat, depthTone, See } from './ui/see.ts';
 import { Schlooper } from './ui/schlooper.ts';
 import { Lockdown } from './ui/lockdown.ts';
 import { Alerts } from './ui/alerts.ts';
@@ -206,6 +208,11 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   /** How the boat's own screen draws what is around her: the pictures from her cameras painted on, or the plain shapes. A weak machine has only the shapes. */
   type Look3 = 'real' | 'simple'; let style: Look3 = store.get('view') === 'simple' ? 'simple' : 'real'; const onScreen = (): Look3 => (real && !real.plain ? style : 'simple');
   const setStyle = async (k: Look3) => { style = k; store.set('view', k); if (screen.stage === 'on') { await showView(onScreen()); screen.refit(); } panel.redraw(); };
+  /** The clear schematic view, made the first time anything wants it. */
+  const getSimple = async () => {
+    try { Simple ??= await simpleCode(); } catch (e) { console.error(e); return null; }
+    if (!simple) { simple = new Simple(renderer(), sim, touch, sim.spec.id); simple.setCosmetics(garage.cosmeticsFor(sim.spec.id)); simple.rides = rides; showFlags(); } return simple;
+  };
   const showView = async (k: Look3) => {
     if (k === 'real' && !real) {
       if (!loadingReal) {
@@ -231,7 +238,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       if (!real) return;
       showFlags();
     }
-    if (k === 'simple' && !simple) { try { Simple ??= await simpleCode(); } catch (e) { console.error(e); alerts.show('Simple view unavailable', 'It didn\u2019t load. Try again later.'); return; } simple = new Simple(renderer(), sim, touch, sim.spec.id); simple.setCosmetics(garage.cosmeticsFor(sim.spec.id)); showFlags(); }
+    if (k === 'simple' && !(await getSimple())) { alerts.show('Simple view unavailable', 'It didn\u2019t load. Try again later.'); return; }
     if (viz && (k === 'real' ? real! : simple!) !== viz) viz.survey(null); viz = k === 'real' ? real! : simple!; viz.artifact(hunt.hunt.open, true); $('tags').replaceChildren(); tagEl.clear(); spotKey = ''; viz.spots = []; viz.pin = pick ? [pick.x, pick.y] : null; viz.setCam(camMode); paint(true); fit(); panel.redraw();
   };
   // ---- how much is drawn ----
@@ -252,10 +259,16 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   };
   const showFlags = () => { const f = { labels: flag('labels'), sensing: flag('sensing') }; if (real) real.show = f; if (simple) simple.show = f; };
   const setMode = (m: Mode) => {
-    if (m === 'map' && screen.stage !== 'on') { screen.enter(() => setMode('map')); return; } /* the chart is a page of the boat's screen */ if (m === 'calm' && mode !== 'calm') back = mode; mode = m; app.dataset.mode = m; $('nav').hidden = m !== 'map'; if (m === 'calm') closeOverlays(); else { closeSearch(); hidePick(); } const toMap = m === 'reality'; $('bmapi').setAttribute('href', toMap ? '#i-map' : '#i-road'); $('bmap').lastElementChild!.textContent = toMap ? 'Map' : 'Reality'; $('bmap').setAttribute('aria-label', toMap ? 'Map' : 'Reality'); paint(); fit(); if (m === 'map') map.redraw();
+    if (m === 'map' && screen.stage !== 'on') { screen.enter(() => setMode('map')); return; } /* the chart is a page of the boat's screen */ if (m === 'calm' && mode !== 'calm') back = mode; mode = m; app.dataset.mode = m; $('nav').hidden = m !== 'map'; if (m === 'map') split = false; if (m === 'calm') closeOverlays(); else { closeSearch(); hidePick(); } const toMap = m === 'reality'; $('bmapi').setAttribute('href', toMap ? '#i-map' : '#i-road'); $('bmap').lastElementChild!.textContent = toMap ? 'Map' : 'Reality'; $('bmap').setAttribute('aria-label', toMap ? 'Map' : 'Reality'); paint(); fit(); if (m === 'map') map.redraw();
   };
+  // ---- what the self-driving sees, in the corner of the driving view ----
+  const see = new See($<HTMLCanvasElement>('vis'), store.get('see') === 'map' ? 'map' : 'view', beat(phone, lower()), {
+    make: getSimple, renderer, hour: () => hour, able: () => !!real && !real.plain && viz === real && !real.tired,
+    up: () => mode === 'reality' && screen.stage === 'off' && !swapping && !posing && !sim.over && !document.body.classList.contains('titled') && $('load').classList.contains('done'),
+  });
+  const flip = () => { see.want = see.shown === 'view' ? 'map' : 'view'; store.set('see', see.want); chime.tap(); fit(); hud(); };
   // ---- the boat's own screen ----
-  let holding = false, letGo = false; const loose = () => !ap.engaged && !sim.moored && !sim.anchor && !sim.tying && !sim.over;
+  let holding = false, letGo = false, split = false; const loose = () => !ap.engaged && !sim.moored && !sim.anchor && !sim.tying && !sim.over;
   /** With nobody else at the helm the game waits while you read the screen, unless you have set it going again yourself. */
   const hold = () => { if (!screen.open || !loose()) { letGo = false; if (holding && !paused) holding = false; return; } if (paused || letGo) return; if (holding) { letGo = true; holding = false; return; } holding = true; setPause(true); };
   const pageOpen = () => panel.isOpen || schloop.isOpen, screen: BoatScreen = new BoatScreen({
@@ -265,7 +278,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     closed: () => { if (holding && paused) setPause(false); holding = letGo = false; fit(); }, changed: () => { document.activeElement instanceof HTMLElement && document.activeElement.offsetParent === null && document.activeElement.blur(); fit(); hud(); },
   }); const still = matchMedia('(prefers-reduced-motion: reduce)');
   const leaveScreen = () => { closeOverlays(); if (mode !== 'reality') setMode('reality'); screen.leave(); };
-  const pageTurned = () => { app.dataset.page = pageOpen() ? 'open' : ''; if (pageOpen()) screen.enter(); };
+  const pageTurned = () => { app.dataset.page = pageOpen() ? 'open' : ''; if (pageOpen()) screen.enter(); fit(); };
   // Labels that ride along with tracked vessels and the destination (in both Reality and Simple views).
   const tagEl = new Map<string, HTMLElement>(), drawTags = () => { const tags = viz === real ? real?.tags : viz === simple ? simple?.tags : null; if (!tags) return; const live = new Set<string>(); for (const t of tags) { live.add(t.id); let e = tagEl.get(t.id); if (!e) { e = document.createElement('div'); e.append(document.createElement('b'), document.createElement('span')); $('tags').append(e); tagEl.set(t.id, e); } e.className = t.kind; e.style.transform = `translate(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px) translate(-50%, -100%)`; if (e.firstChild!.textContent !== t.title) e.firstChild!.textContent = t.title; if (e.lastChild!.textContent !== t.sub) e.lastChild!.textContent = t.sub; } for (const [k, e] of tagEl) if (!live.has(k)) { e.remove(); tagEl.delete(k); } };
 
@@ -402,7 +415,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   };
   $('pick').firstElementChild!.addEventListener('click', () => { const g = pick?.g; if (g && setGoal(g) && !ap.engaged) engage(); });
   map.onPick = (x, y) => { if (!$('search').hidden) closeSearch(); else if (pick) hidePick(); else offer(x, y); };
-  const placePick = () => { if (!pick) return; if (performance.now() > pick.until) { hidePick(); return; } const p = mode === 'map' ? map.at(pick.x, pick.y) : screenAt(viz.cam, pick.x, pick.y, 1, stageW || stage.clientWidth, stageH || stage.clientHeight); $('pick').style.visibility = p ? 'visible' : 'hidden'; if (p) $('pick').style.transform = `translate(${p[0].toFixed(1)}px, ${p[1].toFixed(1)}px)`; };
+  const mapAt = (x: number, y: number): [number, number] => { const p = map.at(x, y); if (!split) return p; const m = $('nav'); return [p[0] + m.offsetLeft, p[1] + m.offsetTop]; };
+  const placePick = () => { if (!pick) return; if (performance.now() > pick.until) { hidePick(); return; } const p = mode === 'map' || split ? mapAt(pick.x, pick.y) : screenAt(viz.cam, pick.x, pick.y, 1, stageW || stage.clientWidth, stageH || stage.clientHeight); $('pick').style.visibility = p ? 'visible' : 'hidden'; if (p) $('pick').style.transform = `translate(${p[0].toFixed(1)}px, ${p[1].toFixed(1)}px)`; };
   // Open berths worth pointing out: around the destination, or around you when creeping along by hand.
   let spotKey = ''; const findSpots = () => {
     const g = ap.goal, b = sim.boat, c = g?.mode === 'dock' && far(g.x, g.y) < 520 && ap.phase !== 'dock' ? [g.x, g.y] : !ap.engaged && !sim.moored && !sim.anchor && sim.speedKn < 9 && world.structDist(b.x, b.y, 90) < 80 ? [b.x, b.y] : null, key = c ? `${Math.round(c[0] / 25)},${Math.round(c[1] / 25)},${g ? 1 : 0},${sim.spec.id}` : ''; if (key === spotKey) return; spotKey = key;
@@ -754,9 +768,9 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const nextCam = () => { if (mode !== 'reality') setMode('reality'); const i = CAMS.findIndex((c) => c[0] === camMode), [m, n] = CAMS[(i + 1) % CAMS.length]; setCam(m); alerts.show(n, '', 'plain', 1000); redrawTab('Display'); };
   const nextTime = () => { const i = TIMES.findIndex(([, h]) => h > hour % 24 + 0.2), [n, h] = TIMES[i < 0 ? 0 : i]; setHour(h); alerts.show(n, clockAt(), 'plain', 1100); redrawTab('Display', 'Cheats'); };
   const on = (id: string, f: () => void) => { $(id).onclick = f; };
-  on('start', toggle); on('take', toggle); on('menu', () => { chime.tap(); if (mode === 'calm') setMode(back); else screen.enter(); }); on('drive', () => { chime.tap(); leaveScreen(); }); on('panchor', () => { const was = holding; if (was) setPause(false); tieUp(); if (loose() && !sim.tying) { if (was) { holding = false; hold(); } alerts.show(sim.speedKn > 2.2 ? 'Slow down first' : 'Can\u2019t anchor here', '', 'plain', 2200); } }); on('pcam', () => panel.open('Cameras')); on('phorn', () => { if (holding) chime.horn?.(); else if (!paused) sim.horn(); }); on('phull', () => panel.open('Boat')); on('tie', () => tieUp()); on('marina-btn', () => { chime.tap(); openMarina(); }); on('bmenu', () => { chime.tap(); if (pauseMenu.isOpen) pauseMenu.close(); else openPauseMenu(); }); /* a button that has been clicked lets go of the keyboard, or Space would press it again */ addEventListener('click', (e) => { if (e.detail) (e.target as Element).closest<HTMLElement>('button')?.blur(); }); on('go', toggle); on('mode', () => panel.open('Self-Driving')); on('fsd-wheel', () => panel.open('Self-Driving')); on('bset', () => panel.open('Self-Driving')); on('bboat', () => (panel.isOpen ? panel.close() : panel.open(hunt.hunt.news ? 'Artifact' : undefined))); on('tend', endTrip); on('tadd', openSearch); on('tnav', openSearch); on('bfind', openSearch); on('wclose', closeSearch);
+  on('start', toggle); on('take', toggle); on('menu', () => { chime.tap(); if (mode === 'calm') setMode(back); else screen.enter(); }); on('drive', () => { chime.tap(); leaveScreen(); }); on('panchor', () => { const was = holding; if (was) setPause(false); tieUp(); if (loose() && !sim.tying) { if (was) { holding = false; hold(); } alerts.show(sim.speedKn > 2.2 ? 'Slow down first' : 'Can\u2019t anchor here', '', 'plain', 2200); } }); on('flip', flip); on('qanchor', () => $('panchor').click()); on('qcam', () => { chime.tap(); nextCam(); }); on('qhorn', () => $('phorn').click()); on('pcam', () => panel.open('Cameras')); on('phorn', () => { if (holding) chime.horn?.(); else if (!paused) sim.horn(); }); on('phull', () => panel.open('Boat')); on('tie', () => tieUp()); on('marina-btn', () => { chime.tap(); openMarina(); }); on('bmenu', () => { chime.tap(); if (pauseMenu.isOpen) pauseMenu.close(); else openPauseMenu(); }); /* a button that has been clicked lets go of the keyboard, or Space would press it again */ addEventListener('click', (e) => { if (e.detail) (e.target as Element).closest<HTMLElement>('button')?.blur(); }); on('go', toggle); on('mode', () => panel.open('Self-Driving')); on('fsd-wheel', () => panel.open('Self-Driving')); on('bset', () => panel.open('Self-Driving')); on('bboat', () => (panel.isOpen ? panel.close() : panel.open(hunt.hunt.news ? 'Artifact' : undefined))); on('tend', endTrip); on('tadd', openSearch); on('tnav', openSearch); on('bfind', openSearch); on('wclose', closeSearch);
   on('bmap', () => setMode(mode === 'reality' ? 'map' : 'reality')); on('thumb', () => setMode(mode === 'map' ? 'reality' : 'map')); on('bcalm', () => setMode(mode === 'calm' ? back : 'calm')); on('bcam', () => (panel.isOpen && panel.tab === 'Cameras' ? panel.close() : panel.open('Cameras'))); on('bsky', nextTime); on('bhorn', () => { if (!paused) sim.horn(); }); on('bvol', () => { setSnd(!sound); chime.tap(); }); on('volm', () => bumpVol(-0.1)); on('volp', () => bumpVol(0.1)); on('capm', () => setCap(capKn() - 1)); on('capp', () => setCap(capKn() + 1));
-  on('slow', () => step(-1)); on('fast', () => step(1, portraitPhone())); on('pause', () => setPause(!paused)); on('recent', () => { map.follow = true; map.scale = Math.max(map.scale, 0.12); map.zoomBy(1); }); on('zin', () => map.zoomBy(1.6)); on('zout', () => map.zoomBy(1 / 1.6)); on('sat', () => setSat(!map.sat));
+  on('slow', () => step(-1)); on('fast', () => step(1, portraitPhone() || screen.stage === 'off')); /* no room for a slower button beside it there */ on('pause', () => setPause(!paused)); on('recent', () => { map.follow = true; map.scale = Math.max(map.scale, 0.12); map.zoomBy(1); }); on('zin', () => map.zoomBy(1.6)); on('zout', () => map.zoomBy(1 / 1.6)); on('sat', () => setSat(!map.sat));
   on('pager', () => { const n = (Number($('now').dataset.page) + 1) % 3; $('now').dataset.page = String(n); }); on('tmore', () => { const a = $('arrive'); a.hidden = !a.hidden; });
   for (const b of $('arrive').querySelectorAll<HTMLElement>('button')) b.onclick = () => { const g = ap.goal; if (g) go(g.x, g.y, g.name, b.dataset.a as 'dock' | 'anchor'); };
   addEventListener('pointerdown', (e) => { wake(); const n = e.target as Element; if (!n.closest('#arrive, #tmore')) $('arrive').hidden = true; const boat = screen.stage === 'on' && n.id === 'viz'; /* turning the boat round leaves the page open */ if (panel.isOpen && !boat && !n.closest('#controls, #points, #bar, #mode, #fsd-wheel, #fsd-faults, #bset, #cond, #cash')) panel.close(); if (schloop.isOpen && !boat && !n.closest('#schlooper, #bar, #ride')) schloop.close(); if (!$('search').hidden && !n.closest('#search, #tnav, #tadd, #bfind, #start, #viz, #map')) closeSearch(); }, true); addEventListener('keydown', wake);
@@ -837,7 +851,12 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   };
   const fitMini = () => {
     const D = Math.min(devicePixelRatio, 2), c = miniC.parentElement!.getBoundingClientRect();
-    mini.resize(c.width, c.height, D);
+    mini.resize(c.width, c.height, D); see.resize(c.width, c.height, D);
+  };
+  /** On a wide window the boat's screen has the map beside the boat, as a car's does, until a page covers it. */
+  const fitSplit = () => {
+    const was = split; split = screen.stage === 'on' && mode === 'reality' && !pageOpen() && !sim.over && roomForMap(stageW, stageH); app.dataset.split = split ? 'map' : ''; if (mode !== 'map') $('nav').hidden = !split;
+    if (split) { const m = $('nav').getBoundingClientRect(); map.pad = 0; map.resize(m.width, m.height, Math.min(devicePixelRatio, 2)); if (!was) { map.follow = true; map.redraw(); } }
   };
   const fit = () => {
     const r = stage.getBoundingClientRect(), D = Math.min(devicePixelRatio, 2);
@@ -845,7 +864,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (r.width > 1 && r.height > 1) { vizWantW = r.width; vizWantH = r.height; vizDirty = true; mind.resize(r.width, r.height, D); }
     aimMe(); lens.fit();
     if (mode === 'map') { const portrait = innerWidth < innerHeight && innerWidth <= 700; map.pad = clamp(r.bottom - (portrait ? $('corner') : $('side')).getBoundingClientRect().top + 8, 0, r.height * 0.6); map.resize(r.width, r.height, D); }
-    fitMini();
+    fitSplit(); fitMini();
   };
   vizC.addEventListener('webglcontextlost', (e) => { e.preventDefault(); });
   vizC.addEventListener('webglcontextrestored', () => { vizDirty = true; });
@@ -1159,7 +1178,9 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     $('trip').classList.toggle('has', !!ap.goal); text('go', ap.engaged ? 'Take Over' : 'Start'); $('go').classList.toggle('ready', !ap.engaged); $('take').hidden = !touch || !ap.engaged || mode !== 'reality'; $('touch').hidden = !touch || ap.engaged || (parked && !!ap.goal) || mode !== 'reality'; if (!ap.goal) drawFavs();
     if (ap.goal) { const s = ap.eta(); text('tname', ap.goal.name); text('tat', !ap.path ? 'Planning route' : realTime() ? clockAt(s) : mins(s)); text('tleft', !ap.path ? '' : realTime() ? `${mins(s)}   ${near(ap.remaining)}` : near(ap.remaining)); { const left = Math.round((sim.charge - sim.chargeFor(ap.remaining, ap.cruiseKn)) * 100); text('tbat', !ap.path ? '' : left < 1 ? 'Charge needed' : `${left}% on arrival`); } const a = $('arrive'); if (!a.hidden) { const s0 = a.querySelectorAll('small'); s0[0].textContent = 'Tie up at the nearest open berth'; s0[1].textContent = 'Swing on the hook off the shore'; a.querySelectorAll('button').forEach((n) => n.classList.toggle('on', n.dataset.a === ap.goal!.mode)); } }
     if (mode === 'calm') { const x = $('eta'); x.children[0].textContent = ap.goal && ap.path ? (realTime() ? `Arriving ${clockAt(ap.eta())}` : `Arriving in ${mins(ap.eta())}`) : clockAt(); x.children[1].textContent = ap.goal ? ap.goal.name : parked ? place || (sim.anchor ? 'At anchor' : 'Docked') : ''; }
-    text('bound', ap.engaged ? (ap.goal && ap.path ? `${ap.goal.name}, ${mins(ap.eta())}` : ap.goal?.name ?? '') : '');
+    text('bound', ap.goal && (ap.engaged || !parked) ? (ap.engaged && ap.path ? `${ap.goal.name}, ${mins(ap.eta())}` : `${ap.goal.name}, ${near(far(ap.goal.x, ap.goal.y))}`) : '');
+    app.dataset.see = screen.stage === 'on' ? 'map' : see.shown; $('flip').hidden = !real || real.plain || real.tired; const toMap = see.shown === 'view'; $('flipi').setAttribute('href', toMap ? '#i-map' : '#i-road'); $('flip').setAttribute('aria-label', toMap ? 'Show the map here' : 'Show what she sees here');
+    { const d = Math.max(0, world.depth(b.x, b.y)), box = $('deep'); box.hidden = parked; box.dataset.tone = depthTone(d, sim.spec.draft); (box.lastElementChild as HTMLElement).textContent = `${d.toFixed(1)} m`; $('qanchor').classList.toggle('on', !!sim.anchor || !!sim.moored); }
     if (screen.stage === 'on') { text('panchor-s', sim.anchor ? 'Down' : sim.moored ? 'Tied up' : sim.tying ? 'Tying up' : ap.engaged ? 'Up' : sim.tieSpot() ? 'Tie up here' : sim.anchorSpot() ? 'Drop it here' : 'Up'); text('pcam-s', CAMS.find(([m]) => m === camMode)![1]); const h = sim.body; text('phull-s', h.water > 0.02 ? `Water ${pc(Math.min(1, h.water))}` : pc(Math.min(h.hull, h.motors, h.steering))); }
     const pg = $('now').dataset.page; if (pg === '1') drawTrip(); else if (pg === '2') drawEnergy();
   };
@@ -1255,12 +1276,12 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         }
       }
       drawTow();
-      screen.tick(dt); if (!swapping && (screen.stage !== 'off' || !tooMuch(dt))) { syncVizSize(); viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate); screen.place(dt); placeRattle(); }
+      screen.tick(dt); if (!swapping && (screen.stage !== 'off' || !tooMuch(dt))) { syncVizSize(); see.draw(pose, (a - 1) * DT, dt, paused ? 0 : rate); viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate); screen.place(dt); placeRattle(); }
       drawTags();
       if (thinking && ap.engaged && ap.phase === 'cruise' && ap.decision.learned) mind.draw(ap.decision, pose, viz.cam, paused ? 0 : dt);
       else mind.clear();
-    } if (mode === 'map') map.draw(pose);
-    const showMini = !asleep && !posing && !document.body.classList.contains('titled') && mode !== 'calm' && !sim.over && $('now').dataset.page === '0';
+    } if (mode === 'map' || split) map.draw(pose);
+    const showMini = !asleep && !posing && !document.body.classList.contains('titled') && mode !== 'calm' && !sim.over && $('now').dataset.page === '0' && (screen.stage !== 'off' || see.shown === 'map') && !split;
     if (showMini && (mapT += dt) > (lower() ? 0.095 : 0.045)) { mapT = 0; mini.draw(pose); }
     placePick();
     if (!paused) { events(); ferry(); } else { ridW = performance.now(); ridT = sim.t; }
