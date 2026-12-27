@@ -2,6 +2,7 @@
 // badly enough hurt, she stops; full, she goes down and is taken off the water. Some time later, well out of sight, another takes her place.
 import { crippled, leak, list, sound, strike, zoneAt } from './damage.ts';
 import type { Hazards } from './hazards.ts';
+import { nearest } from './traffic.ts';
 import type { Kind, Traffic, Vessel } from './traffic.ts';
 import { clamp } from './world.ts';
 
@@ -41,7 +42,7 @@ export function settle(v: Vessel): { down: number; lean: number; dip: number } {
 export class Wrecks {
   private lost: { v: Vessel; x: number; y: number; t: number }[] = [];
   /** Water coming in, boats going under, and others turning up later. Calls `down` as each one's decks go under. */
-  step(tr: Traffic, hz: Hazards | null, own: { x: number; y: number }, light: number, dt: number, down: (v: Vessel) => void) {
+  step(tr: Traffic, hz: Hazards | null, players: { x: number; y: number } | readonly { x: number; y: number }[], light: number, dt: number, down: (v: Vessel) => void) {
     const all = tr.list;
     for (let i = all.length - 1; i >= 0; i--) {
       const v = all[i], b = v.body; if (!b || v.x > 1e6) continue;
@@ -51,7 +52,7 @@ export class Wrecks {
       } else if ((v.sunk += dt) >= goingDown(v)) { all.splice(i, 1); this.lost.push({ v, x: v.x, y: v.y, t: REPLACED }); v.x = v.y = 1e7; v.spd = v.vx = v.vy = 0; }
     }
     for (let i = this.lost.length - 1; i >= 0; i--) {
-      const q = this.lost[i], v = q.v; if (v.sunk === undefined) { this.lost.splice(i, 1); continue; } // the patrol has already sent another
+      const q = this.lost[i], v = q.v, own = nearest(players, q); if (v.sunk === undefined) { this.lost.splice(i, 1); continue; } // the patrol has already sent another
       if ((q.t -= dt) > 0 || Math.hypot(q.x - own.x, q.y - own.y) < UNSEEN || (v.own && light < 0.3)) continue;
       this.lost.splice(i, 1); mended(v); Object.assign(v, { x: q.x, y: q.y }); if (!all.includes(v)) all.push(v);
     }

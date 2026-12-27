@@ -4,6 +4,8 @@ import type { BoatId } from '../sim/boats.ts';
 import type { Glass } from './dive.ts';
 import type { Sim } from '../sim/sim.ts';
 import { TOWLINE } from '../sim/sim.ts';
+import { sunAt } from '../sim/sun.ts';
+export { sunAt };
 export interface Pose { x: number; y: number; h: number; /** Height, nose-up and starboard-down angles, smoothed between steps. */ z: number; pitch: number; roll: number }
 export interface TowTarget {
   x: number;
@@ -74,12 +76,6 @@ export function waterAt(cam: THREE.PerspectiveCamera, px: number, py: number, w:
 export function screenAt(cam: THREE.PerspectiveCamera, x: number, y: number, z: number, w: number, h: number): [number, number] | null {
   p3.set(x, z, -y).project(cam); return p3.z > 1 || Math.abs(p3.x) > 1.05 || Math.abs(p3.y) > 1.05 ? null : [((p3.x + 1) / 2) * w, ((1 - p3.y) / 2) * h];
 }
-/** Sun direction for a local solar hour on a late-summer day at about 38 degrees north: [east, up, north]. */
-export function sunAt(hour: number): [number, number, number] {
-  const la = 0.6602, de = 0.16, H = ((hour - 12.2) / 12) * Math.PI, up = Math.sin(la) * Math.sin(de) + Math.cos(la) * Math.cos(de) * Math.cos(H);
-  return [-Math.cos(de) * Math.sin(H), up, Math.cos(la) * Math.sin(de) - Math.sin(la) * Math.cos(de) * Math.cos(H)];
-}
-
 /** Direction of the moon: full, so it rises as the sun goes down and is highest around midnight. */
 export const moonAt = (hour: number): [number, number, number] => { const [e, u, n] = sunAt(hour + 11.2); return [e, u, n]; };
 

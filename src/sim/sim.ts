@@ -19,6 +19,8 @@ import { Bridges } from './bridges.ts';
 import { Weather, gusty, skyKn } from './weather.ts';
 import { Flotsam, raftsOf } from './flotsam.ts';
 import { Wrecks, batter, under } from './wreck.ts';
+import { ROOM_FLEET } from './wire.ts';
+import type { Follow } from './follow.ts';
 import { Hazards, fouls, person } from './hazards.ts';
 import { Eyes } from './cameras.ts';
 import { Autopilot, KN, PROFILES, hullPoints, zoneLimit } from './autopilot.ts';
@@ -79,6 +81,8 @@ export class Sim implements Host {
   readonly flotsam = new Flotsam();
   /** Other players in the same room. */
   readonly mates = new Mates();
+  /** The room's world, while she is in one. The server moves everything in it but her. */
+  shared: Follow | null = null;
   /** The last player whose boat did her harm, until something else does or she is mended. */
   hurtBy = ''; private hurtFault = false;
   /** The berth she is being pulled in to on her lines, after the skipper has thrown them. */
@@ -116,18 +120,20 @@ export class Sim implements Host {
       z += Math.min(0.55, v.beam * 0.045) * Math.min(1, s / 7) * Math.cbrt(30 / (30 + back)) * Math.exp(-off * off) * Math.sin(k * (back * 0.8165 + side * 0.5774));
     } return z;
   }
+  /** What the tide and the gusts go by: her own time, or the room's. */
+  private get clock() { return this.shared?.t ?? this.t; }
   private updateEnv() {
-    const phase = Math.sin(this.tide * 2 * Math.PI + (this.t * 2 * Math.PI) / 44_712), [cx, cy] = this.world.peakCurrent(this.boat.x, this.boat.y), gust = 1 + 0.18 * Math.sin(this.t * 0.31) + 0.1 * Math.sin(this.t * 0.83 + 1);
+    const phase = Math.sin(this.tide * 2 * Math.PI + (this.clock * 2 * Math.PI) / 44_712), [cx, cy] = this.world.peakCurrent(this.boat.x, this.boat.y), gust = 1 + 0.18 * Math.sin(this.clock * 0.31) + 0.1 * Math.sin(this.clock * 0.83 + 1);
     const w = this.wind * gust, e = this._env; e.cx = cx * phase; e.cy = cy * phase; e.wx = Math.sin(this.windDir) * w; e.wy = Math.cos(this.windDir) * w; e.t = this.swell; e.run = 1 / this.pace;
     e.sea = clamp(this.wind / 8, 0.3, 1.4); // shelter() then calms it near shore
-    if (this.weather) { const l = this.weather.here; [e.wx, e.wy] = gusty(l.wx, l.wy, this.t, l.squall); e.sea = l.sea; this.wind = Math.hypot(l.wx, l.wy); this.eyes.sight = l.sight; if (this.police) this.police.haze = clamp(l.sight / 1400, 0.12, 1); }
+    if (this.weather) { const l = this.weather.here; [e.wx, e.wy] = gusty(l.wx, l.wy, this.clock, l.squall); e.sea = l.sea; this.wind = Math.hypot(l.wx, l.wy); this.eyes.sight = l.sight; if (this.police) this.police.haze = clamp(l.sight / 1400, 0.12, 1); }
     this.wakers = this.traffic.list.filter((v) => Math.hypot(v.vx, v.vy) > 3 && Math.hypot(v.x - this.boat.x, v.y - this.boat.y) < 600);
   }
 
   emit(type: string, msg: string, hit?: SimEvent['hit']) { this.events.push(hit ? { t: this.t, type, msg, hit } : { t: this.t, type, msg }); if (this.events.length > 200) this.dropped += this.events.splice(0, 100).length; }
   secureLines(b: Berth) { this.moored = this.home = b; this.anchor = null; this.wheels = stowed(); const o = this.boat; o.vx = o.vy = o.r = 0; }
   /** One long blast, which is how a drawbridge is asked to open. Returns true if one heard it. */
-  horn(): boolean { const b = this.bridges.horn(this.boat.x, this.boat.y, this.spec, this.boat.h); this.emit('horn', !b ? '' : b.d.every && b.state === 'shut' ? `${b.d.n} keeps a timetable` : b.d.n); return !!b; }
+  horn(): boolean { this.shared?.horn(); const b = this.bridges.horn(this.boat.x, this.boat.y, this.spec, this.boat.h); this.emit('horn', !b ? '' : b.d.every && b.state === 'shut' ? `${b.d.n} keeps a timetable` : b.d.n); return !!b; }
   castOff() { this.moored = null; }
   /** Up on her wheels, or in the air above them. */
   get ashore() { return this.wheels.on; }
@@ -152,7 +158,7 @@ export class Sim implements Host {
     v.vx = (dx / d) * s; v.vy = (dy / d) * s; v.spd = s; v.x += v.vx * dt; v.y += v.vy * dt; if (s > 0.3) v.h = (v.h + clamp(wrap(Math.atan2(dx, dy) - v.h), -0.6 * dt, 0.6 * dt) + 2 * Math.PI) % (2 * Math.PI);
   }
   /** Non-active fleet vessels moored outside every Full-Service Marina (shared with 3D marina visuals). */
-  parkedFleet(): readonly Vessel[] { return marinaFleetBoats(this.world, this.spec.id); }
+  parkedFleet(): readonly Vessel[] { return marinaFleetBoats(this.world, this.shared ? ROOM_FLEET : this.spec.id); }
   /** All other vessels that can occupy berths or be seen by FSD cameras (live traffic + moored marina fleet). */
   berthBlockers(): readonly Vessel[] {
     const out = this.allVesselsBuf;
@@ -226,12 +232,12 @@ export class Sim implements Host {
 
   step() {
     const dt = DT, b = this.boat, hurt = this.body; this.t += dt; this.swell += dt / this.pace; if (this.fouled > 0 && (this.fouled -= dt) <= 0) { this.fouled = 0; this.emit('info', 'Propeller clear'); }
-    if ((this.tEnv -= dt) <= 0) { this.tEnv = 0.2; const news = this.weather?.step(0.2, b.x, b.y); if (news) this.emit('weather', news); this.updateEnv(); } this._env.t = this.swell;
-    this.bridges.step(this, dt); this.trail(dt);
+    if ((this.tEnv -= dt) <= 0) { this.tEnv = 0.2; const news = this.weather?.step(0.2, b.x, b.y); if (news) this.emit('weather', news); this.updateEnv(); } const S = this.shared; if (S) { S.step(dt); this.swell = S.t / this.pace; } this._env.t = this.swell;
+    if (!S) this.bridges.step(this, dt); this.trail(dt);
     const fleet = this.parkedFleet();
     const playerBerth = this.moored ?? this.tying ?? (this.ap.goal?.mode === 'dock' ? this.ap.goal.berth : null);
-    this.traffic.step(dt, b, fleet, playerBerth);
-    this.hazards?.step(dt, b, this.eyes.light); this.police?.step(this, dt); this.wrecks.step(this.traffic, this.hazards, b, this.eyes.light, dt, (v) => this.sank(v)); this.flotsam.step(this.world, this._env, b, this.spec.length, this.spec.beam, this.ashore, this.traffic.list, dt); this.eyes.step(this.world, b, this.berthBlockers(), dt); const pulled = this.pulledOver, held = !!this.police?.holding;
+    if (!S) { this.traffic.step(dt, b, fleet, playerBerth); this.hazards?.step(dt, b, this.eyes.light); } this.police?.step(this, dt);
+    if (!S) this.wrecks.step(this.traffic, this.hazards, b, this.eyes.light, dt, (v) => this.sank(v)); this.flotsam.step(this.world, this._env, b, this.spec.length, this.spec.beam, this.ashore, this.traffic.list, dt); this.eyes.step(this.world, b, this.berthBlockers(), dt); const pulled = this.pulledOver, held = !!this.police?.holding;
     const m = this.manual, active = !this.over && !held && Math.abs(m.throttle) + Math.abs(m.rudder) + Math.abs(m.sway) > 0.05;
     if (active) { if (this.ap.engaged) this.disengage(); if (this.moored) this.castOff(); if (this.anchor) this.weighAnchor(); this.tying = null; }
     if (this.tying && !this.over) {
@@ -433,14 +439,14 @@ export class Sim implements Host {
   /** Shares out the momentum of a contact, pushes the two apart, and works out the harm. */
   private collide(t: Touch, what: string, hardness: number, v: Vessel | null, below: boolean, dt: number, mate: Mate | null = null) {
     const b = this.boat, { nx, ny } = t, dx = t.x - b.x, dy = t.y - b.y, im = 1 / this.spec.mass, iv = mate ? 1 / mate.spec.mass : v ? 1 / WEIGHT[v.kind] : 0, back = Math.min(1.2, -t.gap + 0.01), mine = mate?.tied ? 1 : im / (im + iv), harm = this.ashore && !this.mates.on ? 0 : this.harm, hurtScale = harm * (this.tough / this.spec.toughness);
-    b.x += nx * back * mine; b.y += ny * back * mine; if (v && !mate && mine < 1) { v.x -= nx * back * (1 - mine); v.y -= ny * back * (1 - mine); }
+    b.x += nx * back * mine; b.y += ny * back * mine; const others = v && !mate ? v : null, give = others && mine < 1 ? back * (1 - mine) : 0; if (others && give) { others.x -= nx * give; others.y -= ny * give; }
     const arm = (ax: number, ay: number) => ax * dy - ay * dx, vx = b.vx + b.r * dy - (v?.vx ?? 0), vy = b.vy - b.r * dx - (v?.vy ?? 0), vn = vx * nx + vy * ny; // speed of the hull where they meet
     if (v && harm && fouls(v.kind) && this.fouled <= 0) { const fc = this.garage ? this.garage.foulClear() : { sec: 25, keep: 0.35 }; this.fouled = fc.sec; this.emit('fouled', fc.sec <= 5 ? 'Line cutter slicing through crab-pot line' : 'Line round the propeller. Cutting it away'); }
-    const own = -(b.vx * nx + b.vy * ny); let cost = 0, holed = false; const ahead = dx * Math.sin(b.h) + dy * Math.cos(b.h), across = dx * Math.cos(b.h) - dy * Math.sin(b.h), zone = zoneAt(ahead, across);
+    const own = -(b.vx * nx + b.vy * ny); let cost = 0, holed = false, px = 0, py = 0, blow = 0; const ahead = dx * Math.sin(b.h) + dy * Math.cos(b.h), across = dx * Math.cos(b.h) - dy * Math.sin(b.h), zone = zoneAt(ahead, across);
     if (vn < 0) {
       const an = arm(nx, ny), Kn = im + (an * an) / this.spec.inertia + iv, e = vn < -0.6 ? 0.16 : 0, J = (-(1 + e) * vn) / Kn, tx = -ny, ty = nx, vt = vx * tx + vy * ty, at = arm(tx, ty), Kt = im + (at * at) / this.spec.inertia + iv, Q = clamp(-vt / Kt, -0.28 * J, 0.28 * J);
       const fx = nx * J + tx * Q, fy = ny * J + ty * Q; b.vx += fx * im; b.vy += fy * im; b.r = clamp(b.r + arm(fx, fy) / this.spec.inertia, -0.9, 0.9);
-      if (v && !mate && v.kind !== 'ship') { v.px = (v.px ?? 0) - fx * iv; v.py = (v.py ?? 0) - fy * iv; const m = Math.hypot(v.px, v.py); if (m > 9) { v.px *= 9 / m; v.py *= 9 / m; } if (vn < -1) v.halt = 40; }
+      if (others && this.shared) { if (others.kind !== 'ship') { px = -fx * iv; py = -fy * iv; const m = Math.hypot(px, py); if (m > 9) { px *= 9 / m; py *= 9 / m; } } } else if (v && !mate && v.kind !== 'ship') { v.px = (v.px ?? 0) - fx * iv; v.py = (v.py ?? 0) - fy * iv; const m = Math.hypot(v.px, v.py); if (m > 9) { v.px *= 9 / m; v.py *= 9 / m; } if (vn < -1) v.halt = 40; }
       const J2 = (0.5 * vn * vn) / Kn;
       if (mate) {
         const left = this.mates.fresh(mate.id, J2, this.t); if (harm && left > 0) cost = clash(this.body, left, zone, hurtScale); this.blame(mate.id, what, own / -vn, left, cost);
@@ -448,10 +454,11 @@ export class Sim implements Host {
         if (left > 1500 && !mate.tied) { const s = Math.sin(v!.h), c = Math.cos(v!.h), ex = t.x - v!.x, ey = t.y - v!.y; this.mates.send?.(mate.id, { j: J2, px: -fx, py: -fy, ahead: ex * s + ey * c, across: ex * c - ey * s, kn: -vn / KN }); }
       } else if (harm) cost = strike(this.body, J2 * hurtScale, zone, hardness, below);
       if (cost > 0) this.hurtBy = mate ? what : '';
-      if (v && !mate && harm && v !== this.astern?.v && !this.police?.raid?.has(v)) holed = batter(v, J2, t.x, t.y); // whoever she is there to rescue, or is held by, is left out of it
+      if (v && !mate && harm && v !== this.astern?.v && !this.police?.raid?.has(v)) { blow = J2; holed = batter(this.shared ? { ...v, ...(v.body && { body: { ...v.body } }) } : v, J2, t.x, t.y); } // whoever she is there to rescue, or is held by, is left out of it
       // Scraping along something takes the shine off, and more if it goes on.
       if (harm && !cost && this.body.hull > 0.02 && Math.abs(vt) > 1.2) { const q = Math.abs(vt) * 0.0012 * dt * hardness * hurtScale; this.body.hull = Math.max(0.02, this.body.hull - q); this.body[zone] = Math.min(BREACH_SAFE, this.body[zone] + q * 2); }
     }
+    if (others && (give || px || py || blow)) this.shared?.bump(others, -nx * give, -ny * give, px, py, blow, t.x, t.y, vn < -1);
     const kn = Math.max(0, -vn) / KN, fresh = this.t - this.hitAt > 8; if (vn < -0.3 || fresh) this.cause = `${what}${kn > 0.8 ? ` at ${kn.toFixed(0)} kn` : ''}`;
     if (fresh && kn < (this.ashore && !v ? 3.5 : 0.6) && !cost) return; // resting on the fenders, or a wheel brushing a wall
     if (fresh) this.stats.collisions++; if (fresh || holed || cost > 0.03) this.emit('collision', `Hit ${this.cause}${holed ? '. She is taking on water' : ''}`, { zone, cost, kn, x: t.x, y: t.y }); this.hitAt = this.t;
@@ -472,6 +479,8 @@ export class Sim implements Host {
     if (this.t - this.hitAt > 8) this.stats.collisions++; this.hitAt = this.t; this.emit('collision', `${v.name} hit you at ${blow.kn.toFixed(0)} kn`, { zone, cost, kn: blow.kn, x: b.x + dx, y: b.y + dy });
     if (cost > 0.1 && this.ap.engaged) { this.ap.disengage(); this.streak = 0; this.emit('takeover', `${v.name} hit you`); }
   }
+  /** In a room: somebody has gone down. If it was this player's doing it counts as it does anywhere else; if not, they only see it happen. */
+  lost(v: Vessel, ours: boolean) { if (ours) this.sank(v); else { this.flotsam.spill(v); if (Math.hypot(v.x - this.boat.x, v.y - this.boat.y) < 1500) this.emit('wreck', `The ${label(v)} is going down`); } }
   /** Another boat has gone down after being hit. Everyone aboard gets off, and the patrol hears about it. */
   private sank(v: Vessel) { const n = raftsOf(v.kind); this.flotsam.spill(v); this.emit('sank', `The ${label(v)} is going down. ${n ? `Everyone is safe in the life raft${n > 1 ? 's' : ''}` : 'Nobody was aboard'}`); this.police?.sank(this, v); }
   private touch(v: Vessel, me: Shape): Touch { const far = Math.hypot(v.x - this.boat.x, v.y - this.boat.y) - Math.hypot(v.len, v.beam) / 2 - reachOf(this.spec); if (far > 0) { const g = this.rough(v); if (g > 10) return { gap: g, nx: 0, ny: 1, x: 0, y: 0 }; } return hullToHull(me, hullOf(v)); }

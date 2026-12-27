@@ -1,8 +1,8 @@
 // More to watch out for than other boats: people swimming off the beaches, strings of crab pots, a dinghy race, jet skis, a tug with a barge on a long line,
 // a dredger at work beside the channel, and containers that fell off something. They join the list of vessels, so everything that already
 // looks out for other boats, by eye, by camera or on contact, looks out for these too. A place can say how many it has, or exactly where.
-import { isThing, rng } from './traffic.ts';
-import type { Kind, Traffic, Vessel } from './traffic.ts';
+import { isThing, nearest, rng } from './traffic.ts';
+import type { Kind, Own, Traffic, Vessel } from './traffic.ts';
 import { clamp, segDist, wrap } from './world.ts';
 import type { World } from './world.ts';
 import { adrift } from './wreck.ts';
@@ -11,7 +11,6 @@ import { adrift } from './wreck.ts';
 export type Wild = Partial<Record<'swimmers' | 'pots' | 'races' | 'jetskis' | 'tows' | 'dredgers' | 'containers', number | [number, number][]>>;
 const USUAL: Record<keyof Wild, number> = { swimmers: 9, pots: 12, races: 1, jetskis: 4, tows: 1, dredgers: 1, containers: 5 };
 const LINE = 105, TUG = { len: 26, beam: 9 }, BARGE = { len: 68, beam: 18 };
-interface Own { x: number; y: number; vx: number; vy: number }
 interface Tow { tug: Vessel; barge: Vessel; line: Vessel; to: [number, number] | null }
 interface Racer { v: Vessel; marks: [number, number][]; leg: number; off: number }
 interface Roamer { v: Vessel; home: [number, number]; r: number; to: [number, number]; t: number }
@@ -42,15 +41,15 @@ export class Hazards {
   private steep(x: number, y: number) { return this.w.structDist(x, y, 45) < 45; }
 
   /** `light` is 1 by day and 0 at night, when nobody goes swimming, racing or jet skiing. */
-  step(dt: number, own: Own, light = 1) {
-    if ((this.tidy -= dt) <= 0) { this.tidy = 2; this.check(own, light); }
+  step(dt: number, players: Own | readonly Own[], light = 1) {
+    if ((this.tidy -= dt) <= 0) { this.tidy = 2; this.check(players, light); }
     for (const q of this.tows) this.tow(q, dt); if (!this.out) return;
     for (const q of this.racers) {
       const [mx, my] = q.marks[q.leg], [px, py] = q.marks[(q.leg + 2) % 3], L = Math.hypot(mx - px, my - py), ux = (mx - px) / L, uy = (my - py) / L, v = q.v, on = (v.x - px) * ux + (v.y - py) * uy; if (on > L + 8) q.leg = (q.leg + 1) % 3; // round the mark, leaving it to port
-      const ahead = on + 45; this.steer(v, px + ux * ahead + uy * q.off, py + uy * ahead - ux * q.off, this.yield(v, own, v.cruise), 0.45, 0.5, dt);
+      const ahead = on + 45; this.steer(v, px + ux * ahead + uy * q.off, py + uy * ahead - ux * q.off, this.yield(v, nearest(players, v), v.cruise), 0.45, 0.5, dt);
     }
     for (const q of this.skis) {
-      const v = q.v, dx = own.x - v.x, dy = own.y - v.y, d = Math.hypot(dx, dy); q.t -= dt; if (q.t <= 0 || Math.hypot(q.to[0] - v.x, q.to[1] - v.y) < 25) { q.t = 5 + this.R() * 9; q.to = this.near(q, 45); }
+      const v = q.v, own = nearest(players, v), dx = own.x - v.x, dy = own.y - v.y, d = Math.hypot(dx, dy); q.t -= dt; if (q.t <= 0 || Math.hypot(q.to[0] - v.x, q.to[1] - v.y) < 25) { q.t = 5 + this.R() * 9; q.to = this.near(q, 45); }
       // They show off, but not into you: anything that would bring them close makes them peel away.
       const rx = v.vx - own.vx, ry = v.vy - own.vy, rr = rx * rx + ry * ry, t = rr ? clamp((dx * rx + dy * ry) / rr, 0, 9) : 0, cpa = Math.hypot(dx - rx * t, dy - ry * t); let [tx, ty] = q.to, want = v.cruise; if (d < 170 && cpa < 70) { tx = v.x - dx; ty = v.y - dy; if (d > 0.01 && this.w.clearance(v.x - (dx / d) * 60, v.y - (dy / d) * 60) < 25) { want = d < 60 ? 0 : 3; } } if (this.w.clearance(v.x + Math.sin(v.h) * 22, v.y + Math.cos(v.h) * 22) < 15) { [tx, ty] = q.home; want = Math.min(want, 3); if (this.w.clearance(v.x + Math.sin(v.h) * 9, v.y + Math.cos(v.h) * 9) < 4) want = v.spd = 0; } /* never up the beach */ this.steer(v, tx, ty, want, 1.1, 4, dt);
     }
@@ -80,9 +79,9 @@ export class Hazards {
     for (let k = 0; k < 60; k++) { const a = t.h + (this.R() - 0.5) * (k < 25 ? 1.8 : 6.28), d = 500 + this.R() * 1100, x = t.x + Math.sin(a) * d, y = t.y + Math.cos(a) * d; if (this.open(t.x, t.y, x, y, k < 40 ? 170 : 110) && (k > 40 || this.fromLanes(x, y) > 220)) return [x, y]; } return [t.x - Math.sin(t.h) * 300, t.y - Math.cos(t.h) * 300];
   }
   /** Keeps a tow whole or not at all, and sends people ashore at nightfall, though never while you are looking. */
-  private check(own: Own, light: number) {
+  private check(players: Own | readonly Own[], light: number) {
     const list = this.tr.list, has = new Set(list); for (let i = this.tows.length - 1; i >= 0; i--) { const q = this.tows[i], all = [q.tug, q.barge, q.line]; if (all.every((v) => has.has(v))) continue; for (const v of all) { const k = list.indexOf(v); if (k >= 0) list.splice(k, 1); } this.tows.splice(i, 1); }
-    const day = light > (this.out ? 0.12 : 0.3); if (day === this.out) return; const who = [...this.swimmers, ...this.racers, ...this.skis].map((q) => q.v); if (who.some((v) => (day || has.has(v)) && Math.hypot(v.x - own.x, v.y - own.y) < 700)) return; this.out = day;
+    const day = light > (this.out ? 0.12 : 0.3); if (day === this.out) return; const who = [...this.swimmers, ...this.racers, ...this.skis].map((q) => q.v); if (who.some((v) => { if (!day && !has.has(v)) return false; const own = nearest(players, v); return Math.hypot(v.x - own.x, v.y - own.y) < 700; })) return; this.out = day;
     for (const v of who) { const k = list.indexOf(v); if (day && k < 0) list.push(v); else if (!day && k >= 0) list.splice(k, 1); }
   }
 }

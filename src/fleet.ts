@@ -2,6 +2,7 @@
 import { chatError, nameError, type ChatLine } from './crew.ts';
 import { BOATS } from './sim/boats.ts';
 import { ROOM_RATE, type Blow, type MateState } from './sim/mates.ts';
+import type { Act, News } from './sim/wire.ts';
 
 export const LIMIT = 8, STEP_MS = 100;
 export const validRoom = (s: string) => /^[a-zA-Z0-9_-]{8,48}$/.test(s);
@@ -55,6 +56,10 @@ export class Fleet {
   onName: (message: string) => void = () => {};
   /** Another player's boat has hit ours. */
   onHit: (from: number, blow: Blow) => void = () => {};
+  /** News of the world that the room shares. Servers from before there was one never send any. */
+  onWorld: (news: News, me: number, now: number) => void = () => {};
+  /** What to say about that world along with our position, each time it is sent. */
+  act: ((me: number) => Act | undefined) | null = null;
   /** How fast time runs for everyone here. The server decides. */
   rate = ROOM_RATE;
   id = 0;
@@ -109,6 +114,7 @@ export class Fleet {
         if (b && Number.isInteger(data.hit.from)) this.onHit(data.hit.from, b);
         return;
       }
+      if (data?.world) { if (this.id) this.onWorld(data.world, this.id, performance.now()); return; }
       if (data?.chat && !nameError(data.chat.name) && !chatError(data.chat.text)) {
         this.onChat(data.chat);
         return;
@@ -167,7 +173,8 @@ export class Fleet {
     if (now >= this.next && ws.readyState === 1 && ws.bufferedAmount < 4096) {
       this.next = now + STEP_MS;
       const p = position(pose);
-      if (p) ws.send(JSON.stringify(p));
+      const act = p && this.act?.(this.id);
+      if (p) ws.send(JSON.stringify(act ? { ...p, act } : p));
     }
     this.players = this.latest.map(p => interpolate(this.before.get(p.id) ?? p, p, (now - this.received) / STEP_MS));
   }

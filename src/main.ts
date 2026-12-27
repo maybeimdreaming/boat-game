@@ -28,6 +28,8 @@ import type { SimpleView } from './render/simple.ts';
 import type { Prep, RealView } from './render/real/real.ts';
 import type { CityData } from './render/real/land.ts';
 import { screenAt, sunAt, waterAt } from './render/view.ts';
+import { daylight } from './sim/sun.ts';
+import { Follow } from './sim/follow.ts';
 import type { CamMode, View } from './render/view.ts';
 import { ChartMap } from './ui/map.ts';
 import { Shore, rideOf } from './sim/shore.ts';
@@ -202,7 +204,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   if (land) try { real = await land.make(sim); real.dress(player(store.get('me'))); real.setCosmetics(garage.cosmeticsFor(sim.spec.id)); real.tune(tuning); } catch (e) { console.error(e); } if (!real) Simple = await simpleCode();
   const ears = new Earshot(world); let heard = QUIET; if (land) ears.town(land.city); setPlain(light());
   const alerts = new Alerts($('alert'), $('glow')), lockdown = new Lockdown($('alert')), trips = new Trips(sim, store.get, store.set);
-  const room = q.get('room') ?? '';
+  const room = q.get('room') ?? '', /** The world everybody in the room has, once the server tells of it. */ shared = new Follow(sim);
   let fleet: Fleet | undefined, crew: ReturnType<typeof crewUI> | undefined;
   function leaveFleet() {
     fleet?.leave();
@@ -219,6 +221,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     endpoint.search = new URLSearchParams({ room, place: here.id }).toString();
     fleet = new Fleet(endpoint, message => alerts.show('Multiplayer', message, 'blue'));
     map.fleet = mini.fleet = fleet;
+    fleet.onWorld = (news, me, at) => shared.hear(news, me, at); fleet.act = (me) => shared.act(me);
     fleet.onHit = (from, blow) => { if (!asleep) sim.struck(from, blow); };
     void import('./render/fleet.ts').then(m => { fleetViews = new m.FleetViews(); });
     addEventListener('pagehide', e => { if (!e.persisted) fleet?.leave(); });
@@ -228,6 +231,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const together = () => !!fleet?.together;
   let wasTogether = false; const downed = new Set<number>();
   const meetRoom = () => {
+    if (shared.on && (!together() || shared.stale(performance.now()))) shared.leave();
     const yes = together(), all = yes ? fleet!.players : []; sim.mates.sync(all);
     for (const p of all) if (p.lost !== downed.has(p.id)) { if (p.lost) { downed.add(p.id); alerts.show(`${p.name} is out of action`, 'Back at a marina soon', 'plain', 4000); } else downed.delete(p.id); }
     if (yes === wasTogether) return; if (!yes) saveGarage();
@@ -248,13 +252,17 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   // ---- view, camera, time of day ----
   // The clock runs with the simulation, faster than life so a day goes by as you play. Speeding time up stops helping it past 4x, or the sky would flicker.
   const DAYS = [['24', '24 min'], ['60', '1 hour'], ['1440', 'Real time'], ['0', 'Stopped']] as const; type DayLen = (typeof DAYS)[number][0]; let dayLen: DayLen = DAYS.find(([k]) => k === (q.get('day') ?? store.get('day')))?.[0] ?? '24';
-  let hourT = sim.t, painted = hour, kept = hour; const daySpeed = () => (dayLen === '0' ? 0 : 1440 / Number(dayLen)), realTime = () => dayLen === '1440';
-  const passTime = () => { const d = sim.t - hourT; hourT = sim.t; if (posing || d <= 0 || d > 60) return; hour = (hour + (d / 3600) * daySpeed() * (realTime() ? 1 : Math.min(1, 4 / rate)) / sim.pace) % 24; viz.setHour(hour); if (Math.abs(hour - painted) > 0.04) paint(); if (Math.abs(hour - kept) > 0.25) { kept = hour; store.set('hour', hour.toFixed(2)); } };
+  let hourT = sim.t, painted = hour, kept = hour; const daySpeed = () => (dayLen === '0' ? 0 : 1440 / Number(dayLen)), realTime = () => dayLen === '1440' && !shared.on;
+  /** Her own time of day, kept while she goes by the room's. */ let ownHour: number | null = null;
+  const passTime = () => {
+    if (shared.on) { ownHour ??= hour; hourT = sim.t; if (posing) return; hour = shared.hour; viz.setHour(hour); if (Math.abs(hour - painted) > 0.04) paint(); return; }
+    if (ownHour !== null) { const h = ownHour; ownHour = null; setHour(h); }
+    const d = sim.t - hourT; hourT = sim.t; if (posing || d <= 0 || d > 60) return; hour = (hour + (d / 3600) * daySpeed() * (realTime() ? 1 : Math.min(1, 4 / rate)) / sim.pace) % 24; viz.setHour(hour); if (Math.abs(hour - painted) > 0.04) paint(); if (Math.abs(hour - kept) > 0.25) { kept = hour; store.set('hour', hour.toFixed(2)); } };
   const clockAt = (s = 0) => { const h = (((hour + s / 3600) % 24) + 24) % 24; return `${((Math.floor(h) + 11) % 12) + 1}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
   const paint = (instant = false) => {
     painted = hour; const up = sunAt(hour)[1], light = up > 0.1, bright = light && ((viz !== real && mode === 'reality') || (mode === 'map' && !map.sat)); dark = up < 0.08; root.dataset.theme = bright ? 'day' : 'night'; root.dataset.view = viz === real ? 'real' : 'simple'; root.dataset.sky = light ? 'day' : 'night'; map.theme(light ? 'day' : 'night'); mini.theme(bright ? 'day' : 'night'); viz.setHour(hour, instant); $('bskyi').setAttribute('href', light ? '#i-sun' : '#i-moon');
   };
-  const setHour = (h: number) => { hour = h % 24; hourT = sim.t; store.set('hour', String(h)); paint(); };
+  const setHour = (h: number) => { if (shared.on) return; hour = h % 24; hourT = sim.t; store.set('hour', String(h)); paint(); };
   const TIMES = [['Dawn', 6.05], ['Day', 13.5], ['Sunset', 18.35], ['Night', 22]] as const;
   const CAMS = [['chase', 'Chase'], ['helm', 'Helm'], ['orbit', 'Cinematic'], ['top', 'Overhead']] as const, setCam = (m: CamMode) => { camMode = m; viz.setCam(m); };
   /** How the boat's own screen draws what is around her: as her cameras see it, or as plain shapes. */
@@ -780,7 +788,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       if (real) { p.head('On this screen'); p.seg([['real', '360 cameras'], ['simple', 'Simple']] as const, () => style, (v) => void setStyle(v)); }
       drawGraphics(p, gfxPage);
       const wxHead = p.head('Weather', sky.name); p.note('It pushes the boat about, raises the sea, and cuts how far you, the cameras and everyone else can see.');
-      p.head('Length of a day'); p.seg(DAYS, () => dayLen, (v) => { dayLen = v; hourT = sim.t; store.set('day', v); });
+      if (shared.on) { p.head('Time of day', clockAt()); p.note('Everybody in the room has the same time, weather, boats and drawbridges.'); } else { p.head('Length of a day'); p.seg(DAYS, () => dayLen, (v) => { dayLen = v; hourT = sim.t; store.set('day', v); }); }
       p.head('Map'); p.seg([['sat', 'Satellite'], ['chart', 'Chart']] as const, () => (map.sat ? 'sat' : 'chart'), (v) => setSat(v === 'sat'));
       p.head('Performance'); p.toggle('Frame rate', 'How many pictures a second, and how sharp they are drawn', () => flag('fps', false), (v) => { setFlag('fps', v); meter.on(v); });
       live = () => wxHead(sky.name);
@@ -847,7 +855,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
 
   // ---- buttons ----
   const nextCam = () => { if (mode !== 'reality') setMode('reality'); const i = CAMS.findIndex((c) => c[0] === camMode), [m, n] = CAMS[(i + 1) % CAMS.length]; setCam(m); alerts.show(n, '', 'plain', 1000); redrawTab('Display'); };
-  const nextTime = () => { const i = TIMES.findIndex(([, h]) => h > hour % 24 + 0.2), [n, h] = TIMES[i < 0 ? 0 : i]; setHour(h); alerts.show(n, clockAt(), 'plain', 1100); redrawTab('Display', 'Cheats'); };
+  const nextTime = () => { if (shared.on) { alerts.show(clockAt(), 'Everybody here has the same time of day', 'plain', 2200); return; } const i = TIMES.findIndex(([, h]) => h > hour % 24 + 0.2), [n, h] = TIMES[i < 0 ? 0 : i]; setHour(h); alerts.show(n, clockAt(), 'plain', 1100); redrawTab('Display', 'Cheats'); };
   const on = (id: string, f: () => void) => { $(id).onclick = f; };
   on('start', toggle); on('take', toggle); on('menu', () => { chime.tap(); if (mode === 'calm') setMode(back); else screen.enter(); }); on('drive', () => { chime.tap(); leaveScreen(); }); on('panchor', () => { const was = holding; if (was) setPause(false); tieUp(); if (loose() && !sim.tying) { if (was) { holding = false; hold(); } alerts.show(sim.speedKn > 2.2 ? 'Slow down first' : 'Can\u2019t anchor here', '', 'plain', 2200); } }); on('flip', flip); on('qanchor', () => $('panchor').click()); on('qcam', () => { chime.tap(); nextCam(); }); on('qhorn', () => $('phorn').click()); on('pcam', () => panel.open('Cameras')); on('phorn', () => { if (holding) chime.horn?.(); else if (!paused) sim.horn(); }); on('phull', () => panel.open('Boat')); on('tie', () => tieUp()); on('marina-btn', () => { chime.tap(); openMarina(); }); on('bmenu', () => { chime.tap(); if (pauseMenu.isOpen) pauseMenu.close(); else openPauseMenu(); }); /* a button that has been clicked lets go of the keyboard, or Space would press it again */ addEventListener('click', (e) => { if (e.detail) (e.target as Element).closest<HTMLElement>('button')?.blur(); }); on('go', toggle); on('mode', () => panel.open('Self-Driving')); on('fsd-wheel', () => panel.open('Self-Driving')); on('bset', () => panel.open('Self-Driving')); on('bboat', () => (panel.isOpen ? panel.close() : panel.open(hunt.hunt.news ? 'Artifact' : undefined))); on('tend', endTrip); on('tadd', openSearch); on('tnav', openSearch); on('bfind', openSearch); on('wclose', closeSearch);
   on('bmap', () => setMode(mode === 'reality' ? 'map' : 'reality')); on('thumb', () => setMode(mode === 'map' ? 'reality' : 'map')); on('bcalm', () => setMode(mode === 'calm' ? back : 'calm')); on('bcam', () => (panel.isOpen && panel.tab === 'Cameras' ? panel.close() : panel.open('Cameras'))); on('bsky', nextTime); on('bhorn', () => { if (!paused) sim.horn(); }); on('bvol', () => { setSnd(!sound); chime.tap(); }); on('volm', () => bumpVol(-0.1)); on('volp', () => bumpVol(0.1)); on('capm', () => setCap(capKn() - 1)); on('capp', () => setCap(capKn() + 1));
@@ -1180,7 +1188,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     }
     wasMoored = !!sim.moored; wasAnchored = !!sim.anchor;
     const b = sim.boat, sh = Math.sin(b.h), ch = Math.cos(b.h), fwd = b.vx * sh + b.vy * ch, parked = !!(sim.moored || sim.anchor) && !ap.engaged, e = sim.env(), clr = world.clearance(b.x, b.y), lim = zoneLimit(clr), body = document.body.classList;
-    if (sim.over && screen.stage !== 'off') { if (mode !== 'reality') setMode('reality'); void screen.snap(); } hold(); body.toggle('underway', ap.engaged || (sim.speedKn > 3 && !sim.moored && !sim.anchor)); body.toggle('engaged', ap.engaged); body.toggle('lost', !!sim.over); body.toggle('follow', map.follow); drawWheel(); trips.tick(); alerts.tick(paused); chats.tick(paused); lockdown.update(law.holding, law.raid?.phase === 'aboard', law.gap, !body.contains('titled') && !sim.over, paused); if (!paused && law.holding && Math.abs(sim.manual.throttle) + Math.abs(sim.manual.rudder) + Math.abs(sim.manual.sway) > 0.3) lockdown.refuse(); findSpots(); { const c = ap.engaged ? ap.controls : sim.manual, dead = sim.charge <= 0 || !!sim.over; heard = paused || document.hidden ? heard : ears.hear(sim, hour, clamp((sunAt(hour)[1] + 0.1) / 0.3, 0, 1), camMode === 'helm' || screen.stage === 'on' ? 1 : 0); ambient({ throttle: dead || sim.moored ? 0 : b.throttle, speed: sim.moored || sim.anchor || sim.ashore ? 0 : Math.hypot(b.vx, b.vy), thrust: dead || sim.moored ? 0 : clamp(Math.abs(c.sway) + Math.abs(c.yaw) * 0.5, 0, 1), charging: !!sim.moored && sim.charge < sim.shore.charge - 0.002, boat: sim.spec.id, slam: b.slam, sea: e.sea }, Math.hypot(e.wx, e.wy), paused || document.hidden, sky.here.rain, sim.ashore ? { heard, roll: sim.wheels.air ? 0 : Math.hypot(b.vx, b.vy), paved: sim.wheels.paved } : { heard }); if (sky.flashes !== bolts) { bolts = sky.flashes; if (!paused && !document.hidden && !body.contains('titled')) chime.thunder(sky.strike, heard.stormPan); } }
+    if (sim.over && screen.stage !== 'off') { if (mode !== 'reality') setMode('reality'); void screen.snap(); } hold(); body.toggle('underway', ap.engaged || (sim.speedKn > 3 && !sim.moored && !sim.anchor)); body.toggle('engaged', ap.engaged); body.toggle('lost', !!sim.over); body.toggle('follow', map.follow); drawWheel(); trips.tick(); alerts.tick(paused); chats.tick(paused); lockdown.update(law.holding, law.raid?.phase === 'aboard', law.gap, !body.contains('titled') && !sim.over, paused); if (!paused && law.holding && Math.abs(sim.manual.throttle) + Math.abs(sim.manual.rudder) + Math.abs(sim.manual.sway) > 0.3) lockdown.refuse(); findSpots(); { const c = ap.engaged ? ap.controls : sim.manual, dead = sim.charge <= 0 || !!sim.over; heard = paused || document.hidden ? heard : ears.hear(sim, hour, daylight(hour), camMode === 'helm' || screen.stage === 'on' ? 1 : 0); ambient({ throttle: dead || sim.moored ? 0 : b.throttle, speed: sim.moored || sim.anchor || sim.ashore ? 0 : Math.hypot(b.vx, b.vy), thrust: dead || sim.moored ? 0 : clamp(Math.abs(c.sway) + Math.abs(c.yaw) * 0.5, 0, 1), charging: !!sim.moored && sim.charge < sim.shore.charge - 0.002, boat: sim.spec.id, slam: b.slam, sea: e.sea }, Math.hypot(e.wx, e.wy), paused || document.hidden, sky.here.rain, sim.ashore ? { heard, roll: sim.wheels.air ? 0 : Math.hypot(b.vx, b.vy), paved: sim.wheels.paved } : { heard }); if (sky.flashes !== bolts) { bolts = sky.flashes; if (!paused && !document.hidden && !body.contains('titled')) chime.thunder(sky.strike, heard.stormPan); } }
     text('speed', String(Math.round(sim.speedKn))); const m = $('meter').firstElementChild as HTMLElement; m.style.transform = `scaleY(${Math.abs(b.throttle).toFixed(3)})`; m.classList.toggle('rev', b.throttle < 0); const gear = parked ? 'P' : fwd < -0.25 ? 'R' : ap.engaged || b.throttle > 0.03 ? 'D' : 'N'; for (const g of $('gear').children) g.classList.toggle('on', (g as HTMLElement).dataset.g === gear);
     const pct = Math.round(sim.charge * 100); text('bpct', `${pct}%`); $('bfill').style.width = `${pct}%`; $('batt').classList.toggle('low', pct < 20); { const h = sim.body, wet = h.water > 0.02, worst = Math.min(h.hull, h.motors, h.steering, wet ? 1 - h.water * 3 : 1); $('cond').hidden = worst > 0.985; $('cond').className = wet ? 'bad' : tier(worst); if (worst <= 0.985) { small.set(h); text('condv', wet ? `Water ${pc(Math.min(1, h.water))}` : pc(worst)); } }
     if (panel.isOpen) {
@@ -1192,7 +1200,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     }
     $('cash').hidden = !purse.on; text('cash', usd(Math.floor(purse.cash))); $('cash').classList.toggle('red', purse.cash < 0); bank(); if (!paused && overAt && performance.now() > overAt && $('over').hidden) showOver(); $('start').classList.toggle('ready', !!ap.goal); document.body.classList.toggle('ashore', sim.ashore);
     text('zone', sim.ashore ? 'Ashore' : lim <= 5 ? 'Harbor' : lim <= 8 ? 'Near shore' : lim <= 14 ? 'Coastal' : 'Open water'); text('stv', `${(sim.streak / 1852).toFixed(1)} nmi`); $('limit').hidden = parked || lim >= 40 || sim.ashore; text('limitv', String(lim)); $('limit').classList.toggle('over', !ap.engaged && sim.speedKn > lim + 3); if ((law.state === 'chase' || law.raid?.phase === 'closing') && !paused && performance.now() > wail) { wail = performance.now() + 2050; chime.siren(clamp(1 - law.gap / (law.raid ? 900 : 450), 0, 1)); } $('lnav').classList.toggle('on', dark && !parked); $('lanc').classList.toggle('on', !!sim.anchor);
-    passTime(); sim.eyes.pictures = reading && rate <= 1; law.light = sim.eyes.light = clamp((sunAt(hour)[1] + 0.1) / 0.3, 0, 1);
+    passTime(); sim.eyes.pictures = reading && rate <= 1; law.light = sim.eyes.light = daylight(hour);
     {
       const wx = weatherSymbol(sky.here, dark), wxEl = $('wx');
       const wxHref = `#i-wx-${wx.icon}`;
@@ -1295,6 +1303,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       else if (type === 'snap') { const k = clamp((hit?.kn ?? 0) / 40, 0.12, 0.6); chime.crash(k * 0.6, 0); viz.jolt(sim.boat.x, sim.boat.y, k * 0.5); }
       else if (type === 'splash' || type === 'thump') { const k = clamp((hit?.kn ?? 0) / 26, 0.08, 0.8); chime.crash(type === 'splash' ? k : k * 0.6, 0); viz.jolt(sim.boat.x, sim.boat.y, k); }
       else if (type === 'note') chime.key(+msg); else if (type === 'strike') { chime.arrive(); alerts.show('Strike!', 'Ten pins, one boat', 'blue', 4000); }
+      else if (type === 'wreck') { if (show) { chime.notice(); alerts.show('A boat is sinking', msg, 'plain', 4500); } }
       else if (type === 'sank') { chime.alert(); setRate(1); alerts.show('You sank a boat', msg, 'red', 6000); }
       else if (type === 'unpaid') { chime.notice(); alerts.show('Self-driving is off', sub.renew ? `It costs ${usd(DAY_PRICE)} a day, and you have ${usd(purse.cash)}` : 'Turn on Renew each day to use it again', 'blue', 5500); if (!sub.renew) panel.open('Self-Driving'); }
       else if (type === 'horn') { chime.horn(); const reply = hornReply(sim); if (reply) { rides.text(reply); chats.take(rides.texts); } if (msg && show) alerts.show(msg.endsWith('timetable') ? msg : `Calling ${msg}`, '', 'plain', 2600); } else if (type === 'bridge') { if (show) { chime.bridgeBell(); alerts.show(msg, '', 'plain', 3200); } }
@@ -1358,7 +1367,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const frame = (now: number) => {
     requestAnimationFrame(frame); const gap = frameGap(tuning, phone || lower() ? (viz === real && real.pace === 30 ? 1000 / 30 : 1000 / 60) : 0); if (gap && !rest) { const stepMs = gap; if (now + 2 < due) return; due = Math.max(now, due + stepMs); } meter.tick(now); const began = performance.now(), dt = clamp((now - last) / 1000, 0, 0.1); last = now; if (!rest) usual += (dt - usual) * 0.05; pollPads(now, dt);
     if (paused) pauseTimers(dt * 1000);
-    if (!paused && !asleep) { const to = rides.ride && sim.moored && (rides.ride.leg === 'board' || rides.ride.leg === 'leave') ? PACE.step : paceAt(world, sim.boat.x, sim.boat.y, sim.ashore); sim.pace = together() ? ROOM_PACE : sim.moored && to !== PACE.step && !(rides.ride) ? to : ease(sim.pace, to, dt); acc += dt * rate * sim.pace; } let n = 0; const b = sim.boat;
+    if (!paused && !asleep) { const to = rides.ride && sim.moored && (rides.ride.leg === 'board' || rides.ride.leg === 'leave') ? PACE.step : paceAt(world, sim.boat.x, sim.boat.y, sim.ashore); sim.pace = together() ? ROOM_PACE : sim.moored && to !== PACE.step && !(rides.ride) ? to : ease(sim.pace, to, dt); acc += dt * rate * sim.pace; if (shared.on) shared.aim(performance.now()); } let n = 0; const b = sim.boat;
     while (acc >= DT) { prev.x = b.x; prev.y = b.y; prev.h = b.h; prev.z = b.heave; prev.pitch = b.pitch; prev.roll = b.roll; sim.step(); if (document.body.classList.contains('titled')) sim.shore.charge = sim.shore.mend = 0; /* nothing is used up or billed behind the title */ else till(); acc -= DT; if (++n >= 80) { acc = 0; break; } }
     const a = acc / DT, pose = { x: prev.x + (b.x - prev.x) * a, y: prev.y + (b.y - prev.y) * a, h: prev.h + wrap(b.h - prev.h) * a, z: prev.z + (b.heave - prev.z) * a, pitch: prev.pitch + (b.pitch - prev.pitch) * a, roll: prev.roll + (b.roll - prev.roll) * a }; steady(pose, dt);
     if (fleet && !document.body.classList.contains('titled')) {
