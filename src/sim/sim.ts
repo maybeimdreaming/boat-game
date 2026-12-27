@@ -122,10 +122,10 @@ export class Sim implements Host {
   /** Where a trip should carry on from: here, or where she left the water. */
   get afloatAt(): [x: number, y: number, h: number] { const b = this.boat; return this.ashore && this.wetAt ? this.wetAt : [b.x, b.y, b.h]; }
   /** Gives her wheels, or takes them away and puts her back in the water. True if she had to be moved. */
-  setLand(s: Shore | null): boolean { this.coast = s; return !s && this.relaunch(); }
+  setLand(s: Shore | null): boolean { if (!s && this.ap.driver) { if (this.ap.engaged) this.disengage(); this.ap.setGoal(null); } this.coast = s; return !s && this.relaunch(); }
   /** Back in the water where she left it. */
   relaunch(): boolean {
-    const was = this.ashore; this.wheels = stowed(); if (!was) return false;
+    const was = this.ashore; this.wheels = stowed(); if (this.ap.driver) { this.ap.disengage(); this.ap.setGoal(null); } if (!was) return false;
     if (this.wetAt) { Object.assign(this.boat, newBoat(...this.wetAt)); this.updateEnv(); } else { const b = this.home ?? this.nearestDock()?.berth; if (b) this.startAtBerth(b); } this.manual = idle(); return true;
   }
   setTow(v: Vessel) { this.dropTow(); this.traffic.list.push(v); this.astern = { v, hooked: false }; }

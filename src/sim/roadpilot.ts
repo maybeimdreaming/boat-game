@@ -36,13 +36,17 @@ export class Roads {
       if (best) out.push(best);
     }); return out.sort((a, b) => a.d - b.d);
   }
+  /** Every junction that can be driven to from some spots. */
+  private joined(from: Spot[]): Set<number> { const out = new Set<number>(), walk = from.flatMap((f) => this.world.meta.roads![f.road].e!); while (walk.length) { const k = walk.pop()!; if (out.has(k)) continue; out.add(k); for (const a of this.arms.get(k) ?? []) walk.push(a.to); } return out; }
+  /** Those of a list of places that have a road near them which joins up with the roads near here. */
+  linked<T extends { x: number; y: number }>(x: number, y: number, z: number, list: T[]): T[] { const on = this.joined(this.spots(x, y, REACH, z).slice(0, 3)); return list.filter((p) => this.spots(p.x, p.y, NEAR).some((q) => on.has(this.world.meta.roads![q.road].e![0]))); }
   /** How far right of the middle of a road she keeps: in the outside lane, with all four wheels on the tarmac and clear of what stands in the middle. */
   private keep(i: number, s: BoatSpec) { const r = this.world.meta.roads![i], w = s.beam / 2 + 0.7, lane = Math.max(0, ...r.lanes.map(Math.abs)); return Math.max(0, Math.min(r.half - w - 0.1, Math.max(lane, r.half > 7 ? w + 0.5 : w))); }
   /** The way from where she is, facing `h`, to a spot near `to`. Null if there is no way by road. */
   route(x: number, y: number, h: number, z: number, to: readonly [number, number], spec: BoatSpec, open: (x: number, y: number) => boolean = () => true): RoadRoute | null {
     const from = this.spots(x, y, REACH, z).filter((q) => open(q.x, q.y)).slice(0, 3), R = this.world.meta.roads ?? []; if (!from.length) return null;
     // Of the roads near the goal, the closest that she can get to.
-    const reach = new Set<number>(), walk = [...from.flatMap((f) => R[f.road].e!)]; while (walk.length) { const k = walk.pop()!; if (reach.has(k)) continue; reach.add(k); for (const a of this.arms.get(k) ?? []) walk.push(a.to); }
+    const reach = this.joined(from);
     const goal = this.spots(to[0], to[1], NEAR).find((q) => reach.has(R[q.road].e![0])); if (!goal) return null;
     // Shortest way, with what it costs to turn round at the start.
     interface Step { cost: number; node: number; back: Step | null; arm: Arm; at: Spot } const heap: Step[] = [], best = new Map<number, number>(); let end: { cost: number; step: Step | null; dir: 1 | -1; at: Spot } | null = null;
@@ -100,6 +104,8 @@ export class RoadPilot {
   readonly route: RoadRoute; private prof: Float32Array<ArrayBuffer>; private wait = 0; private lost = 0; private asks = 0; private i = 0;
   constructor(route: RoadRoute) { this.route = route; this.prof = roadSpeeds(route); }
   get speeds() { return this.prof; }
+  /** How high the road is a way along the route, evenly between its points. */
+  up(s: number): number { const S = this.route.path.s, z = this.route.z; let a = 0, b = S.length - 1; while (b - a > 1) { const m = (a + b) >> 1; if (S[m] > s) b = m; else a = m; } const t = clamp((s - S[a]) / (S[b] - S[a] || 1), 0, 1), h = z[Math.min(a, z.length - 1)]; return h + (z[Math.min(b, z.length - 1)] - h) * t; }
   private height(s: number) { const S = this.route.path.s; while (this.i > 0 && S[this.i] > s) this.i--; while (this.i < S.length - 2 && S[this.i + 1] < s) this.i++; return this.route.z[Math.min(this.i, this.route.z.length - 1)]; }
   /** One decision. Returns 'there' once she has arrived and 'lost' if she can't get on. */
   step(ap: Autopilot, b: { x: number; y: number; h: number; vx: number; vy: number; heave: number }, spec: BoatSpec, land: Shore, shut: (gate: number) => boolean, name: (gate: number) => string, dt: number): 'there' | 'lost' | null {
@@ -115,7 +121,7 @@ export class RoadPilot {
         if (!now && !(qv > 1 && lat < need && Math.abs(lon) < 2)) continue; if (d < half * 0.5 && !now) break; const along = Math.max(0, ((q.dx / f) * at[2] + (q.dy / f) * at[3]) * qv), gap = d - half - 2.4 - 3.5, w = Math.sqrt(Math.max(0, 2 * SLOW * gap) + along * along * (gap > 0 ? 1 : 0.5)); if (w < v) { v = w; held = true; why = along > 2 ? 'Following a car' : 'Giving way'; block = now && qv < 0.4 ? q : null; spot = at; } break;
       }
     }
-    for (const g of this.route.gates) if (!shut(g.gate) && s + half < g.from + 2 && g.from - s < 120) { const w = Math.sqrt(2 * SLOW * Math.max(0, g.from - s - half - 7)); if (w < v) { v = w; held = true; why = `Waiting for ${name(g.gate)}`; detail = 'It opens for boats'; } }
+    for (const g of this.route.gates) if (!shut(g.gate) && s + half < g.from + 2 && g.from - s < 120) { const w = Math.sqrt(2 * SLOW * Math.max(0, g.from - s - half - 12)); if (w < v) { v = w; held = true; why = `Waiting for ${name(g.gate)}`; detail = 'It opens for boats'; } }
     this.wait = held && v < 0.5 && Math.abs(u) < 0.5 ? this.wait + dt : Math.abs(u) > 2 ? 0 : this.wait; ap.waited = this.wait; if (Math.abs(u) > 2) this.asks = 0;
     // Neither can go on: after a moment the car pulls over to whichever side is nearer and has room.
     if (block && spot && this.wait > 2.5 && land.aside) {
