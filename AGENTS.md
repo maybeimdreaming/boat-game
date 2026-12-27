@@ -156,7 +156,9 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 - **Hosting** — Same command and settings. The server needs the maps, so update and restart it with the game, see `docs/MULTIPLAYER.md`. Without maps it falls back to separate worlds.
 - **Checks** — `test/oneworld.test.ts` and `test/multiplayer.test.ts`. Two headless Chromium pages on the real server in three places: same bridges, weather, clock and boats, those within 1,500 m under 2 m apart at the same moment in Empire Harbor. Boats further off can be 35 m apart until somebody comes near.
 - **Still separate** — Riders, careers, cars and people ashore, trees knocked over, floating debris and rafts.
-- **Not checked** — Two real devices, a phone, a slow connection, a real graphics card, and docking by hand or wheels in a room on screen.
+- **Checked on an RTX 3060 Ti** — Two browsers in Empire Harbor on full graphics, 60 fps each, compared 318 times in 90 s: same weather, tide, bridges and boats. 99% of those within 1,500 m were under 0.25 m apart, the worst 2.6 m. Other boats move smoothly.
+- **Seen, not fixed** — At `ROOM_PACE` 4 boats are quick to handle by a dock (3 when alone), and at 30 fps harder still. The owner asked for the solo pace in rooms, then called it off, so leave it at 4. If it comes back: `paceAt()` goes by place alone, so the server could slow each boat by where she is. The other player's boat hardly moves in about 3% of pictures.
+- **Not checked** — Two real devices, a phone, a slow connection, a controller, and wheels in a room.
 
 ### NET-04 · Claude · 2026-12-27
 
