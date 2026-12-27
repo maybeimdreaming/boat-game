@@ -1,0 +1,23 @@
+Weather and wildlife field recordings
+Source copies and rights notes for all five clips
+https://github.com/twtrubiks/moonseal/blob/main/public/audio/README.md
+
+thunder.mp3 — Public domain, 1 Hour Thunderstorm
+https://archive.org/details/1HourThunderstorm
+Six seconds from 25.87 s of the Moonseal cut, filtered and faded.
+
+rain.mp3 — CC0 1.0, Silencyo, Rain on Window Reverberant
+https://freesound.org/s/81818/
+
+wind.mp3 — CC0 1.0, USC Gold Tape G55-02, Chill Wind
+https://archive.org/details/GOLD_TAPE_55_56_Weather-Wind
+
+ocean.mp3 — CC0 1.0, Rmutt, oceanwaves-10, Point Reyes
+https://freesound.org/s/156598/
+
+birds.mp3 — CC0 1.0, SamsterBirdies, Birds singing, Dawn chorus
+https://freesound.org/s/578523/
+
+Each loop uses seconds 9–25 of its Moonseal cut with a one-second
+equal-power crossfade. All clips were level-adjusted and encoded
+as mono 24 kHz MP3. CC0 terms https://creativecommons.org/publicdomain/zero/1.0/
