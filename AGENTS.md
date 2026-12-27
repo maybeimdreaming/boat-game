@@ -162,7 +162,9 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 - **Checks** — Every boat rammed at the railings of every bridge, 120 self-driving trips over the four maps without meeting a railing at the end, and pictures in a software renderer.
 - **Known** — Turning right round on a narrow bridge, the Twinfin's wheels brush the railing. Slow knocks like that ashore (under 3.5 kn) raise no notice.
 - **Not solid on purpose** — Beach boulders, benches and other small things, which she runs over or knocks aside.
-- **Not checked** — A real graphics card, phone or controller.
+- **After the look on an RTX 3060 Ti** — Collisions held and driving on a bridge costs no extra time. Fixed since: gaps at the corners where a great bridge meets the narrower road (`shoulders()` draws the deck and railings in over the last 26 m), lamp posts that sank into those decks when they fell, and the ragged west end of Crossbay Bridge. Those three were looked at only in a software renderer.
+- **Seen, not fixed** — Five street lamps stand in a lane of a road that crosses theirs. She knocks them over. Falling poles and trees pass through the boat.
+- **Not checked** — A phone or controller.
 
 ### NET-02 · Claude · 2026-12-27
 
