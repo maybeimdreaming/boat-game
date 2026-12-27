@@ -5,6 +5,9 @@ import type { Busy, TrafficRoute } from './world.ts';
 import { berthOccupied } from './berths.ts';
 import type { Berth } from './berths.ts';
 import { marinaFleetSlots, stations } from './stations.ts';
+import { thrustLeft } from './damage.ts';
+import type { Body } from './damage.ts';
+import { adrift } from './wreck.ts';
 
 export type Kind = 'ferry' | 'ship' | 'sailboat' | 'powerboat' | 'kayak' | 'whale' | 'log' | 'moored' | 'patrol' | 'swimmer' | 'pot' | 'container' | 'dredger' | 'tug' | 'barge' | 'towline' | 'jetski' | 'mark';
 /** Lies there or trails along with nobody aboard, so it sees nothing and minds nothing. */
@@ -20,6 +23,8 @@ export interface Vessel {
   px?: number; py?: number; halt?: number;
   /** The shut bridge she is lying off, if any. bridges.ts sets it. */
   held?: unknown;
+  /** Her damage, once something has hit her, and seconds since her decks went under. See wreck.ts. */
+  body?: Body; sunk?: number;
   /** Moved by hazards.ts and not here. */
   own?: boolean;
   /** Pier berth currently targeted, occupied, or being vacated by an NPC boat. */
@@ -133,12 +138,13 @@ export class Traffic {
     for (const v of this.list) {
       if (v.kind === 'patrol' || v.own) continue; // see police.ts and hazards.ts
       if (v.kind === 'log' || v.kind === 'moored') { if (v.px || v.py) this.move(v, v.h, dt); if (v.kind === 'moored') v.h = wrap(4.5 + Math.sin(v.id * 7.3) * 0.25); continue; }
+      if (v.body && adrift(v)) { v.spd = Math.max(0, v.spd - 1.2 * dt); this.move(v, v.h, dt); continue; }
       if (v.dockCool && v.dockCool > 0) v.dockCool = Math.max(0, v.dockCool - dt);
       if (v.dockPhase && v.berth) {
         this.stepDocking(v, dt, own, blockers, playerBerth);
         continue;
       }
-      let want = v.cruise, tx: number, ty: number;
+      let want = v.body ? v.cruise * thrustLeft(v.body) : v.cruise, tx: number, ty: number;
       if (v.route) {
         const p = v.route, n = p.length / 2;
         if (v.wait > 0) { v.wait -= dt; v.spd = Math.max(0, v.spd - dt); this.move(v, v.h, dt); continue; }
