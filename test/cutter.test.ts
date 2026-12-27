@@ -8,6 +8,7 @@ import { PLACES, placeInfo } from '../src/places.ts';
 import { cutters, lie } from '../src/render/cutter.ts';
 import { drawing } from '../src/render/level.ts';
 import { unpackCity } from '../src/render/real/land.ts';
+import { EARSHOT, LINES, Shipwrecked, seat } from '../src/sim/shipwrecked.ts';
 import { CUTTER, segDist } from '../src/sim/world.ts';
 import type { World } from '../src/sim/world.ts';
 import { loadWorld, makeSim } from './load.ts';
@@ -33,4 +34,11 @@ test('she is cheap to draw, and cheaper on weak machines', () => {
     const w = loadWorld('great-leaks'), count = (l: typeof drawing.level) => { drawing.level = l; const c = cutters(w, (o) => new THREE.MeshStandardMaterial(o)).children as THREE.Mesh[]; assert.equal(c.length, 3); for (const m of c) for (const v of m.geometry.attributes.position.array) assert.ok(Number.isFinite(v)); return c.reduce((n, m) => n + (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3, 0); };
     const full = count('full'), lite = count('light'); console.error(`cutter: ${full} triangles, ${lite} light`); assert.ok(full < 30_000); assert.ok(lite < 12_000);
   } finally { g.document = was; drawing.level = level; }
+});
+for (const id of maps) test(`${id}: her builder sits on dry sand beside her, and speaks once each time a boat comes by`, () => {
+  const w = loadWorld(id), at = seat(w)!, { s } = wreck(w); assert.ok(at && at.h > 0.6 && at.h < 1.5, 'on the beach'); assert.ok(Math.hypot(at.x - s.x, at.y - s.y) < 70, 'beside her'); assert.ok(w.height(at.x + Math.sin(at.a) * 40, at.y + Math.cos(at.a) * 40) < at.h, 'facing the water');
+  // Somewhere a boat can float is well within earshot.
+  let near = Infinity; for (let i = -120; i <= 120; i += 6) for (let j = -120; j <= 120; j += 6) if (w.reachable(at.x + i, at.y + j)) near = Math.min(near, Math.hypot(i, j)); assert.ok(near < EARSHOT * 0.6, `${near} m`);
+  const him = new Shipwrecked(w), sim = makeSim(w, { seed: 3 }), go = (d: number) => { sim.boat.x = at.x + d; sim.boat.y = at.y; return him.tick(sim).map((t) => t.text); };
+  assert.deepEqual(go(900), []); assert.match(go(100)[0], /supposed to be perfect/); assert.deepEqual(go(90), []); assert.deepEqual(go(200), []); assert.deepEqual(go(90), [], 'not again until she has been away'); go(500); assert.equal(go(100)[0], LINES[1][0]);
 });

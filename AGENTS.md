@@ -131,6 +131,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 - **What** — One wrecked coast guard cutter on a beach of every map, life size (127 m), after the owner's picture. `src/render/cutter.ts` builds her in code: paint, rust and torn plates are drawn on a canvas, and the holes are real holes. Both views use it.
 - **Where** — `b.sight('cutter', x, y, a)` in each place's drawing, `a` being where her bow points. She follows the slope of the beach by herself. Only the `.json` of each map changed when baking.
 - **Solid** — `World` adds her as two `hulk` segments, so collisions, cameras and the route planner know her. `buildStructures()` leaves them out because the model stands there.
+- **Her builder (owner's ask)** — A man sits on a crate beside her, his laptop in front of him. Within 130 m he looks up and says something in a text, once until the boat has been 400 m away. Lines, look and seat are in `src/sim/shipwrecked.ts`. He is an easter egg, so keep him out of the changelog and the docs.
 - **Moving her?** — Bake the place and run `test/cutter.test.ts`: it wants the bow ashore, the stern in the water, and no dock, route, road or house too near.
 - **Checked on an RTX 3060 Ti** (1920 by 1080, full graphics, 135 m off) — She costs 0 to 2 fps on each map, and looks right on all four. On light graphics her railings break into dots.
 - **Not checked** — A real phone.

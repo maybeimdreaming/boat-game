@@ -10,6 +10,7 @@ import { RopeSim } from '../sim/rope.ts';
 import type { RopeStepEnv } from '../sim/rope.ts';
 import { RopeWorldCollider } from '../sim/rope-collide.ts';
 import type { Sim } from '../sim/sim.ts';
+import { HIS_LOOK, seat } from '../sim/shipwrecked.ts';
 import { stationAt } from '../sim/stations.ts';
 import type { World } from '../sim/world.ts';
 import { ACCESS } from './real/riders.ts';
@@ -570,6 +571,13 @@ export class SimplePeople {
       this.group.add(grp);
       this.bystanders.push({ group: grp, x: b.x, y: b.y });
     }
+    this.stranded(world);
+  }
+
+  /** The man by the wrecked cutter, on his crate. */
+  private stranded(world: World) {
+    const at = seat(world); if (!at) return; const fig = makeFsdFigure(HIS_LOOK.top, 0xe8eef6), grp = new THREE.Group(); setFigureSeated(fig.children[0] as THREE.Group, true);
+    fig.position.set(at.x, at.h + 0.2, -at.y); fig.rotation.y = -at.a; grp.add(fig); grp.visible = false; this.group.add(grp); this.bystanders.push({ group: grp, x: at.x, y: at.y });
   }
 
   private placeSkipper() {

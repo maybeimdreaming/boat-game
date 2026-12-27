@@ -337,7 +337,7 @@ function build(o: Look): THREE.BufferGeometry {
   return b.geometry();
 }
 
-export type Stance = 'stand' | 'sit' | 'steer' | 'walk' | 'step' | 'wave' | 'lean' | 'heave';
+export type Stance = 'stand' | 'sit' | 'steer' | 'walk' | 'step' | 'wave' | 'lean' | 'heave' | 'slump';
 /** Joint angles for each stance: chest lean, head nod, then upper arm (forward, out), forearm, thigh (forward, out), shin. */
 const REST: Record<Stance, number[]> = {
   heave: [0.34, 0.16, 1.25, 0.14, 0.30, 0.10, 0.06, -0.12],
@@ -347,6 +347,7 @@ const REST: Record<Stance, number[]> = {
   wave:  [0, 0, 0.06, 0.10, 0.18, 0, 0.03, 0],
   sit:   [-0.10, 0.06, 0.42, 0.10, 0.95, 1.50, 0.10, -1.46],
   lean:  [-0.20, 0.08, 0.10, 1.05, 0.55, 1.50, 0.13, -1.40],
+  /** Elbows on his knees and his head down. */ slump: [0.52, 0.34, 0.62, 0.06, 0.95, 1.46, 0.14, -1.46],
   steer: [0.07, -0.05, 0.86, 0.02, 0.72, 1.46, 0.10, -1.30],
 };
 const UP = new THREE.Vector3(0.03, ELBOW - SHOULDER, 0), LOW = new THREE.Vector3(0.008, 0.80 - ELBOW, -0.012), UPY = new THREE.Vector3(0, 1, 0), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3(), v5 = new THREE.Vector3(), v6 = new THREE.Vector3(), to = new THREE.Vector3(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), q3 = new THREE.Quaternion();
@@ -392,7 +393,7 @@ export class Person {
     const sw = Math.sin(this.stride) * walk;
     const br = Math.sin(this.t * 1.5) * 0.012;
     const b = this.bones;
-    const seated = this.stance === 'sit' || this.stance === 'steer' || this.stance === 'lean';
+    const seated = this.stance === 'sit' || this.stance === 'steer' || this.stance === 'lean' || this.stance === 'slump';
 
     // Grounded pelvis bob (highest at vertical mid-stance, lowest at double-support) or knee-bend dip during boarding step.
     b[B.hips].position.y = HIP + walk * (0.020 * Math.cos(this.stride * 2) - 0.020) - step * (0.02 + landDip);

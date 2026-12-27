@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { rng } from '../sim/traffic.ts';
 import { CUTTER, clamp } from '../sim/world.ts';
+import { seat } from '../sim/shipwrecked.ts';
 import type { Sight, World } from '../sim/world.ts';
 import { drawing, light } from './level.ts';
 import { at, cyl, limb, surf, tube } from './real/shapes.ts';
@@ -180,8 +181,13 @@ export function lie(w: World, s: Sight): THREE.Matrix4 {
 }
 /** What came off her, scattered over the beach by her bow. */
 function litter(put: Put, w: World, s: Sight) {
+  // The crate its builder sits on, and his laptop on another one in front of him.
+  const his = seat(w); if (his) {
+    const M = new THREE.Matrix4().makeRotationY(-his.a).setPosition(his.x, his.h, -his.y), b = (c: number, g: THREE.BufferGeometry) => put(c, g.applyMatrix4(M)), low = w.height(his.x + Math.sin(his.a) * 0.95, his.y + Math.cos(his.a) * 0.95) - his.h;
+    b(PAL.wood, at(bx(0.62, 0.6, 0.5), 0, 0.14, 0.04)); b(PAL.wood, at(bx(0.6, 0.6, 0.45), 0, low + 0.14, -0.95, 0, 0.08)); b(PAL.steel, at(bx(0.36, 0.02, 0.25), 0, low + 0.45, -0.93)); b(PAL.steel, at(bx(0.36, 0.25, 0.015), 0, low + 0.57, -1.09, -0.25)); b(0x3f8cff, at(bx(0.33, 0.21, 0.01), 0, low + 0.57, -1.08, -0.25));
+  }
   const R = rng(Math.round(s.x + s.y)), a = s.a ?? 0; for (let i = 0; i < (light() ? 14 : 38); i++) {
-    const d = L * (R() * 0.62 - 0.08), o = (R() < 0.5 ? 1 : -1) * (12 + R() * R() * 26), x = s.x + Math.cos(a) * d - Math.sin(a) * o, y = s.y + Math.sin(a) * d + Math.cos(a) * o, h = w.height(x, y); if (h < 0.25 || h > 6) continue; const k = Math.floor(R() * 7), t = R() * 6.283;
+    const d = L * (R() * 0.62 - 0.08), o = (R() < 0.5 ? 1 : -1) * (12 + R() * R() * 26), x = s.x + Math.cos(a) * d - Math.sin(a) * o, y = s.y + Math.sin(a) * d + Math.cos(a) * o, h = w.height(x, y); if (h < 0.25 || h > 6 || (his && Math.hypot(x - his.x, y - his.y) < 4)) continue; const k = Math.floor(R() * 7), t = R() * 6.283;
     if (k < 3) put([PAL.rust, PAL.white, PAL.raw][k], at(bx(1 + R() * 2.4, 0.08, 0.8 + R() * 1.8), x, h + 0.15, -y, (R() - 0.5) * 0.5, t, (R() - 0.5) * 0.5)); else if (k === 3) put(PAL.blue, at(cyl(0.3, 0.3, 0.9, 10), x, h + 0.22, -y, 1.5, t)); else if (k === 4) put(PAL.wood, at(bx(0.25, 0.12, 2.4 + R() * 2), x, h + 0.08, -y, 0, t)); else if (k === 5) put(PAL.orange, at(new THREE.TorusGeometry(0.38, 0.1, 6, 14), x, h + 0.12, -y, 1.4, t)); else put(PAL.white, at(cyl(0.45, 0.45, 1.5, 12), x, h + 0.35, -y, 1.5, t));
   }
 }
