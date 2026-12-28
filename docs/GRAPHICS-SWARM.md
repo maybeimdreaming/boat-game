@@ -63,11 +63,11 @@ Already claimed, described in the plan: G-01, G-02, G-03, L-01, W-01, W-02, W-03
 | A-02 | S | **City textures.** Brick, stone, concrete, tarmac, paving, glass dirt | as A-01 | G-03 | Each loads, tiles without a visible seam, and fits the download limit |
 | A-03 | S | **Ground textures.** Grass, soil, sand, rock, forest floor, gravel | as A-01 | G-03 | As A-02 |
 | A-04 | S | **Plant pictures.** Leaf, fern, grass and flower cards with see-through edges | as A-01 | G-03 | Clean edges at 2 m and at 60 m |
-| G-05a | M | **Smoother edges.** Blend pictures over time, draw smaller, sharpen (TAA with upscaling) | new `real/taa.ts`, hook in `real/post.ts` | G-04d | No shimmer on rails or skyline, and time saved |
+| G-05a | M | **Smoother edges.** Blend pictures over time, draw smaller, sharpen (TAA with upscaling) | new `real/taa.ts`, hook in `real/post.ts` | None | No shimmer on rails or skyline, and time saved |
 | G-05b | S | **Things that move by themselves.** Rain, ropes, spray and the camera flight must not smear | new `real/motion.ts` | G-05a | None of them leaves a trail |
 | L-02a | M | **Mist.** Worked out at a quarter of the size, thicker in fog, forest and at dawn | new `real/mist.ts` | L-01, G-04b | Dawn on Foghorn Bay has depth, within 1 ms |
 | L-03a | M | **Light samples in the map kit.** Work out bounced light for each place and store it | new `tools/kit/bounce.ts`, `public/data/*-bounce.bin` | None | A file for each map, under 1 MB |
-| L-03b | S | **Better corner shade.** Wider and softer than today's, at half size | new `real/corners.ts`, hook in `real/post.ts` | G-04d | Piers and cars sit on the ground, with no halos |
+| L-03b | S | **Better corner shade.** Wider and softer than today's, at half size | new `real/corners.ts`, hook in `real/post.ts` | None | Piers and cars sit on the ground, with no halos |
 | L-04a | M | **Lights near each part of the screen.** Lists of nearby lamps for any material | new `real/lamps.ts`, hook in `real/air.ts` | G-04b | 200 lamps near the camera within 1 ms |
 | C-02a | S | **Screens and signs.** A material for moving adverts, 12 invented brands | new `real/signs.ts` | None | Twelve signs in a test scene, readable and not cut off |
 | C-05a | M | **Cars.** Three car bodies with glass, wheels, lights and wear | new `real/cars3d.ts`, hook in `render/cars.ts` | G-03 | A car stands up at 3 m; 160 in one draw call for each body |

@@ -2,6 +2,7 @@
 // The game's own loop is stopped and each picture is stepped by hand, so two runs show the same moment.
 //   npm run build && npx vite preview --port 5199
 //   node tools/look/look.mjs OUT [view ...]          pictures at 1920 by 1080 and timings, into OUT/<view>.jpg and OUT/times.json
+//   PROBE=1 also draws each view with one thing after another left out, which shows what each costs
 //   GRAPHICS=balanced SIZE=1280x720 SHOTS=0 NEXT=1 (adds ?look=next) GAME=http://localhost:5199/ SOFT=1     SOFT=1 is for machines without a graphics card: pictures only
 // Needs playwright-core (PLAYWRIGHT=/folder/with/node_modules/) and a browser (CHROME=/path) unless playwright has its own.
 import fs from 'node:fs';
@@ -37,9 +38,9 @@ function setUp({ s, W, H }) {
 
   // How long the card spends on each part. Only one thing can be timed at once, so each part stops the one round it and starts it again.
   const gl = R.getContext(), ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
-  window.__time = async (n) => {
+  window.__time = async (n, brief) => {
     const px = new Uint8Array(4), sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px), cpu = []; __step(3); sync(); const t0 = performance.now(); for (let i = 0; i < n; i++) { const t = performance.now(); __step(1); cpu.push(performance.now() - t); } sync(); const whole = (performance.now() - t0) / n;
-    R.info.autoReset = false; R.info.reset(); __step(1); const { calls, triangles } = R.info.render; R.info.autoReset = true; const parts = {};
+    if (brief) return { ms: whole }; R.info.autoReset = false; R.info.reset(); __step(1); const { calls, triangles } = R.info.render; R.info.autoReset = true; const parts = {};
     if (ext) {
       const stack = [], qs = []; let now = null; const stop = () => { if (now) gl.endQuery(ext.TIME_ELAPSED_EXT); now = null; }, go = (l) => { now = gl.createQuery(); qs.push([l, now]); gl.beginQuery(ext.TIME_ELAPSED_EXT, now); }, within = (l, f) => { stop(); stack.push(l); go(l); try { return f(); } finally { stop(); stack.pop(); if (stack.length) go(stack[stack.length - 1]); } };
       const draw = R.render, sh = R.shadowMap, cast = sh.render; R.render = function (sc, c) { const t = R.getRenderTarget(); return within(sc === v.scene ? (t === v.post?.main || !t ? 'scene' : 'reflection') : t ? (stack.length ? stack[stack.length - 1] : 'maps and glow') : 'last pass', () => draw.call(R, sc, c)); }; sh.render = function (...a) { return within('shadows', () => cast.apply(sh, a)); };
@@ -47,6 +48,14 @@ function setUp({ s, W, H }) {
       for (const [l, q] of qs) { parts[l] = (parts[l] ?? 0) + gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6 / N; gl.deleteQuery(q); }
     }
     cpu.sort((a, c) => a - c); return { ms: whole, cpu: cpu[n >> 1], calls, triangles, parts };
+  };
+  // What each thing costs: the same picture with it left out.
+  window.__probe = async (n) => {
+    const plain = { sharp: 'auto', fps: 'auto', edges: 'auto', shadows: 'auto', water: 'auto', glow: 'auto', corners: 'auto' }, T = (o) => { v.tune({ ...plain, ...o }); v.scale = 1; v.pendingScale = null; }, L = v.land, out = {}, ms = async () => (await window.__time(n, true)).ms;
+    const hide = (l) => { const was = l.map((o) => o.layers.mask); for (const o of l) o.traverse((q) => { q.__mask = q.layers.mask; q.layers.mask = 0; }); return () => { for (const o of l) o.traverse((q) => { q.layers.mask = q.__mask; }); void was; }; };
+    const off = { 'edges (1 sample)': () => (T({ edges: '1' }), () => T({})), 'near shadows': () => (T({ shadows: 'off' }), () => T({})), reflections: () => (T({ water: 'sky' }), () => T({})), 'every other reflection': () => (T({ water: 'half' }), () => T({})), glow: () => (T({ glow: 'off' }), () => T({})), corners: () => (T({ corners: 'off' }), () => T({})),
+      trees: () => hide(L.cells.flatMap((c) => [c.trees, ...c.near]).filter(Boolean)), houses: () => hide(L.cells.flatMap((c) => [c.inst, ...c.extra.filter((o) => o.isObject3D)]).filter(Boolean)), towers: () => hide(L.solid.slice(0, 1)), ground: () => hide([L.terrain.group]), town: () => (L.town ? hide([L.town.group]) : () => {}), sea: () => hide([v.ocean.mesh]), sky: () => hide([v.atmo.dome]), boat: () => hide([v.yacht.group]) };
+    T({}); out.all = await ms(); for (const [k, f] of Object.entries(off)) { const back = f(); out[k] = out.all - (await ms()); back(); } out['all again'] = await ms(); return out;
   };
   return { gpu: gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? 7937), at: at.map((q) => Math.round(q)), boat: [Math.round(b.x), Math.round(b.y)] };
 }
@@ -62,7 +71,8 @@ for (const s of VIEWS.filter((q) => !only.length || only.includes(q.id))) {
     for (let i = 0; i < (soft ? 6 : 24); i++) await p.evaluate(() => window.__step(5)); // foam, wakes and the shade settle
     if (process.env.SHOTS !== '0') fs.writeFileSync(`${out}/${s.id}.jpg`, Buffer.from(await p.evaluate(() => window.__shot()), 'base64'));
     if (!soft) { const t = (times[s.id] = await p.evaluate(() => window.__time(60))); console.log(s.id.padEnd(16), `${r1(t.ms)} ms, page ${r1(t.cpu)}`, `${t.calls} draws, ${Math.round(t.triangles / 1000)}k`, Object.entries(t.parts).map(([k, q]) => `${k} ${r1(q)}`).join(', ')); }
-    else console.log(s.id, info.at.join(','), 'boat', info.boat.join(','));
+    if (!soft && process.env.PROBE) { const q = (times[s.id].without = await p.evaluate(() => window.__probe(60))); console.log('  saves', Object.entries(q).map(([k, t]) => `${k} ${r1(t)}`).join(', ')); }
+    if (soft) console.log(s.id, info.at.join(','), 'boat', info.boat.join(','));
   } catch (e) { console.log(s.id, 'failed', String(e).slice(0, 300)); }
   await br.close(); // a fresh one each time, so memory on the card is given back
 }

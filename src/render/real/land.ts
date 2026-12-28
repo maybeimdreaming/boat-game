@@ -1,7 +1,6 @@
 // The shore: the painted ground draped over its hills, with buildings, trees, piers and bridges.
 import * as THREE from 'three';
 import { World, clamp } from '../../sim/world.ts';
-import type { Bridge } from '../../sim/world.ts';
 import { rng } from '../../sim/traffic.ts';
 import { Terrain, batch, buildStructures } from '../terrain.ts';
 import { spanDecks } from '../spans.ts';
@@ -21,19 +20,19 @@ import { Town } from './city.ts';
 import { ROOM, findsOf } from '../../sim/finds.ts';
 import type { City } from '../../sim/city.ts';
 import type { Stem } from '../../sim/shore.ts';
-import { opened, shoulders } from '../../sim/fixtures.ts';
+import { boulderMaterial, bounded, concrete, pierMaterial, uLand } from './land-piers.ts';
+import { greatBridge } from './land-bridges.ts';
+import type { Standing } from './land-bridges.ts';
+export { boulderMaterial, pierMaterial, uLand } from './land-piers.ts';
 
 export interface CityData { n: number; x: Int16Array; y: Int16Array; w: Uint8Array; l: Uint8Array; a: Uint8Array; h: Uint8Array; polys: Int16Array; cover: Uint8Array; cw: number; ch: number; /** Steps per metre in x, y and polys: coarser in places too big for the fine ones. */ k: number }
 export function unpackCity(b: Uint8Array): CityData {
   const [n, np, wide, ch] = new Uint32Array(b.slice(0, 16).buffer), cw = wide & 0xffff, k = wide >> 16 ? 1.25 : 2.5; let o = 16; const u8 = (k: number) => b.subarray(o, (o += k)), i16 = () => { const d = u8(n * 2), v = new Int16Array(n); let p = 0; for (let i = 0; i < n; i++) { p = ((p + (d[i] | (d[n + i] << 8))) << 16) >> 16; v[i] = p; } return v; };
   const x = i16(), y = i16(), w = u8(n), l = u8(n), a = u8(n), h = u8(n), polys = new Int16Array(u8(np * 2).slice().buffer); return { n, x, y, w, l, a, h, polys, cover: u8(cw * ch), cw, ch, k };
 }
-export const uLand = { uPhoto: { value: null as THREE.Texture | null }, uSize: { value: new THREE.Vector2() } };
 
 /** Layer for things too far off to show in the water: the reflection's camera leaves it out. */
 export const FAR = 1;
-/** Something she can knock over, and where it is drawn. */
-interface Standing extends Stem { parts: () => [THREE.InstancedMesh, number][]; /** Its lamp: which lights it is one of, and its place there. */ light?: () => [THREE.BufferAttribute, number]; /** Anything else to do once it is down. */ gone?: () => void; down?: boolean }
 const PLOT = 40, CELL = 1000, gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
 /** Smallest height, extra height, width, hue, saturation and lightness of cypress, eucalyptus, broadleaf and pine. */
 const TREE = [[7, 8, 1.1, 0.24, 0.24, 0.080], [14, 18, 0.95, 0.215, 0.19, 0.092], [5, 6, 1.05, 0.235, 0.29, 0.088], [10, 13, 0.95, 0.265, 0.24, 0.068]];
@@ -118,7 +117,7 @@ export class Land {
     if (w.meta.sights?.length) { const p = (color: number, roughness = 0.6) => air(new THREE.MeshStandardMaterial({ color, roughness }), 'plain'), l = sights(w, { white: p(0xeeeae0), dark: p(0x23282c, 0.4), red: p(0xa8402c), steel: p(0x3f78a8), wood: p(0xb59a72, 0.8), blue: p(0x1d4fa3, 0.45), teal: p(0x58c2b8), pink: p(0xf08a96), yellow: p(0xf6cf5c) }); this.group.add(l.group, this.points(l.lights, () => 0.99)); this.solid.push(l.group); for (const o of l.group.children) { const m = o as THREE.Mesh; m.matrixAutoUpdate = false; m.geometry.computeBoundingSphere(); this.marks.push(m); } }
     { const l = cutters(w, (o) => air(new THREE.MeshStandardMaterial({ roughness: 0.82, ...o }), 'plain')); this.group.add(l); this.solid.push(l); for (const m of l.children) this.marks.push(m as THREE.Mesh); }
     for (const m of wharf(w, R)) this.prop(m, 1500);
-    this.bridges = new THREE.Group(); this.group.add(this.bridges); const road: number[] = []; for (const b of w.meta.bridges) this.bridge(w, b, road, R); const tg2 = new THREE.BufferGeometry(); tg2.setAttribute('position', new THREE.Float32BufferAttribute(road.length ? road.filter((_, i) => i % 8 < 3) : [0, 0, 0], 3)); tg2.setAttribute('aTo', new THREE.Float32BufferAttribute(road.filter((_, i) => i % 8 > 2 && i % 8 < 6), 3)); tg2.setAttribute('aS', new THREE.Float32BufferAttribute(road.filter((_, i) => i % 8 > 5), 2));
+    this.bridges = new THREE.Group(); this.group.add(this.bridges); const road: number[] = []; const parts = { bridges: this.bridges, points: (l: number[], c: () => number) => this.points(l, c), plantStem: (q: Standing) => this.plantStem(q) }; for (const b of w.meta.bridges) greatBridge(parts, w, b, road, R); const tg2 = new THREE.BufferGeometry(); tg2.setAttribute('position', new THREE.Float32BufferAttribute(road.length ? road.filter((_, i) => i % 8 < 3) : [0, 0, 0], 3)); tg2.setAttribute('aTo', new THREE.Float32BufferAttribute(road.filter((_, i) => i % 8 > 2 && i % 8 < 6), 3)); tg2.setAttribute('aS', new THREE.Float32BufferAttribute(road.filter((_, i) => i % 8 > 5), 2));
     if (city) { this.town = new Town(w, city, low); this.group.add(this.town.group); }
     this.cars = new Traffic(w); this.group.add(this.cars.mesh); /* far off, on the great bridges, lights stand in for the cars */ this.traffic = new THREE.Points(tg2, new THREE.ShaderMaterial({ uniforms: { ...U, uPx: this.lamps.uniforms.uPx, uNear: { value: light() ? 800 : low ? 1100 : 1500 } }, vertexShader: 'uniform float uT, uPx, uNear; attribute vec3 aTo; attribute vec2 aS; varying float vC; void main() { vec3 a = mix(position, aTo, fract(aS.x + uT * abs(aS.y))); if (distance(a.xz, cameraPosition.xz) < uNear) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } vec4 p = viewMatrix * vec4(a, 1.0); vC = step(0.0, dot(normalize(aTo - position), cameraPosition - a)); gl_PointSize = clamp(1.6 * uPx / max(-p.z, 1.0), 1.7, 14.0); gl_Position = projectionMatrix * p; }', fragmentShader: 'uniform float uNight; varying float vC; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(mix(vec3(1.0, 0.05, 0.03), vec3(1.0, 0.92, 0.78) * 1.3, vC) * exp(-r * r * 4.0) * (0.25 + uNight * 1.9), 0.0); }', blending: THREE.AdditiveBlending, premultipliedAlpha: true, transparent: true, depthWrite: false })); this.traffic.frustumCulled = false; this.traffic.renderOrder = 60; this.group.add(this.traffic);
   }
@@ -195,57 +194,6 @@ export class Land {
   private under = false;
   /** Lets her shadow fall on open ground and on the great bridges, which costs nothing until she can drive on them. */
   shaded(on: boolean) { if (on === this.under) return; this.under = on; for (const g of [this.terrain.group, this.bridges]) g.traverse((o) => { if (o instanceof THREE.Mesh) o.receiveShadow = on; }); }
-  private bridge(w: World, br: Bridge, road: number[], R: () => number) {
-    const harp = br.k === 'harp', d = br.deck, tint = br.tint ?? 0x9aa3a8, top = br.towers.length ? Math.max(...br.towers.map((t) => t[2])) : Math.max(60, ...d.map((p) => p[2]));
-    const mat = air(new THREE.MeshStandardMaterial({ color: tint, roughness: 0.55, metalness: 0.1 }), `br${harp}-${Math.round(top)}`, (s) => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.9, 0.78) * uNight * (0.08 + 0.42 * smoothstep(${(top + 10).toFixed(1)}, 60.0, vWp.y) * smoothstep(36.0, 70.0, vWp.y));`); }), asphalt = air(new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.9 }), 'plain'), stone = air(new THREE.MeshStandardMaterial({ color: 0x8f8b82, roughness: 0.95 }), 'plain'), K = new Kit(), V = (x: number, y: number, h: number) => new THREE.Vector3(x, h, -y);
-    // Thousands of struts, so their triangles are written straight into one buffer per material.
-    const soup = new Map<THREE.Material, { p: number[]; n: number[] }>(), into = (m: THREE.Material) => { let q = soup.get(m); if (!q) soup.set(m, (q = { p: [], n: [] })); return q; };
-    const frame = (a: THREE.Vector3, b: THREE.Vector3) => { const l = a.distanceTo(b) || 1, zx = (b.x - a.x) / l, zy = (b.y - a.y) / l, zz = (b.z - a.z) / l, up = Math.abs(zy) > 0.95; let xx = up ? 0 : zz, xy = up ? -zz : 0, xz = up ? zy : -zx; const k = Math.hypot(xx, xy, xz) || 1; xx /= k; xy /= k; xz /= k; return [xx, xy, xz, zy * xz - zz * xy, zz * xx - zx * xz, zx * xy - zy * xx, zx, zy, zz]; };
-    const bar = (m: THREE.Material, a: THREE.Vector3, b: THREE.Vector3, w: number, h: number, w2 = w) => {
-      const { p, n } = into(m), F = frame(a, b), c = (s: number, t: number, e: number) => { const o = e ? b : a, X = (s * (e ? w2 : w)) / 2, Y = (t * h) / 2; p.push(o.x + F[0] * X + F[3] * Y, o.y + F[1] * X + F[4] * Y, o.z + F[2] * X + F[5] * Y); }, quad = (A: number[], B: number[], C: number[], D: number[], nx: number, ny: number, nz: number) => { for (const v of [A, B, C, A, C, D]) { c(v[0], v[1], v[2]); n.push(nx, ny, nz); } };
-      quad([1, -1, 1], [1, -1, 0], [1, 1, 0], [1, 1, 1], F[0], F[1], F[2]); quad([-1, -1, 0], [-1, -1, 1], [-1, 1, 1], [-1, 1, 0], -F[0], -F[1], -F[2]); quad([-1, 1, 1], [1, 1, 1], [1, 1, 0], [-1, 1, 0], F[3], F[4], F[5]); quad([-1, -1, 0], [1, -1, 0], [1, -1, 1], [-1, -1, 1], -F[3], -F[4], -F[5]); quad([-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1], F[6], F[7], F[8]); quad([1, -1, 0], [-1, -1, 0], [-1, 1, 0], [1, 1, 0], -F[6], -F[7], -F[8]); };
-    const rod = (m: THREE.Material, a: THREE.Vector3, b: THREE.Vector3, r: number, k = 6) => { const { p, n } = into(m), F = frame(a, b), N = Array.from({ length: k + 1 }, (_, i) => { const c = Math.cos((i / k) * 2 * Math.PI), s = Math.sin((i / k) * 2 * Math.PI); return [F[0] * c + F[3] * s, F[1] * c + F[4] * s, F[2] * c + F[5] * s]; }), v = (o: THREE.Vector3, q: number[]) => { p.push(o.x + q[0] * r, o.y + q[1] * r, o.z + q[2] * r); n.push(q[0], q[1], q[2]); }; for (let i = 0; i < k; i++) { const A = N[i], B = N[i + 1]; v(a, A); v(a, B); v(b, B); v(a, A); v(b, B); v(b, A); } };
-    // Resample the deck evenly, so everything that hangs from it or stands on it is spaced alike.
-    const { p: dp, wide } = shoulders(br), dk = Array.from({ length: dp.length / 3 }, (_, i) => dp.slice(3 * i, 3 * i + 3)), S: [number, number, number, number, number, number][] = []; let L = 0; for (let i = 1; i < dk.length; i++) { const a = dk[i - 1], b = dk[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(l / 15)), tx = (b[0] - a[0]) / l, ty = (b[1] - a[1]) / l; for (let k = i === 1 ? 0 : 1; k <= n; k++) S.push([a[0] + tx * l * (k / n), a[1] + ty * l * (k / n), a[2] + (b[2] - a[2]) * (k / n), tx, ty, wide(L + l * (k / n))]); L += l; }
-    const o = br.w / 2, off = (p: typeof S[0], s: number, h: number) => V(p[0] + p[4] * s, p[1] - p[3] * s, p[2] + h), lampL: number[] = [], poles: [THREE.Vector3, number][] = [], nearest = (x: number, y: number) => { let b = S[0], m = 1e9; for (const p of S) { const q = Math.hypot(p[0] - x, p[1] - y); if (q < m) { m = q; b = p; } } return b; }, line: number[] = [];
-    const { p: rp, off: open } = opened(w, { n: br.n, w: br.w, p: dp }, wide), gap = (x: number, y: number, s: number) => { for (let i = 0; i + 1 < open.length; i++) if ((open[i] | open[i + 1]) & (s < 0 ? 1 : 2)) { const ax = rp[3 * i], ay = rp[3 * i + 1], dx = rp[3 * i + 3] - ax, dy = rp[3 * i + 4] - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))); if (Math.hypot(ax + dx * t - x, ay + dy * t - y) < 1) return true; } return false; };
-    for (let i = 0, along = 0; i + 1 < open.length; i++) { const l = Math.hypot(rp[3 * i + 3] - rp[3 * i], rp[3 * i + 4] - rp[3 * i + 1]) || 1, wa = wide(along), wb = wide((along += l)), at0 = (k: number): typeof S[0] => [rp[3 * k], rp[3 * k + 1], rp[3 * k + 2], (rp[3 * i + 3] - rp[3 * i]) / l, (rp[3 * i + 4] - rp[3 * i + 1]) / l, 0]; for (const s of [1, -1]) if (!((open[i] | open[i + 1]) & (s < 0 ? 1 : 2))) bar(mat, off(at0(i), s * wa, 0.6), off(at0(i + 1), s * wb, 0.6), 0.4, 1.3); }
-    // The deck: a slim box, deeper in the middle, with a rail and a lamp now and then. The piers under it are the map's own structures.
-    for (let i = 1; i < S.length; i++) { const a = S[i - 1], b = S[i]; bar(asphalt, off(a, 0, 0), off(b, 0, 0), a[5] * 2, 0.9, b[5] * 2); bar(mat, off(a, 0, -1.6), off(b, 0, -1.6), a[5] * 1.88, 2.4, b[5] * 1.88); bar(mat, off(a, 0, -3.6), off(b, 0, -3.6), a[5], 2, b[5]); for (const s of [a[5], -a[5]]) { if (i % 3 === 0 && !gap(a[0], a[1], s)) { poles.push([off(a, s * 0.95, 0.45), lampL.length / 3]); lampL.push(...off(a, s * 0.95, 9).toArray()); } } }
-    // Where the road turns off right at the end of the bridge, a wedge of tarmac fills the outside of the corner.
-    for (const [e, sign] of [[S[0], -1], [S[S.length - 1], 1]] as const) for (const r of w.meta.roads ?? []) {
-      if (r.own || !r.h) continue; const n = r.h.length - 1, k = Math.hypot(r.p[0] - e[0], r.p[1] - e[1]) < 2 ? 1 : Math.hypot(r.p[2 * n] - e[0], r.p[2 * n + 1] - e[1]) < 2 ? n - 1 : -1; if (k < 0) continue;
-      const a0 = Math.atan2(e[4] * sign, e[3] * sign), a1 = Math.atan2(r.p[2 * k + 1] - e[1], r.p[2 * k] - e[0]), turn = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0)); if (Math.abs(turn) < 0.15 || Math.abs(turn) > 2) continue;
-      const out = -Math.sign(turn) * (Math.PI / 2), { p, n: up } = into(asphalt), rim = (t: number, h: number) => V(e[0] + Math.cos(a0 + out + turn * t) * e[5], e[1] + Math.sin(a0 + out + turn * t) * e[5], e[2] + h), mid = V(e[0], e[1], e[2] + 0.38), tri = (A: THREE.Vector3, B: THREE.Vector3, C: THREE.Vector3) => { const q = B.clone().sub(A).cross(C.clone().sub(A)).normalize(); for (const v of [A, B, C]) { p.push(v.x, v.y, v.z); up.push(q.x, q.y, q.z); } };
-      for (let i = 0; i < 6; i++) { let t0 = i / 6, t1 = (i + 1) / 6; if (turn < 0) [t0, t1] = [t1, t0]; const A = rim(t0, 0.38), B = rim(t1, 0.38), C = rim(t0, -2.8), D = rim(t1, -2.8); tri(mid, A, B); tri(A, C, B); tri(B, C, D); }
-    }
-    for (const s of [1, -1]) for (let k = 0; k < Math.min(90, L / 34); k++) { const i = Math.floor(R() * (d.length - 1)), a = d[i], b = d[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]), tx = (b[0] - a[0]) / l, ty = (b[1] - a[1]) / l, q = s * (2.5 + Math.floor(R() * 3) * 3.4), A = [a[0] + ty * q, a[2] + 1.6, -(a[1] - tx * q)], B = [b[0] + ty * q, b[2] + 1.6, -(b[1] - tx * q)]; road.push(...(s > 0 ? [...A, ...B] : [...B, ...A]), R(), (21 + R() * 6) / l); }
-    for (const [x, y, h] of br.towers) {
-      const p = nearest(x, y), [, , dk, tx, ty] = p, at2 = (s: number, z: number) => V(x + ty * s, y - tx * s, z), foot = 0;
-      { const g = new THREE.CylinderGeometry(1, 1.08, 9, 26); g.scale(o + 13, 1, 14); g.applyMatrix4(new THREE.Matrix4().makeRotationY(-Math.atan2(tx, ty)).setPosition(x, 2.5, -y)); K.add(stone, g); }
-      if (harp) { // two legs that lean together over the road and run up as one mast, with the stays fanned out from it
-        const join = dk + (h - dk) * 0.42; for (const s of [1, -1]) { bar(mat, at2(s * (o + 3.5), foot), at2(s * (o + 3), dk), 5, 6.4); bar(mat, at2(s * (o + 3), dk - 1), at2(s * 1.6, join), 4.4, 5.8); } bar(mat, at2(o + 3, dk - 6), at2(-o - 3, dk - 6), 4.6, 4); bar(mat, at2(0, join - 4), at2(0, h), 5.4, 5); bar(mat, at2(0, h), at2(0, h + 7), 1, 1); lampL.push(...at2(0, h + 7).toArray());
-        for (const e of [1, -1]) for (let k = 1; k <= 13; k++) { const r = 26 + k * 22.5, q = nearest(x + tx * r * e, y + ty * r * e); if (Math.hypot(q[0] - x, q[1] - y) < r * 0.8) continue; for (const s of [1, -1]) { const a = at2(s * 1.4, h - 4 - (13 - k) * 3.6), b = off(q, s * o * 0.92, 0.6); rod(mat, a, b, 0.17, 4); } }
-      } else { // tapered legs drawn together at the top, joined by arches
-        const w = o + 3, lean = (z: number) => w * (1 - 0.26 * Math.max(0, (z - dk) / (h - dk))), arch = (z: number, rise: number, t: number) => { let pr: THREE.Vector3 | null = null; for (let i = 0; i <= 10; i++) { const u = i / 5 - 1, q = at2(u * lean(z), z + rise * (1 - u * u)); if (pr) bar(mat, pr, q, 5.4, t); pr = q; } };
-        for (const s of [1, -1]) { bar(mat, at2(s * w, foot), at2(s * w, dk), 8.6, 9.6); for (let i = 0; i < 6; i++) { const a = dk + ((h - dk) * i) / 6, b = dk + ((h - dk) * (i + 1)) / 6, t = 8 - i * 0.6; bar(mat, at2(s * lean(a), a), at2(s * lean(b), b + 0.3), t * 0.92, t); } K.add(mat, at(new THREE.SphereGeometry(3.4, 14, 9), ...at2(s * lean(h), h + 0.6).toArray())); lampL.push(...at2(s * lean(h), h + 5).toArray()); }
-        bar(mat, at2(w, dk - 7), at2(-w, dk - 7), 7, 6); arch(dk + (h - dk) * 0.36, 9, 5); arch(dk + (h - dk) * 0.68, 7.5, 4.4); arch(h - 7, 6, 4.6);
-      }
-    }
-    // Swept cables from shore to shore, and the hangers under them.
-    if (!harp) { const pts: number[][] = [d[0], ...br.towers, d.at(-1)!]; for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), tx = (b[0] - a[0]) / l, ty = (b[1] - a[1]) / l, mid = i > 1 && i < pts.length - 1, n = Math.max(12, Math.round(l / 15)), sag = mid ? (a[2] + b[2]) / 2 - nearest((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)[2] - 5 : l * 0.02, tie = (k: 0 | 1) => ((k ? i < pts.length - 1 : i > 1) ? (o + 3) * 0.74 : o); for (const s of [1, -1]) { let pr: THREE.Vector3 | null = null; for (let k = 0; k <= n; k++) { const u = k / n, q = tie(0) + (tie(1) - tie(0)) * u + (o + 0.6 - tie(0) + (tie(0) - tie(1)) * u) * Math.min(1, 4 * u * (1 - u)), x = a[0] + (b[0] - a[0]) * u + ty * q * s, y = a[1] + (b[1] - a[1]) * u - tx * q * s, h = a[2] + (b[2] - a[2]) * u - sag * 4 * u * (1 - u), p = V(x, y, h), dk = nearest(x, y)[2]; if (pr) rod(mat, pr, p, 0.6, 7); pr = p; if (h > dk + 2) line.push(p.x, p.y, p.z, p.x, dk, p.z); } } } }
-    for (const [m, q] of soup) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(q.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(q.n, 3)); K.add(m, g); } this.bridges.add(K.build(false)); const lit = this.points(lampL, () => 0.8); this.bridges.add(lit);
-    if (poles.length) { const im = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.16, 8.55, 4).translate(0, 4.275, 0), mat, poles.length), M = new THREE.Matrix4(); poles.forEach(([v, n], i) => { im.setMatrixAt(i, M.makeTranslation(v.x, v.y, v.z)); this.plantStem({ x: v.x, y: -v.z, base: v.y, r: 0.16, h: 8.55, what: 'a lamp post', fell: null, parts: () => [[im, i]], light: () => [lit.geometry.attributes.position as THREE.BufferAttribute, n] }); }); this.bridges.add(bounded(im)); }
-    if (line.length) {
-      const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(line, 3));
-      const lm = air(new THREE.LineBasicMaterial({ color: tint, transparent: true, opacity: 0.6 }), 'line', (g) => {
-        // Keep shared fog/haze from air(), and fade thin hanger lines with distance so they don't alias into a solid wall.
-        g.vertexShader = g.vertexShader.replace('#include <common>', '#include <common>\nvarying float vAway;').replace('#include <project_vertex>', '#include <project_vertex>\nvAway = -mvPosition.z;');
-        g.fragmentShader = g.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vAway;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - 0.8 * uNight; diffuseColor.a *= clamp(420.0 / max(vAway, 1.0), 0.05, 1.0);');
-      });
-      this.bridges.add(new THREE.LineSegments(lg, lm));
-    }
-  }
 
   update(x: number, y: number, budget: number, px: number, bx = x, by = y) {
     this.stand(bx, by); this.terrain.update(x, y, budget, 15_000); this.lamps.uniforms.uPx.value = px; const night = U.uNight.value > 0.02;
@@ -267,20 +215,6 @@ export class Land {
 }
 /** For things that are only there to throw a shadow. */
 const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-/** A bounding sphere from the instance positions alone, which is far quicker than three's own. */
-function bounded(im: THREE.InstancedMesh, pad = 12): THREE.InstancedMesh { const a = im.instanceMatrix.array, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 12; i < a.length; i += 16) for (let k = 0; k < 3; k++) { const v = a[i + k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; } im.boundingSphere = new THREE.Sphere(new THREE.Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2), Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 + pad); im.matrixAutoUpdate = false; return im; }
 const QUAY = 2.1;
 /** Sets the look of the place before anything is drawn: its colours, and its fog bank if it has one. */
 export function setLook(w: World) { U.uLook.value = w.meta.look === 'tropic' ? 1 : 0; const f = w.meta.fogbank; U.uFog.value = f ? 1 : 0; if (f) U.uBank.value.set(...f); }
-/** Pale concrete, streaked and stained near the water. */
-function concrete() {
-  return air(new THREE.MeshStandardMaterial({ roughness: 0.9 }), 'concrete', (s) => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'float cn = texture2D(uNoise, vec2((vWp.x + vWp.z) / 5.0, vWp.y / 21.0)).g, cm = texture2D(uNoise, vWp.xz / 53.0).r; diffuseColor.rgb = mix(vec3(0.44, 0.43, 0.40), vec3(0.60, 0.585, 0.55), cm) * (0.72 + 0.45 * cn); diffuseColor.rgb = mix(vec3(0.060, 0.075, 0.050), diffuseColor.rgb, smoothstep(0.2, 1.3, vWp.y + (cn - 0.5) * 0.8));').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * diffuseColor.rgb * vec3(1.0, 0.70, 0.42) * 0.10;'); });
-}
-export function boulderMaterial() {
-  return air(new THREE.MeshStandardMaterial({ roughness: 0.95 }), 'boulder', (s) => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'float bn = texture2D(uNoise, vWp.xz * 0.21 + vWp.y * 0.13).g, bm = texture2D(uNoise, vWp.xz * 0.013).r; diffuseColor.rgb = mix(vec3(0.13, 0.115, 0.098), vec3(0.32, 0.285, 0.235), bm * 0.7 + bn * 0.4) * (0.55 + 0.8 * bn); diffuseColor.rgb = mix(vec3(0.035, 0.042, 0.026), diffuseColor.rgb, smoothstep(0.15, 0.95, vWp.y + bn * 0.6 - 0.3));'); });
-}
-export function pierMaterial() {
-  return air(new THREE.MeshStandardMaterial({ roughness: 0.92 }), 'pier', (s) => { Object.assign(s.uniforms, uLand); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFn = normal;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uPhoto; uniform vec2 uSize; varying vec3 vFn;').replace('#include <map_fragment>', `
-      vec2 gp = vec2(vWp.x, -vWp.z); vec3 fn = normalize(vFn); float up = step(0.6, abs(fn.y)); vec3 ph = texture2D(uPhoto, vec2(gp.x / (2.0 * uSize.x) + 0.5, 0.5 - gp.y / (2.0 * uSize.y))).rgb; float n = texture2D(uNoise, gp / 9.0).g, pl = smoothstep(0.05, 0.12, abs(fract((gp.x + gp.y) * 1.4) - 0.5)); 
-      float pd = length(vWp - cameraPosition), dn = exp(-pd / 80.0), wd = texture2D(uNoise, vec2((gp.x + gp.y) * 0.9, (gp.x - gp.y) * 0.045)).g; vec3 deck = mix(vec3(0.42, 0.355, 0.285) * (0.7 + 0.6 * wd), ph * vec3(1.05, 0.98, 0.9), 0.38) * (0.8 + 0.4 * n) * mix(1.0, 0.62 + 0.38 * pl, dn); float along = dot(gp, normalize(vec2(-fn.x, fn.z) + 1e-4).yx); float pile = smoothstep(0.35, 0.25, abs(fract(along / 3.0) - 0.5)); vec3 sideC = mix(vec3(0.05, 0.046, 0.042), vec3(0.20, 0.165, 0.13), max(pile * 0.7, step(1.35, vWp.y))) * (0.7 + 0.6 * n) * mix(1.0, 0.7 + 0.3 * smoothstep(0.03, 0.1, abs(fract(vWp.y * 2.6) - 0.5)), dn); sideC = mix(vec3(0.045, 0.055, 0.04), sideC, smoothstep(0.1, 1.2, vWp.y)); diffuseColor.rgb = mix(sideC, deck, up);`); });
-}
