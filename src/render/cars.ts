@@ -145,12 +145,23 @@ export class Cars {
       if (lead) { gap = lead.s - c.s; lv = lead.v; } const left = o.len - c.s;
       if (turning) { if (!lead) { const f = o.b.cars[0]; if (f) { gap = left + f.s; lv = f.v; } } }
       else if (!lead) {
-        const t = c.next; if (t) { if (left < 45) { const J = this.junctions.get(o.to)!; this.busy.add(J); top = Math.min(top, Math.sqrt(t.v * t.v + 4 * left)); const ok = this.may(c, t, J, shut); if (!ok) hold = left; else { const f = t.cars[0] ?? t.b.cars[0]; if (f) { gap = left + f.s + (t.cars.length ? 0 : t.len); lv = f.v; } } if (ok && left <= 0.6) { if (J.arms.length === 1 && Math.hypot(c.x - this.bx, c.y - this.by) > 600) { this.drop(i); continue; } /* nobody sees it turn round, so it is gone and another comes in elsewhere */ o.cars.splice(at, 1); c.on = t; c.s = 0; t.cars.unshift(c); J.inside.push(c); continue; } } }
+        const t = c.next; if (t) { if (left < 45) { const J = this.junctions.get(o.to)!; this.busy.add(J); top = Math.min(top, Math.sqrt(t.v * t.v + 4 * left)); const ok = this.may(c, t, J, shut); if (!ok) hold = left; else { const f = t.cars[0] ?? t.b.cars[0]; if (f) { gap = left + f.s + (t.cars.length ? 0 : t.len); lv = f.v; } } } }
         else if (o.edge && left < 4) { this.drop(i); continue; } else if (!o.edge) hold = left;
       } else if (c.next && left < 60) top = Math.min(top, Math.sqrt(c.next.v * c.next.v + 4 * left));
       // Keeps a time behind the car ahead, and eases up to a stop line.
       const near = (g: number, v: number, s0: number) => { const s = s0 + Math.max(0, c.v * 1.1 + (c.v * (c.v - v)) / 4.2); return (s / Math.max(0.3, g)) ** 2; }; let acc = ((turning ? o.b.gate : o.gate) >= 0 ? 2.6 : 1.7) * (1 - (c.v / top) ** 4 - Math.max(gap < 1e8 ? near(gap - 2 * HALF, lv, 2.2) : 0, wall < 1e8 ? near(wall - HALF, 0, 2.5) : 0, hold < 1e8 ? near(hold + 1.2, 0, 1.4) : 0)); acc = Math.max(-7, acc);
       let go = Math.max(0, c.v * dt + (acc * dt * dt) / 2); c.v = Math.max(0, c.v + acc * dt); const free = Math.min(gap - SPACE, hold, wall < 1e8 ? wall - HALF - 0.6 : 1e9); if (go > free) { go = Math.max(0, free); c.v = Math.min(c.v, go / dt); } c.s += go; c.idle = c.v < 0.2 ? c.idle + dt : 0;
+      // Enter only after travelling to the end of the lane. Keeping the remainder
+      // prevents a pause followed by a jump and keeps the lane coordinates in range.
+      if (!turning && !lead && c.next && hold > left && c.s >= o.len) {
+        const J = this.junctions.get(o.to)!;
+        if (J.arms.length === 1 && Math.hypot(c.x - this.bx, c.y - this.by) > 600) { this.drop(i); continue; }
+        o.cars.splice(at, 1);
+        c.s -= o.len;
+        c.on = c.next;
+        c.on.cars.unshift(c);
+        J.inside.push(c);
+      }
       if (turning && c.s >= o.len) { const J = this.junctions.get(o.a.to)!; o.cars.splice(at, 1); J.inside.splice(J.inside.indexOf(c), 1); c.s -= o.len; c.on = o.b; o.b.cars.unshift(c); c.next = this.choose(o.b); } this.place(c);
     }
     // One road at a time has its turn, and hands over early when nobody on it is waiting.
