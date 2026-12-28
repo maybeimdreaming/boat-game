@@ -167,6 +167,9 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 - **Land speed** — Shown in mph and distances in miles, only while `sim.ashore`. The sim stays in knots; `speedIn()` in `main.ts` converts.
 - **Checks** — 2,400 trips between random streets with all four boats: 2,399 arrived, one ended just short on a very steep dead end. 32 hours of game time ashore with no destination, no stops or hits after the last fixes. On water, half an hour each with four boats on two maps. Turning round in a narrow street she sometimes brushes a building at walking pace.
 - **Rooms** — The maps changed, so a multiplayer server has to be updated and restarted with the game.
+- **On an RTX 3060 Ti** (1920 by 1080, full graphics) — All four places ashore with no destination, never stuck or off the road. Typical work for a picture 19 to 20 ms, Flamingo Coast 27, by a rough measure that adds some itself. Fixed since: the edge of a main road ran across the mouths of small streets, a lamp post stood where she turns, people walked out into the road, and the blue path had a kink where a road gets wider. Those were looked at only in a software renderer.
+- **Openings** — `City.mouth()` says where a small street comes out on a main road. `Town` draws tarmac over the edge there, and `streets()` keeps lamps and palms clear of it.
+- **Seen, not fixed** — A black box over the bottom right buttons in one picture on the water, gone in the next.
 - **Not checked** — A real phone or controller, and no destination in a room.
 
 ### NET-03 · Claude · 2026-12-27

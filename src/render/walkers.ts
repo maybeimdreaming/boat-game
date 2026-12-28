@@ -12,7 +12,7 @@ export class Walkers {
   constructor(city: City, most: number, reach: number) { this.city = city; this.most = most; this.reach = reach; }
   private put(x: number, y: number, inner: number) {
     let pick = null as { lane: number; s: number } | null, seen = 0; for (const q of this.city.pieces(x, y, this.reach)) { const d = Math.hypot(q.ax - x, q.ay - y); if (q.lane < 0 || d < inner || d > this.reach || (q.kind === 0 && chance(q.lane, q.s) > 0.12)) continue; seen++; if (chance(this.n, seen, 3) < 1 / seen) pick = q; }
-    if (!pick) return; const k = this.n++, c = (i: number) => chance(k, i, 7); this.list.push({ x: 0, y: 0, z: 0, a: 0, look: c(1), gait: c(2) * 9, fright: 0, lane: pick.lane, s: pick.s + c(3) * 10, dir: c(4) < 0.5 ? 1 : -1, side: c(5) < 0.5 ? 1 : -1, out: WALK + (c(6) - 0.5) * 0.7, v: 1.1 + c(7) * 0.6 });
+    if (!pick) return; const [lo, hi] = this.city.walk(pick.lane); if (hi - lo < 8) return; const k = this.n++, c = (i: number) => chance(k, i, 7); this.list.push({ x: 0, y: 0, z: 0, a: 0, look: c(1), gait: c(2) * 9, fright: 0, lane: pick.lane, s: Math.max(lo, Math.min(hi, pick.s + c(3) * 10)), dir: c(4) < 0.5 ? 1 : -1, side: c(5) < 0.5 ? 1 : -1, out: WALK + (c(6) - 0.5) * 0.7, v: 1.1 + c(7) * 0.6 });
   }
   step(dt: number, x: number, y: number, boat: Danger) {
     for (let i = this.list.length - 1; i >= 0; i--) if (Math.hypot(this.list[i].x - x, this.list[i].y - y) > this.reach + 40 && this.list[i].x) this.list.splice(i, 1);
@@ -20,9 +20,9 @@ export class Walkers {
     for (const p of this.list) {
       // How soon she would be here, and whether she is coming this way.
       let scare = 0; if (boat.on) { const dx = p.x - boat.x, dy = p.y - boat.y, d = Math.hypot(dx, dy) || 1, sp = Math.hypot(boat.vx, boat.vy), to = (boat.vx * dx + boat.vy * dy) / d; if (d < boat.len * 0.5 + 5 || (d < 14 + sp * 1.6 && to > 0.6 * sp && sp > 1)) scare = 1; }
-      p.fright += (scare - p.fright) * Math.min(1, dt * (scare ? 9 : 0.7)); const L = this.city.long(p.lane), v = p.v * (1 + 2.4 * p.fright);
+      p.fright += (scare - p.fright) * Math.min(1, dt * (scare ? 9 : 0.7)); const L = this.city.long(p.lane), [lo, hi] = this.city.walk(p.lane), v = p.v * (1 + 2.4 * p.fright);
       if (scare) { const [ax, ay] = this.city.at(p.lane, Math.max(0, p.s - 1)), [bx, by] = this.city.at(p.lane, Math.min(L, p.s + 1)); p.dir = (bx - ax) * (p.x - boat.x) + (by - ay) * (p.y - boat.y) > 0 ? 1 : -1; }
-      p.s += p.dir * v * dt; p.gait += v * dt; if (p.s < 0 || p.s > L) { p.s = Math.max(0, Math.min(L, p.s)); p.dir = p.dir > 0 ? -1 : 1; }
+      p.s += p.dir * v * dt; p.gait += v * dt; if (p.s < lo || p.s > hi) { p.s = Math.max(lo, Math.min(hi, p.s)); p.dir = p.dir > 0 ? -1 : 1; }
       const [mx, my] = this.city.at(p.lane, p.s), [ax, ay] = this.city.at(p.lane, Math.max(0, p.s - 1.5)), [bx, by] = this.city.at(p.lane, Math.min(L, p.s + 1.5)), l = Math.hypot(bx - ax, by - ay) || 1, tx = (bx - ax) / l, ty = (by - ay) / l, o = this.city.width(p.lane) + p.out + (WALL - p.out) * p.fright; let X = mx + ty * p.side * o, Y = my - tx * p.side * o;
       // Whatever happens, never under her.
       if (boat.on) { const s = Math.sin(boat.h), c = Math.cos(boat.h), dx = X - boat.x, dy = Y - boat.y, f = dx * s + dy * c, r = dx * c - dy * s, hw = boat.beam / 2 + 0.9; if (Math.abs(f) < boat.len / 2 + 0.9 && Math.abs(r) < hw) { const m = (r < 0 ? -hw : hw) - r; X += c * m; Y -= s * m; } }

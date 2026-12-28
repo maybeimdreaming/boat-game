@@ -26,6 +26,8 @@ export interface Shop { x: number; y: number; z: number; a: number; w: number; n
 /** One step across a street: the middle, square to the right of the way it runs, how far along it is, and metres to the nearest crossing's edge, below 0 inside it. */
 export interface Row { x: number; y: number; nx: number; ny: number; s: number; j: number }
 export interface Strip { half: number; kind: number; rows: Row[] }
+/** Where a small street comes out on a main road: the spot on the middle of the road, the way the road runs (`ux`, `uy`), square to that towards the street (`nx`, `ny`), and how far along the road it slides for each metre out, for a street that comes in at a slant. */
+export interface Mouth { x: number; y: number; ux: number; uy: number; nx: number; ny: number; slant: number; /** Half the width of the street, and of the road. */ w: number; half: number; /** How far out the outermost lane of the road runs. */ out: number; /** How high the road is there, and how much it climbs for each metre along. */ h: number; climb: number }
 interface Piece { ax: number; ay: number; bx: number; by: number; half: number; kind: number; lane: number; s: number }
 interface House { p: number[]; x: number; y: number; r: number; h: number; id: number }
 
@@ -65,7 +67,7 @@ export class City {
   constructor(world: World, streets: Streets, blocks?: Blocks) {
     this.world = world; this.streets = streets; const { from, s } = streets;
     for (let i = 0; i < streets.n; i++) { const L = s[from[i + 1] - 1]; for (let k = 0; k * RUN < L; k++) { const [x, y] = this.at(i, Math.min(L, (k + 0.5) * RUN)), q = cellOf(Math.floor(x / PATCH), Math.floor(y / PATCH)), l = this.runs.get(q); if (l) l.push(i, k); else this.runs.set(q, [i, k]); } }
-    for (const r of world.meta.roads ?? []) for (let i = 0; i + 3 < r.p.length; i += 2) { const [ax, ay, bx, by] = r.p.slice(i, i + 4), L = Math.hypot(bx - ax, by - ay), h = ((r.h?.[i / 2] ?? 2) + (r.h?.[i / 2 + 1] ?? 2)) / 2; if (h - world.height((ax + bx) / 2, (ay + by) / 2) > 6) continue; const q: Piece = { ax, ay, bx, by, half: r.half, kind: 3, lane: -1, s: 0 }; let last = NaN; for (let d = 0; d <= L; d += 25) { const k = cellOf(Math.floor((ax + ((bx - ax) * d) / (L || 1)) / ROAD), Math.floor((ay + ((by - ay) * d) / (L || 1)) / ROAD)); if (k === last) continue; last = k; const l = this.roads.get(k); if (l) l.push(q); else this.roads.set(k, [q]); } }
+    for (const [n, r] of (world.meta.roads ?? []).entries()) for (let i = 0; i + 3 < r.p.length; i += 2) { const [ax, ay, bx, by] = r.p.slice(i, i + 4), L = Math.hypot(bx - ax, by - ay), h = ((r.h?.[i / 2] ?? 2) + (r.h?.[i / 2 + 1] ?? 2)) / 2; if (h - world.height((ax + bx) / 2, (ay + by) / 2) > 6) continue; const q: Piece = { ax, ay, bx, by, half: r.half, kind: 3, lane: -1 - n, s: i / 2 }; let last = NaN; for (let d = 0; d <= L; d += 25) { const k = cellOf(Math.floor((ax + ((bx - ax) * d) / (L || 1)) / ROAD), Math.floor((ay + ((by - ay) * d) / (L || 1)) / ROAD)); if (k === last) continue; last = k; const l = this.roads.get(k); if (l) l.push(q); else this.roads.set(k, [q]); } }
     if (blocks) this.build(blocks);
     for (const f of findsOf(world.meta.id)) { const s = Math.sin(f.a), t = Math.cos(f.a); for (const [k, right, front, turn] of LOOSE[f.kind] ?? []) { const x = f.x + t * right + s * front, y = f.y - s * right + t * front, q = cellOf(Math.floor(x / PATCH), Math.floor(y / PATCH)), l = this.extra.get(q) ?? []; l.push({ kind: k, x, y, z: world.height(x, y), a: f.a + turn, r: SIZE[k][0], h: SIZE[k][1], look: chance(Math.round(x * 10), Math.round(y * 10)), solid: false }); this.extra.set(q, l); } }
   }
@@ -87,6 +89,23 @@ export class City {
   /** Stretches of street that may come within `r` of a spot. */
   *pieces(x: number, y: number, r: number): Generator<Piece> { const m = r + RUN / 2 + 2; for (let i = Math.floor((x - m) / PATCH); i <= Math.floor((x + m) / PATCH); i++) for (let j = Math.floor((y - m) / PATCH); j <= Math.floor((y + m) / PATCH); j++) { const p = this.patch(i, j); if (p) yield* p.pieces; } }
   private *mains(x: number, y: number, r: number): Generator<Piece> { const m = r + 26; for (let i = Math.floor((x - m) / ROAD); i <= Math.floor((x + m) / ROAD); i++) for (let j = Math.floor((y - m) / ROAD); j <= Math.floor((y + m) / ROAD); j++) yield* this.roads.get(cellOf(i, j)) ?? []; }
+  private doors = new Map<number, Mouth | null>();
+  /** Where a street comes out on a main road, at its start (0) or its end (1). Null if it does not. */
+  mouth(n: number, end: 0 | 1): Mouth | null {
+    const k = 2 * n + end, had = this.doors.get(k); if (had !== undefined) return had; const L = this.long(n), [x, y] = this.at(n, end ? L : 0), [bx, by] = this.at(n, end ? Math.max(0, L - 14) : Math.min(L, 14)); let best: Piece | null = null, d = Infinity; for (const q of this.mains(x, y, 6)) { const e = near(q, x, y) - q.half; if (e < Math.min(d, 4)) { d = e; best = q; } }
+    let out: Mouth | null = null; const r = best && this.world.meta.roads![-1 - best.lane]; if (best && r && r.gate === undefined && this.streets.kind[n] !== 2) {
+      const l = Math.hypot(best.bx - best.ax, best.by - best.ay) || 1, ux = (best.bx - best.ax) / l, uy = (best.by - best.ay) / l, off = (bx - best.ax) * uy - (by - best.ay) * ux, s = off < 0 ? -1 : 1, nx = uy * s, ny = -ux * s, tx = bx - x, ty = by - y, rise = tx * nx + ty * ny, slant = Math.max(-1.5, Math.min(1.5, (tx * ux + ty * uy) / (rise > 0.5 ? rise : 0.5))), u = (x - best.ax) * nx + (y - best.ay) * ny, a = (x - best.ax) * ux + (y - best.ay) * uy - u * slant, h0 = r.h?.[best.s] ?? 2, climb = ((r.h?.[best.s + 1] ?? 2) - h0) / l, h = h0 + climb * Math.max(0, Math.min(l, a)), X = best.ax + ux * a, Y = best.ay + uy * a;
+      if (Math.abs(h - this.world.height(X, Y)) < 1.6) out = { x: X, y: Y, ux, uy, nx, ny, slant, w: this.streets.half[n], half: r.half, out: Math.max(0, ...r.lanes.map(Math.abs)), h, climb };
+    } this.doors.set(k, out); return out;
+  }
+  /** Those of the streets that start or end in one patch. */
+  mouths(i: number, j: number): Mouth[] { const out: Mouth[] = [], runs = this.runs.get(cellOf(i, j)) ?? []; for (let q = 0; q < runs.length; q += 2) { const n = runs[q], s = runs[q + 1] * RUN; for (const e of [0, 1] as const) if (e ? s + RUN >= this.long(n) : s === 0) { const m = this.mouth(n, e); if (m) out.push(m); } } return out; }
+  private walks = new Map<number, readonly [number, number]>();
+  /** The part of a street where people can stay on its pavements: short of any street or road that it runs into. */
+  walk(n: number): readonly [number, number] {
+    let w = this.walks.get(n); if (w) return w; const L = this.long(n), o = this.width(n) + 1.75, off = (s: number) => { const [x, y] = this.at(n, s), [ax, ay] = this.at(n, Math.max(0, s - 1)), [bx, by] = this.at(n, Math.min(L, s + 1)), l = Math.hypot(bx - ax, by - ay) || 1; return [1, -1].every((k) => { const X = x + ((by - ay) / l) * k * o, Y = y - ((bx - ax) / l) * k * o; for (const q of this.pieces(X, Y, 9)) if (q.lane !== n && q.kind !== 2 && near(q, X, Y) < q.half + 0.5) return false; for (const q of this.mains(X, Y, 2)) if (near(q, X, Y) < q.half + 0.5) return false; return true; }); };
+    let a = 0, b = L; while (a < Math.min(L, 40) && !off(a)) a++; while (b > Math.max(0, L - 40) && !off(b)) b--; this.walks.set(n, (w = [a, b])); return w;
+  }
   private *homes(x: number, y: number, r: number): Generator<House> { const m = r + this.big; for (let i = Math.floor((x - m) / PATCH); i <= Math.floor((x + m) / PATCH); i++) for (let j = Math.floor((y - m) / PATCH); j <= Math.floor((y + m) / PATCH); j++) for (const h of this.houses.get(cellOf(i, j)) ?? []) if (Math.abs(h.x - x) < h.r + r && Math.abs(h.y - y) < h.r + r) yield h; }
   /** In a building, or within `m` of one. */
   housed(x: number, y: number, m = 0): boolean { for (const { p } of this.homes(x, y, m)) { let far = -1e9; for (let i = 0; i < p.length; i += 2) { const k = (i + 2) % p.length, dx = p[k] - p[i], dy = p[k + 1] - p[i + 1], l = Math.hypot(dx, dy) || 1; far = Math.max(far, ((x - p[i]) * dy - (y - p[i + 1]) * dx) / l); } if (far < m) return true; } return false; }

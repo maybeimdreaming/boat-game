@@ -76,3 +76,11 @@ test('no turned shape at a find is inside out, and M, N and W can be told from H
   const wide = (c: string) => { let a = 1e9, b = -1e9; for (const g of words(c, 1, 0, 0, 0, [1, 1, 1])) { g.computeBoundingBox(); a = Math.min(a, g.boundingBox!.min.x); b = Math.max(b, g.boundingBox!.max.x); } return b - a; };
   for (const c of 'MNW') assert.ok(wide(c) > wide('H') + 0.1, c);
 });
+for (const id of ready) test(`${id}: small streets open on to the main roads, with nobody and nothing in the opening`, () => {
+  const c = town(id), roads = c.world.meta.roads!, { streets: S } = c; let n = 0, walked = 0, turns = 0, out = 0;
+  for (let i = 0; i < S.n; i++) for (const e of [0, 1] as const) {
+    const m = c.mouth(i, e); if (!m) continue; n++; const [x, y] = c.at(i, e ? c.long(i) : 0), dx = x - m.x, dy = y - m.y, at = `street ${i} at ${x}, ${y}`; assert.ok(Math.abs(dx * m.ux + dy * m.uy) < m.half * 1.6 + 6, at); assert.ok(Math.abs(dx * m.nx + dy * m.ny) < m.half + 4.5, at); assert.ok(Math.abs(m.nx * m.ux + m.ny * m.uy) < 1e-6 && Number.isFinite(m.h), at);
+  }
+  assert.ok(n > 40, `${n} openings`); assert.ok(roads.length > 0);
+  for (let i = 0; i < S.n; i += 7) { if (S.kind[i] === 2) continue; const [a, b] = c.walk(i); if (b - a < 8) continue; walked++; for (const [s, e] of [[a, 0], [b, 1]] as const) { const m = c.mouth(i, e); if (!m) continue; const [x, y] = c.at(i, s); turns++; if ((x - m.x) * m.nx + (y - m.y) * m.ny <= m.half) out++; } } assert.ok(walked > 20 && out <= turns * 0.03, `${out} of ${turns} walk out into the road`);
+});

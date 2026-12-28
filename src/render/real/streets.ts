@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { World } from '../../sim/world.ts';
 import { air } from './atmosphere.ts';
+import type { City } from '../../sim/city.ts';
 import { Cars } from '../cars.ts';
 import type { Block } from '../cars.ts';
 import { drawing, light } from '../level.ts';
@@ -10,10 +11,13 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 const CELL = 900, SIGHT = { full: 1500, balanced: 1100, light: 800 }, MOST = { full: 160, balanced: 110, light: 60 };
 
 /** Road surfaces, a patch of map at a time, plus where the median lamps and palms go: x, y up, z, repeated. The deck of a great bridge brings its own surface, and so does an opening span. */
-export function streets(w: World): { meshes: THREE.Mesh[]; lamps: number[]; palms: number[] } {
+export function streets(w: World, city: City | null = null): { meshes: THREE.Mesh[]; lamps: number[]; palms: number[] } {
   const meshes: THREE.Mesh[] = [], lamps: number[] = [], palms: number[] = [], road = roadMaterial(), all = w.meta.roads ?? [], UP = 0.14, cells = new Map<string, { p: number[]; r: number[]; ix: number[] }>();
   const cell = (x: number, y: number) => { const k = `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`; let c = cells.get(k); if (!c) cells.set(k, (c = { p: [], r: [], ix: [] })); return c; };
   const nodes = new Map<number, { x: number; y: number; h: number; arms: { r: (typeof all)[number]; dx: number; dy: number; len: number; at: (d: number) => [number, number, number] }[] }>();
+  // Nothing stands where cars turn in or out of a small street.
+  const doors = new Map<string, { x: number; y: number; r: number }[]>(); if (city) for (let n = 0; n < city.streets.n; n++) for (const e of [0, 1] as const) { const m = city.mouth(n, e); if (m) { const k = `${Math.floor(m.x / 60)},${Math.floor(m.y / 60)}`, l = doors.get(k) ?? []; l.push({ x: m.x, y: m.y, r: m.w + 9 }); doors.set(k, l); } }
+  const turning = (x: number, y: number, more: number) => { const i = Math.floor(x / 60), j = Math.floor(y / 60); for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) if (doors.get(`${a},${b}`)?.some((m) => Math.hypot(m.x - x, m.y - y) < m.r + more)) return true; return false; };
   all.forEach((r) => {
     const n = r.p.length / 2, P = Array.from({ length: n }, (_, i) => ({ x: r.p[2 * i], y: r.p[2 * i + 1], h: (r.h?.[i] ?? 2) + UP, s: 0, nx: 0, ny: 0 })); for (let i = 1; i < n; i++) P[i].s = P[i - 1].s + Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y); const L = P[n - 1].s;
     // Points to the right of the way it runs, square to the bend.
@@ -22,7 +26,7 @@ export function streets(w: World): { meshes: THREE.Mesh[]; lamps: number[]; palm
     if (r.e) for (const z of [0, 1] as const) { const [x, y, h] = at(z ? L : 0), [qx, qy] = at(z ? Math.max(0, L - 12) : Math.min(L, 12)), l = Math.hypot(qx - x, qy - y) || 1; let N = nodes.get(r.e[z]); if (!N) nodes.set(r.e[z], (N = { x, y, h, arms: [] })); N.arms.push({ r, dx: (qx - x) / l, dy: (qy - y) / l, len: L, at: z ? (d) => at(L - d) : at }); }
     if (r.own || r.gate !== undefined) return; const out = Math.max(...r.lanes.map(Math.abs)), prof: [number, number][] = [[-r.half - 0.6, -1.6], [-r.half, 0], [r.half, 0], [r.half + 0.6, -1.6]]; let c = cell(0, 0), base = -1; const row = (q: (typeof P)[number]) => { const g = w.height(q.x, q.y), wall = g > 0.3 ? Math.min(5, Math.max(1.6, q.h - g + 0.9)) : 1.6; /* banked up, it stands between walls */ for (const [s, y] of prof) { c.p.push(q.x + q.nx * s, q.h + (y ? -wall : 0), -(q.y + q.ny * s)); c.r.push(s, q.s, r.half, out); } };
     for (let i = 1; i < n; i++) { const m = cell(P[i].x, P[i].y); if (m !== c || base < 0) { c = m; row(P[i - 1]); } base = c.p.length / 3 - 4; row(P[i]); for (let k = 0; k < 3; k++) { const a = base + k; c.ix.push(a, a + 1, a + 4, a + 1, a + 5, a + 4); } }
-    for (let s = 24, i = 0; s < L - 24; s += 10, i++) { if (i % 3 === 1 && r.half <= 11) continue; const [x, y, h] = at(s), [qx, qy] = at(s + 1), side = i % 3 === 0 ? (r.half > 7 ? 0 : r.half + 1) : r.half > 11 && i % 3 === 1 ? 0.01 : -1; if (side < 0) continue; (i % 3 === 0 ? lamps : palms).push(x + (qy - y) * side, h, -(y - (qx - x) * side)); }
+    for (let s = 24, i = 0; s < L - 24; s += 10, i++) { if (i % 3 === 1 && r.half <= 11) continue; const [x, y, h] = at(s), [qx, qy] = at(s + 1), side = i % 3 === 0 ? (r.half > 7 ? 0 : r.half + 1) : r.half > 11 && i % 3 === 1 ? 0.01 : -1; if (side < 0 || turning(x, y, side > 1 ? 1 : 0)) continue; (i % 3 === 0 ? lamps : palms).push(x + (qy - y) * side, h, -(y - (qx - x) * side)); }
   });
   // Where roads meet, the lines stop: a patch of plain tarmac over the ends. Where one ends for good, room to turn round.
   for (const N of nodes.values()) {
