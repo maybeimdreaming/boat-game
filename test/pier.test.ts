@@ -35,6 +35,12 @@ test('pier models decode locally on each tier without GPU compression extensions
     const wood = (dock.getObjectByName('teak') as T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>).material;
     assert.equal(wood.map?.mipmaps?.length, 11);
     assert.equal(wood.map?.colorSpace, T.SRGBColorSpace);
+    const shader = { ...T.ShaderLib.standard, uniforms: {} };
+    wood.onBeforeCompile(shader as never, {} as T.WebGLRenderer);
+    const fragment = shader.fragmentShader;
+    assert.match(fragment, /#include <roughnessmap_fragment>\s+roughnessFactor = clamp/);
+    assert.ok(fragment.includes('#include <map_fragment>'));
+    assert.ok(fragment.indexOf('#include <map_fragment>') < fragment.indexOf('sampledDiffuseColor.a'));
     await kit.dispose();
   }
   assert.equal(calls.length, 9);

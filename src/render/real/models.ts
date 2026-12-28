@@ -29,7 +29,7 @@ export function models(renderer: T.WebGLRenderer) {
         m.transparent = false;
         air(m, 'pier', s => {
           s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>',
-            'roughnessFactor = clamp(sampledDiffuseColor.a, 0.25, 1.0);');
+            '#include <roughnessmap_fragment>\nroughnessFactor = clamp(sampledDiffuseColor.a, 0.25, 1.0);');
         });
       } else air(m);
     });
