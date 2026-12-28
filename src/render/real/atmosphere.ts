@@ -43,18 +43,51 @@ vec4 clouds(vec3 d, float lod) {
   if (d.y < 0.004) return vec4(0.0);
   vec2 u = vec2(atan(d.x, d.z) * 0.15915494 + 0.5, sqrt(d.y)); vec4 k = mix(textureLod(uSkyA, u, max(lod, uCloudLod)), textureLod(uSkyB, u, max(lod, uCloudLod)), uSkyK);
   if (lod < 1.0) { vec2 p = d.xz / (d.y + 0.22); float n = texture2D(uNoise, p * 0.62).g + texture2D(uNoise, p * 1.7).g * 0.6 - 0.8, a = clamp(k.b + n * 0.75 * k.b * (1.0 - k.b), 0.0, 1.0); k *= a / max(k.b, 1e-3); }
-  float m = max(dot(d, uSun), 0.0), thin = 1.0 - k.b; vec3 c = uCl * k.r * (1.12 + 0.55 * smoothstep(0.30, 0.0, uSun.y) + 1.6 * pow(m, 9.0) * (0.35 + thin) + 2.2 * pow(m, 60.0) * thin) + uCd * k.g;
+  float m = max(dot(d, uSun), 0.0), thin = 1.0 - k.b; vec3 c = uCl * k.r * (1.12 + 0.55 * (1.0 - smoothstep(0.0, 0.30, uSun.y)) + 1.6 * pow(m, 9.0) * (0.35 + thin) + 2.2 * pow(m, 60.0) * thin) + uCd * k.g;
   float f = smoothstep(0.004, 0.10, d.y); return vec4(c, k.b) * f;
 }
 vec3 skyFull(vec3 d) {
   vec3 c = skyBase(d); vec4 k = clouds(d, 0.0);
+  float sd = dot(d, uSun), disc = max(sd, 0.0);
+  // The earth's shadow and the rose band just above it rise opposite the setting sun.
+  float twilight = (1.0 - smoothstep(0.0, 0.19, abs(uSun.y + 0.045))) * (1.0 - uMurk);
+  float belt = (d.y + uSun.y - 0.055) * 11.0;
+  c += twilight * (0.5 - 0.5 * sd) * exp2(-belt * belt) * vec3(0.16, 0.041, 0.034);
   if (uStars > 0.01 && d.y > 0.0) {
-    vec3 e = uTurn * d, a = abs(e); vec2 g = (a.y > max(a.x, a.z) ? e.xz / a.y + step(0.0, -e.y) * 11.0 : a.x > a.z ? e.yz / a.x + 3.0 : e.xy / a.z + 7.0) * 150.0, f = fract(g) - 0.5; vec4 r = texture2D(uNoise, (floor(g) + 0.5) / 256.0);
-    float on = step(0.955, r.a), tw = 0.75 + 0.25 * sin(uT * 2.0 + r.a * 900.0); c += on * vec3(0.85, 0.92, 1.0) * smoothstep(0.15, 0.0, length(f - (r.rg - 0.5) * 0.6)) * (0.12 + 1.9 * pow(fract(r.a * 57.0), 4.0)) * tw * uStars * smoothstep(0.0, 0.25, d.y);
-    vec3 mo = uMoon; float md = dot(d, mo); c += vec3(0.55, 0.65, 0.85) * (pow(max(md, 0.0), 900.0) * 0.35 + pow(max(md, 0.0), 30.0) * 0.035) * uStars; c = mix(c, vec3(1.9, 1.95, 2.0) * (0.72 + 0.4 * texture2D(uNoise, d.xy * 6.0).r), smoothstep(0.99990, 0.99993, md) * uStars);
+    // A sky-fixed noise lookup keeps stars sharp even where the grid crosses a mip boundary.
+    vec3 e = uTurn * d, a = abs(e);
+    vec2 g = (a.y > max(a.x, a.z) ? e.xz / a.y + step(0.0, -e.y) * 11.0 : a.x > a.z ? e.yz / a.x + 3.0 : e.xy / a.z + 7.0) * 150.0;
+    vec4 r = textureLod(uNoise, (floor(g) + 0.5) / 256.0, 0.0);
+    float tw = 0.86 + 0.14 * sin(uT * 2.0 + r.a * 900.0);
+    vec2 delta = fract(g) - 0.5 - (r.rg - 0.5) * 0.6;
+    float star = step(0.955, r.a) * exp2(-dot(delta, delta) * 96.0) * (0.12 + 1.9 * pow(fract(r.a * 57.0), 4.0)) * tw;
+    vec3 starlight = mix(vec3(1.0, 0.76, 0.55), vec3(0.67, 0.82, 1.0), r.b) * star;
+    if (uCloudLod < 1.0) {
+      // Two scales of interstellar dust interrupt a narrow band on the rotating celestial sphere.
+      vec2 dust = textureLod(uNoise, e.xy * 0.57 + e.z * vec2(0.24, -0.42), 0.7).rg;
+      float lat = dot(e, vec3(0.411, 0.752, -0.515)) + (dust.x - 0.5) * 0.14;
+      float band = exp2(-lat * lat * 39.0) * (0.4 + 0.6 * dust.y);
+      float lane = smoothstep(0.0, 0.045, abs(lat + 0.05 * (dust.y - 0.5)));
+      starlight += vec3(0.026, 0.031, 0.046) * band * (0.27 + lane) * (0.25 + dust.x);
+    }
+    c += starlight * uStars * smoothstep(0.0, 0.25, d.y);
+    float md = max(dot(d, uMoon), 0.0);
+    c += vec3(0.55, 0.65, 0.85) * (pow(md, 900.0) * 0.35 + pow(md, 30.0) * 0.035) * uStars;
+    if (md > 0.99987) {
+      // The relief moves with the moon, independent of the direction of the camera.
+      vec3 east = normalize(cross(uMoon, vec3(0.0, 1.0, 0.0)));
+      vec2 uv = vec2(dot(d, east), dot(d, cross(east, uMoon))) * 76.7;
+      float limb = sqrt(max(0.0, 1.0 - dot(uv, uv)));
+      vec2 rock = textureLod(uNoise, uv * 0.13 / (0.7 + limb) + 0.51, 0.0).rg;
+      float maria = smoothstep(0.35, 0.68, rock.r + 0.13 * (rock.g - 0.5));
+      vec3 lunar = mix(vec3(1.0, 0.68, 0.39), vec3(0.92, 0.95, 1.0), smoothstep(0.0, 0.32, d.y));
+      c = mix(c, lunar * (0.62 + limb) * (0.68 + maria * 0.72), smoothstep(0.99990, 0.99993, md) * uStars);
+    }
   }
-  float sd = max(dot(d, uSun), 0.0); c += uSunC * (9.0 * smoothstep(0.99986, 0.99994, sd) + 0.55 * pow(sd, 2600.0) + 0.10 * pow(sd, 260.0)) * uDisc;
-  return c * (1.0 - k.a) + k.rgb;
+  c += uSunC * (9.0 * smoothstep(0.99986, 0.99994, disc) + 0.55 * pow(disc, 2600.0) + 0.10 * pow(disc, 260.0)) * uDisc;
+  // Strong forward scattering along thin edges, extinguished in dense cloud.
+  vec3 rim = uSunC * uDisc * (k.a * (1.0 - k.a)) * pow(disc, 36.0) * 0.78;
+  return c * (1.0 - k.a) + k.rgb + rim;
 }
 // How clear the air is all the way out along a direction. The haze lies low, so in fog the sky goes first at the horizon, and towers fade into it.
 float clearSky(vec3 d) { return exp(-uHaze * 240.0 * smoothstep(0.0004, 0.0026, uHaze) / max(d.y, 0.02)); } // thin haze leaves the clouds alone
@@ -105,9 +138,9 @@ function paintedSky(): THREE.Mesh {
     fragmentShader: `varying vec3 vD; uniform mat3 uTurn; ${LEAN_GLSL} void main() { vec3 d = normalize(vD), c = skyBase(normalize(vec3(d.x, max(d.y, 0.0) + 0.015, d.z)));
       if (d.y > 0.004) { float clear = exp(-uHaze * 240.0 * smoothstep(0.0004, 0.0026, uHaze) / max(d.y, 0.02)), cover = 0.0; vec2 p = d.xz / (d.y + 0.11) + uT * vec2(0.0016, 0.0003); float a = texture2D(uNoise, p * 0.043 + 0.13).r, n = a * 0.60 + texture2D(uNoise, p * 0.171).r * 0.27 + texture2D(uNoise, p * 0.61).g * 0.13;
         cover = smoothstep(0.52 - 0.36 * uMurk, 0.76 - 0.30 * uMurk, n) * smoothstep(0.004, 0.13, d.y); float lit = clamp(0.62 + (a - texture2D(uNoise, (p + uKey.xz * 1.1) * 0.043 + 0.13).r) * 1.9 - cover * 0.22, 0.0, 1.0);
-        if (uStars > 0.01) { vec3 e = uTurn * d, q = abs(e); vec2 g = (q.y > max(q.x, q.z) ? e.xz / q.y + step(0.0, -e.y) * 11.0 : q.x > q.z ? e.yz / q.x + 3.0 : e.xy / q.z + 7.0) * 150.0, f = fract(g) - 0.5; vec4 r = texture2D(uNoise, (floor(g) + 0.5) / 256.0); c += step(0.965, r.a) * vec3(0.85, 0.92, 1.0) * smoothstep(0.22, 0.0, length(f - (r.rg - 0.5) * 0.5)) * (0.15 + 1.7 * pow(fract(r.a * 57.0), 4.0)) * uStars * smoothstep(0.0, 0.25, d.y); float md = max(dot(d, uMoon), 0.0); c = mix(c + vec3(0.55, 0.65, 0.85) * pow(md, 600.0) * 0.4 * uStars, vec3(1.7, 1.75, 1.8), smoothstep(0.99990, 0.99993, md) * uStars); }
+        if (uStars > 0.01) { vec3 e = uTurn * d, q = abs(e); vec2 g = (q.y > max(q.x, q.z) ? e.xz / q.y + step(0.0, -e.y) * 11.0 : q.x > q.z ? e.yz / q.x + 3.0 : e.xy / q.z + 7.0) * 150.0, f = fract(g) - 0.5; vec4 r = textureLod(uNoise, (floor(g) + 0.5) / 256.0, 0.0); c += step(0.965, r.a) * mix(vec3(1.0, 0.79, 0.61), vec3(0.72, 0.84, 1.0), r.b) * (1.0 - smoothstep(0.0, 0.22, length(f - (r.rg - 0.5) * 0.5))) * (0.15 + 1.7 * pow(fract(r.a * 57.0), 4.0)) * uStars * smoothstep(0.0, 0.25, d.y); float md = max(dot(d, uMoon), 0.0); c = mix(c + vec3(0.55, 0.65, 0.85) * pow(md, 600.0) * 0.4 * uStars, vec3(1.7, 1.75, 1.8), smoothstep(0.99990, 0.99993, md) * uStars); }
         float sd = max(dot(d, uSun), 0.0); c += uSunC * (9.0 * smoothstep(0.99986, 0.99994, sd) + 0.55 * pow(sd, 2600.0) + 0.10 * pow(sd, 260.0)) * uDisc; c = mix(c, mix(uCd, uCl, lit) * (1.0 + 0.5 * pow(sd, 9.0)), cover * 0.88 * clear); }
-      gl_FragColor = vec4(mix(c, uAmb * vec3(0.03, 0.10, 0.13), smoothstep(-0.03, -0.08, d.y)), 1.0); }` })); m.frustumCulled = false; m.renderOrder = 100; return m;
+      gl_FragColor = vec4(mix(c, uAmb * vec3(0.03, 0.10, 0.13), (1.0 - smoothstep(-0.08, -0.03, d.y))), 1.0); }` })); m.frustumCulled = false; m.renderOrder = 100; return m;
 }
 
 const POLE = new THREE.Vector3(0, Math.sin(0.6602), -Math.cos(0.6602));
@@ -119,7 +152,7 @@ export class Atmosphere {
     U.uNoise.value ??= noiseTexture(); if (light()) { this.dome = paintedSky(); return; } this.clouds = new Clouds(r, U, low);
     const vs = 'varying vec3 vD; void main() { vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }';
     const mat = (body: string) => new THREE.ShaderMaterial({ uniforms: U, vertexShader: vs, fragmentShader: `varying vec3 vD; ${SKY_GLSL}\n void main() { vec3 d = normalize(vD); ${body} }`, side: THREE.BackSide, depthWrite: false, depthTest: true });
-    const g = new THREE.SphereGeometry(1, 48, 24); this.dome = new THREE.Mesh(g, mat('vec3 c = d.y < 0.0 ? skyBase(vec3(d.x, 0.0, d.z)) : mix(skyBase(normalize(vec3(d.x, d.y + 0.015, d.z))), skyFull(d), clearSky(d)); vec4 fb = fogBank(cameraPosition, d, 12000.0); c = mix(c, uAmb * vec3(0.03, 0.10, 0.13), smoothstep(-0.03, -0.08, d.y)); gl_FragColor = vec4(mix(c, fb.rgb, fb.a * 0.8), 1.0);')); this.dome.frustumCulled = false; this.dome.renderOrder = 100;
+    const g = new THREE.SphereGeometry(1, 48, 24); this.dome = new THREE.Mesh(g, mat('vec3 c = d.y < 0.0 ? skyBase(vec3(d.x, 0.0, d.z)) : mix(skyBase(normalize(vec3(d.x, d.y + 0.015, d.z))), skyFull(d), clearSky(d)); vec4 fb = fogBank(cameraPosition, d, 12000.0); c = mix(c, uAmb * vec3(0.03, 0.10, 0.13), (1.0 - smoothstep(-0.08, -0.03, d.y))); gl_FragColor = vec4(mix(c, fb.rgb, fb.a * 0.8), 1.0);')); this.dome.frustumCulled = false; this.dome.renderOrder = 100;
     // The reflection probe sees sky above and dark water below.
     const e = new THREE.Mesh(g, mat('vec3 s = skyBase(d); vec4 k = clouds(d, 1.0) * clearSky(d); s = s * (1.0 - k.a) + k.rgb; vec3 w = skyBase(normalize(vec3(d.x, 0.25, d.z))) * 0.22 + uAmb * vec3(0.01, 0.035, 0.05); gl_FragColor = vec4(mix(w, s, smoothstep(-0.03, 0.03, d.y)), 1.0);')); e.frustumCulled = false; this.envScene.add(e); this.pm = new THREE.PMREMGenerator(r);
   }
