@@ -92,7 +92,7 @@ export function seaGeometry(rings: number, seg: number, even = false) {
 export class Ocean {
   /** She is up on land, so the water keeps its place where she would be. */ dry = false;
   private rip: Ripples; private chop: Chop | null = null; private spent = { value: null as THREE.Texture | null }; /** How many pixels a metre covers, a metre away. */ private px = { value: 900 }; private t = 0; readonly mesh: THREE.Mesh; readonly refl: THREE.WebGLRenderTarget | null; private mat: THREE.ShaderMaterial; private rcam = new THREE.PerspectiveCamera(); private hide: THREE.Object3D[] = [];
-  private _sz = new THREE.Vector2(); private _p = new THREE.Vector3(); private _f = new THREE.Vector3(); private _up = new THREE.Vector3(); private _pl = new THREE.Plane(); private _cp = new THREE.Vector4(); private _q = new THREE.Vector4(); private _was: boolean[] = [];
+  private _p = new THREE.Vector3(); private _f = new THREE.Vector3(); private _up = new THREE.Vector3(); private _pl = new THREE.Plane(); private _cp = new THREE.Vector4(); private _q = new THREE.Vector4(); private _was: boolean[] = [];
 
   constructor(w: World, o: { reflect: number; rings: number; seg: number; full: boolean; maxTex?: number; next?: boolean }) {
     const fresh = o.next ?? next();
@@ -309,7 +309,7 @@ export class Ocean {
   }
   /** Renders the scene mirrored in the plane of the sea. */
   reflect(r: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera) {
-    this.rip.update(r, this.t); if (this.chop) { this.chop.update(r, this.t, uWave4.uSea.value); this.spent.value = this.chop.foam.texture; this.px.value = (r.getDrawingBufferSize(this._sz).y / 2) * cam.projectionMatrix.elements[5]; } if (!this.refl) return; if (this.still) { if (!this.blank) { this.blank = true; (this.mat.uniforms.uRM.value as THREE.Matrix4).multiplyScalar(0); /* nothing is ever in view of an all-zero camera, so the water skips the look-up as well */ } return; } this.blank = false; if (this.turn++ % this.every) return;
+    this.rip.update(r, this.t); if (this.chop) { this.chop.update(r, this.t, uWave4.uSea.value); this.spent.value = this.chop.foam.texture; this.px.value = (r.domElement.height / 2) * cam.projectionMatrix.elements[5]; } if (!this.refl) return; if (this.still) { if (!this.blank) { this.blank = true; (this.mat.uniforms.uRM.value as THREE.Matrix4).multiplyScalar(0); /* nothing is ever in view of an all-zero camera, so the water skips the look-up as well */ } return; } this.blank = false; if (this.turn++ % this.every) return;
     const c = this.rcam, e = cam.matrixWorld.elements, p = this._p.setFromMatrixPosition(cam.matrixWorld), f = this._f.set(-e[8], -e[9], -e[10]), up = this._up.set(e[4], e[5], e[6]);
     c.position.set(p.x, -p.y, p.z); c.up.set(up.x, -up.y, up.z).multiplyScalar(-1); c.lookAt(p.x + f.x, -p.y - f.y, p.z + f.z); c.projectionMatrix.copy(cam.projectionMatrix); c.projectionMatrixInverse.copy(cam.projectionMatrixInverse); c.near = cam.near; c.far = cam.far; c.updateMatrixWorld();
     (this.mat.uniforms.uRM.value as THREE.Matrix4).set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
