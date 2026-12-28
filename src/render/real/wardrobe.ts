@@ -74,6 +74,29 @@ export function shirt(b: Body, torso: Torso, W: Wear, main: Finish, second: Fini
   if (W.top === 'sweater') { b.add({ ...trim, s: S.knit }, [knit(at(ring(0.070, 0.017, 1, 1), 0, 1.470, 0.004, 0.08), 40, 6), knit(surf(5, 40, (u, v) => torso(u * 0.075, v * TAU, 0.006 + 0.004 * Math.sin(u * Math.PI))), 5, 60)], 'chest', 'hips', WAIST, 0.08); for (const c of [-0.34, 0, 0.34]) b.add(main, [0, Math.PI].map((ph) => limb(Array.from({ length: 22 }, (_, i) => torso(0.10 + (i / 21) * 0.72, FRONT + c + 0.055 * Math.sin(i * 0.95 + ph), 0.0045 + 0.002 * Math.cos(i * 0.95 + ph))), [0.0052, 0.0056, 0.0052], 1, 60, 6)), 'chest', 'hips', WAIST, 0.08); }
 }
 
+// The folded storm hood sits behind the neck. Its two ends wrap over the shoulders.
+function stormGear(b: Body, torso: Torso, shell: Finish) {
+  const lining = { c: 0x132637, r: 0.82 }, tape = { c: 0xe2ece3, r: 0.36, k: 0.4 };
+  const hood: P3[] = [[-0.072,1.388,-0.104],[-0.142,1.459,-0.035],[-0.129,1.464,0.084],[0,1.389,0.148],[0.129,1.464,0.084],[0.142,1.459,-0.035],[0.072,1.388,-0.104]];
+  b.add(shell, limb(hood, [0.02,0.048,0.058,0.085,0.058,0.048,0.02], 0.84, 30, 10), 'chest');
+  b.add(lining, limb(hood.map(([x,y,z]) => [x*0.88,y+0.029,z*0.87]), [0.01,0.023,0.029,0.043,0.029,0.023,0.01], 0.85, 24, 8), 'chest');
+  for (const side of [-1,1]) {
+    const arm = side > 0 ? 'armR' : 'armL';
+    for (const [y,h,r,f] of [[1.29,0.077,0.068,lining],[1.297,0.034,0.069,tape]] as const) {
+      b.add(f, at(cyl(r,r,h,16),side*0.194,y,0.003,0,0,side*0.105),arm);
+    }
+    const pocket = (u: number,v: number,out: number) => torso(u, FRONT + side*(0.24 + v*0.61),out);
+    const layer = (f: Finish, start: number, height: number, depth: number) =>
+      b.add(f, surf(6,8,(u,v) => pocket(start + u*height,side > 0 ? v : 1-v,depth + 0.009*Math.sin(Math.PI*v)*Math.sin(Math.PI*u))), 'chest','hips',WAIST,0.08);
+    layer(lining,0.075,0.209,0.029);
+    layer(shell,0.085,0.19,0.033);
+    layer(lining,0.215,0.076,0.046);
+    layer(tape,0.228,0.019,0.052);
+    b.add(lining, limb([torso(0.84,FRONT+side*0.77,0.048),torso(0.68,FRONT+side*0.54,0.034),torso(0.56,FRONT+side*0.38,0.033)], [0.005,0.004,0.004],1,10,6),'chest');
+    b.add(lining, ball(0.012,...torso(0.56,FRONT+side*0.38,0.033),0.8,1.4,0.8,8),'chest');
+  }
+}
+
 /** Worn over the shirt, open or closed at the front. */
 export function coat(b: Body, torso: Torso, W: Wear) {
   if (W.over === 'none') return; const c = W.overc, wrap = (f: Finish, u0: number, u1: number, open: (u: number) => number, out: number, n = 26) => b.add(f, surf(n, 40, (u, v) => { const g = open(u); return torso(u0 + (u1 - u0) * u, FRONT + g + v * (TAU - 2 * g), out); }), 'chest', 'hips', WAIST, 0.08), brass = (us: number[], da: number, r = 0.0072) => { for (const s of [1, -1]) for (const u of us) { const [x, y, z] = torso(u, FRONT + s * da, 0.020); b.add(GOLD, ball(r, x, y, z, 1, 1, 0.55, 10), 'chest', 'hips', WAIST, 0.08); } };
@@ -86,10 +109,31 @@ export function coat(b: Body, torso: Torso, W: Wear) {
   }
   if (W.over === 'blazer') {
     const f: Finish = { c, r: 0.78 }, gap = (u: number) => -0.03 + 0.70 * Math.max(0, u - 0.40) ** 1.1; wrap(f, -0.02, 0.93, (u) => gap(-0.02 + u * 0.95), 0.013); lapel({ c: shade(c, 0.72), r: 0.62 }, 0.42, 0.92, gap, 0.34, 0.016); for (const s of [1, -1]) longSleeve(b, f, { c: 0xdead38, r: 0.35, m: 0.7 }, s, 0.006); brass([0.12, 0.25, 0.38], 0.22);
+    if (next()) for (const side of [-1, 1]) {
+      const braid = { c: 0xf4c95e, r: 0.42, m: 0.38 };
+      const board = { c: 0x101927, r: 0.68 };
+      const shoulder = (x: number, y: number, width: number, height: number, depth: number) =>
+        at(box(width, height, depth, 0.003), side*x, y, 0, 0, 0, -side*0.35);
+      b.add(board, shoulder(0.15, 1.444, 0.112, 0.028, 0.086), 'chest');
+      for (let j = 0; j < 4; j++) {
+        b.add(braid, shoulder(0.141+j*0.015,1.451-j*0.0055,0.008,0.031,0.089),'chest');
+        b.add(braid, at(cyl(0.052+j*0.0006,0.052+j*0.0006,0.01,16),side*0.214,0.932+j*0.019,-0.008),side > 0 ? 'foreR' : 'foreL');
+      }
+      const edge = [0.43,0.57,0.74,0.81,0.85,0.92].map((u,j) =>
+        torso(u, FRONT + side*(gap(u)+[0,0.24,0.48,0.61,0.38,0.56][j]),0.029));
+      b.add(braid, limb(edge,edge.map(()=>0.0035),1,18,5),'chest');
+      if (side < 0 && W.neck === 'tie') {
+        for (let j = 0; j < 4; j++) {
+          const [x,y,z] = torso(0.645, FRONT - 0.43 - j*0.105,0.026);
+          b.add({c:[0xa42834,0xf3c45a,0x3880b5,0xf4ebdb][j],r:0.6},at(box(0.016,0.021,0.007),x,y,z,0,0.36),'chest');
+        }
+      }
+    }
     b.add(GOLD, [1, -1].map((s) => at(box(0.066, 0.009, 0.050, 0.004), s * 0.150, 1.432, 0.003, 0, 0, -s * 0.36)), 'chest'); const [x, y, z] = torso(0.66, FRONT + 0.72, 0.017); b.add({ c: 0xf4f2ec, r: 0.8 }, [at(box(0.034, 0.018, 0.004, 0.002), x, y, z, 0, -0.55), at(box(0.014, 0.026, 0.004, 0.002), x - 0.004, y + 0.008, z, 0, -0.55, 0.3)], 'chest'); return;
   }
   if (W.over === 'slicker') {
     const f: Finish = { c, r: 0.30, k: 0.7 }, band: Finish = { c: shade(c, 0.80), r: 0.4, k: 0.4 }; wrap(f, -0.02, 0.965, () => 0.02, 0.018); b.add(f, surf(8, 40, (u, v) => { const p = torso(0, v * TAU, 0.020 + u * 0.016); return [p[0], p[1] - u * 0.075, p[2]]; }), 'hips'); b.add(band, surf(26, 5, (u, v) => torso(u * 0.93, FRONT + (v - 0.5) * 0.24, 0.023)), 'chest', 'hips', WAIST, 0.08); b.add(band, at(ring(0.083, 0.017), 0, 1.468, 0.008, 0.10), 'chest');
+    if (next()) stormGear(b, torso, f);
     for (const s of [1, -1]) { longSleeve(b, f, band, s, 0.010); b.add(band, surf(4, 8, (u, v) => torso(0.13 + u * 0.11, FRONT + s * (0.36 + v * 0.46), 0.024)), 'chest', 'hips', WAIST, 0.08); } for (const u of [0.10, 0.30, 0.50, 0.70, 0.86]) { const [x, y, z] = torso(u, FRONT, 0.028); b.add({ c: 0xc9ced4, r: 0.25, m: 0.9 }, ball(0.0075, x, y, z, 1, 1, 0.5, 10), 'chest', 'hips', WAIST, 0.08); } return;
   }
   const f: Finish = { c, r: 0.84 }, gap = (u: number) => -0.02 + 1.05 * Math.max(0, u - 0.36); wrap(f, 0.02, 0.90, (u) => gap(0.02 + u * 0.88), 0.010); lapel({ c: shade(c, 0.76), r: 0.8 }, 0.36, 0.88, gap, 0.10, 0.013); for (const u of [0.09, 0.17, 0.25, 0.33]) { const [x, y, z] = torso(u, FRONT + 0.07, 0.015); b.add(GOLD, ball(0.0062, x, y, z, 1, 1, 0.55, 10), 'chest', 'hips', WAIST, 0.08); }
