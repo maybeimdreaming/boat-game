@@ -25,7 +25,6 @@ import { ROOM, findsOf } from '../../sim/finds.ts';
 import type { City } from '../../sim/city.ts';
 import type { Stem } from '../../sim/shore.ts';
 import { opened, shoulders } from '../../sim/fixtures.ts';
-import { next } from '../look.ts';
 import { wear } from './art.ts';
 
 export interface CityData { n: number; x: Int16Array; y: Int16Array; w: Uint8Array; l: Uint8Array; a: Uint8Array; h: Uint8Array; polys: Int16Array; cover: Uint8Array; cw: number; ch: number; /** Steps per metre in x, y and polys: coarser in places too big for the fine ones. */ k: number }
