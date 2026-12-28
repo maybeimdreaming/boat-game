@@ -18,7 +18,7 @@ class Wood {
   /** A round, tapering stem through some points. */
   stem(pts: P3[], rs: number[], sides: number, shade = 1) {
     const ring = (i: number, k: number): [P3, P3] => { const d = norm(add(pts[Math.min(i + 1, pts.length - 1)], pts[Math.max(0, i - 1)], -1)), x = norm(cross(d, Math.abs(d[1]) > 0.8 ? [0, 0, 1] : [0, 1, 0])), y = cross(d, x), a = (k / sides) * Math.PI * 2, o: P3 = add([x[0] * Math.cos(a), x[1] * Math.cos(a), x[2] * Math.cos(a)], y, Math.sin(a)); return [add(pts[i], o, rs[i]), o]; };
-    for (let i = 0; i + 1 < pts.length; i++) for (let k = 0; k < sides; k++) { const q = [[i, k], [i, k + 1], [i + 1, k + 1], [i + 1, k]].map(([a, b]) => [...ring(a, b), b / sides, pts[a][1]] as [P3, P3, number, number]); for (const e of [0, 2, 1, 0, 3, 2]) this.at(q[e][0], q[e][1], q[e][2], q[e][3], [0, shade, this.red, 0.2]); }
+    for (let i = 0; i + 1 < pts.length; i++) for (let k = 0; k < sides; k++) { const q = [[i, k], [i, k + 1], [i + 1, k + 1], [i + 1, k]].map(([a, b]) => [...ring(a, b), b / sides, pts[a][1]] as [P3, P3, number, number]); for (const e of [0, 1, 2, 0, 2, 3]) this.at(q[e][0], q[e][1], q[e][2], q[e][3], [0, shade, this.red, 0.2]); }
   }
   /** A card with its middle at c, reaching s along both a and b. */
   card(c: P3, a: P3, b: P3, s: number, cell: number, n: P3, shade: number) {
@@ -29,6 +29,8 @@ class Wood {
     const [u0, v0] = [(cell & 1) * 0.5, (cell >> 1) * 0.5], K = pts.length - 1, lo = half > 0 ? 0 : -1, hi = half < 0 ? 0 : 1;
     for (let i = 0; i < K; i++) for (const [e, v] of [[0, lo], [1, lo], [1, hi], [0, lo], [1, hi], [0, hi]]) { const u = (i + e) / K; this.at(add(pts[i + e], b, v * w), n, u0 + u * 0.5, v0 + (v * 0.5 + 0.5) * 0.5, [1, s0 + (s1 - s0) * u, 0, 0.4 + 0.6 * u]); }
   }
+  /** The same strip folded along its middle, both halves dipping by `dip`, so that close by it doesn't look like a sheet. */
+  bough(pts: P3[], b: P3, dip: number, w: number, cell: number, n: P3, s0: number, s1: number) { this.strip(pts, norm(add(b, [0, 1, 0], dip)), w, cell, n, s0, s1, -1); this.strip(pts, norm(add(b, [0, 1, 0], -dip)), w, cell, n, s0, s1, 1); }
   /** Brings foliage that sticks out back inside a height of 1.02 and a width of `wide`, since a few big cards reach further than many small ones. Nothing below `foot` moves up or down. */
   trim(foot: number, wide: number) {
     const { p, l } = this; let top = 0, r = 0; for (let i = 0; i < p.length; i += 3) { top = Math.max(top, p[i + 1]); if (l[(i / 3) * 4]) r = Math.max(r, Math.hypot(p[i], p[i + 2])); }
@@ -44,7 +46,7 @@ function redwood(f: Fine) {
   for (let i = 0; i < n; i++) {
     const t = (i + R() * 0.8) / n, y = 0.37 + 0.62 * Math.pow(t, 0.92), a = i * 2.39996 + R() * 0.5, L = (0.158 * Math.pow(1 - t, 0.62) * (0.62 + 0.55 * R()) + 0.022) * (t < 0.12 ? 0.75 : 1), up = -0.35 + 0.95 * t, dir: P3 = [Math.cos(a), 0, Math.sin(a)], b0: P3 = [-dir[2], 0, dir[0]], from: P3 = [dir[0] * r(y) * 0.6, y, dir[2] * r(y) * 0.6];
     const line = (k: number): P3 => add(add(from, dir, L * k), [0, 1, 0], L * (up * k - 0.42 * k * k)), pts = (f === 2 ? [0, 0.5, 1] : [0, 1]).map(line), nn = norm([dir[0] * 0.8, 0.62, dir[2] * 0.8]), wide = L * [0.80, 0.66, 0.50][f] + 0.008, s = 0.52 + 0.34 * t;
-    const roll = (R() - 0.5) * 0.9; w.strip(pts, norm([b0[0], Math.sin(roll), b0[2]]), wide, SPRAY, nn, s * 0.62, s + 0.16); if (f || i % 2) w.strip(pts, norm([b0[0] * 0.35, 1, b0[2] * 0.35]), wide * 0.72, SPRAY, nn, s * 0.55, s + 0.04);
+    const roll = (R() - 0.5) * 0.9; { const b1 = norm([b0[0], Math.sin(roll), b0[2]]); if (f === 2) w.bough(pts, b1, 0.42, wide, SPRAY, nn, s * 0.66, s + 0.16); else w.strip(pts, b1, wide, SPRAY, nn, s * 0.62, s + 0.16); } if (f || i % 2) w.strip(pts, norm([b0[0] * 0.35, 1, b0[2] * 0.35]), wide * 0.72, SPRAY, nn, s * 0.55, s + 0.04);
     if (f === 2 && t < 0.5) w.stem([from, line(0.45)], [0.0032, 0.001], 3, 0.7);
   }
   w.strip([[0, 0.93, 0], [0, 1.02, 0]], [1, 0, 0], 0.022, SPRAY, [0, 1, 0], 0.9, 1.05); w.strip([[0, 0.93, 0], [0, 1.02, 0]], [0, 0, 1], 0.022, SPRAY, [0, 1, 0], 0.9, 1.05); return w.done();
@@ -61,10 +63,10 @@ function crowned(o: Shape, f: Fine) {
     const y = 1 - (2 * (i + 0.5)) / m, a = i * 2.39996 + bi, q = Math.sqrt(1 - y * y), k = i % 5 === 4 ? 0.45 : 0.72 + 0.26 * R(), d: P3 = [q * Math.cos(a), y < 0 ? y * 0.7 : y, q * Math.sin(a)], c: P3 = [b[0] + d[0] * b[3] * k, b[1] + d[1] * b[3] * b[4] * k, b[2] + d[2] * b[3] * k];
     const out = norm(add(norm([d[0], d[1] / b[4], d[2]]), norm(add(c, mid, -1)), 0.8)), n0 = norm(add(out, [0, 1, 0], 0.25)), side = norm(cross(out, Math.abs(out[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), up = cross(side, out), t = R() * 6.283, e1 = norm(add([side[0] * Math.cos(t), side[1] * Math.cos(t), side[2] * Math.cos(t)], up, Math.sin(t))), e2 = cross(out, e1), s = big * (0.8 + 0.4 * R()) * (b[3] / 0.33 * 0.5 + 0.5);
     // How much sky gets there: less inside, underneath, and low in the crown.
-    const lit = (0.42 + 0.34 * ((c[1] - lo) / (hi - lo)) + 0.26 * Math.max(0, d[1]) + 0.10 * R()) * (k < 0.6 ? 0.55 : 1), tip = norm(add(e2, out, (R() - 0.5) * 1.1)), low = o.flat ?? 1;
+    const lit = (0.48 + 0.30 * ((c[1] - lo) / (hi - lo)) + 0.26 * Math.max(0, d[1]) + 0.10 * R()) * (k < 0.6 ? 0.55 : 1), tip = norm(add(e2, out, (R() - 0.5) * 1.1)), low = o.flat ?? 1;
     if (o.cell === NEEDLES) { // boughs that reach outward in flat layers
-      const dir = norm([out[0] + 0.25 * e1[0], out[1] * 0.35 + 0.16, out[2] + 0.25 * e1[2]]), b1 = norm(cross(dir, [0, 1, 0])), pts: P3[] = [add(c, dir, -s * 1.25), add(add(c, dir, s * 1.15), [0, 1, 0], -s * 0.10)], n1 = norm(add(n0, [0, 1, 0], 0.5)), tilt = (R() - 0.5) * 0.7;
-      w.strip(pts, norm(add(b1, [0, 1, 0], tilt)), s * 1.05, NEEDLES, n1, lit * 0.72, lit * 1.12); w.strip(pts, norm(add([0, 1, 0], b1, 0.45)), s * 0.72, NEEDLES, n1, lit * 0.66, lit); continue; }
+      const dir = norm([out[0] + 0.25 * e1[0], out[1] * 0.35 + 0.16, out[2] + 0.25 * e1[2]]), b1 = norm(cross(dir, [0, 1, 0])), pts: P3[] = [add(c, dir, -s * 1.25), ...(f === 2 ? [add(c, [0, 1, 0], s * 0.14)] : []), add(add(c, dir, s * 1.15), [0, 1, 0], -s * 0.22)], n1 = norm(add(n0, [0, 1, 0], 0.5)), tilt = (R() - 0.5) * 0.7;
+      const side1 = norm(add(b1, [0, 1, 0], tilt)); if (f === 2) w.bough(pts, side1, 0.45, s * 1.0, NEEDLES, n1, lit * 0.78, lit * 1.12); else w.strip(pts, side1, s * 1.05, NEEDLES, n1, lit * 0.72, lit * 1.12); w.strip(pts, norm(add([0, 1, 0], b1, 0.45)), s * [0.72, 0.72, 0.5][f], NEEDLES, n1, lit * 0.74, lit); continue; }
     const sq = (v: P3): P3 => [v[0], v[1] * low, v[2]]; w.card(c, sq(e1), sq(tip), s, o.cell, n0, lit); w.card(c, sq(norm(add(e1, e2, 0.6))), sq(norm(add(out, e2, -0.35))), s * 0.95, o.cell, n0, lit * 0.94);
   } }); return w.trim(o.fork, 1.1 * Math.max(...B.map((b) => Math.hypot(b[0], b[2]) + b[3]))).done();
 }
@@ -73,14 +75,14 @@ export function palm(f: Fine) {
   const w = new Wood(12), { R } = w, top: P3 = [0.0, 0.86, 0.0]; w.stem((f === 2 ? [0, 0.03, 0.25, 0.5, 0.75, 1] : f ? [0, 0.5, 1] : [0, 1]).map((t) => [0.05 * Math.sin(t * Math.PI), -0.03 + (top[1] + 0.03) * t, 0] as P3), f === 2 ? [0.036, 0.027, 0.021, 0.019, 0.018, 0.022] : f ? [0.030, 0.020, 0.019] : [0.028, 0.020], [4, 5, 9][f]);
   const N = [8, 13, 25][f], K = [2, 2, 5][f]; for (let i = 0; i < N; i++) {
     const t = (i + 0.5) / N, a = i * 2.39996 + R() * 0.2, L = 0.34 * (0.85 + 0.25 * R()) * (t < 0.12 ? 0.75 : 1), rise = 1.15 - 1.45 * t, d: P3 = [Math.cos(a), 0, Math.sin(a)], b: P3 = [-d[2], 0, d[0]], pts = Array.from({ length: K + 1 }, (_, k): P3 => { const u = k / K, g = L * (u - 0.16 * u * u * (1 + 0.6 * Math.abs(rise))); return [d[0] * g * Math.cos(rise * 0.75), top[1] + L * (Math.sin(rise * 0.75) * u - (0.62 + 0.15 * t) * u * u * (1.0 - 0.25 * Math.abs(rise))), d[2] * g * Math.cos(rise * 0.75)]; });
-    const nn = norm([d[0] * 0.7, 0.75, d[2] * 0.7]), s = 1.0 - 0.38 * t, W = L * [0.42, 0.36, 0.30][f]; // folded along the rib, so that it shows from the side as well
+    const nn = norm([d[0] * 0.7, 0.75, d[2] * 0.7]), s = 0.84 - 0.34 * t, W = L * [0.34, 0.29, 0.23][f]; // folded along the rib, so that it shows from the side as well
     if (f === 2) { w.strip(pts, norm([b[0], 0.55, b[2]]), W, FROND, nn, s * 0.72, s, -1); w.strip(pts, norm([b[0], -0.55, b[2]]), W, FROND, nn, s * 0.72, s, 1); } else { const tilt = i % 2 ? 0.8 : -0.8; w.strip(pts, norm([b[0], tilt, b[2]]), W, FROND, nn, s * 0.72, s); }
   } return w.done();
 }
 
-const CYPRESS: Shape = { seed: 7, r: 0.040, fork: 0.30, cell: NEEDLES, n: [16, 76, 170], size: 0.090, flat: 0.62, blobs: [[0.04, 0.76, 0, 0.40, 0.42], [-0.28, 0.60, 0.14, 0.30, 0.44], [0.36, 0.64, -0.12, 0.29, 0.42], [0.10, 0.52, 0.32, 0.26, 0.46], [-0.04, 0.55, -0.30, 0.27, 0.44]] };
+const CYPRESS: Shape = { seed: 7, r: 0.040, fork: 0.30, cell: NEEDLES, n: [16, 76, 260], size: 0.073, flat: 0.62, blobs: [[0.04, 0.76, 0, 0.40, 0.42], [-0.28, 0.60, 0.14, 0.30, 0.44], [0.36, 0.64, -0.12, 0.29, 0.42], [0.10, 0.52, 0.32, 0.26, 0.46], [-0.04, 0.55, -0.30, 0.27, 0.44]] };
 const BROAD: Shape = { seed: 3, r: 0.034, fork: 0.26, cell: LEAVES, n: [15, 78, 180], size: 0.096, blobs: [[0, 0.70, 0, 0.33, 0.82], [-0.24, 0.50, 0.17, 0.27, 0.86], [0.25, 0.53, -0.14, 0.28, 0.86], [0.10, 0.46, 0.25, 0.24, 0.84], [-0.08, 0.50, -0.27, 0.25, 0.84]] };
-const PINE: Shape = { seed: 9, r: 0.034, fork: 0.62, cell: NEEDLES, n: [16, 74, 165], size: 0.076, blobs: [[0, 0.88, 0, 0.17, 0.66], [0.10, 0.74, 0.06, 0.20, 0.52], [-0.17, 0.64, -0.05, 0.22, 0.46], [0.17, 0.53, -0.10, 0.23, 0.42], [-0.05, 0.49, 0.22, 0.22, 0.42], [-0.12, 0.40, -0.16, 0.20, 0.40]] };
+const PINE: Shape = { seed: 9, r: 0.034, fork: 0.62, cell: NEEDLES, n: [16, 74, 250], size: 0.062, blobs: [[0, 0.88, 0, 0.17, 0.66], [0.10, 0.74, 0.06, 0.20, 0.52], [-0.17, 0.64, -0.05, 0.22, 0.46], [0.17, 0.53, -0.10, 0.23, 0.42], [-0.05, 0.49, 0.22, 0.22, 0.42], [-0.12, 0.40, -0.16, 0.20, 0.40]] };
 const BANYAN: Shape = { seed: 15, r: 0.070, fork: 0.24, cell: LEAVES, n: [18, 88, 210], size: 0.092, props: true, blobs: [[0, 0.74, 0, 0.34, 0.66], [-0.34, 0.62, 0.12, 0.29, 0.66], [0.36, 0.62, -0.10, 0.29, 0.66], [0.08, 0.60, 0.36, 0.28, 0.66], [-0.06, 0.60, -0.36, 0.28, 0.66]] };
 const GRAPE: Shape = { seed: 21, r: 0.036, fork: 0.16, cell: LEAVES, n: [14, 64, 140], size: 0.108, blobs: [[0, 0.62, 0, 0.36, 0.95], [-0.24, 0.42, 0.18, 0.28, 0.95], [0.26, 0.44, -0.14, 0.28, 0.95], [0.04, 0.36, 0.28, 0.24, 0.9]] };
 const MANGROVE: Shape = { seed: 27, r: 0.034, fork: 0.34, cell: LEAVES, n: [14, 66, 150], size: 0.102, roots: true, blobs: [[0, 0.68, 0, 0.36, 0.82], [-0.28, 0.52, 0.16, 0.29, 0.82], [0.29, 0.54, -0.14, 0.29, 0.82], [0.02, 0.48, 0.30, 0.25, 0.82]] };
