@@ -1,12 +1,12 @@
 # Graphics overhaul plan
 
-Written 2026-12-28 from version 0.20.0. Tasks are claimed on the [board](../AGENTS.md), rows G-01 to F-03. **Planned, not started: wait for the owner to say go.**
+Written 2026-12-28 from version 0.20.0. Tasks are claimed on the [board](../AGENTS.md), rows G-01 to F-03. **Started 2026-12-28.** The same work cut into small tasks for many agents is in [GRAPHICS-SWARM.md](GRAPHICS-SWARM.md); where the two differ, go by that one.
 
 ## The short version
 
 The game's water, sky and tone are already a good base. What gives it away is flat, untextured land, blob-shaped trees, empty streets, lamps that light nothing, and boats made of simple shapes.
 
-The overhaul is 32 tasks in four stages. First make room and tools, then make one perfect spot for each of the owner's four reference pictures, then spread that look over all four maps, then finish phones and polish. No task starts until the owner says so.
+The overhaul is 32 tasks in four stages. First make room and tools, then make one perfect spot for each of the owner's four reference pictures, then spread that look over all four maps, then finish phones and polish.
 
 The plan keeps the current engine (three.js on WebGL 2). It adds two things the game has never had: real surface textures and properly modelled boats, trees and cars.
 
