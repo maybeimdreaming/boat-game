@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Midtown screens</title>
+<style>body { margin:0; background:#080b13 } canvas { display:block }</style>
+<script type="module">
+import * as T from 'three';
+import { signs, brands } from '../../src/render/real/signs.ts';
+const panels = signs(brands.map((_, brand) => ({
+  brand, matrix:new T.Matrix4().makeScale(2,1,1).setPosition((brand%3-1)*2.04,(1.5-Math.floor(brand/3))*1.04,0)
+})));
+if (panels) {
+  const r = new T.WebGLRenderer(), scene = new T.Scene(), cam = new T.OrthographicCamera();
+  document.body.append(r.domElement);
+  scene.add(panels.mesh);
+  cam.position.z = 5;
+  function resize() {
+    r.setSize(innerWidth, innerHeight);
+    const aspect = innerWidth / innerHeight;
+    cam.right = Math.max(3.2, 2.2*aspect);
+    cam.left = -cam.right;
+    cam.top = cam.right/aspect;
+    cam.bottom = -cam.top;
+    cam.updateProjectionMatrix();
+  }
+  resize();
+  addEventListener('resize', resize);
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  r.setAnimationLoop(t => { panels.update(still.matches ? 0 : t/1000); r.render(scene,cam); });
+} else document.body.innerHTML = '<a style="color:white" href="?look=next">Preview the twelve signs</a>';
+</script>

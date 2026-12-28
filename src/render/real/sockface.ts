@@ -1,5 +1,6 @@
 // The face stitched onto the sock, the pattern knitted into it, and what he wears on it.
 import * as THREE from 'three';
+import { S } from './finish.ts';
 import type { Finish } from './finish.ts';
 import { shade } from './figure.ts';
 import type { Body } from './figure.ts';
@@ -19,7 +20,15 @@ export function weave(b: Body, o: Look, W: Wear, { skin, patch, tucked }: { skin
   if (W.weave !== 'dots' && W.weave !== 'diamonds') return; const dots = W.weave === 'dots', n = dots ? 10 : 8;
   for (let i = 0; i < 9; i++) for (let j = 0; j < n; j++) {
     const t = 0.20 + i * 0.075, a = FRONT + ((j + (i % 2) * 0.5) / n) * Math.PI * 2, off = Math.abs(Math.atan2(Math.sin(a - FRONT), Math.cos(a - FRONT))); if (t + 0.03 > top || (t > 0.25 && t < 0.57 && off < wide + 0.12)) continue;
-    const g = surf(3, dots ? 14 : 12, (u, v) => { const q = v * Math.PI * 2, k = dots ? 1 : 1 / (Math.abs(Math.sin(q)) + Math.abs(Math.cos(q))); return skin(t + Math.sin(q) * u * k * (dots ? 0.017 : 0.036), a + Math.cos(q) * u * k * (dots ? 0.13 : 0.34), 0.0018); }); b.add({ c: (i + j) % 2 && !dots ? o.stripe : o.stripe2, r: 0.97 }, g, 'head');
+    const stitches: number[] = [];
+    const g = surf(3, dots ? 14 : 12, (u, v) => {
+      const q = v * Math.PI * 2, k = dots ? 1 : 1 / (Math.abs(Math.sin(q)) + Math.abs(Math.cos(q)));
+      const height = t + Math.sin(q) * u * k * (dots ? 0.017 : 0.036), angle = a + Math.cos(q) * u * k * (dots ? 0.13 : 0.34);
+      if (b.knitHead) stitches.push(height * b.knitRows, angle * 46 / (Math.PI * 2));
+      return skin(height, angle, 0.0018);
+    });
+    if (b.knitHead) g.setAttribute('uv', new THREE.Float32BufferAttribute(stitches, 2));
+    b.add({ c: (i + j) % 2 && !dots ? o.stripe : o.stripe2, r: 0.97, s: b.knitHead ? S.knit : undefined }, g, 'head');
   }
 }
 

@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { U, air, byWater } from './atmosphere.ts';
 import type { P3 } from './shapes.ts';
+import { next } from '../look.ts';
+import { yarn } from './sock-knit.ts';
 import { light } from '../level.ts';
 
 /** What a surface does beyond plain colour. 1-6 glow with the matching entry of uGlow. */
@@ -82,7 +84,7 @@ export function yachtFinish(glow: THREE.Vector3[], teak: THREE.Texture): THREE.M
 }
 let shared: THREE.MeshStandardMaterial | null = null; const sharedGlow = glowSet();
 /** Everyone else's boat. */
-export function vesselFinish(): THREE.MeshStandardMaterial { return (shared ??= air(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'fused', (s) => patch(s as never, sharedGlow, null, 'uNight', 'uSunC'))); }
+export function vesselFinish(): THREE.MeshStandardMaterial { return (shared ??= air(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'fused', (s) => { patch(s as never, sharedGlow, null, 'uNight', 'uSunC'); if (next()) yarn(s); })); }
 
 /** A lamp: where it is, its colour, which way it faces and how wide an arc it covers (degrees either side; 180 is all round). */
 export interface Lamp { p: P3; c: number; face?: number; arc?: number; size?: number }
