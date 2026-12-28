@@ -252,7 +252,8 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 - **Boats still sit right** — `WAVES` is untouched. The eight big waves are read where the small ones have moved the water to, so they match the hull. Small waves shrink to 30% beside the player's boat, not beside others.
 - **Checks** — Typecheck, build, all 689 tests. Looked at in a software renderer: the sea alone from six sides at 15:00 with sea 1.05, and once in the game.
 - **Not done** — The hull seen through the water. Light graphics keeps its old sea.
-- **Not checked** — Speed on a real graphics card, a phone, night, rain and the shallow parts of each map.
+- **On an RTX 3060 Ti** (1920 by 1080, full graphics, the `open-sea` view) — The main scene takes 2.3 to 2.5 ms, 2.0 to 2.1 before, with the new Skipjack in it too. No errors. The sun's chips looked like scraps of paper near the camera and are smaller since, seen only in a software renderer.
+- **Not checked** — Movement on a real screen (flicker, shimmer), a phone, rain, and the other views.
 
 ### GFX-06 · Codex · 2026-12-27
 
