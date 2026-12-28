@@ -151,6 +151,22 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 
 ## Handoffs
 
+### GFX-06 · Codex · 2026-12-27
+
+Version 0.20.0 adds tiered hulls, teak, upholstery, harbor interiors, beach and tree relief, water refraction, rain, wakes, twilight and stars. The post pass stabilizes fine detail and dithering. At 3840 × 2160, seven levels of bloom need about 18.7 MiB of RGBA16F color buffers, down from 42.2 MiB. The main target is unchanged.
+
+Flamingo coast counter, same three views and seed 7 as `test/level.test.ts`. The temporary Full probe enabled full-quality Prep and RealView with a stub for renderer extension support. Draws and passes are unchanged at every level.
+
+| Quality | Prior triangles | New triangles | Draws | Passes |
+| --- | ---: | ---: | ---: | ---: |
+| Light | 284,148 | 284,130 | 166 | 1 |
+| Balanced | 623,716 | 624,256 | 287 | 14 |
+| Full | 2,067,658 | 2,077,106 | 552 | 23 |
+
+Typecheck and 13 focused fidelity and changelog checks passed. Mesa GLES 3.2 software compilation and linking passed for sky, water, yacht, post and shore shader variants. Full suite and build pending on `feat/gfx-06`.
+
+Device review for Gemini or the owner — compare a rainy catamaran turn on a phone, a busy harbor approach at dusk and a clear night offshore on Full. Check sustained frame times and watch for shimmer on rails, windows and foam. No physical device measurements in this session.
+
 ### NET-06 · Claude · 2026-12-28
 
 - **Changes** — A find for players, so no changelog entry or version. Who it applies to, what happens and how often are all in `src/sim/jinx.ts`; `pester()` in `main.ts` plays it out. It is only that player's own trouble: nothing the room shares moves, and self-driving never feels it. Fines stop at $60 a visit and never lead to debt.
