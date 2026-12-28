@@ -25,6 +25,7 @@ export const CAREER_GLOBAL_KEYS = [
   'deckster',
   'eggs',
   'gigs',
+  'finds',
   'story',
   'place',
   'odo',

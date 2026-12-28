@@ -37,6 +37,7 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 - [x] **Better docking and anchoring visuals:** proper ties to a dock, an actual anchor, and so on.
 - [x] **Improved simple view** with more "v14" visualizations: GPU wave-displaced trajectory ribbon (solid near + dashed far), instanced tracking brackets, velocity chevrons, berth alignment & spot arrows, LiDAR point cloud, 7-camera perception fan, destination beacon, 3D turn chevron, and floating vessel tags.
 - [x] **Proper day/night cycle.** A day lasts 24 minutes unless you change it.
+- [x] **GFX-06.** Tiered boat, teak, harbor, shoreline, water and sky detail with stable full resolution and bounded bloom memory.
 
 ## 4. Places
 
@@ -74,9 +75,8 @@ At least four big places, each based on a real one but not a copy: far more deta
 - [x] **Location-Exclusive Easter Eggs & Artifact Payoff.** Sketchy Passenger (Deckster Moorgan) exclusive to Flamingo Coast, plus signature location-exclusive guests for Foghorn Bay, The Great Leaks, and New York's Harbors; world horn call-and-response; progressive clue milestones and a grand 4/4 Artifact climax payoff.
 - [x] **Captain's Log, Ranks, Photo Mode & Cross-Device Save Transfer.** Harbor discovery passport (`X/N` docks & anchorages per place with `+$25` first-visit bonuses), 6 Captain License ranks, clean manual docking bonus (`+$15`), HUD-free Photo Mode with PNG download, and copyable `SOCK1:` save transfer between phone and desktop.
 
-## 7. Future work
+## 7. Shared sailing and future work
 
-Wanted, not started and not planned in detail yet.
-
-- [ ] **Multiplayer sessions.** Sail with other people in the same session.
+- [x] **Multiplayer sessions.** [Self-hosted rooms](docs/MULTIPLAYER.md) for up to eight skippers, with usernames, live positions, chart labels, room chat and one shared world: weather, traffic, drawbridges, sea and time of day.
+- [ ] **Shared simulation.** Coordinate traffic, weather, clock and collision handling between players.
 - [ ] **Unified Superworld.** Every place joined into one big world, so you can sail from one to the next.

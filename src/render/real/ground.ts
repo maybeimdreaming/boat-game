@@ -37,6 +37,27 @@ const PLAIN = /* glsl */ `
       float beach = (1.0 - smoothstep(0.02, 0.07, slope)) * smoothstep(0.25, 0.7, wild), shore = smoothstep(2.6, 1.1, hgt + (t.g - 0.5) * 1.5); if (uLook > 0.5) { float pale = smoothstep(0.40, 0.56, lum); shore = max(pale * wild, smoothstep(0.55, 0.15, hgt)); beach = mix(beach * pale, pale, wild); }
       col = mix(col, mix(vec3(0.18, 0.165, 0.143) * (0.6 + 0.8 * t.b), mix(vec3(0.45, 0.38, 0.27), vec3(0.65, 0.59, 0.46), uLook), beach), shore); diffuseColor.rgb = col * mix(vec3(1.0), vec3(0.42, 0.45, 0.42), smoothstep(0.85, 0.05, hgt));`;
 
+// The same ripple phase drives colour and slope. Fade by the projected period before the crests alias.
+const TIDELINE = /* glsl */ `
+      float sandSlope = 0.0;
+      float shoreDetail = shore * (1.0 - smoothstep(60.0, 175.0, gd));
+      float phase = dot(gp, vec2(7.8, 13.7)) + 6.0 * t1.r + 1.3 * n1;
+      float footprint = fwidth(phase);
+      // Keep gradients valid at the edge of the relief branch and match the mip level of t2.
+      vec2 rockDx = dFdx(gp / 7.3), rockDy = dFdy(gp / 7.3);
+      if (shoreDetail > 0.0) {
+        float crest = shoreDetail * beach * (1.0 - smoothstep(0.60, 2.7, footprint));
+        sandSlope = 0.115 * crest * cos(phase);
+        col *= 1.0 + 0.075 * crest * sin(phase) + 0.30 * shoreDetail * (t2.a - 0.5);
+        // Broken high-water mark on stone, with algae in the cracks and salt drying above.
+        float tide = hgt + 0.36 * (t1.r - 0.5) + 0.22 * (n2 - 0.5);
+        float exposed = shoreDetail * (1.0 - beach);
+        float algae = exposed * (1.0 - smoothstep(0.26, 0.68, tide)) * (0.34 + 0.66 * gap);
+        float salt = exposed * (1.0 - smoothstep(0.02, 0.16, abs(tide - 0.66))) * n2;
+        col = col * mix(vec3(1.0), vec3(0.38, 0.66, 0.33), algae) + vec3(0.08, 0.078, 0.067) * salt;
+        gWet = mix(gWet, 1.0 - smoothstep(0.06, 0.70, tide - gap * 0.12), shoreDetail);
+      }`;
+
 export function groundMaterial(uLand: Record<string, THREE.IUniform>, low: boolean): THREE.MeshStandardMaterial {
   return air(new THREE.MeshStandardMaterial({ roughness: 0.96, metalness: 0 }), 'ground' + low, (s) => {
     Object.assign(s.uniforms, uLand, { uCover });
@@ -62,9 +83,22 @@ export function groundMaterial(uLand: Record<string, THREE.IUniform>, low: boole
       float steep = smoothstep(0.035, 0.12, slope + (n1 - 0.5) * 0.05) * smoothstep(3.0, 9.0, hgt), cliff = smoothstep(0.17, 0.36, slope + (n4 - 0.5) * 0.16 + (n1 - 0.5) * 0.10); col = mix(col, grass * 0.92, steep * (0.35 + 0.65 * smoothstep(0.30, 0.55, lum)) * 0.9); col = mix(col, rock, cliff);
       // Where the land meets the water: rubble along built and steep shores, sand on gentle natural ones.
       float beach = (1.0 - smoothstep(0.02, 0.07, slope)) * smoothstep(0.25, 0.7, wild), shore = smoothstep(2.6, 1.1, hgt + (n1 - 0.5) * 1.5); if (uLook > 0.5) { float pale = smoothstep(0.40, 0.56, lum); shore = max(pale * wild, smoothstep(0.55, 0.15, hgt + (n1 - 0.5) * 0.3)); beach = mix(beach * pale, pale, wild); } /* the picture knows which shores are beaches */ vec3 sand = mix(mix(vec3(0.40, 0.33, 0.225), vec3(0.50, 0.43, 0.31), n4), mix(vec3(0.60, 0.54, 0.42), vec3(0.70, 0.64, 0.51), n4), uLook) * (0.86 + 0.28 * n2); float gap = smoothstep(0.50, 0.80, t2.b), stone = texture2D(uNoise, floor(gp * 1.3) / 97.0).a; vec3 rubble = mix(vec3(0.115, 0.105, 0.092), vec3(0.245, 0.225, 0.195), mix(0.5, stone * 0.5 + n1 * 0.5, near)) * (0.62 + 0.70 * n2) * (1.0 - 0.55 * gap * near); gRub = shore * (1.0 - beach) * near;
-      col = mix(col, mix(rubble, sand, beach), shore); gWet = smoothstep(0.85, 0.05, hgt + (n1 - 0.5) * 0.5); col *= mix(vec3(1.0), vec3(0.42, 0.45, 0.42), gWet); col *= 0.90 + 0.20 * n3; gRel = vec2(near, (1.0 - beach * shore) * (0.10 + 0.90 * max(cliff, wild))); diffuseColor.rgb = col;`)
+      col = mix(col, mix(rubble, sand, beach), shore); gWet = 1.0 - smoothstep(0.05, 0.85, hgt + (n1 - 0.5) * 0.5);${low ? '' : TIDELINE}
+      col *= mix(vec3(1.0), vec3(0.42, 0.45, 0.42), gWet); col *= 0.90 + 0.20 * n3; gRel = vec2(near, (1.0 - beach * shore) * (0.10 + 0.90 * max(cliff, wild))); diffuseColor.rgb = col;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.96, 0.42, gWet);')
-      .replace('#include <normal_fragment_maps>', low ? '' : `if (gRel.x > 0.02) { vec2 q = vec2(vWp.x, -vWp.z), e = vec2(0.35, 0.0); float a = texture2D(uNoise, q / 9.7).g, ax = texture2D(uNoise, (q + e.xy) / 9.7).g, ay = texture2D(uNoise, (q + e.yx) / 9.7).g; vec3 b = vec3(a - ax, 0.0, -(a - ay)) * 3.4 * gRel.x * gRel.y; if (gRub > 0.02) { vec2 r = q / 7.3; float h0 = texture2D(uNoise, r).b, hx = texture2D(uNoise, r + vec2(0.03, 0.0)).b, hy = texture2D(uNoise, r + vec2(0.0, 0.03)).b; b += vec3(hx - h0, 0.0, -(hy - h0)) * 0.45 * gRub; } normal = normalize(normal + mat3(viewMatrix) * b); }`)
+      .replace('#include <normal_fragment_maps>', low ? '' : `
+      if (gRel.x > 0.02) {
+        // Sample each neighbour once. Both height fields already have their centre in t2.
+        vec3 b = vec3(-0.495, 0.0, 0.869) * sandSlope;
+        if (gRel.y > 0.0 || gRub > 0.02) {
+          vec2 r = gp / 7.3;
+          vec2 hx = textureGrad(uNoise, r + vec2(0.03, 0.0), rockDx, rockDy).gb - t2.gb;
+          vec2 hy = textureGrad(uNoise, r + vec2(0.0, 0.03), rockDx, rockDy).gb - t2.gb;
+          vec2 scale = vec2(-3.4 * gRel.x * gRel.y, 0.45 * gRub);
+          b += vec3(dot(hx, scale), 0.0, -dot(hy, scale));
+        }
+        normal = normalize(normal + mat3(viewMatrix) * b);
+      }`)
       .replace('#include <emissivemap_fragment>', `
       { float urb = smoothstep(0.35, 0.9, cv.b) * smoothstep(1.5, 3.0, hgt) * (1.0 - cliff); float pool = smoothstep(0.50, 0.80, n1 * 0.55 + n4 * 0.45); totalEmissiveRadiance += uNight * urb * mix(vec3(1.0, 0.53, 0.20), vec3(1.0, 0.72, 0.42), n3) * (0.018 + 0.17 * pool * smoothstep(0.08, 0.5, lum)); }`);
   });

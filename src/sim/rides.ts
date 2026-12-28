@@ -359,8 +359,8 @@ export class Rides {
   /** Moves things along by `dt` seconds of the sim and `wall` seconds of the player's own time. Returns what has just happened. */
   step(sim: Sim, dt: number, wall = dt): 'offer' | 'call' | 'gone' | 'boarding' | 'aboard' | 'paid' | 'next' | 'joined' | 'left' | 'chat' | 'said' | 'dump' | 'bag' | 'bust' | 'taken' | null {
     this.gigs?.tick(sim, this, dt); this.gigs?.sync(sim, this.ride); const r = this.ride; if (sim.over) { if (this.aboard && !r!.void && r!.leg === 'ride') this.pan(r!, 'We never got there', 'The trip ended early. So did my good mood.'); this.clear(); return null; }
-    if (!r) { if (!this.on) return null; this.rest -= wall; if (this.rest > 0 || (sim.ap.engaged && sim.ap.phase !== 'cruise') || sim.pulledOver || sim.tying || crippled(sim.body)) return null; this.ride = this.guest?.find(sim, this) ?? this.eggs?.find(sim, this) ?? this.gigs?.find(sim, this) ?? this.find(sim); this.rest = this.ride ? (12 + this.R() * 14) * (1 + (5 - this.rating) * 0.3) : 6; return this.ride ? 'offer' : null; }
-    if (r.leg === 'offer') { r.t += wall; if (r.t > OFFER || !this.on) { this.snub(); return 'gone'; } return null; }
+    if (!r) { if (!this.on) return null; this.rest -= wall; if (this.rest > 0 || (sim.ap.engaged && sim.ap.phase !== 'cruise') || sim.pulledOver || sim.tying || sim.ashore || crippled(sim.body)) return null; this.ride = this.guest?.find(sim, this) ?? this.eggs?.find(sim, this) ?? this.gigs?.find(sim, this) ?? this.find(sim); this.rest = this.ride ? (12 + this.R() * 14) * (1 + (5 - this.rating) * 0.3) : 6; return this.ride ? 'offer' : null; }
+    if (r.leg === 'offer') { if (sim.ashore) { this.ride = null; this.rest = 10; return 'gone'; } /* nobody can be picked up from the street */ r.t += wall; if (r.t > OFFER || !this.on) { this.snub(); return 'gone'; } return null; }
     if (!sim.moored && (r.leg === 'board' || r.leg === 'leave') && waiting(r).some((p) => p.on)) { this.shut(r, r.from); this.to(r, 'ride'); return 'next'; } // cast off early, with some of them still aboard
     r.t += dt; if (waiting(r).some((p) => p.on)) r.clock += dt; if (!r.void) for (const p of waiting(r)) if (!p.on) p.wait += dt; this.chart(sim, r); this.allow(sim, r, dt); const m = sim.moored; if (!m) r.drive = sim.ap.engaged; // whoever brings her in decides who takes her out again
     const at = (p: Place) => !!m && Math.hypot(m.x - p.x, m.y - p.y) < 560;
@@ -414,13 +414,13 @@ export class Rides {
     if (unmanned(r.gig)) { this.score(2); if (sim.ap.goal && !sim.moored && r.way.some((p) => p.n === sim.ap.goal!.name)) { const g = sim.nearestDock(); if (g) sim.setDestination(g); } this.ride = null; this.rest = 15; this.gigs?.sync(sim, null); return; } // nobody aboard to put ashore
     this.pan(r, 'You cancelled the ride', 'We were told \u201cchange of plan\u201d. It was not our plan.'); this.shut(r); r.void = true; if (r.leg !== 'ride') this.to(r, 'ride'); if (sim.ap.goal && !sim.moored && r.way.some((p) => p.n === sim.ap.goal!.name)) { const g = sim.nearestDock(); if (g) sim.setDestination(g); }
   }
-  /** Towed in with people aboard or waiting. The tug's `slow` seconds count like any others, and whoever was busy out at sea has to go back and start again. */
-  towed(sim: Sim, slow: number) {
+  /** Towed in with people aboard or waiting. The tug's `slow` seconds count like any others, and whoever was busy out at sea has to go back and start again. `quiet`: moved to another dock without a tug, so nobody remarks on it. */
+  towed(sim: Sim, slow: number, quiet = false) {
     const r = this.ride; this.call = null; if (!r || r.leg === 'offer') return; if (r.gig?.kind === 'salvage') { this.ride = null; this.rest = 15; this.gigs?.sync(sim, null); return; } // no use to anyone else adrift
     const on = waiting(r).filter((p) => p.on); r.t = 0; r.say = undefined; if (on.length) r.clock += slow; for (const p of waiting(r)) if (!p.on) p.wait += slow;
     if (r.odd?.stage === 'dump') Object.assign(r.odd, { stage: 'out', t: 0, said: 2 }); if (r.egg?.stage === 'wait') Object.assign(r.egg, { stage: 'out', t: 0, said: 2 });
     if (r.gig?.stage === 'wait') Object.assign(r.gig, { stage: 'anchor', t: 0 });
-    if (on.length && !r.void && !r.odd && !unmanned(r.gig)) this.text({ who: partyName(on[0]), text: TUGGED[Math.floor(this.R() * TUGGED.length)] });
+    if (!quiet && on.length && !r.void && !r.odd && !unmanned(r.gig)) this.text({ who: partyName(on[0]), text: TUGGED[Math.floor(this.R() * TUGGED.length)] });
   }
   /** Leaves behind anyone who has not got on yet, at one dock or everywhere. */
   private shut(r: Ride, at?: Place) { r.parties = r.parties.filter((p) => p.on || (at && p.from !== at)); this.route(r, r.from); }

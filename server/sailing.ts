@@ -2,17 +2,29 @@ import { WebSocket, WebSocketServer } from 'ws';
 import type { Server } from 'node:http';
 import { chatError, nameError } from '../src/crew.ts';
 import { PLACES } from '../src/places.ts';
-import { LIMIT, STEP_MS, position, validRoom, type Captain } from '../src/fleet.ts';
+import { ROOM_RATE } from '../src/sim/mates.ts';
+import { loadWorld } from './world.ts';
+import { Ear, OneWorld } from '../src/sim/oneworld.ts';
+import { act } from '../src/sim/wire.ts';
+import type { World } from '../src/sim/world.ts';
+import { LIMIT, STEP_MS, blow, freeDock, position, validRoom, type Captain } from '../src/fleet.ts';
 
 export const playable = (id: string) => PLACES.some(p => p.ready && p.id === id);
-type Peer = { socket: WebSocket; last: number; name?: string; pose?: Captain };
+type Peer = { socket: WebSocket; last: number; name?: string; pose?: Captain; ear: Ear; /** Where they were told to start, until they say where they are. */ dock?: { x: number; y: number } };
+/** Metres between two boats' last known middles at which a crash is still believable, with game time running fast and news arriving late. */
+const NEAR = 80;
 type Room = Map<number, Peer>;
+/** A room's world. It waits as it was for a while after the last player leaves, so a dropped connection or a reload does not start another. */
+type Sea = { world: OneWorld; empty: number };
+const WAIT = 120_000;
+/** The same link always gives the same sea to begin with. */
+const seedOf = (key: string) => { let h = 7; for (const c of key) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0; return Math.abs(h) % 1_000_000 + 1; };
 
 // The server owns membership, seat numbers and publication cadence. Each skipper owns their pose.
-export function sailing(server: Server, origin?: string) {
-  const options = { noServer: true, maxPayload: 1024, perMessageDeflate: false, closeTimeout: 2000 };
+export function sailing(server: Server, origin?: string, worldOf: (place: string) => World | null = loadWorld) {
+  const options = { noServer: true, maxPayload: 4096, perMessageDeflate: false, closeTimeout: 2000 };
   const sockets = new WebSocketServer(options);
-  const rooms = new Map<string, Room>();
+  const rooms = new Map<string, Room>(), seas = new Map<string, Sea>();
   server.on('upgrade', (request, socket, head) => {
     const url = URL.parse(request.url ?? '', 'http://localhost');
     const room = url?.searchParams.get('room') ?? '', place = url?.searchParams.get('place') ?? '';
@@ -29,13 +41,14 @@ export function sailing(server: Server, origin?: string) {
       rooms.set(key, members);
       let id = 1;
       while (members.has(id)) id++;
-      const peer: Peer = { socket: ws, last: performance.now() };
+      const peer: Peer = { socket: ws, last: performance.now(), ear: new Ear() };
       members.set(id, peer);
-      let tokens = 20, at = peer.last, chatted = -Infinity;
+      let tokens = 20, at = peer.last, chatted = -Infinity, hits = 10;
       ws.on('message', (raw, binary) => {
         if (ws.readyState !== WebSocket.OPEN) return;
         const now = performance.now();
         tokens = Math.min(20, tokens + (now - at) * 0.02) - 1;
+        hits = Math.min(10, hits + (now - at) * 0.005);
         at = now;
         if (binary || tokens < 0) return ws.close(1008, 'Invalid traffic');
         let data;
@@ -47,7 +60,13 @@ export function sailing(server: Server, origin?: string) {
           if ([...members.values()].some(p => p.name?.toLowerCase() === name.toLowerCase()))
             return ws.close(4002, 'That username is taken in this room.');
           peer.name = name;
-          ws.send(JSON.stringify({ welcome: id }));
+          const w = worldOf(place);
+          if (!seas.has(key)) { if (w) seas.set(key, { world: new OneWorld(w, seedOf(key)), empty: 0 }); }
+          // Nobody starts where somebody else is, or is about to be.
+          const taken = [...members.values()].flatMap(p => p.pose ?? p.dock ?? []);
+          const dock = w ? freeDock(w.meta.places.filter(p => p.mode === 'dock'), taken) : undefined;
+          peer.dock = dock;
+          ws.send(JSON.stringify({ welcome: id, rate: ROOM_RATE, dock: dock?.n }));
           return;
         }
         if (data && typeof data === 'object' && 'chat' in data) {
@@ -58,21 +77,36 @@ export function sailing(server: Server, origin?: string) {
           for (const p of members.values()) if (p.name && p.socket.readyState === WebSocket.OPEN && p.socket.bufferedAmount < 16384) p.socket.send(line);
           return;
         }
-        const next = position(data);
-        if (!next) return ws.close(1008, 'Invalid position');
+        if (data && typeof data === 'object' && 'hit' in data) {
+          // Only somebody close by, out on the water, can be hit. Anything else is dropped without a fuss: they may just have left.
+          const b = blow(data.hit), to = members.get(data.hit?.to);
+          if (!b) return ws.close(1008, 'Invalid hit');
+          if (hits < 1 || !to?.pose || to === peer || !peer.pose || peer.pose.lost || to.pose.lost || to.pose.tied
+            || Math.hypot(to.pose.x - peer.pose.x, to.pose.y - peer.pose.y) > NEAR) return;
+          hits--;
+          if (to.socket.readyState === WebSocket.OPEN && to.socket.bufferedAmount < 16384) to.socket.send(JSON.stringify({ hit: { from: id, ...b } }));
+          return;
+        }
+        const next = position(data), did = data?.act === undefined ? null : act(data.act);
+        if (!next || (data.act !== undefined && !did)) return ws.close(1008, 'Invalid position');
         peer.last = now;
         peer.pose = { ...next, id, name: peer.name };
+        seas.get(key)?.world.pose(id, peer.pose, did);
       });
       ws.once('close', () => {
         members.delete(id);
+        seas.get(key)?.world.leave(id);
         if (!members.size) rooms.delete(key);
       });
     });
   });
 
+  let before = performance.now();
   function broadcast() {
-    const now = performance.now();
-    for (const members of rooms.values()) {
+    const now = performance.now(), real = (now - before) / 1000;
+    before = now;
+    for (const [key, sea] of seas) if (rooms.has(key)) sea.empty = 0; else { sea.empty ||= now; if (now - sea.empty > WAIT) seas.delete(key); }
+    for (const [key, members] of rooms) {
       const players: Captain[] = [];
       for (const peer of members.values()) {
         if (now - peer.last > (peer.name ? 15000 : 5000)) peer.socket.terminate();
@@ -81,6 +115,11 @@ export function sailing(server: Server, origin?: string) {
       const snapshot = JSON.stringify({ players });
       for (const { socket, name } of members.values())
         if (name && socket.readyState === WebSocket.OPEN && socket.bufferedAmount < 16384) socket.send(snapshot);
+      const world = seas.get(key)?.world;
+      if (!world) continue;
+      world.advance(real);
+      for (const [id, { socket, name, ear }] of members)
+        if (name && socket.readyState === WebSocket.OPEN && socket.bufferedAmount < 16384) socket.send(JSON.stringify({ world: world.news(ear, id) }));
     }
   }
   const timer = setInterval(broadcast, STEP_MS);
@@ -91,5 +130,5 @@ export function sailing(server: Server, origin?: string) {
     sockets.close();
   }
   server.once('close', stop);
-  return { broadcast, rooms, stop };
+  return { broadcast, rooms, seas, stop };
 }

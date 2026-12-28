@@ -1,6 +1,7 @@
 // The driving visualisation: a clear v14 schematic world with GPU waves, perception overlays, and planned path.
 import * as THREE from 'three';
 import { clamp, wrap } from '../sim/world.ts';
+import { ROOM_FLEET } from '../sim/wire.ts';
 import { waveHeight } from '../sim/physics.ts';
 import type { Sim } from '../sim/sim.ts';
 import { FOUND } from '../sim/reader.ts';
@@ -19,6 +20,7 @@ import { SIMPLE_WAVE_GLSL, SIMPLE_WAVE_HEAD, Water } from './simple-water.ts';
 import type { WaveUniforms } from './simple-water.ts';
 import { Terrain, batch, buildBridges, buildStructures } from './terrain.ts';
 import { cutters } from './cutter.ts';
+import { Floats } from './flotsam.ts';
 import { sights } from './sights.ts';
 import { spanDecks } from './spans.ts';
 import type { CamMode, Pose, TowTarget, View } from './view.ts';
@@ -481,6 +483,7 @@ export class SimpleView implements View {
   private ringMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
   private blueMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false });
   private hazardRingGeo = new THREE.RingGeometry(0.86, 1, 32).rotateX(-Math.PI / 2);
+  private floats = new Floats(() => clay({ vertexColors: true }));
   private vessels = new Map<number, { g: THREE.Group; v: Vessel; focus: boolean; kind: Vessel['kind'] }>();
   private aids: { g: THREE.Object3D; x: number; y: number; b: boolean; r: number }[] = [];
   private dome: THREE.Mesh;
@@ -567,6 +570,7 @@ export class SimpleView implements View {
       batch(spanDecks(w), this.m.bridge),
       sights(w, { white: this.m.white, dark: this.m.glass, red: this.m.red, steel: this.m.bridge, wood: this.m.deck, blue: this.m.focus, teal: this.m.pier, pink: this.m.pier, yellow: this.m.yellow }).group,
       cutters(w, (o) => clay(o)),
+      this.floats.group,
       this.own,
       this.ghost,
       this.fan.mesh,
@@ -884,11 +888,12 @@ export class SimpleView implements View {
   /** Where she was in the last picture, if that was ashore. Put back in the water, the camera goes with her at once. */ private landed: [number, number] | null = null;
   render(pose: Pose, lead: number, dt: number, rate = 1) {
     if (this.landed && Math.hypot(pose.x - this.landed[0], pose.y - this.landed[1]) > 120) this.first = true; this.landed = this.sim.ashore ? [pose.x, pose.y] : null;
-    const { sim, th } = this, b = sim.boat, ap = sim.ap, w = sim.world, t = sim.t, env = sim.env(), sea = env.sea;
+    const { sim, th } = this, b = sim.boat, ap = sim.ap, w = sim.world, t = sim.swell, env = sim.env(), sea = env.sea;
     const H = (x: number, y: number) => waveHeight(x, y, t, sea * w.shelter(x, y));
     const sp = Math.hypot(b.vx, b.vy), sh = Math.sin(pose.h), ch = Math.cos(pose.h), night = th.name === 'night' ? 1 : 0;
     const wdt = rate > 0 ? dt : 0, wasFirst = this.first;
     this.clock += wdt;
+    this.marinas.setActiveBoat(sim.shared ? ROOM_FLEET : sim.spec.id);
 
     this.weather(wdt, env.wx, env.wy);
     this.water.update(pose.x, pose.y, t, sea);
@@ -912,6 +917,7 @@ export class SimpleView implements View {
     // ---- ALL nearby vessels & dynamic obstacles (whales, swimmers, kayaks, logs, ferries, moored boats) ----
     const liveIds = new Set<number>();
     const nearTracks: [number, Vessel, number, number, number][] = [];
+    this.floats.update(sim.flotsam.list, pose.x, pose.y, this.clock, lead, H);
     for (const v of sim.traffic.list) {
       const d = Math.hypot(v.x - pose.x, v.y - pose.y);
       const range = REACH[v.kind] ? Math.min(5000, REACH[v.kind]!) : v.kind === 'ship' ? 5000 : v.kind === 'ferry' ? 3000 : v.kind === 'log' ? 520 : 1700;
@@ -1006,7 +1012,7 @@ export class SimpleView implements View {
     this.bags.update(this.rides, t, H);
     this.marinas.update(t, pose.x, pose.y, sea, night);
     this.moorings.setTheme(night > 0.5);
-    this.moorings.update(sim, pose, this.own, rate > 0 ? dt * Math.min(rate, 4) : 0, w, H);
+    this.moorings.update(sim, pose, this.own, rate > 0 ? dt * Math.min(rate / sim.pace, 4) : 0, w, H);
     this.people.update(this.rides, sim, pose, w);
 
     // ---- GPU-displaced path ribbons & wake (reusable scratch buffers, seamless near→far join) ----
@@ -1045,12 +1051,12 @@ export class SimpleView implements View {
     const sx = pose.x - sh * sternOff, sy = pose.y - ch * sternOff;
     if (tr.length && Math.hypot(tr[tr.length - 1][0] - sx, tr[tr.length - 1][1] - sy) > 60) tr.length = 0;
     const last = tr.length ? tr[tr.length - 1] : null;
-    if (!last || Math.hypot(last[0] - sx, last[1] - sy) > 2.5) tr.push([sx, sy, t, sp]);
-    while (tr.length > 88 || (tr[0] && t - tr[0][2] > 26)) tr.shift();
+    if (!last || Math.hypot(last[0] - sx, last[1] - sy) > 2.5) tr.push([sx, sy, sim.t, sp]);
+    while (tr.length > 88 || (tr[0] && sim.t - tr[0][2] > 26)) tr.shift();
     const wakeW = Math.max(1.0, this.spec.beam * 0.30), wb = this.wakeBuf;
     wb.length = tr.length + 1;
     for (let i = 0; i < tr.length; i++) {
-      const p = tr[i], age = t - p[2];
+      const p = tr[i], age = sim.t - p[2];
       const slot = wb[i] ?? (wb[i] = [0, 0, 0, 0]);
       slot[0] = p[0]; slot[1] = p[1]; slot[2] = wakeW + age * 0.42; slot[3] = clamp(1 - age / 24, 0, 1) ** 1.6 * clamp(p[3] / 9, 0, 0.6);
     }
@@ -1059,7 +1065,7 @@ export class SimpleView implements View {
     this.wake.set(wb);
 
     // ---- destination beacon, docking ghost & berth brackets ----
-    const goal = ap.goal;
+    const goal = ap.goal?.mode === 'hold' && ap.goal.roam ? null : ap.goal;
     this.beam.visible = false;
     if (goal) {
       const d = Math.hypot(goal.x - pose.x, goal.y - pose.y);

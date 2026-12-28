@@ -14,7 +14,7 @@ export class Subscription {
     if (this.left > 0) this.left = Math.max(0, this.left - dt); if (this.left > 0) { sim.selfDriving = true; this.grace = this.told = false; return null; }
     if (sim.over) return null; // nothing to pay for until she sails again
     if (this.renew && !purse.ask && purse.cash >= DAY_PRICE) { purse.cash -= DAY_PRICE; this.left = DAY; sim.selfDriving = true; this.grace = this.told = false; return 'renewed'; }
-    if (sim.ap.engaged || (busy && (sim.selfDriving || this.grace))) { if (this.grace) return null; this.grace = true; return 'ending'; } // nobody is put off half way across, and a ride that has been taken on is finished
+    if (sim.ap.engaged || (busy && (sim.selfDriving || this.grace))) { if (this.grace) { sim.wrapUp(); return null; } this.grace = true; sim.wrapUp(); return 'ending'; } // nobody is put off half way across, and a ride that has been taken on is finished
     this.grace = false; sim.selfDriving = false; if (this.told) return null; this.told = true; return 'ended';
   }
 }

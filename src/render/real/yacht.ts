@@ -5,9 +5,12 @@ import type { Glass } from '../dive.ts';
 import { Kit, at, both, box, cyl, limb, lines, pair, surf, tube } from './shapes.ts';
 import type { P3 } from './shapes.ts';
 import { U } from './atmosphere.ts';
+import { drawing, light } from '../level.ts';
+import { teakTexture } from './textures.ts';
 import { Fused, S, duskFall, glowSet, halos, running, yachtFinish } from './finish.ts';
 import type { Finish, Lamp } from './finish.ts';
 import { Person } from './people.ts';
+import { MPH } from '../../sim/autopilot.ts';
 import { CAMERAS } from '../../sim/cameras.ts';
 import { Artifact } from './artifact.ts';
 import { SOCK_BOY } from '../../sim/look.ts';
@@ -18,7 +21,8 @@ import type { BoatCosmetics, EnsignId } from '../../sim/upgrades.ts';
 import type { Sim } from '../../sim/sim.ts';
 import type { Pose } from '../view.ts';
 
-function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, srgb = true) { const e = document.createElement('canvas'); e.width = w; e.height = h; draw(e.getContext('2d')!); const t = new THREE.CanvasTexture(e); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; }
+// More sections across the curved topsides on Full. Keep longitudes aligned with the chrome rail.
+const hullRows = (rows: number) => drawing.level === 'full' ? Math.round(rows * 1.5) : rows;
 const FM = new THREE.Matrix4(), FS = new THREE.Vector3();
 /** Planar texture coordinates in metres, for decks and cushions. */
 const planar = (g: THREE.BufferGeometry, sx: number, sz: number) => { const p = g.attributes.position, uv = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) { uv[i * 2] = p.getX(i) / sx; uv[i * 2 + 1] = p.getZ(i) / sz; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); return g; };
@@ -114,7 +118,7 @@ export class Yacht {
   readonly group = new THREE.Group(); /** The locked compartment in the port end of the dash. */ readonly artifact: Artifact; /** The player's own character. */ readonly skipper = new Person(SOCK_BOY); readonly accent: THREE.Color; readonly outside = new THREE.Group(); readonly pane: THREE.MeshPhysicalMaterial;
   private glow = glowSet(); private screen: THREE.MeshBasicMaterial; private radar: THREE.Mesh; private cabin: THREE.PointLight; private wheel: THREE.Mesh; private throttles: THREE.Mesh; private flag: THREE.Group; private wind = { value: new THREE.Vector2(5, 0) };
   private fend: { x: number; y: number; z: number; s: number; k: number }[] = []; private fenders: THREE.InstancedMesh; /** Deck cleats on the starboard side, tip of the bow roller, and starboard shore-power inlet. */ readonly cleats: P3[] = []; bow: P3 = [0, 0, 0]; socket: P3 = [1.86, 1.12, 3.0]; private helm = document.createElement('canvas'); private helmTex: THREE.CanvasTexture;
-  private teakTex: THREE.CanvasTexture; private nameCanvas = document.createElement('canvas'); private nameTex: THREE.CanvasTexture; private flagCanvas = document.createElement('canvas'); private flagTex: THREE.CanvasTexture; private uber: THREE.MeshPhysicalMaterial; private disposed = false;
+  private teakTex: THREE.DataTexture; private nameCanvas = document.createElement('canvas'); private nameTex: THREE.CanvasTexture; private flagCanvas = document.createElement('canvas'); private flagTex: THREE.CanvasTexture; private uber: THREE.MeshPhysicalMaterial; private disposed = false;
   private titleText = ''; private portText = 'PEPPERWOOD'; private ensign: EnsignId = 'stars';
 
   constructor(boatId: BoatId = 'yacht', cosmetics?: BoatCosmetics | null) {
@@ -123,7 +127,7 @@ export class Yacht {
     this.seats = BOAT_SEATS[this.spec.id];
     this.accent = new THREE.Color(cosmetics?.accentColor ?? this.spec.accentColor);
 
-    const teakT = this.teakTex = canvasTex(512, 1024, (c) => { const N = 6, w = 512 / N; for (let i = 0; i < N; i++) { const l = 47 + ((i * 7) % 5) * 1.5, sh = (i * 397) % 1024; c.fillStyle = `hsl(${28 + (i % 3)} 33% ${l}%)`; c.fillRect(i * w, 0, w, 1024); for (let k = 0; k < 90; k++) { c.globalAlpha = 0.05 + ((k * 13) % 10) * 0.010; c.fillStyle = k % 2 ? '#4a2c14' : '#e8c79a'; const y = (k * 173) % 1024, L = 160 + ((k * 91) % 520); c.fillRect(i * w + ((k * 37) % (w | 0)), y, 1 + (k % 2), L); c.fillRect(i * w + ((k * 37) % (w | 0)), y - 1024, 1 + (k % 2), L); } c.globalAlpha = 1; c.fillStyle = '#17120e'; c.fillRect(i * w, 0, 5.5, 1024); c.fillRect(i * w, sh, w, 4); } });
+    const teakT = this.teakTex = teakTexture(drawing.level);
     const uber = this.uber = yachtFinish(this.glow, teakT);
     const k = new Fused();
     const P: Palette = {
@@ -240,11 +244,30 @@ export class Yacht {
   }
 
   private makeWheel(P: Palette, uber: THREE.Material, pos: P3): THREE.Mesh {
-    const w = new Fused()
-      .add(P.tan, new THREE.TorusGeometry(0.19, 0.017, 10, 36))
+    const full = drawing.level === 'full', sides = full ? 14 : light() ? 9 : 10;
+    const grip = new THREE.TorusGeometry(0.19, 0.017, sides, full ? 72 : 36);
+    // Run the leather seam around the inner lip. Two 62 cm panels close the loop at the spokes.
+    const uv = grip.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getY(i) - 0.36) * 0.17, uv.getX(i) * 1.24);
+    const rim = new Fused()
+      .add(P.tan, grip)
       .add(P.steel, at(box(0.36, 0.030, 0.012, 0.005)), at(box(0.030, 0.19, 0.012, 0.005), 0, -0.09, 0))
-      .add(P.dark, at(cyl(0.045, 0.045, 0.03, 18), 0, 0, 0, Math.PI / 2))
-      .build(uber);
+      .add(P.dark, at(cyl(0.045, 0.045, 0.03, 18), 0, 0, 0, Math.PI / 2));
+    // The index band turns with the wheel, so its angle can be read from the helm.
+    rim.add(P.boot, new THREE.TorusGeometry(0.19, 0.0182, sides, 3, 0.11).rotateZ(Math.PI / 2 - 0.055));
+    if (!light()) {
+      // Machined centre boss with an inset enamel cap and six hex fasteners.
+      rim.add(P.steel, at(cyl(0.043, 0.045, 0.006, 32), 0, 0, 0.017, Math.PI / 2));
+      rim.add(P.gel, at(cyl(0.027, 0.029, 0.006, 32), 0, 0, 0.022, Math.PI / 2));
+      for (let i = 0; i < 6; i++) {
+        const a = Math.PI * i / 3;
+        rim.add(P.dark, at(cyl(0.0035, 0.0035, 0.003, 6), 0.036 * Math.cos(a), 0.036 * Math.sin(a), 0.021, Math.PI / 2));
+      }
+      // Rubber spoke inlays and an ivory compass needle.
+      for (const side of [-1, 1]) rim.add(P.rubber, at(new THREE.BoxGeometry(0.082, 0.011, 0.004), side * 0.113, 0, 0.007));
+      rim.add(P.boot, at(new THREE.ConeGeometry(0.008, 0.035, 4), 0, 0, 0.026));
+    }
+    const w = rim.build(uber);
     w.position.set(...pos);
     w.rotation.x = -0.5;
     return w;
@@ -252,11 +275,15 @@ export class Yacht {
 
   /** Twin binnacle throttle levers pivoted at their base so Helm view shows live ahead/reverse thrust. */
   private makeThrottles(P: Palette, uber: THREE.Material, pos: P3, height = 0.16): THREE.Mesh {
-    const t = new Fused()
+    const levers = new Fused()
       .add(P.steel, at(cyl(0.012, 0.012, height, 8), -0.03, height * 0.5, 0), at(cyl(0.012, 0.012, height, 8), 0.03, height * 0.5, 0))
       .add(P.dark, at(new THREE.SphereGeometry(0.028, 10, 8), -0.03, height, 0), at(new THREE.SphereGeometry(0.028, 10, 8), 0.03, height, 0))
-      .add(P.steel, at(cyl(0.014, 0.014, 0.09, 8), 0, height, 0, 0, 0, Math.PI / 2))
-      .build(uber);
+      .add(P.steel, at(cyl(0.014, 0.014, 0.09, 8), 0, height, 0, 0, 0, Math.PI / 2));
+    if (!light()) for (const side of [-1, 1]) {
+      levers.add(P.steel, at(cyl(0.014, 0.014, 0.006, 16), side * 0.056, height, 0, 0, 0, Math.PI / 2));
+      levers.add(P.boot, at(new THREE.BoxGeometry(0.012, 0.005, 0.012), side * 0.03, height + 0.025, 0.007));
+    }
+    const t = levers.build(uber);
     t.position.set(...pos);
     return t;
   }
@@ -294,6 +321,13 @@ export class Yacht {
     for (const u of us) {
       for (const s of [1, -1]) {
         const x = s * (xOff + H.half(u) - 0.1), y = D(u) + 0.045, z = H.z(u);
+        if (drawing.level === 'full') {
+          k.add(P.rubber, at(new THREE.BoxGeometry(0.061, 0.006, 0.207), x, y - 0.006, z));
+          for (const side of [-1, 1]) {
+            k.add(P.dark, at(cyl(0.007, 0.007, 0.003, 8), x, y + 0.005, z + side * 0.077));
+            k.add(P.steel, at(cyl(0.005, 0.005, 0.003, 6), x, y + 0.007, z + side * 0.077));
+          }
+        }
         k.add(P.steel, limb([[x, y + 0.065, z - 0.15], [x, y + 0.05, z], [x, y + 0.065, z + 0.15]], [0.010, 0.021, 0.010], 0.8, 12, 8), at(cyl(0.013, 0.018, 0.06, 10), x, y + 0.02, z - 0.045), at(cyl(0.013, 0.018, 0.06, 10), x, y + 0.02, z + 0.045), at(box(0.055, 0.008, 0.2, 0.003), x, y, z));
       }
     }
@@ -315,7 +349,7 @@ export class Yacht {
     const H = lines({ len: 12.3, beam: 4, draft: 0.72, deck: 1.32, sheer: 0.36, full: 0.52, flare: 0.86, chine: 0.02, rake: 0.55 }), D = H.deck, CO = 0.40, SOLE = 0.66;
     const edge = (u: number) => 0.80 - 0.05 * Math.sin(u * Math.PI) + 0.03 * u * u;
     k.add(foul, both(56, 6, H.bottom), both(56, 1, (u, v) => H.side(u, v * 0.10))); k.add(boot, both(56, 1, (u, v) => H.side(u, 0.10 + v * 0.045, 0.004)));
-    k.add(gel, both(84, 12, (u, v) => { const q = 0.145 + v * (edge(u) - 0.145); return H.side(u, q, 0.035 * Math.exp(-Math.pow((q - 0.60 - 0.12 * u) * 9, 2)) * Math.min(1, u * 5) * (1 - Math.pow(u, 6))); }));
+    k.add(gel, both(84, hullRows(12), (u, v) => { const q = 0.145 + v * (edge(u) - 0.145); return H.side(u, q, 0.035 * Math.exp(-Math.pow((q - 0.60 - 0.12 * u) * 9, 2)) * Math.min(1, u * 5) * (1 - Math.pow(u, 6))); }));
     k.add(steel, both(84, 1, (u, v) => H.side(u, edge(u) - 0.004 + v * 0.014, 0.010))); k.add(pearl, both(84, 5, (u, v) => { const q = edge(u) + 0.010 + v * (0.990 - edge(u)); return H.side(u, q, 0.012 * Math.sin(v * Math.PI)); }));
     k.add(led, both(64, 1, (u, v) => H.side(0.015 + u * 0.955, edge(0.015 + u * 0.955) - 0.034 + v * 0.018, 0.026))); k.add(steel, pair(tube(Array.from({ length: 30 }, (_, i): P3 => H.side(0.004 + (i / 29) * 0.985, 0.965, 0.012)), 0.020, 90)));
     for (const [v0, w, a, b] of [[0.1225, 0.075, 0.0, 0.99], [0.27, 0.045, 0.42, 0.97]] as const) k.add(v0 < 0.2 ? boot : gel, both(60, 2, (u, v) => { const q = a + (b - a) * u, t = Math.min(1, u * 8 + (a ? 0 : 1), (1 - u) * 5), p = H.side(q, v0 + (v - 0.5) * 0.035); return [p[0] + (v === 0.5 ? w * t : 0.002), p[1] - (v === 0.5 ? 0.012 : 0), p[2]]; }));
@@ -412,7 +446,7 @@ export class Yacht {
     // Sporty hull shell, bright boot stripe, sculpted red gelcoat, pearl upper moulding & LED strip
     k.add(foul, both(44, 5, H.bottom), both(44, 1, (u, v) => H.side(u, v * 0.12)));
     k.add(boot, both(44, 1, (u, v) => H.side(u, 0.12 + v * 0.05, 0.004)));
-    k.add(gel, both(64, 10, (u, v) => { const q = 0.17 + v * (edge(u) - 0.17); return H.side(u, q, 0.028 * Math.exp(-Math.pow((q - 0.58 - 0.10 * u) * 9, 2)) * Math.min(1, u * 5) * (1 - Math.pow(u, 6))); }));
+    k.add(gel, both(64, hullRows(10), (u, v) => { const q = 0.17 + v * (edge(u) - 0.17); return H.side(u, q, 0.028 * Math.exp(-Math.pow((q - 0.58 - 0.10 * u) * 9, 2)) * Math.min(1, u * 5) * (1 - Math.pow(u, 6))); }));
     k.add(steel, both(64, 1, (u, v) => H.side(u, edge(u) - 0.004 + v * 0.015, 0.010)));
     k.add(pearl, both(64, 4, (u, v) => { const q = edge(u) + 0.010 + v * (0.990 - edge(u)); return H.side(u, q, 0.010 * Math.sin(v * Math.PI)); }));
     k.add(led, both(48, 1, (u, v) => H.side(0.03 + u * 0.93, edge(0.03 + u * 0.93) - 0.032 + v * 0.018, 0.022)));
@@ -547,7 +581,7 @@ export class Yacht {
       const sh = (g: THREE.BufferGeometry[]) => g.map((q) => at(q, dx));
       k.add(foul, sh(both(48, 5, H.bottom)), sh(both(48, 1, (u, v) => H.side(u, v * 0.12))));
       k.add(boot, sh(both(48, 1, (u, v) => H.side(u, 0.12 + v * 0.045, 0.004))));
-      k.add(gel, sh(both(60, 8, (u, v) => { const q = 0.165 + v * (edge(u) - 0.165); return H.side(u, q); })));
+      k.add(gel, sh(both(60, hullRows(8), (u, v) => { const q = 0.165 + v * (edge(u) - 0.165); return H.side(u, q); })));
       k.add(steel, sh(both(60, 1, (u, v) => H.side(u, edge(u) - 0.004 + v * 0.015, 0.010))));
       k.add(pearl, sh(both(60, 4, (u, v) => { const q = edge(u) + 0.010 + v * (0.990 - edge(u)); return H.side(u, q); })));
       // Transom & twin boarding swim steps per pontoon
@@ -695,7 +729,7 @@ export class Yacht {
     // Rugged high-sheer workboat hull + heavy wraparound black rubber D-fender rub-rail & bow push-knee
     k.add(foul, both(48, 5, H.bottom), both(48, 1, (u, v) => H.side(u, v * 0.14)));
     k.add(boot, both(48, 1, (u, v) => H.side(u, 0.14 + v * 0.045, 0.004)));
-    k.add(gel, both(64, 10, (u, v) => { const q = 0.185 + v * (edge(u) - 0.185); return H.side(u, q); }));
+    k.add(gel, both(64, hullRows(10), (u, v) => { const q = 0.185 + v * (edge(u) - 0.185); return H.side(u, q); }));
     k.add(pearl, both(64, 4, (u, v) => { const q = edge(u) + v * (0.990 - edge(u)); return H.side(u, q); }));
     // Heavy black D-fender collar along topside sheer + bow push-knee bumper
     k.add(rubber, both(56, 4, (u, v) => { const a = (v - 0.5) * Math.PI; return H.side(u, 0.85 + Math.sin(a) * 0.095, 0.135 * Math.cos(a) + 0.035); }));
@@ -958,7 +992,7 @@ export class Yacht {
     const e = sim.env(), wx = e.wx - sim.boat.vx, wy = e.wy - sim.boat.vy, sh = Math.sin(p.h), ch = Math.cos(p.h), a = Math.atan2(wx * sh + wy * ch, wx * ch - wy * sh), q = Math.atan2(Math.sin(a - this.flag.rotation.y), Math.cos(a - this.flag.rotation.y)); this.flag.rotation.y += q * (1 - Math.exp(-dt * 2.5)); this.wind.value.x = Math.hypot(wx, wy);
   }
   /** The boat's own displays, seen from the helm: a radar chart to port, the self-driving view to starboard. */
-  drawHelm(kn: number, engaged: boolean, status: string, path: number[], p: Pose, near: { x: number; y: number; h?: number; len?: number; beam?: number }[], depth: number, lock = '', clock = 0) {
+  drawHelm(kn: number, engaged: boolean, status: string, path: number[], p: Pose, near: { x: number; y: number; h?: number; len?: number; beam?: number }[], /** None on land. */ depth: number | null, lock = '', clock = 0) {
     if (lock) { drawLock(this.helm.getContext('2d')!, 768, 432, lock, clock * 1000); this.helmTex.needsUpdate = true; return; }
     const c = this.helm.getContext('2d')!, W = 768, H = 432, font = (w: number, s: number) => { c.font = `${w} ${s}px "Inter Variable", sans-serif`; }, s0 = Math.sin(p.h), c0 = Math.cos(p.h), rel = (x: number, y: number): [number, number] => [(x - p.x) * c0 - (y - p.y) * s0, (x - p.x) * s0 + (y - p.y) * c0]; c.setTransform(1, 0, 0, 1, 0, 0); c.textAlign = 'left'; c.lineCap = c.lineJoin = 'round';
     // Radar, bow up, with a sweep that leaves a trail.
@@ -966,7 +1000,7 @@ export class Yacht {
     for (let i = 0; i < 22; i++) { c.fillStyle = `rgba(63,143,255,${0.15 * (1 - i / 22)})`; c.beginPath(); c.moveTo(cx, cy); c.arc(cx, cy, R, sw - (i + 1) * 0.045, sw - i * 0.045); c.fill(); } c.lineWidth = 1.5; c.strokeStyle = '#24405f'; for (const r of [R / 3, (R * 2) / 3, R]) { c.beginPath(); c.arc(cx, cy, r, 0, 7); c.stroke(); } for (let i = 0; i < 36; i++) { const a = (i * Math.PI) / 18 - p.h, q = i % 9 ? 6 : 13; c.beginPath(); c.moveTo(cx + Math.sin(a) * R, cy - Math.cos(a) * R); c.lineTo(cx + Math.sin(a) * (R - q), cy - Math.cos(a) * (R - q)); c.stroke(); }
     font(600, 20); c.textAlign = 'center'; c.fillStyle = '#8fa6c0'; 'NESW'.split('').forEach((q, i) => { const a = (i * Math.PI) / 2 - p.h; c.fillText(q, cx + Math.sin(a) * (R - 27), cy - Math.cos(a) * (R - 27) + 7); }); c.textAlign = 'left';
     c.save(); c.beginPath(); c.arc(cx, cy, R, 0, 7); c.clip(); c.strokeStyle = '#2f7bff'; c.lineWidth = 6; c.beginPath(); c.moveTo(cx, cy); for (let i = 0; i < path.length; i += 2) { const [a, f] = rel(path[i], path[i + 1]); if (f > -5) c.lineTo(cx + a * k0, cy - f * k0); } c.stroke(); for (const o of near) { const [a, f] = rel(o.x, o.y); if (Math.hypot(a, f) > 590) continue; c.fillStyle = '#ffb02e'; c.beginPath(); c.arc(cx + a * k0, cy - f * k0, 6, 0, 7); c.fill(); } c.restore(); c.fillStyle = '#ffffff'; c.beginPath(); c.moveTo(cx, cy - 14); c.lineTo(cx + 9, cy + 11); c.lineTo(cx, cy + 6); c.lineTo(cx - 9, cy + 11); c.fill();
-    c.fillStyle = '#f2f5f9'; font(300, 92); c.fillText(depth.toFixed(1), 28, 104); font(500, 24); c.fillStyle = '#93a1b3'; c.fillText('Depth, m', 34, 140); c.fillStyle = '#f2f5f9'; font(300, 58); c.fillText(`${String(Math.round(((p.h * 180) / Math.PI + 720) % 360)).padStart(3, '0')}\u00b0`, 30, 356); font(500, 24); c.fillStyle = '#93a1b3'; c.fillText('Heading', 34, 392);
+    c.fillStyle = '#f2f5f9'; font(300, 92); c.fillText(depth === null ? '\u2013' : depth.toFixed(1), 28, 104); font(500, 24); c.fillStyle = '#93a1b3'; c.fillText('Depth, m', 34, 140); c.fillStyle = '#f2f5f9'; font(300, 58); c.fillText(`${String(Math.round(((p.h * 180) / Math.PI + 720) % 360)).padStart(3, '0')}\u00b0`, 30, 356); font(500, 24); c.fillStyle = '#93a1b3'; c.fillText('Heading', 34, 392);
     // What the boat sees: water to the horizon, its path as a band of light, and everyone nearby as clean grey shapes.
     c.setTransform(1, 0, 0, 1, W, 0); const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#080b12'); g.addColorStop(0.30, '#1a2233'); g.addColorStop(0.31, '#141d2e'); g.addColorStop(1, '#1b2942'); c.fillStyle = g; c.fillRect(0, 0, W, H); const ox = W * 0.56, hz = 128, pr = (a: number, f: number): [number, number, number] => { const q = 330 / Math.max(2.5, f + 24); return [ox + a * q, hz + 9.2 * q, q]; };
     const pts: [number, number][] = [[0, 6]]; for (let i = 0; i < path.length; i += 2) { const q = rel(path[i], path[i + 1]); if (q[1] > 9) pts.push(q); }
@@ -993,7 +1027,7 @@ export class Yacht {
       c.beginPath(); c.moveTo(ox - 42, by); c.quadraticCurveTo(ox - 44, by - 62, ox, by - 98); c.quadraticCurveTo(ox + 44, by - 62, ox + 42, by); c.closePath(); c.fill();
       c.fillStyle = '#161c26'; c.beginPath(); c.roundRect(ox - 24, by - 60, 48, 34, 9); c.fill();
     }
-    c.fillStyle = '#ffffff'; font(300, 128); c.fillText(String(Math.round(kn)), 26, 118); font(500, 24); c.fillStyle = '#93a1b3'; c.fillText('knots', 34, 154); c.fillStyle = engaged ? '#2f7bff' : '#2a3446'; c.beginPath(); c.roundRect(30, 184, engaged ? 158 : 104, 40, 20); c.fill(); c.fillStyle = '#ffffff'; font(600, 21); c.fillText(engaged ? 'Self-Driving' : 'Manual', 47, 211); font(500, 23); c.fillStyle = '#d5dbe4'; const w = status.split(' '); let line = '', y = 350; for (const q of w) { if (c.measureText(line + q).width > 220) { c.fillText(line, 32, y); y += 29; line = ''; } line += `${q} `; } c.fillText(line, 32, y); this.helmTex.needsUpdate = true;
+    c.fillStyle = '#ffffff'; font(300, 128); c.fillText(String(Math.round(depth === null ? kn * MPH : kn)), 26, 118); font(500, 24); c.fillStyle = '#93a1b3'; c.fillText(depth === null ? 'mph' : 'knots', 34, 154); c.fillStyle = engaged ? '#2f7bff' : '#2a3446'; c.beginPath(); c.roundRect(30, 184, engaged ? 158 : 104, 40, 20); c.fill(); c.fillStyle = '#ffffff'; font(600, 21); c.fillText(engaged ? 'Self-Driving' : 'Manual', 47, 211); font(500, 23); c.fillStyle = '#d5dbe4'; const w = status.split(' '); let line = '', y = 350; for (const q of w) { if (c.measureText(line + q).width > 220) { c.fillText(line, 32, y); y += 29; line = ''; } line += `${q} `; } c.fillText(line, 32, y); this.helmTex.needsUpdate = true;
   }
   /** night 0..1, engaged turns the light line blue, helm is the rudder, throttle is -0.6..1. */
   update(t: number, dt: number, night: number, accent: THREE.Color, helm: number, throttle = 0) {

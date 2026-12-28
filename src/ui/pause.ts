@@ -9,19 +9,17 @@ import { SLOT_IDS, formatSlotTime } from '../sim/slots.ts';
 import type { SaveSlotData, SlotId } from '../sim/slots.ts';
 import { icon } from './controls.ts';
 
-export type MenuView = 'pause' | 'save' | 'load' | 'new' | 'options' | 'pad' | 'graphics';
+/** Pages with a drawing of their own: title, what is on it, and who draws it. */
+const DEEP = {
+  pad: ['Controller', 'Sticks, buttons and vibration', 'drawPad'],
+  graphics: ['Graphics', 'How much is drawn, and how finely', 'drawGraphics'],
+  sound: ['Sound', 'How loud everything is, and each kind of sound', 'drawSound'],
+} as const;
+export type MenuView = 'pause' | 'save' | 'load' | 'new' | 'options' | 'pad' | 'graphics' | 'sound';
 
 export interface PauseOptionsHost {
   getView(): 'real' | 'simple';
   setView(v: 'real' | 'simple'): void;
-  getSound(): boolean;
-  setSound(on: boolean): void;
-  getVolume(): number;
-  setVolume(v: number): void;
-  getAmbient(): boolean;
-  setAmbient(on: boolean): void;
-  getNearby(): boolean;
-  setNearby(on: boolean): void;
   getDayLen(): string;
   setDayLen(v: string): void;
   getSat(): boolean;
@@ -68,6 +66,8 @@ export interface PauseMenuHost {
   drawPad(p: Rows): void;
   /** The graphics page. */
   drawGraphics(p: Rows): void;
+  /** The sound page. */
+  drawSound(p: Rows): void;
   /** Saves and closes the game, as far as the browser allows. */
   quit(): void;
   onToggle?(open: boolean, view: MenuView): void;
@@ -245,10 +245,10 @@ export class PauseMenu {
       this.headSub.textContent = 'Pick your starting waters and a save slot for a fresh career';
       this.drawNewGame();
     } else if (this.deeper) {
-      const pad = this.view === 'pad';
-      this.headTitle.textContent = pad ? 'Controller' : 'Graphics';
-      this.headSub.textContent = pad ? 'Sticks, buttons and vibration' : 'How much is drawn, and how finely';
-      const at = this.body.scrollTop; holdFocus(this.body); this.body.replaceChildren(); this.host[pad ? 'drawPad' : 'drawGraphics'](new Rows(this.body)); this.body.scrollTop = at;
+      const [title, sub, draw] = DEEP[this.view as keyof typeof DEEP];
+      this.headTitle.textContent = title;
+      this.headSub.textContent = sub;
+      const at = this.body.scrollTop; holdFocus(this.body); this.body.replaceChildren(); this.host[draw](new Rows(this.body)); this.body.scrollTop = at;
     } else {
       this.headTitle.textContent = 'Options';
       this.headSub.textContent = 'Display, audio, controller, skipper look, and story';
@@ -258,7 +258,7 @@ export class PauseMenu {
 
   /** Pages that go back to the one they were opened from. */
   private get deeper() {
-    return this.view === 'pad' || this.view === 'graphics';
+    return this.view in DEEP;
   }
   private from: MenuView = 'options';
   private into(view: MenuView) {
@@ -296,6 +296,7 @@ export class PauseMenu {
         this.host.openControls();
       }),
       makeBtn('Graphics', 'Sharpness, shadows, reflections, and frame limit', '', () => this.into('graphics')),
+      makeBtn('Sound', 'Volume, and how loud each kind of sound is', '', () => this.into('sound')),
       makeBtn('Photo Mode', 'Hide the HUD and capture a clean snapshot', '', () => {
         this.host.tap();
         this.dismissSilent();
@@ -523,58 +524,18 @@ export class PauseMenu {
       this.body.append(seg);
     };
 
-    const addToggle = (title: string, sub: string, get: () => boolean, set: (v: boolean) => void) => {
-      const b = el('button', 'tog ptog');
-      b.type = 'button';
-      b.setAttribute('role', 'switch');
-      const s = el('span', '', title);
-      if (sub) s.append(el('small', '', sub));
-      b.append(el('i'), s);
-      const paint = () => {
-        const on = get();
-        b.classList.toggle('on', on);
-        b.setAttribute('aria-checked', String(on));
-      };
-      b.onclick = () => {
-        this.host.tap();
-        set(!get());
-        paint();
-      };
-      paint();
-      this.body.append(b);
-    };
-
     addSeg('The boat\u2019s screen', [['real', '360 cameras'], ['simple', 'Simple']] as const, () => o.getView(), (v) => o.setView(v));
     const gfxBtn = el('button', 'sbtn', 'Graphics settings');
     gfxBtn.type = 'button';
     gfxBtn.onclick = () => this.into('graphics');
     const gfx = el('div', 'pextras');
-    gfx.append(gfxBtn);
+    const sndBtn = el('button', 'sbtn', 'Sound settings');
+    sndBtn.type = 'button';
+    sndBtn.onclick = () => this.into('sound');
+    gfx.append(gfxBtn, sndBtn);
     this.body.append(gfx);
     addSeg('Day Cycle', DAY_OPTS, () => o.getDayLen(), (v) => o.setDayLen(v));
     addSeg('Chart Style', [['sat', 'Satellite'], ['chart', 'Nautical Chart']] as const, () => (o.getSat() ? 'sat' : 'chart'), (v) => o.setSat(v === 'sat'));
-
-    const volHead = el('h3', 'psec', `Audio Volume`);
-    const volVal = el('b', '', `${Math.round(o.getVolume() * 100)}%`);
-    volHead.append(volVal);
-    const slider = document.createElement('input');
-    slider.type = 'range';
-    slider.className = 'prange';
-    slider.min = '0';
-    slider.max = '1';
-    slider.step = '0.1';
-    slider.value = String(o.getVolume());
-    slider.setAttribute('aria-label', 'Audio Volume');
-    slider.oninput = () => {
-      const v = Number(slider.value);
-      o.setVolume(v);
-      volVal.textContent = `${Math.round(o.getVolume() * 100)}%`;
-    };
-    this.body.append(volHead, slider);
-
-    addToggle('Sound Effects', 'Horns, chimes, and maritime cues', () => o.getSound(), (v) => o.setSound(v));
-    addToggle('Weather, Water & Motor', 'Rain, wind, waves and the electric drive', () => o.getAmbient(), (v) => o.setAmbient(v));
-    addToggle('City, Harbor & Wildlife', 'Traffic, bells, passing boats and animals nearby', () => o.getNearby(), (v) => o.setNearby(v));
 
     this.body.append(el('h3', 'psec', 'Controller, Skipper & Story'));
     const extras = el('div', 'pextras');

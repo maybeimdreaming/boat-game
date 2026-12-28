@@ -29,6 +29,7 @@ export const TRANSFER_KEYS = [
   'deckster',
   'eggs',
   'gigs',
+  'finds',
   ACTIVE_SLOT_KEY,
 ] as const;
 

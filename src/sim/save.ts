@@ -15,7 +15,7 @@ export interface Saved {
   fouled?: number;
   moored?: Spot; home?: Spot; anchor?: [x: number, y: number, horiz: number, depth: number]; over?: Failure;
   /** Where she was going, and whether she was driving herself there. */
-  goal?: { x: number; y: number; n: string; m: 'dock' | 'anchor' | 'hold'; self: boolean };
+  goal?: { x: number; y: number; n: string; m: 'dock' | 'anchor' | 'hold'; self: boolean; /** She was only driving about. */ roam?: true };
   /** What the drawbridges were doing. */
   bridges?: number[][]; /** The weather, with whatever is drifting across. */ sky?: object;
   law?: { tickets: number; heat: number; worst: number; /** Seconds of peace left after the last ticket. */ rest?: number; /** They were after her. */ run?: boolean };
@@ -33,7 +33,7 @@ export function save(sim: Sim, law?: Police): Saved {
     ...(sim.moored && { moored: pack(sim.moored) }), ...(sim.home && { home: pack(sim.home) }), ...(sim.anchor && { anchor: [cm(sim.anchor.x), cm(sim.anchor.y), cm(sim.anchor.horiz), cm(sim.anchor.depth)] as [number, number, number, number] }), ...(sim.over && { over: { ...sim.over } }),
     ...(sim.bridges.list.length && { bridges: sim.bridges.save() }),
     ...(sim.weather && { sky: sim.weather.save() }),
-    ...(g && !sim.over && { goal: { x: cm(g.x), y: cm(g.y), n: g.name, m: g.mode, self: sim.ap.engaged } }),
+    ...(g && !sim.over && { goal: g.mode === 'hold' && g.roam ? { x: cm(ax), y: cm(ay), n: g.name, m: g.mode, self: sim.ap.engaged && !g.road, roam: true as const } : g.mode === 'hold' && g.road ? { x: cm(g.road.to[0]), y: cm(g.road.to[1]), n: g.name, m: g.road.to[2], self: false } : { x: cm(g.x), y: cm(g.y), n: g.name, m: g.mode, self: sim.ap.engaged } }),
     ...(law && { law: { tickets: law.tickets, heat: fine(law.heat), worst: fine(law.worst), ...(law.rest > 0 && { rest: Math.round(law.rest) }), ...(running && { run: true }) } }), // leaving in the middle of a chase does not shake them off
   };
 }
@@ -72,5 +72,6 @@ export function restore(sim: Sim, s: Saved, law?: Police): boolean {
   sim.weather?.step(0, b.x, b.y);
   if (s.home) sim.home = berth(s.home); if (law && s.law) { law.tickets = s.law.tickets; law.heat = clamp(s.law.heat, 0, 20); law.worst = s.law.worst; law.rest = Number.isFinite(s.law.rest) ? clamp(s.law.rest!, 0, 600) : 0; law.wanted = s.law.run === true; }
   if (s.over) { sim.over = { ...s.over, t: sim.t }; return false; }
+  if (s.goal?.roam) return s.goal.self;
   if (s.goal) { const g = s.goal.m === 'hold' && sim.world.reachable(s.goal.x, s.goal.y) ? { mode: 'hold' as const, name: s.goal.n, x: s.goal.x, y: s.goal.y } : sim.resolve(s.goal.x, s.goal.y, s.goal.n, s.goal.m === 'hold' ? null : s.goal.m, 60); if (g) { sim.setDestination(g); return s.goal.self; } } return false;
 }

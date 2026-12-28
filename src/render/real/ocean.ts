@@ -60,6 +60,29 @@ export const CUT_GLSL = /* glsl */ `vec2 sd = vQ - uShip.xy; float sn = sin(uShi
               }
             }
           }`;
+/** The water grid fans out towards the horizon. Staggered rings alternate which diagonal
+ * is shorter. Using that diagonal on both sides of each ring prevents a sawtooth silhouette. */
+export function seaGeometry(rings: number, seg: number) {
+  const pos: number[] = [0, 0, 0], idx: number[] = [];
+  for (let i = 1; i <= rings; i++) {
+    const u = i / rings, radius = 234 * u * u + 60 * u + 25_000 * Math.pow(u, 11);
+    for (let k = 0; k < seg; k++) {
+      const a = ((k + (i & 1) * 0.5) / seg) * Math.PI * 2;
+      pos.push(Math.cos(a) * radius, 0, Math.sin(a) * radius);
+    }
+  }
+  for (let k = 0; k < seg; k++) idx.push(0, 1 + ((k + 1) % seg), 1 + k);
+  for (let i = 0; i < rings - 1; i++) for (let k = 0; k < seg; k++) {
+    const a = 1 + i * seg + k, b = 1 + i * seg + ((k + 1) % seg), c = a + seg, e = b + seg;
+    if (i & 1) idx.push(a, b, c, b, e, c);
+    else idx.push(a, b, e, a, e, c);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  return g;
+}
+
 /** The sea: moves with the same waves the hull feels, reflects the scene and sky, and carries foam and wakes. */
 export class Ocean {
   /** She is up on land, so the water keeps its place where she would be. */ dry = false;
@@ -70,13 +93,9 @@ export class Ocean {
     this.rip = new Ripples(o.full ? 512 : 256, o.full ? 44 : 36, o.full ? 8 : 4); const foamT = foamTexture(o.full ? 8 : 4), rot = (i: number) => { const c = Math.cos(TURN[i]).toFixed(6), s = Math.sin(TURN[i]); return `${c}, ${s.toFixed(6)}, ${(-s).toFixed(6)}, ${c}`; };
     const tex = seaMaps(w, o.full ? 1 : 2, o.maxTex);
     this.refl = o.reflect ? new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }) : null;
-    const { rings, seg } = o, pos: number[] = [0, 0, 0], idx: number[] = [];
-    for (let i = 1; i <= rings; i++) { const u = i / rings, R = 260 * u * u * 0.9 + 60 * u + 25_000 * Math.pow(u, 11); for (let k = 0; k < seg; k++) { const a = ((k + (i & 1) * 0.5) / seg) * Math.PI * 2; pos.push(Math.cos(a) * R, 0, Math.sin(a) * R); } }
-    for (let k = 0; k < seg; k++) idx.push(0, 1 + ((k + 1) % seg), 1 + k);
-    for (let i = 0; i < rings - 1; i++) for (let k = 0; k < seg; k++) { const a = 1 + i * seg + k, b = 1 + i * seg + ((k + 1) % seg), c = a + seg, e = b + seg; idx.push(a, b, c, b, e, c); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); const sum = 2.7 * Math.sqrt(WAVES.reduce((s, v) => s + (v[2] * v[2]) / 2, 0)); // about as high as crests get
+    const g = seaGeometry(o.rings, o.seg); const sum = 2.7 * Math.sqrt(WAVES.reduce((s, v) => s + (v[2] * v[2]) / 2, 0)); // about as high as crests get
     this.mat = new THREE.ShaderMaterial({
-      defines: o.reflect ? { REFLECT: o.reflect } : {},
+      defines: { ...(o.reflect ? { REFLECT: o.reflect } : {}), ...(o.full ? { FINE_SEA: 1 } : {}) },
       uniforms: { ...U, ...uWave4, uSimT: { value: 0 }, uRain: { value: 0 }, uGustOff: { value: new THREE.Vector4() }, uO: { value: new THREE.Vector2() }, uZ: { value: tex }, uRefl: { value: this.refl?.texture ?? null }, uRM: { value: new THREE.Matrix4() }, uR0: { value: this.rip.rt.textures[0] }, uR1: { value: this.rip.rt.textures[1] }, uR2: { value: this.rip.rt.textures[2] }, uOff: { value: TURN.map(() => new THREE.Vector2()) }, uFoamT: { value: foamT }, uRip: { value: null }, uRipO: { value: new THREE.Vector2() }, uRipS: { value: 400 }, uRipN: { value: 512 }, uShip: { value: new THREE.Vector4() }, uAcc: { value: new THREE.Vector3() }, uAtt: { value: new THREE.Vector3() }, uHullScale: { value: new THREE.Vector2(1, 1) }, uHullMode: { value: 0 } },
       vertexShader: `${WAVE_HEAD} uniform vec2 uO, uRipO; uniform float uRipS; uniform sampler2D uRip; uniform vec4 uShip; varying vec2 vQ; varying float vD; varying float vH; varying float vW; varying vec3 vP; ${BOW_GLSL}
         void main() { vec2 q = uO + vec2(position.x, -position.z); float dist = length(position.xz), h = 0.0; vec2 n = vec2(0.0);
@@ -87,12 +106,12 @@ export class Ocean {
         ${SKY_GLSL}
         ${BOW_GLSL}
         ${HULL_GLSL}
-        vec2 slopes(vec4 t, mat2 m, float k, inout vec2 vr) { vr += max(t.ba - t.rg * t.rg, 0.0) * k * k; return (t.rg * k) * m; }
+        vec2 slopes(vec4 t, mat2 m, float k, inout vec2 vr) { vr += (max(t.ba - t.rg * t.rg, 0.0) * k * k) * matrixCompMult(m, m); return (t.rg * k) * m; }
         // Foam dissolves through a height map: solid when cover is high, a lace of bubble walls as it thins.
         float foamAt(vec2 q, float amt, float soft, out float tx) { vec2 a = texture2D(uFoamT, q / 9.7).rg, b = texture2D(uFoamT, mat2(0.36, 0.93, -0.93, 0.36) * q / 3.3 + 0.37).rg; tx = clamp((a.r * 0.60 + b.r * 0.40 - 0.13) * 1.35, 0.0, 1.0); float w = mix(0.24, 0.60, soft), th = mix(1.0 + w, -w * 0.4, clamp(amt, 0.0, 1.0)); float m = smoothstep(th - w, th + w, tx); float fr = texture2D(uFoamT, mat2(-0.8, 0.6, -0.6, -0.8) * q / 1.45).g * (1.0 - soft); m *= mix(1.0, smoothstep(0.18, 0.62, fr + amt * 0.55), 0.62 * (1.0 - soft)) * mix(0.62, 1.0, smoothstep(0.1, 0.75, amt)); tx = tx * 0.45 + b.g * 0.25 + mix(0.5, fr, 1.0 - soft) * 0.30; return m; }
         void main() {
           ${CUT_GLSL}
-          float t = uSimT, z = texture2D(uZ, vec2(vQ.x / (2.0 * uHalf.x) + 0.5, 0.5 - vQ.y / (2.0 * uHalf.y))).r, dep = max(-z, 0.0);
+          float t = uSimT, z = texture2D(uZ, vec2(vQ.x / (2.0 * uHalf.x) + 0.5, 0.5 - vQ.y / (2.0 * uHalf.y))).r, dep = max(vP.y - z, 0.0);
           vec3 V = cameraPosition - vP; float L = length(V); V /= L; vec2 dx = dFdx(vQ), dy = dFdy(vQ); float px = sqrt(min(dot(dx, dx), dot(dy, dy))), pm = sqrt(max(dot(dx, dx), dot(dy, dy)));
           // Wind lays darker, rougher patches on the water that race along with it (UV offsets wrapped on CPU so long runs never snap).
           float gust = texture2D(uNoise, vQ * vec2(0.00135, 0.00062) - uGustOff.xy).r * 0.6 + texture2D(uNoise, vQ * vec2(0.0052, 0.0027) - uGustOff.zw + 0.3).r * 0.4; gust = smoothstep(0.22, 0.78, gust); float slick = texture2D(uNoise, vQ * vec2(0.00062, 0.00175) + vec2(0.0, fract(t * 0.00005))).r; slick = smoothstep(0.60, 0.74, slick);
@@ -111,16 +130,17 @@ export class Ocean {
           sl += clamp(rs, -0.7, 0.7);
           // Close-range raindrop impact rings when raining.
           if (uRain > 0.02 && vD < 45.0) {
-            float rf = uRain * smoothstep(45.0, 10.0, vD);
+            float rf = uRain * (1.0 - smoothstep(10.0, 45.0, vD)) * (1.0 - smoothstep(0.035, 0.14, pm));
             vec2 rsl = vec2(0.0);
             for (int ri = 0; ri < 2; ri++) {
               float sc = ri == 0 ? 1.15 : 0.72;
-              vec2 gp = lq * sc + float(ri) * 7.3, cid = floor(gp), fr = fract(gp) - 0.5;
+              // Keep the drop on the water as the boat moves.
+              vec2 gp = vQ * sc + float(ri) * 7.3, cid = floor(gp), fr = fract(gp) - 0.5;
               vec4 rnd = textureLod(uNoise, (cid + 0.5) / 256.0, 0.0);
               float age = fract(t * (1.25 + rnd.g * 0.65) + rnd.r * 5.7), rad = age * 0.46;
               vec2 dp = fr - (rnd.ba - 0.5) * 0.32;
               float distR = length(dp), dr = distR - rad;
-              float ring = exp(-dr * dr * 220.0) * sin(dr * 38.0) * (1.0 - age) * smoothstep(0.0, 0.08, age);
+              float ring = exp(-dr * dr * 220.0) * sin(dr * 38.0) * (1.0 - age) * smoothstep(0.0, 0.08, age) * (1.0 - smoothstep(0.41, 0.50, max(abs(fr.x), abs(fr.y))));
               rsl += (dp / max(distR, 0.02)) * ring * (0.14 * rf);
             }
             sl += rsl; vr += vec2(0.003 * rf);
@@ -139,25 +159,53 @@ export class Ocean {
           vec3 Lk = uKey; float ny = max(Lk.y, 0.0), sh = sunThrough(vP) * landSun(vP, vec3(0.0), 0.8); if (vD < 40.0) { float s = 0.0; vec2 k = vec2(Lk.x, -Lk.z) / max(Lk.y, 0.22); for (int i = 1; i <= 4; i++) { vec2 p = sd + k * float(i) * 0.62 + sl * 1.5; vec2 q = vec2(dot(p, vec2(sn, cs)), dot(p, vec2(cs, -sn))) * (i > 2 ? vec2(1.5, 1.35) : vec2(1.0)); s = max(s, hull(q, 0.25)); } sh *= 1.0 - 0.8 * s; }
           vec3 sun = uSunC * sh, light = uAmb * 1.1 + sun * ny * 0.55;
           // Colour from within: bay green where it is shallow and stirred up, deeper blue in the channels.
-          float silt = texture2D(uNoise, vQ / 5200.0 + t * 0.0002).r * 0.6 + texture2D(uNoise, vQ / 1300.0 - t * 0.0004).r * 0.4; vec3 green = mix(vec3(0.015, 0.042, 0.046), vec3(0.031, 0.056, 0.047), silt), blue = vec3(0.0070, 0.0215, 0.0375); if (uLook > 0.5) { green = mix(vec3(0.010, 0.088, 0.092), vec3(0.020, 0.102, 0.094), silt); blue = vec3(0.0035, 0.030, 0.062); } // warm water over pale sand
+          float silt = texture2D(uNoise, vQ / 5200.0 + t * 0.0002).r * 0.6 + texture2D(uNoise, vQ / 1300.0 - t * 0.0004).r * 0.4; vec3 green = mix(vec3(0.006, 0.081, 0.090), vec3(0.021, 0.083, 0.063), silt), blue = vec3(0.002, 0.022, 0.055); if (uLook > 0.5) { green = mix(vec3(0.006, 0.165, 0.157), vec3(0.017, 0.19, 0.139), silt); blue = vec3(0.002, 0.042, 0.094); } // warm water over pale sand
           vec3 body = mix(green, blue, (1.0 - exp(-dep * 0.085)) * (1.0 - 0.22 * silt)); float rel = dot(N, Lk) / max(Lk.y, 0.30); body *= light * clamp(mix(1.0, rel, 0.65), 0.35, 1.9);
-          if (dep < mix(4.0, 13.0, uLook)) { vec2 bq = vQ - sl * min(dep, 1.5) * 0.8; float s1 = texture2D(uNoise, bq / 17.0).r, s2 = texture2D(uNoise, bq / 2.7).g; float ca = texture2D(uNoise, bq * 0.16 + t * vec2(0.013, 0.009)).r - texture2D(uNoise, bq * 0.19 - t * vec2(0.010, 0.012) + 0.4).r; ca = pow(clamp(1.0 - abs(ca) * 3.4, 0.0, 1.0), 4.0) * smoothstep(0.05, 0.7, dep) * smoothstep(0.1, 0.4, ny);
-            vec3 T = exp(-dep * (1.0 + 0.6 / max(nv, 0.3)) * mix(vec3(1.15, 0.60, 0.72), vec3(0.62, 0.115, 0.125), uLook)), sand = mix(mix(vec3(0.16, 0.135, 0.095), vec3(0.27, 0.235, 0.165), s1 * 0.6 + s2 * 0.4), mix(vec3(0.30, 0.265, 0.195), vec3(0.46, 0.415, 0.315), s1 * 0.6 + s2 * 0.4) * mix(1.0, 0.24, smoothstep(0.50, 0.66, texture2D(uNoise, bq / 420.0).r * 0.6 + texture2D(uNoise, bq / 97.0).g * 0.4) * smoothstep(0.8, 1.8, dep)), uLook) * (light + sun * ca * 0.55); /* beds of seagrass darken the sand */ body = body * (1.0 - T) + sand * T; }
+          // Snell refraction into the bed. Keep optical depth separate from map depth:
+          // shallow crests deepen and troughs briefly expose the sand under the same ray.
+          float bedLimit = mix(4.0, 13.0, uLook);
+          if (dep < bedLimit) {
+            vec3 ray = refract(-V, N, 0.751);
+            float travel = dep / max(-ray.y, 0.36);
+            vec2 bq = vQ + vec2(ray.x, -ray.z) * travel;
+            float s1 = texture2D(uNoise, bq / 17.0).r, s2 = texture2D(uNoise, bq / 2.7).g;
+            float grass = smoothstep(0.50, 0.66, texture2D(uNoise, bq / 420.0).r * 0.6 + texture2D(uNoise, bq / 97.0).g * 0.4) * smoothstep(0.8, 1.8, dep);
+            vec3 sand = mix(mix(vec3(0.16, 0.135, 0.095), vec3(0.27, 0.235, 0.165), s1 * 0.6 + s2 * 0.4),
+                            mix(vec3(0.30, 0.265, 0.195), vec3(0.46, 0.415, 0.315), s1 * 0.6 + s2 * 0.4) * mix(1.0, 0.24, grass), uLook);
+            // The two moving caustic layers use the existing tile's cellular and cloud channels.
+            // Sunlight focuses most sharply in clear, knee-deep water, then scatters in the channel.
+            vec2 footprint = bq + vec2(Lk.x, -Lk.z) * (dep * 0.75) + swell * 0.55;
+            vec3 a = texture2D(uNoise, footprint * 0.080 + t * vec2(0.013, 0.009)).rgb;
+            vec3 b = texture2D(uNoise, footprint.yx * 0.115 - t * vec2(0.010, 0.012) + 0.4).rgb;
+            float web = smoothstep(0.56, 0.96, a.b * 0.62 + b.b * 0.53) * (0.5 + 0.5 * a.r);
+            float ca = web * smoothstep(0.05, 0.7, dep) * smoothstep(0.1, 0.4, ny) * (1.0 - smoothstep(0.04, 0.42, pm));
+            #ifdef FINE_SEA
+              // Sun-facing ridges and lee-side shadows. Fade before the spacing becomes subpixel.
+              float ridges = sin(dot(bq, vec2(11.5, 4.3)) + 9.0 * s1 + 0.6 * s2);
+              sand *= 1.0 + ridges * 0.105 * (1.0 - smoothstep(0.025, 0.18, pm)) * (1.0 - grass);
+            #endif
+            vec3 T = exp(-(dep + 0.6 * travel) * mix(vec3(1.15, 0.60, 0.72), vec3(0.62, 0.115, 0.125), uLook));
+            T *= 1.0 - smoothstep(bedLimit * 0.72, bedLimit, dep);
+            body = mix(body, sand * (light + sun * ca * 0.92), T);
+          }
           // Light glowing through the thin tops of waves that stand against the sun.
           { float back = pow(max(dot(-V.xz, normalize(Lk.xz + 1e-4)), 0.0), 2.0), top = clamp(h / (0.55 * max(vW, 0.12)) * 0.5 + 0.42 + dot(sl, vh2) * 1.1, 0.0, 1.6); body += vec3(0.012, 0.125, 0.105) * sun * (0.035 + back * 0.30 * (1.0 - ny * 0.6)) * top * top * smoothstep(0.0, 0.12, ny) * 0.62 * (1.0 - 0.75 * V.y * V.y); }
           body = mix(body, vec3(0.024, 0.125, 0.130) * light, 0.62 * smoothstep(0.06, 0.95, foam)); // bubbles stirred deep into the water
           // Underwater lights and hull accent light spill onto the water around the boat.
           if (vD < 60.0) { vec2 st = sl0 + vec2(7.8 * uHullScale.x, 0.0) + sl * 3.0; float gl = exp(-dot(st * vec2(0.62, 1.0), st * vec2(0.62, 1.0)) * 0.16), rim = exp(-max(length((ls + sl * 2.0) / vec2(2.6, 1.0)) - 2.4, 0.0) * 0.9); float wm = min(uAcc.r, min(uAcc.g, uAcc.b)) / max(max(uAcc.r, uAcc.b), 1e-4); /* white light turns aqua under water; signal colours keep their hue */ body += mix(uAcc, uAcc.r * vec3(0.10, 0.62, 0.70), smoothstep(0.1, 0.3, wm)) * (gl * 0.34 + rim * 0.10) * (0.35 + 1.1 * texture2D(uNoise, vQ * 0.07 + t * 0.03).r); }
           // The sun on countless facets: how many of them, at this roughness, tilt just so.
-          vec3 spec = vec3(0.0); { vec3 H = normalize(V + Lk); vec2 ze = vec2(-H.x, H.z) / max(H.y, 0.05) - sl; vec2 v2 = vr + 0.0007; float p = exp(-0.5 * (ze.x * ze.x / v2.x + ze.y * ze.y / v2.y)) / (6.2832 * sqrt(v2.x * v2.y)), vh = max(dot(V, H), 0.0), hy = H.y * H.y; float D = p * (0.02 + 0.98 * pow(1.0 - vh, 5.0)) / (4.0 * hy * hy * max(nv, 0.10));
+          vec3 spec = vec3(0.0); { vec3 H = normalize(V + Lk); vec2 ze = vec2(-H.x, H.z) / max(H.y, 0.05) - sl; vec2 v2 = vr + 0.0007; float p = exp(-0.5 * (ze.x * ze.x / v2.x + ze.y * ze.y / v2.y)) / (6.2832 * sqrt(v2.x * v2.y)), vh = max(dot(V, H), 0.0), hy = max(H.y * H.y, 0.0025); float D = p * (0.02 + 0.98 * pow(1.0 - vh, 5.0)) / (4.0 * hy * hy * max(nv, 0.10));
             // Far off, each pixel holds few enough facets to twinkle.
-            float cell = max(px, 0.012) * 1.6, lv = floor(log2(cell)); vec2 id = vQ / (256.0 * exp2(lv)); vec4 rn = textureLod(uNoise, id, 0.0); float tw = 0.5 + 0.5 * sin(t * (2.5 + rn.a * 6.0) + rn.a * 77.0 + rn.g * 40.0); tw = pow(tw * 0.55 + rn.a * 0.45, 7.0) * 7.5; D *= mix(1.0, tw, smoothstep(0.02, 0.10, pm) * 0.80 * (1.0 - smoothstep(6.0, 40.0, px)));
+            float level = log2(max(px, 0.012) * 1.6), lv = floor(level); vec2 id = vQ / (256.0 * exp2(lv)); vec4 rn = textureLod(uNoise, id, 0.0); float tw = 0.5 + 0.5 * sin(t * (2.5 + rn.a * 6.0) + rn.a * 77.0 + rn.g * 40.0); tw = pow(tw * 0.55 + rn.a * 0.45, 7.0) * 7.5;
+            // Fade toward the statistical mean before changing the glint lattice.
+            float phase = fract(level), weight = 4.0 * phase * (1.0 - phase);
+            D *= mix(1.0, mix(0.5665, tw, weight), smoothstep(0.02, 0.10, pm) * 0.80 * (1.0 - smoothstep(6.0, 40.0, px)));
             spec = sun * min(D * 1.1, 30.0) * smoothstep(-0.02, 0.05, Lk.y) * mix(1.0, 0.45, uNight); }
           vec3 c = mix(body, sky, F) + spec;
           // Foam: wakes, breaking crests, and small waves lapping along the shore.
-          if (foam > 0.003 || z > -2.2 || (vW > 0.55 && h > 0.0)) { vec2 wq = vQ + swell * 1.2 + (vec2(textureLod(uNoise, vQ / 97.0 + t * 0.002, 3.0).r, textureLod(uNoise, vQ / 97.0 - t * 0.002 + 0.5, 3.0).r) - 0.5) * 5.0; float grp = texture2D(uNoise, vQ / 210.0 - vec2(t * 0.009, 0.0)).r, hn = h / (0.62 * max(vW, 0.05)); 
+          if (foam > 0.003 || dep < 2.2 || (vW > 0.55 && h > 0.0)) { vec2 wq = vQ + swell * 1.2 + (vec2(textureLod(uNoise, vQ / 97.0 + t * 0.002, 3.0).r, textureLod(uNoise, vQ / 97.0 - t * 0.002 + 0.5, 3.0).r) - 0.5) * 5.0; float grp = texture2D(uNoise, vQ / 210.0 - vec2(t * 0.009, 0.0)).r, hn = h / (0.62 * max(vW, 0.05));
             float brk = smoothstep(1.05, 1.75, hn + (grp - 0.5) * 1.7 + (gust - 0.5) * 0.5 + (texture2D(uNoise, vQ / 23.0 - vec2(t * 0.05, 0.0)).r - 0.5) * 1.9) * smoothstep(0.55, 1.05, vW), cap = brk * mix(1.0, 0.36, smoothstep(-0.02, 0.09, dot(sl, vec2(-0.99, -0.12)) + 0.02)) * 0.66;
-            float lap = 0.0; if (z > -2.2) { float n1 = texture2D(uNoise, vQ / 38.0).r, n2 = texture2D(uNoise, vQ / 9.0 + t * 0.01).r, ph = dep * 5.5 + t * 0.55 + n1 * 7.0, ln = pow(0.5 + 0.5 * sin(ph), 7.0) * smoothstep(1.7, 0.25, dep); lap = (max(smoothstep(0.42 + 0.25 * n2, 0.0, dep + 0.10 * sin(t * 0.55 + n1 * 7.0)) * 0.72, ln * 0.58 * smoothstep(0.30, 0.62, n2 + n1 * 0.25))) * (0.55 + 0.45 * min(vW * 1.6, 1.0)); }
+            float lap = 0.0; if (dep < 2.2) { float n1 = texture2D(uNoise, vQ / 38.0).r, n2 = texture2D(uNoise, vQ / 9.0 + t * 0.01).r, ph = dep * 5.5 + t * 0.55 + n1 * 7.0, ln = pow(0.5 + 0.5 * sin(ph), 7.0) * smoothstep(1.7, 0.25, dep); lap = (max(smoothstep(0.42 + 0.25 * n2, 0.0, dep + 0.10 * sin(t * 0.55 + n1 * 7.0)) * 0.72, ln * 0.58 * smoothstep(0.30, 0.62, n2 + n1 * 0.25))) * (0.55 + 0.45 * min(vW * 1.6, 1.0)); }
             float amt = clamp(max(foam * 1.05, max(cap, lap)), 0.0, 1.0); if (amt > 0.004) { float fm = foamAt(wq, amt, soft, tx) * smoothstep(0.0, 0.10, amt); fm = max(fm, amt * amt * 0.35); vec3 fc = (uAmb * 0.80 + sun * (0.04 + ny * 0.175) * clamp(mix(1.0, rel, 0.5), 0.4, 1.6) + uAcc * exp(-length(sl0 + vec2(8.0 * uHullScale.x, 0.0)) * 0.32) * 0.22) * mix(0.42, 1.0, smoothstep(0.10, 0.90, tx)); c = mix(c, fc, clamp(fm, 0.0, 0.95)); } }
           if (vD < 12.0 * hMax) c *= 1.0 - 0.45 * hull(sl0, 0.8); // contact shade under the hull
           gl_FragColor = vec4(air(c, vP), 1.0); }`,

@@ -14,7 +14,7 @@ export function houseGeometry(): THREE.BufferGeometry {
 }
 
 const HEAD = /* glsl */ `
-  uniform sampler2D uPhoto; uniform vec2 uSize; varying vec3 vB; varying vec4 vI; varying vec3 vTn;
+  uniform sampler2D uPhoto; uniform vec2 uSize; varying vec3 vB; varying vec4 vFace; varying vec3 vTn;
   float h1(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   vec2 landUv(vec2 p) { return vec2(p.x / (2.0 * uSize.x) + 0.5, 0.5 - p.y / (2.0 * uSize.y)); }
   vec3 paint(float k, float look) { if (look > 0.5) return k < 0.36 ? vec3(0.84, 0.83, 0.80) : k < 0.50 ? vec3(0.82, 0.76, 0.62) : k < 0.59 ? vec3(0.82, 0.60, 0.47) : k < 0.67 ? vec3(0.55, 0.74, 0.66) : k < 0.75 ? vec3(0.52, 0.69, 0.78) : k < 0.84 ? vec3(0.83, 0.58, 0.57) : k < 0.92 ? vec3(0.84, 0.72, 0.42) : vec3(0.66, 0.62, 0.58); // white and cream, with art-deco pastels
@@ -25,8 +25,10 @@ const HEAD = /* glsl */ `
     return k < 0.20 ? vec3(0.24, 0.30, 0.35) : k < 0.42 ? vec3(0.60, 0.55, 0.46) : k < 0.50 ? vec3(0.34, 0.245, 0.185) : k < 0.70 ? vec3(0.70, 0.68, 0.62) : k < 0.80 ? vec3(0.22, 0.32, 0.33) : k < 0.92 ? vec3(0.54, 0.42, 0.31) : vec3(0.36, 0.37, 0.39); }
 `;
 
+/** What a wall is comes to each pixel a hair off, which put some walls between two sets of windows, in speckles. Rounded off it is the same all over. */ const SAME = 'vec4 vI = floor(vFace * 4096.0 + 0.5) / 4096.0;';
 /** The light level's fronts: the same colours, storeys and lit rooms, with plain windows and nothing round them. */
 const PLAIN = /* glsl */ `#include <color_fragment>
+      ${SAME}
       float H = vI.y, id = vI.z, tall = smoothstep(28.0, 60.0, H), lit = 0.0, pane = 0.0; vec3 glow = vec3(0.0);
       if (vB.z > 0.5) { float k = fract(id * 31.7); diffuseColor.rgb = vI.w < -1.3 ? (k < 0.30 ? vec3(0.40, 0.165, 0.09) : k < 0.55 ? vec3(0.17, 0.165, 0.165) : k < 0.75 ? vec3(0.27, 0.215, 0.17) : vec3(0.25, 0.28, 0.26)) : vec3(0.20 + 0.16 * k); }
       else {
@@ -37,10 +39,55 @@ const PLAIN = /* glsl */ `#include <color_fragment>
         vec3 wall = mix(paint(k, uLook), cladding(k, uLook), tall) * 1.06; wall *= 0.88 + 0.12 * step(0.10, f.y); wall *= top < 0.75 ? 1.08 : 1.0; vec3 glass = mix(vec3(0.075, 0.095, 0.115), mix(vec3(0.16, 0.22, 0.26), wall * 0.30, 0.3), curtain) + uAmb * (0.10 + 0.10 * r);
         diffuseColor.rgb = mix(wall, glass, pane) * (0.72 + 0.28 * smoothstep(0.0, 7.0, vB.y)); lit = mix(occ * 0.8, step(1.0 - occ, r), fade); glow = mix(vec3(1.0, 0.60, 0.26), vec3(1.0, 0.82, 0.60), tall) * (0.35 + 0.8 * fract(r * 17.0)); }`;
 
+// Trace the view through the window into a virtual box one bay wide and a storey high.
+// Work in metres along the ray so office and shop bays keep their own proportions.
+// Reuse the pixel footprint computed outside the branch, including at grazing angles.
+const INTERIOR = /* glsl */ `
+        float roomLight = 1.0;
+        float visibleRoom = (1.0 - smoothstep(55.0, 175.0, pd)) * (1.0 - smoothstep(0.025, 0.12, max(fw.x, fw.y)));
+        if (visibleRoom > 0.0 && pane > 0.0 && door < 0.5 && shutter < 0.5) {
+          vec2 rayXY = vec2(dot(vv, vTn), vv.y) / vec2(bay, sty);
+          float rayZ = max(abs(dot(wn, vv)), 0.001) / (2.7 + 1.8 * hw);
+          vec2 edge = mix(f, 1.0 - f, step(vec2(0.0), rayXY));
+          vec2 hit = edge / max(abs(rayXY), vec2(0.00001));
+          float travel = min(min(hit.x, hit.y), 1.0 / rayZ);
+          vec3 insideRoom = vec3(f + rayXY * travel, rayZ * travel);
+          float aa = clamp(1.4 * max(fw.x, fw.y), 0.008, 0.12);
+          float back = smoothstep(1.0 - aa, 1.0, insideRoom.z);
+          float horizontal = 1.0 - smoothstep(0.0, aa, min(insideRoom.y, 1.0 - insideRoom.y));
+          float ceiling = horizontal * step(0.5, insideRoom.y);
+          float floorCover = horizontal - ceiling;
+          float roomShade = (0.83 - 0.47 * floorCover + 0.45 * ceiling + 0.24 * back) * (1.0 - 0.33 * insideRoom.z);
+          // A darker framed print on selected back walls, ceiling lights and a counter behind shop glass.
+          vec2 art = abs(insideRoom.xy - vec2(0.36 + 0.24 * hw, 0.59)) - vec2(0.17, 0.12);
+          roomShade *= 1.0 - 0.64 * back * step(0.4, hw) * (1.0 - smoothstep(-aa, aa, max(art.x, art.y)));
+          vec2 lamp = abs(insideRoom.xz - vec2(0.5, 0.4)) - vec2(0.16, 0.08);
+          float lightPanel = ceiling * (1.0 - smoothstep(-aa, aa, max(lamp.x, lamp.y)));
+          float counter = shop * (1.0 - smoothstep(0.31 - aa, 0.31 + aa, insideRoom.y));
+          roomShade = mix(roomShade, 0.24, counter);
+          roomLight = mix(1.0, roomShade + 2.1 * lightPanel, visibleRoom);
+          gl *= mix(1.0, roomShade * 1.38, visibleRoom);
+        }`;
+
+// Measure the footprint before offsetting alternate courses, so row boundaries do not inflate it.
+const MASONRY = /* glsl */ `
+          float detail = br * (1.0 - smoothstep(0.25, 0.85, max(bw2.x, bw2.y)));
+          if (detail > 0.0) {
+            vec2 tile = fract(bk) - 0.5;
+            vec2 inset = vec2(0.47, 0.43) - abs(tile);
+            vec2 cover = clamp(0.5 + inset / max(bw2, vec2(0.001)), 0.0, 1.0);
+            float face = cover.x * cover.y;
+            float fired = h1(floor(bk) + floor(id * 281.0)) - 0.5;
+            vec3 clay = wall * (1.0 + vec3(0.25, 0.36, 0.42) * fired);
+            wall = mix(wall, mix(vec3(0.40, 0.36, 0.31), clay, face), detail);
+            vec2 bevel = 1.0 - smoothstep(vec2(0.0), vec2(0.038, 0.115) + bw2, inset);
+            brickSlope = sign(tile) * bevel * (0.34 * face * detail * (1.0 - outer));
+          }`;
+
 export function facade(uLand: Record<string, THREE.IUniform>, low: boolean): THREE.MeshStandardMaterial {
   return air(new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0 }), 'facade' + low, (s) => {
     Object.assign(s.uniforms, uLand);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aB; varying vec3 vB; varying vec4 vI; varying vec3 vTn;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aB; varying vec3 vB; varying vec4 vFace; varying vec3 vTn;')
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         #ifdef USE_INSTANCING
         if (normal.y > 0.5) objectNormal = normalize(vec3(sign(normal.x) * 2.0 * aB.w / (aB.y + 1.5), 1.0, 0.0));
@@ -50,7 +97,7 @@ export function facade(uLand: Record<string, THREE.IUniform>, low: boolean): THR
         if (position.y > 0.5 && abs(position.x) < 0.1) transformed.y += aB.w / (aB.y + 1.5);
         #endif`)
       .replace('vWp = (modelMatrix * wA).xyz;', `vWp = (modelMatrix * wA).xyz;
-      vI = aB; vB = vec3(0.0, vWp.y - aB.x, 0.0); vTn = vec3(0.0);
+      vec4 vI = aB; vB = vec3(0.0, vWp.y - aB.x, 0.0); vTn = vec3(0.0);
       { vec3 no = objectNormal; mat3 im = mat3(1.0);
       #ifdef USE_INSTANCING
       im = mat3(instanceMatrix); no = normalize(im * (objectNormal / vec3(dot(im[0], im[0]), dot(im[1], im[1]), dot(im[2], im[2]))));
@@ -59,10 +106,11 @@ export function facade(uLand: Record<string, THREE.IUniform>, low: boolean): THR
       #ifdef USE_INSTANCING
       { bool sx = abs(normal.x) > 0.5; vI.w = sx ? length(im[2]) : length(im[0]); vB.x = ((sx ? position.z : position.x) + 0.5) * vI.w; vTn = normalize(sx ? im[2] : im[0]); if (normal.y > 0.5) vI.w = -1.0 - aB.w; } // walls are measured from the corner, so window rows end cleanly
       #endif
-      }`);
+      vFace = floor(vI * 4096.0 + 0.5) / 4096.0; }`);
     if (light()) { s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${HEAD}`).replace('#include <color_fragment>', PLAIN).replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\ngloss = pane * (0.2 + 0.4 * tall);').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * (glow * lit * pane * 1.2 + diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-vB.y * 0.20) * 0.38);'); return; }
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${HEAD}`).replace('#include <color_fragment>', `#include <color_fragment>
-      float H = vI.y, id = vI.z, tall = smoothstep(28.0, 60.0, H), roof = step(0.5, vB.z), low_ = 1.0 - tall; float lit = 0.0, pane = 0.0, bayTilt = 0.0, mirror = 0.0; vec3 glow = vec3(0.0); float pd = length(vWp - cameraPosition), near = exp(-pd / 520.0), quay = step(abs(vI.x - 2.1), 0.01) * low_;
+      ${SAME}
+      float H = vI.y, id = vI.z, tall = smoothstep(28.0, 60.0, H), roof = step(0.5, vB.z), low_ = 1.0 - tall; float lit = 0.0, pane = 0.0, bayTilt = 0.0, mirror = 0.0; vec2 brickSlope = vec2(0.0); vec3 glow = vec3(0.0); float pd = length(vWp - cameraPosition), near = exp(-pd / 520.0), quay = step(abs(vI.x - 2.1), 0.01) * low_;
       if (roof > 0.5) {
         vec3 sky = texture2D(uPhoto, landUv(vec2(vWp.x, -vWp.z))).rgb; float slope = step(vI.w, -1.3), g = texture2D(uNoise, vWp.xz / 9.0).g, k = fract(id * 31.7);
         vec3 flat_ = mix(sky * 0.72, vec3(0.20, 0.20, 0.21), 0.35 + tall * 0.3) * (0.80 + 0.4 * g); vec2 rq = vWp.xz / 5.5, rc = floor(rq), rf = abs(fract(rq) - 0.5); float unitt = step(0.80, h1(rc + floor(id * 91.0))) * step(max(rf.x, rf.y), 0.20) * exp(-pd / 900.0); flat_ = mix(flat_, vec3(0.50, 0.51, 0.52), unitt);
@@ -87,21 +135,26 @@ export function facade(uLand: Record<string, THREE.IUniform>, low: boolean): THR
         // Floor lines, a cornice along the top, and the shadow it throws.
         wall = mix(wall, trim * 0.92, low_ * (step(top, 0.75) * step(-0.15, top) + step(0.6, k.z) * smoothstep(0.05, 0.03, f.y) * 0.7 * fade)); wall *= 1.0 - 0.38 * low_ * smoothstep(0.75, 0.8, top) * smoothstep(1.6, 0.8, top); wall = mix(wall, wall * 0.62, tall * step(top, 2.2)); if (row > 0.5) wall *= 1.0 - 0.45 * smoothstep(0.16 + fw.x * bay, 0.0, min(bx, ww - bx));
         // Glass: a room behind it, some blinds down, and the sky sliding across it.
-        float hw = h1(c * 1.3 + floor(id * 530.0)), up = clamp((f.y - lo.y) / (hi.y - lo.y), 0.0, 1.0); vec3 gl = mix(vec3(0.060, 0.075, 0.090), mix(vec3(0.05, 0.085, 0.11), wall * 0.30, 0.45), curtain), blind = mix(vec3(0.50, 0.48, 0.43), vec3(0.62, 0.62, 0.60), hw) * 0.62; gl = mix(gl, blind, step(0.52, hw) * step(1.0 - (hw - 0.4) * 1.3, up) * low_ * fade * (1.0 - shop) * (1.0 - quay)); gl = mix(gl, mix(vec3(0.10, 0.20, 0.20), vec3(0.23, 0.10, 0.07), step(0.5, k.z)) * (0.8 + 0.2 * step(0.5, fract(f.y * 7.0))), door);
-        vec3 vv = normalize(vWp - cameraPosition), wn = normalize(cross(dFdx(vWp), dFdy(vWp))), rr = reflect(vv, wn); float skyv = smoothstep(-0.05, 0.5, rr.y); gl += (uAmb * 0.16 + uSunC * 0.012) * (0.25 + 0.75 * skyv) * (0.55 + 0.45 * hw) * (1.0 - door * 0.8); gl += uSunC * tall * pow(max(dot(rr, uSun), 0.0), 40.0) * 0.55 * (0.4 + 0.6 * hw); mirror = curtain * tall * pane * step(0.30, fract(id * 37.0)); gl = mix(gl, mix(vec3(0.34, 0.43, 0.48), vec3(0.30, 0.42, 0.42), step(0.5, k.y)) * (0.80 + 0.35 * hw) * mix(0.75, 1.1, smoothstep(0.0, 0.9, vB.y / H)), mirror); gl *= 1.0 - 0.45 * smoothstep(0.80, 1.0, up) * low_ * fade; // reveal shadow
+        float hw = h1(c * 1.3 + floor(id * 530.0)), up = clamp((f.y - lo.y) / (hi.y - lo.y), 0.0, 1.0); vec3 gl = mix(vec3(0.060, 0.075, 0.090), mix(vec3(0.05, 0.085, 0.11), wall * 0.30, 0.45), curtain), blind = mix(vec3(0.50, 0.48, 0.43), vec3(0.62, 0.62, 0.60), hw) * 0.62; float shutter = step(0.52, hw) * step(1.0 - (hw - 0.4) * 1.3, up) * low_ * fade * (1.0 - shop) * (1.0 - quay); gl = mix(gl, blind, shutter); gl = mix(gl, mix(vec3(0.10, 0.20, 0.20), vec3(0.23, 0.10, 0.07), step(0.5, k.z)) * (0.8 + 0.2 * step(0.5, fract(f.y * 7.0))), door);
+        vec3 vv = normalize(vWp - cameraPosition), wn = normalize(cross(dFdx(vWp), dFdy(vWp))), rr = reflect(vv, wn);
+        ${low ? '' : INTERIOR}
+        float skyv = smoothstep(-0.05, 0.5, rr.y); gl += (uAmb * 0.16 + uSunC * 0.012) * (0.25 + 0.75 * skyv) * (0.55 + 0.45 * hw) * (1.0 - door * 0.8); gl += uSunC * tall * pow(max(dot(rr, uSun), 0.0), 40.0) * 0.55 * (0.4 + 0.6 * hw); mirror = curtain * tall * pane * step(0.30, fract(id * 37.0)); gl = mix(gl, mix(vec3(0.34, 0.43, 0.48), vec3(0.30, 0.42, 0.42), step(0.5, k.y)) * (0.80 + 0.35 * hw) * mix(0.75, 1.1, smoothstep(0.0, 0.9, vB.y / H)), mirror); gl *= 1.0 - 0.45 * smoothstep(0.80, 1.0, up) * low_ * fade; // reveal shadow
         // Windows sit back in the wall, so the sun throws the edge of the opening across them, and sills stand out and shade the wall below.
         wn *= sign(dot(wn, -vv)); float Ln = dot(uKey, wn), sunny = smoothstep(0.02, 0.15, Ln) * fade * (1.0 - uNight); vec2 so = clamp(vec2(dot(uKey, vTn), uKey.y) / max(Ln, 0.12), -4.0, 4.0) * mix(0.24, 0.14, curtain) / vec2(bay, sty), sq = f + so, ins = smoothstep(lo - e, lo + e, sq) * smoothstep(hi + e, hi - e, sq); gl *= 1.0 - 0.55 * sunny * (1.0 - ins.x * ins.y) * (1.0 - mirror * 0.6);
         float sill = low_ * (1.0 - shop) * (1.0 - quay) * full * smoothstep(lo.x - fr.x * 2.2 - e.x, lo.x - fr.x * 2.2 + e.x, f.x) * smoothstep(hi.x + fr.x * 2.2 + e.x, hi.x + fr.x * 2.2 - e.x, f.x), sd = (lo.y - fr.y - f.y) * sty; wall = mix(wall, trim * 1.08, sill * smoothstep(-0.02, 0.0, sd) * smoothstep(0.14, 0.12, sd) * fade); wall *= 1.0 - 0.42 * sill * sunny * smoothstep(0.12, 0.14, sd) * smoothstep(0.20 + so.y * sty * 0.7, 0.14, sd);
         // Render, brick courses and hairline joints, close enough to see them.
-        { float cl = exp(-pd / 85.0) * (1.0 - tall * 0.6), br = step(0.79, k.x) * step(k.x, 0.88) * low_ * (1.0 - uLook); vec2 wp = vB.xy; float gr = texture2D(uNoise, wp * 0.62 + id).g * 0.6 + texture2D(uNoise, wp * 0.17 + id * 3.0).r * 0.4; wall *= 1.0 + (gr - 0.5) * 0.42 * cl; vec2 bk = wp / vec2(0.23, 0.076); bk.x += 0.5 * step(0.5, fract(bk.y * 0.5)); vec2 bf = fract(bk), bw2 = fwidth(bk); float mort = max(step(0.94, bf.x), step(0.86, bf.y)) * clamp(1.4 - max(bw2.x, bw2.y) * 2.0, 0.0, 1.0); wall = mix(wall, vec3(0.50, 0.46, 0.41), mort * br * 0.7); }
+        { float cl = exp(-pd / 85.0) * (1.0 - tall * 0.6), br = step(0.79, k.x) * step(k.x, 0.88) * low_ * (1.0 - uLook); vec2 wp = vB.xy; float gr = texture2D(uNoise, wp * 0.62 + id).g * 0.6 + texture2D(uNoise, wp * 0.17 + id * 3.0).r * 0.4; wall *= 1.0 + (gr - 0.5) * 0.42 * cl; vec2 bk = wp / vec2(0.23, 0.076), bw2 = fwidth(bk);
+          bk.x += 0.5 * step(0.5, fract(bk.y * 0.5));
+          ${low ? `vec2 bf = fract(bk); float mort = max(step(0.94, bf.x), step(0.86, bf.y)) * clamp(1.4 - max(bw2.x, bw2.y) * 2.0, 0.0, 1.0); wall = mix(wall, vec3(0.50, 0.46, 0.41), mort * br * 0.7);` : MASONRY}
+        }
         vec3 awn = mix(vec3(0.42, 0.10, 0.09), mix(vec3(0.08, 0.24, 0.20), vec3(0.10, 0.17, 0.32), step(0.5, k.y)), step(0.4, k.x)); float aw = shop * step(0.78, f.y) * step(f.y, 0.94) * fade;
         diffuseColor.rgb = mix(mix(wall * (0.90 + 0.10 * smoothstep(0.0, 0.12, f.y)), trim, clamp(outer - pane, 0.0, 1.0) * low_), gl, pane); diffuseColor.rgb = mix(diffuseColor.rgb, awn * (0.8 + 0.2 * step(0.5, fract(vB.x * 1.6))), aw); diffuseColor.rgb *= 0.70 + 0.30 * smoothstep(0.0, 7.0, vB.y);
         // Balconies: a pale slab at every floor, with the flat behind it in shade.
         if (uLook > 0.5) { float bal = smoothstep(16.0, 26.0, H) * step(fract(id * 53.0), 0.78) * full, run = mix(1.0, step(0.16, fract(g.x / 3.0)), step(0.5, fract(id * 5.7))), sl = smoothstep(0.16 + fw.y, 0.16, f.y) * run; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.79, 0.77) * (0.86 + 0.2 * grime), bal * mix(0.16, sl, fade) * 0.92); diffuseColor.rgb *= 1.0 - bal * 0.34 * run * smoothstep(0.62, 0.98, f.y) * fade; }
         // Who is home: whole floors go dark, some buildings are busy and some asleep, and every room has its own lamp.
-        float floor_ = h1(vec2(c.y, floor(id * 311.0))), r = h1(c + floor(id * 900.0)), occ = clamp(mix(0.20 * (0.25 + 1.5 * fract(id * 57.0)), 0.34 * (0.15 + 1.3 * fract(id * 57.0)) * (0.35 + 1.3 * floor_), tall), 0.0, 0.52), on = step(1.0 - occ, r); on = max(on, tall * step(0.965, floor_)); on = max(on, shop * step(0.35, fract(id * 77.0))); lit = mix(occ * 0.8, on, fade) * (1.0 - door);
+        float floor_ = h1(vec2(c.y, floor(id * 311.0))), r = h1(c + floor(id * 900.0)), occ = clamp(mix(0.20 * (0.25 + 1.5 * fract(id * 57.0)), 0.34 * (0.15 + 1.3 * fract(id * 57.0)) * (0.35 + 1.3 * floor_), tall), 0.0, 0.52), on = step(1.0 - occ, r); on = max(on, tall * step(0.965, floor_)); on = max(on, shop * step(0.35, fract(id * 77.0))); lit = mix(occ * 0.8, on, fade) * (1.0 - door)${low ? '' : ' * roomLight'};
         float tone = h1(c * 1.7 + floor(id * 770.0)); glow = mix(mix(vec3(1.0, 0.50, 0.17), vec3(1.0, 0.72, 0.42), tone), mix(vec3(1.0, 0.76, 0.46), vec3(0.80, 0.91, 1.0), step(0.72, k.z)), tall * 0.85) * (0.30 + 0.95 * tone) * (1.0 - 0.45 * abs(f.x - 0.5) * near);
-      }`).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (bayTilt != 0.0) normal = normalize(normal + mat3(viewMatrix) * vTn * bayTilt * 0.95);')
+      }`).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nvec3 tilt = vTn * (bayTilt * 0.95 + brickSlope.x) + vec3(0.0, brickSlope.y, 0.0); if (dot(tilt, tilt) > 0.0) normal = normalize(normal + mat3(viewMatrix) * tilt);')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.85, 0.10 + 0.06 * fract(id * 5.0), pane * (1.0 - roof)); if (tall > 0.5 && roof < 0.5) roughnessFactor = mix(0.45, 0.07, pane);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = 0.72 * mirror;').replace('#include <emissivemap_fragment>', `
       totalEmissiveRadiance += glow * lit * pane * uNight * mix(1.05, 1.5, tall) * (1.0 - roof);
       if (uLook > 0.5 && H < 24.0 && H > 7.5) { float nk = fract(id * 47.0), on = step(0.62, fract(id * 71.0)) * exp(-pd / 2600.0); vec3 nc = nk < 0.3 ? vec3(1.0, 0.12, 0.45) : nk < 0.55 ? vec3(0.10, 0.75, 1.0) : nk < 0.75 ? vec3(0.55, 0.20, 1.0) : nk < 0.9 ? vec3(1.0, 0.45, 0.10) : vec3(0.15, 1.0, 0.55); float q = min(abs(H - vB.y - 0.6), abs(H - vB.y - 3.9)); totalEmissiveRadiance += (1.0 - roof) * uNight * on * nc * (1.9 * smoothstep(0.16 + fwidth(vB.y), 0.10, q) + 0.10 * exp(-q * 0.8)); } // neon along the parapets

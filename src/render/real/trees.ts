@@ -41,16 +41,35 @@ export function palmTree(): THREE.BufferGeometry {
   const f = new THREE.BufferGeometry(); f.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); f.computeVertexNormals(); { const n = f.attributes.normal; for (let i = 0; i < n.count; i++) if (n.getY(i) < 0) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i)); } { let q = 0; const mid = [0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 1, 0]; /* which corners lie on the rib, in the order they were laid */ parts.push(tag(f, (x, y, z) => [mid[q++ % 12] ? 2 : 3, 0.55 + 1.4 * Math.hypot(x, z) + (y - 0.8) * 0.6])); } return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)));
 }
 
+// Reuse the crown normal samples. Small veins and clusters of new growth appear as the camera nears the canopy.
+const LEAVES = /* glsl */ `
+        float shoots = smoothstep(0.43, 0.78, 0.52 * a.r + 0.48 * b.r) * smoothstep(0.54, 0.92, vL.y);
+        float vein = by * smoothstep(0.46, 0.78, b.b) * smoothstep(0.45, 0.72, lf);
+        vec3 tint = mix(vec3(0.89, 0.98, 1.05), vec3(1.50, 1.24, 0.77), shoots);
+        diffuseColor.rgb *= mix(vec3(1.0), tint + vec3(0.28, 0.21, 0.09) * vein, k);`;
+
 export function treeMaterial(far: boolean, low: boolean): THREE.MeshStandardMaterial {
+  const close = !far && !low;
   return air(new THREE.MeshStandardMaterial({ roughness: 0.95, side: far ? THREE.FrontSide : THREE.DoubleSide }), 'tree' + far + low, (s) => {
-    if (light()) { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aL; varying vec2 vL;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = aL;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vL;').replace('#include <color_fragment>', '#include <color_fragment>\nfloat leaf = step(0.5, vL.x); diffuseColor.rgb = leaf > 0.5 ? diffuseColor.rgb * vL.y * 1.55 * (0.55 + 0.95 * texture2D(uNoise, vWp.xz * 0.09 + vWp.y * 0.11).g) : vec3(0.25, 0.21, 0.17);'); return; }
+    if (light()) { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aL; varying vec2 vL; uniform vec4 uSee;').replace('#include <begin_vertex>', `#include <begin_vertex>
+      vL = aL; if (uSee.w > 0.0) { vec2 sa = uSee.xz - cameraPosition.xz, sv = instanceMatrix[3].xz - cameraPosition.xz; float st = clamp(dot(sv, sa) / max(dot(sa, sa), 1.0), 0.0, 1.0), wide = 0.4 * length(instanceMatrix[0].xyz); if (dot(sv, sa) < dot(sa, sa)) transformed *= smoothstep(wide, wide + 2.5, length(sv - sa * st)); }`); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vL;').replace('#include <color_fragment>', '#include <color_fragment>\nfloat leaf = step(0.5, vL.x); diffuseColor.rgb = leaf > 0.5 ? diffuseColor.rgb * vL.y * 1.55 * (0.55 + 0.95 * texture2D(uNoise, vWp.xz * 0.09 + vWp.y * 0.11).g) : vec3(0.25, 0.21, 0.17);'); return; }
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aL; varying vec2 vL; varying float vR; uniform float uT;').replace('#include <begin_vertex>', `#include <begin_vertex>
       vL = aL; vR = length(position.xz); { vec3 ip = instanceMatrix[3].xyz; float sway = position.y * position.y, ph = uT * 1.1 + ip.x * 0.05 + ip.z * 0.04; transformed.x += sway * 0.012 * (sin(ph) + 0.6 * sin(ph * 2.3 + position.z * 4.0)); transformed.z += sway * 0.010 * sin(ph * 1.3 + position.x * 3.0); }`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vL; varying float vR;').replace('#include <color_fragment>', `#include <color_fragment>
-      float leaf = step(0.5, vL.x); if (vL.x > 1.99) { float ac = vL.x - 2.0, u = (vR - ac * 0.045) * 46.0, fw = fwidth(u); if (fw < 0.9 ? ac > 0.13 && abs(fract(u) - 0.5) * 2.0 > 0.72 - ac * 0.30 : ac > 0.60) discard; diffuseColor.rgb *= 1.0 + 0.30 * smoothstep(0.16, 0.05, ac); } /* each frond is a rib with leaflets either side */ diffuseColor.rgb = mix(mix(vec3(0.16, 0.125, 0.095), vec3(0.33, 0.29, 0.24), texture2D(uNoise, vec2(vWp.x + vWp.z, vWp.y * 0.2) * 0.4).g), diffuseColor.rgb * vL.y * 1.55 * (0.62 + 0.8 * texture2D(uNoise, vWp.xz * 0.11 + vWp.y * 0.07).g), leaf);`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vL; varying float vR; uniform vec4 uSee;').replace('#include <color_fragment>', `#include <color_fragment>
+      // A tree between the camera and the boat on land thins out to a screen of dots, and is gone where it matters most.
+      if (uSee.w > 0.0) { vec3 sa = uSee.xyz - cameraPosition, sv = vWp - cameraPosition; float st = dot(sv, sa) / max(dot(sa, sa), 1.0); if (st < 0.97 && smoothstep(uSee.w * 0.55, uSee.w, length(sv - sa * max(st, 0.0))) <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard; }
+      float leaf = step(0.5, vL.x); if (vL.x > 1.99) { float ac = vL.x - 2.0, u = (vR - ac * 0.045) * 46.0, fw = fwidth(u); if (fw < 0.9 ? ac > 0.13 && abs(fract(u) - 0.5) * 2.0 > 0.72 - ac * 0.30 : ac > 0.60) discard; diffuseColor.rgb *= 1.0 + 0.30 * smoothstep(0.16, 0.05, ac); } /* each frond is a rib with leaflets either side */
+      vec3 bark = texture2D(uNoise, vec2(vWp.x + vWp.z, vWp.y * 0.2) * 0.4).rgb;
+      diffuseColor.rgb = mix(mix(vec3(0.16, 0.125, 0.095), vec3(0.33, 0.29, 0.24), bark.g), diffuseColor.rgb * vL.y * 1.55 * (0.62 + 0.8 * texture2D(uNoise, vWp.xz * 0.11 + vWp.y * 0.07).g), leaf);`)
       // Leafy edges and broken-up shading close by; plain and cheap far away.
       .replace('#include <normal_fragment_begin>', far ? '#include <normal_fragment_begin>' : `#include <normal_fragment_begin>
-      { float td = length(vWp - cameraPosition), k = smoothstep(1100.0, 300.0, td) * leaf * step(vL.x, 1.5); if (k > 0.0) { vec3 a = texture2D(uNoise, vWp.xy * 0.045 + vWp.z * 0.03).rgb, b = texture2D(uNoise, vWp.zy * 0.13 + vWp.x * 0.05).rgb; float lf = a.g * 0.45 + b.g * 0.55; if (abs(dot(normal, normalize(vViewPosition))) < (lf - 0.24) * 1.45 * k) discard; normal = normalize(normal + (vec3(a.g, b.g, a.r) - 0.5) * 1.7 * k); diffuseColor.rgb *= mix(1.0, 0.48 + 1.0 * smoothstep(0.32, 0.68, lf), k); } }`)
+      { float td = length(vWp - cameraPosition), k = smoothstep(1100.0, 300.0, td) * leaf * step(vL.x, 1.5); ${close ? `
+      if (leaf < 0.5) {
+        float groove = (1.0 - smoothstep(18.0, 75.0, td)) * smoothstep(0.36, 0.76, bark.b);
+        diffuseColor.rgb *= 1.0 - 0.53 * groove;
+      }` : ''}
+      if (k > 0.0) { vec3 a = texture2D(uNoise, vWp.xy * 0.045 + vWp.z * 0.03).rgb, b = texture2D(uNoise, vWp.zy * 0.13 + vWp.x * 0.05).rgb; float by = smoothstep(80.0, 20.0, td); if (by > 0.0) { a = mix(a, texture2D(uNoise, vWp.xy * 0.31 + vWp.z * 0.23).rgb, by); b = mix(b, texture2D(uNoise, vWp.zy * 0.47 + vWp.x * 0.37).rgb, by); } /* single leaves, from the street */ float lf = a.g * 0.45 + b.g * 0.55; if (abs(dot(normal, normalize(vViewPosition))) < (lf - 0.24) * 1.45 * k) discard; normal = normalize(normal + (vec3(a.g, b.g, a.r) - 0.5) * 1.7 * k); diffuseColor.rgb *= mix(1.0, 0.48 + 1.0 * smoothstep(0.32, 0.68, lf), k);${close ? LEAVES : ''}
+      } }`)
       // Sunlight glowing through the leaves.
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += leaf * diffuseColor.rgb * uSunC * vec3(0.9, 1.0, 0.35) * 0.035 * pow(max(dot(normalize(vWp - cameraPosition), uSun), 0.0), 3.0) * smoothstep(0.0, 0.15, uSun.y);');
   }, 3);

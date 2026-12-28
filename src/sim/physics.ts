@@ -11,7 +11,7 @@ export interface Boat {
   wet: number[]; slam: number; uWas: number; ax: number; // panel immersion, how hard the bow last hit, and fore-and-aft acceleration
 }
 export interface Controls { throttle: number; rudder: number; sway: number; yaw: number }
-export interface Env { cx: number; cy: number; wx: number; wy: number; t: number; sea: number; /** 0..1, how open the water is here. */ shelter?(x: number, y: number): number; /** Height of passing vessels' wakes. */ wake?(x: number, y: number): number }
+export interface Env { cx: number; cy: number; wx: number; wy: number; t: number; sea: number; /** 0..1, how open the water is here. */ shelter?(x: number, y: number): number; /** Height of passing vessels' wakes. */ wake?(x: number, y: number): number; /** How fast the waves run beside everything else: 1 unless told otherwise. */ run?: number }
 
 export const newBoat = (x: number, y: number, h: number): Boat => ({ x, y, h, vx: 0, vy: 0, r: 0, throttle: 0, rudder: 0, sway: 0, yaw: 0, heave: 0, pitch: 0, roll: 0, heaveV: 0, pitchV: 0, rollV: 0, wet: Array(10).fill(0.334), slam: 0, uWas: 0, ax: 0 });
 export const idle = (): Controls => ({ throttle: 0, rudder: 0, sway: 0, yaw: 0 });
@@ -97,6 +97,12 @@ export const trimAt = (u: number) => 0.072 * bell(u, 6.4, 2.3) + 0.040 * step01(
 /** How far she sinks into the hollow of her own wave, then lifts onto the plane. */
 export const riseAt = (u: number) => 0.27 * step01(5.5, 12, u) - 0.07 * bell(u, 4.6, 1.6);
 
+/** How much rudder to give so that she turns no faster than `most` radians a second, at a speed through the water. */
+export function helmShare(u: number, most: number, spec?: BoatSpec): number {
+  const { yawMax, rudderK, inertiaScale } = boatScales(spec), give = rudderK * u * Math.abs(u) + 0.8 * yawMax * clamp(1.4 - Math.abs(u) / 4, 0, 1);
+  return give > 0 ? Math.min(1, (yawDrag(most, u) * inertiaScale) / give) : 1;
+}
+
 function float(b: Boat, e: Env, u: number, dt: number, x0: Extra, spec?: BoatSpec) {
   const custom = !!spec && spec.id !== 'yacht';
   const mass = custom ? spec.mass : MASS, massScale = custom ? mass / MASS : 1;
@@ -111,7 +117,7 @@ function float(b: Boat, e: Env, u: number, dt: number, x0: Extra, spec?: BoatSpe
   // is planing. It comes from water pressure on the panels, so it fades on any part that leaves the water.
   const ax = clamp((u - b.uWas) / dt, -4, 4); b.uWas = u; b.ax += (ax - b.ax) * Math.min(1, dt * 3);
   const rise = riseAt(u), trim = trimAt(u) + b.ax * 0.024, lean = clamp(b.r * au * (0.062 * step01(4, 9, au) - 0.018) * leanScale, -0.24, 0.24);
-  const wake = e.wake;
+  const wake = e.wake, run = e.run ?? 1;
   for (let i = 0; i < PANELS.length; i++) {
     const pan = PANELS[i], x = pan[0] * lenScale, y = pan[1] * beamScale, a = pan[2];
     const px = b.x + sh * x + ch * y, py = b.y + ch * x - sh * y; let h = 0, hv = 0;
@@ -119,7 +125,7 @@ function float(b: Boat, e: Env, u: number, dt: number, x0: Extra, spec?: BoatSpe
       const d = DIR[k], p = d[0] * px + d[1] * py - PH[k], s = Math.sin(p), c = Math.cos(p), A = d[3];
       h += A * (s - CREST * (1 - 2 * s * s)); hv -= A * d[2] * c * (1 + 4 * CREST * s);
     }
-    h = h * sea + (wake ? wake(px, py) : 0); hv *= sea;
+    h = h * sea + (wake ? wake(px, py) : 0); hv *= sea * run;
     const z = b.heave + x * b.pitch - y * b.roll, zv = b.heaveV + x * b.pitchV - y * b.rollV, wet = clamp(REST + h - z + rise + x * trim - y * lean, 0, 1.25), into = (wet - b.wet[i]) / dt;
     let f = kh * a * wet; if (wet > 0) f += damp * a * (hv - zv);
     if (pan[0] > 2 && into > 1.0 && b.wet[i] < 0.42) { const q = into - 1.0; f += Math.min(60_000 * massScale, 5200 * massScale * q * q); slam = Math.max(slam, q * (0.5 + au / 12)); }

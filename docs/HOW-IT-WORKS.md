@@ -64,7 +64,7 @@ Everyone leaves a review when they get off ([src/sim/reviews.ts](../src/sim/revi
 
 A place with a police station by one of its docks may bring out one more kind of passenger. **Spoilers are in [src/sim/deckster.ts](../src/sim/deckster.ts).**
 
-Self-driving costs $35 of game money for each game day, about what one passenger or small group pays, after three free ones ([src/sim/subscription.ts](../src/sim/subscription.ts)). It never borrows. If it can't be paid, she finishes the trip or ride she is on and then it switches off until there is money again.
+Self-driving costs $35 of game money for each 24 minutes of sailing (about five minutes of play at normal speed), about what one passenger or small group pays, after three free ones ([src/sim/subscription.ts](../src/sim/subscription.ts)). It never borrows. If it can't be paid, she finishes the trip or ride she is on and then it switches off until there is money again.
 
 ## Money
 
@@ -75,6 +75,16 @@ Riders and other jobs pay ([src/sim/rides.ts](../src/sim/rides.ts), [src/sim/gig
 - **A tow** always ends at the nearest marina. It costs $45 plus $14 a nautical mile, quoted before you agree, and it can go on credit, so nobody is ever stranded.
 
 `node tools/balance.ts 4 foghorn careful` plays four hours of rides and prints what came in and what went out. Try `reckless` and `hand` too, and other places.
+
+## Normal speed
+
+The boats do the speeds real boats do, and the maps are tens of kilometres across, so at a true pace a short ride takes ten minutes or more. As other open world games do, each second of play covers more than a second of sailing ([src/sim/pace.ts](../src/sim/pace.ts)): five on open water, three beside a dock, two on land. It depends only on where the boat is. In a room with other players it is four for everybody, everywhere. The buttons for speeding time up (2× and 4×) work on top of that.
+
+- The simulation runs the same steps as ever, only more of them, so the self-driving, traffic, battery, fares and damage all keep their proportions. `sim.pace` is 1 in tests and practice. Speeds in knots, limits and tickets are the boat's own.
+- `sim.swell` is the player's own time. The waves run on it, or they would race.
+- By hand, `helmShare()` holds back the rudder so that she never turns faster than the eye can follow.
+- Estimates on screen are in the player's time. Anything from the sim goes through `wait()` first.
+- The picture widens and the camera comes down as she gathers speed (`widen()` in [src/render/real/real.ts](../src/render/real/real.ts)), except with reduced motion on.
 
 ## Speed limits and the patrol
 
@@ -96,11 +106,13 @@ Weather changes as you go. Wind pushes the hull, the sea builds and settles over
 
 ## Sound
 
-Thunder, rain, surf, birds and wind use [field recordings](../public/sounds/SOURCES.txt). Each clip loads on first use and the service worker keeps a copy. Local sounds cover loading and offline play. `src/sim/earshot.ts` works out what is within hearing: buildings, roads, trees and shore from the map, then landmarks, buoys, bridges, animals and other boats, each with how near it is and on which side. `src/ui/soundscape.ts` turns that into sound, and `src/ui/sound.ts` has the boat's own motor, the chimes and the overall volume.
+Weather, water, towns, traffic, horns and most animals are [real recordings](../public/sounds/SOURCES.txt), all public domain or CC0. None is loaded with the page: each is fetched when first wanted, and the service worker keeps a copy. Thunder is fetched when a squall comes near. Plain noise stands in for rain, wind and towns until theirs arrive. Bells, cranes and a few animals are still made in code. `src/sim/earshot.ts` works out what is within hearing: buildings, roads, trees and shore from the map, then landmarks, buoys, bridges, animals and other boats, each with how near it is and on which side. `src/ui/soundscape.ts` turns that into sound, and `src/ui/sound.ts` has the boat's own motor, the chimes and the overall volume.
 
+- Every sound belongs to one of six kinds (`GROUPS` in `sound.ts`), each with its own volume under the overall one. A new chime asks `open('boat')` whether to play and connects to `bus('boat')`, never straight to `out`. `test/sound.test.ts` checks every one. The settings page, `src/ui/soundpage.ts`, is shared by Controls, the title and the pause menu.
 - Steady sounds are built when first needed and taken down after some seconds of silence. Weak machines play fewer single sounds at once.
-- Loops such as rain are worked out a small piece at a time, so the picture never waits for them.
-- The fallback for rain and lapping water uses filtered noise. Drops with a pitch of their own sound like a dripping tap or a boiling pot.
+- To add a recording, give it a line in `tools/sounds.mjs` and run that, then a count in `TAKES` in `src/ui/recordings.ts`. Only public domain or CC0. `test/recordings.test.ts` checks the size and the source.
+- Loops are cut without a fade: the game mixes the end into the start, and plays each twice at once, one to each side, for width.
+- Water made in code should be noise. Drops with a pitch of their own sound like a dripping tap or a boiling pot.
 - Towns follow the clock, busiest at rush hour. Animals depend on the place, the hour, the greenery ashore, the wind and the rain.
 - To add a landmark's sound, give it a reach in `REACH` and play it in `Soundscape.harbor()` or `animals()`.
 

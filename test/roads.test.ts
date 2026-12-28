@@ -50,3 +50,12 @@ for (const id of IDS) {
 test('there are only as many cars as asked for, all of them near the boat, and they keep up as she moves', () => {
   const w = loadWorld('flamingo'), cars = new Cars(w.meta.roads!, w.halfX, w.halfY, 110, 1100); for (let i = 0; i < 900; i++) { const x = -5000 + i * 3, y = 300; cars.step(1 / 30, x, y, () => true); assert.ok(cars.list.length <= 110); for (const c of cars.list) assert.ok(Math.hypot(c.x - x, c.y - y) < 1500); } assert.ok(cars.list.length > 40); cars.step(1 / 30, 9000, 9000, () => true); assert.ok(cars.list.every((c) => Math.hypot(c.x - 9000, c.y - 9000) < 1500));
 });
+
+test('nothing that holds up a bridge stands in the road below it', () => {
+  for (const id of ['foghorn', 'flamingo', 'great-leaks', 'empire-harbor']) {
+    const w = loadWorld(id); for (const q of w.meta.structures) {
+      if (q.k !== 'pylon') continue; const m = q.p.length / 2; let x = 0, y = 0, size = 0; for (let i = 0; i < m; i++) { x += q.p[2 * i] / m; y += q.p[2 * i + 1] / m; } for (let i = 0; i < m; i++) size = Math.max(size, Math.hypot(q.p[2 * i] - x, q.p[2 * i + 1] - y)); if (size > 3.5) continue;
+      for (const r of w.meta.roads!) for (let k = 1; k < r.h!.length; k++) { const ax = r.p[2 * k - 2], ay = r.p[2 * k - 1], dx = r.p[2 * k] - ax, dy = r.p[2 * k + 1] - ay, t = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(ax + dx * t - x, ay + dy * t - y); assert.ok(d > r.half || r.h![k - 1] + (r.h![k] - r.h![k - 1]) * t + 1 >= q.h, `${id}: a column at ${x | 0}, ${y | 0} in ${r.n}`); }
+    }
+  }
+});

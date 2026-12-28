@@ -15,6 +15,7 @@ import { KN } from '../../sim/autopilot.ts';
 import type { Look } from '../../sim/look.ts';
 import { words } from '../lockmark.ts';
 import type { Sim } from '../../sim/sim.ts';
+import { ROOM_FLEET } from '../../sim/wire.ts';
 import { label } from '../../sim/traffic.ts';
 import type { Vessel } from '../../sim/traffic.ts';
 import { facing, Sharpness } from '../view.ts';
@@ -28,16 +29,18 @@ import { isThing } from '../../sim/traffic.ts';
 import { EARSHOT, HIS_LOOK, seat } from '../../sim/shipwrecked.ts';
 import type { Seat } from '../../sim/shipwrecked.ts';
 import { settle, sinking, under } from '../../sim/wreck.ts';
+import { Floats } from '../flotsam.ts';
 import { FAR, Land, boulderMaterial, pierMaterial, setLook, uLand } from './land.ts';
 import { groundMaterial } from './ground.ts';
 import { wallMaterial } from './shore.ts';
-import { rideOf } from '../../sim/shore.ts';
+import { rideOf, wheelAt } from '../../sim/shore.ts';
 import { carMaterial, roadMaterial } from './streets.ts';
 import { treeMaterial } from './trees.ts';
 import { facade } from './facade.ts';
 import { batch } from '../terrain.ts';
 export { unpackCity } from './land.ts';
 import type { CityData } from './land.ts';
+import type { City } from '../../sim/city.ts';
 import { Ocean, setWaves } from './ocean.ts';
 import { LightSea } from './sealight.ts';
 import type { Sea } from './sealight.ts';
@@ -154,17 +157,18 @@ export class RealView implements View {
   private free: readonly [number, number, number, number] | null = null; private turned = 0.62; private lean2 = 0.27; /** How far up it has gone to look over the pier. */ private over = 0; private lastDt = 0; /** How far round towards the water it has gone, tied up at a pier. */ private side = 0; private near2 = 1; private deep = 0; private from: Shot | null = null; private unseen: THREE.Object3D[] = [];
   // Reusable scratch objects to keep render() allocation-free
   private _to = new THREE.Vector3(); private _at = new THREE.Vector3(); private _e = new THREE.Vector3(); private _d = new THREE.Vector3(); private _mv = new THREE.Vector3();
-  private _sRight = new THREE.Vector3(); private _sUp = new THREE.Vector3(); private _sPos = new THREE.Vector3();
+  private foot = { x: 0, y: 0, h: 0, vx: 0, vy: 0, len: 0, beam: 0, on: false }; private _sRight = new THREE.Vector3(); private _sUp = new THREE.Vector3(); private _sPos = new THREE.Vector3();
   private _gullM = new THREE.Matrix4(); private _gullE = new THREE.Euler(); private _acc = new THREE.Color(); private _lidarC = new THREE.Color(); private _lidarS = new Set<Seg>();
 
-  constructor(r: THREE.WebGLRenderer, sim: Sim, city: CityData, photo: THREE.Texture, low: boolean, prep: Prep) {
+  constructor(r: THREE.WebGLRenderer, sim: Sim, city: CityData, photo: THREE.Texture, low: boolean, prep: Prep, town: City | null = null) {
     this.r = r; this.prep = prep; this.scene = prep.scene; this.atmo = prep.atmo; this.yacht = prep.yacht; this.sim = sim; const w = sim.world; this.low = low; this.scale = Math.min(devicePixelRatio, low ? 1.6 : 1.75); this.sharp = new Sharpness(low ? Math.min(devicePixelRatio, 2) : Math.max(1.4, Math.min(devicePixelRatio * 1.4, 2)), this.scale, low ? MOBILE_SHARPNESS_FLOOR : DESKTOP_SHARPNESS_FLOOR); this.sharp.relief = (last) => this.lighten(last); /* a fast machine draws more finely than the screen can show, which steadies edges and far windows */ this.cam.layers.enable(FAR); this.scene.matrixWorldAutoUpdate = false; /* done once a frame, below */
     if (sim.moored) this.orbit = Math.sign(facing(sim)) * 0.6; /* round from the bow, on the side of the water */
     this.his = seat(w); if (this.his && !sim.moored && Math.hypot(sim.boat.x - this.his.x, sim.boat.y - this.his.y) < EARSHOT) this.orbit = 0; /* straight at the man on the shore */
-    this.wn = prep.wn; this.wakes = prep.wakes; this.post = prep.post; this.ocean = prep.sea(w); this.ocean.setHull(this.yacht.spec); this.splash.setBoat(this.yacht.spec); setLook(w); this.land = new Land(w, city, photo, low); this.land.update(sim.boat.x, sim.boat.y, 5000, 900); this.shade = prep.lite ? null : new Shade(low);
+    this.wn = prep.wn; this.wakes = prep.wakes; this.post = prep.post; this.ocean = prep.sea(w); this.ocean.setHull(this.yacht.spec); this.splash.setBoat(this.yacht.spec); setLook(w); this.land = new Land(w, city, photo, low, town); this.land.update(sim.boat.x, sim.boat.y, 5000, 900); this.shade = prep.lite ? null : new Shade(low);
     this.dockLife = new DockLife(w);
     this.marinas = new MarinaStructures(w, this.yacht.spec.id, 'real');
     this.coastal = new CoastalLife(w);
+    this.floats = new Floats(() => air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), 'plain')); this.scene.add(this.floats.group);
     this.flash = new Dots(200, true); const fm = this.flash.pts.material as THREE.ShaderMaterial; fm.uniforms.uEx = uOver.uEx; fm.uniforms.uPx = this.flash.px; fm.blending = THREE.AdditiveBlending; fm.fragmentShader = 'varying vec4 vC; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vC.rgb * 3.0, vC.a * exp(-r * r * 6.0)); }';
     this.bagMat = air(new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.32 }), 'plain');
     this.parcelMat = air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.64 }), 'plain');
@@ -174,16 +178,28 @@ export class RealView implements View {
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.32, 0.62, 0.1, 0, 0, 0, 0.22, 0.62, 0.1, 0, 1.15, 0, 0.18, 0, 0, 0.22, 0, 0, -0.32, 0, 0, 0.22, -0.62, 0.1, 0, -0.62, 0.1, 0, 0, 0, 0.22, -1.15, 0, 0.18], 3)); gg.computeVertexNormals(); const gm = new THREE.MeshLambertMaterial({ color: 0xf2f2f0, side: THREE.DoubleSide }); gm.onBeforeCompile = (q) => { q.uniforms.uT = U.uT; q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;').replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat ph = float(gl_InstanceID); transformed.y += abs(position.x) * 0.5 * sin(uT * (6.0 + mod(ph, 3.0)) + ph) * smoothstep(-0.3, 0.5, sin(uT * 0.4 + ph * 2.0));'); }; this.gulls = new THREE.InstancedMesh(gg, gm, 16); this.gulls.frustumCulled = false;
     for (const a of w.meta.navaids) { const g = prep.aidOf(a.k, !!a.b); g.position.set(a.x, 0, -a.y); g.visible = false; this.aids.push({ g, x: a.x, y: a.y, b: !!a.b, c: a.k === 'red' ? 0 : a.k === 'green' ? 1 : a.k === 'yellow' ? 2 : 3, per: 2.5 + ((Math.abs(a.x) * 7) % 3) }); this.scene.add(g); }
     this.yacht.group.add(this.splash.mesh); this.scene.add(this.atmo.dome, this.atmo.sun, this.atmo.sun.target, this.atmo.hemi, this.land.group, this.dockLife.group, this.marinas.group, this.coastal.group, this.ocean.mesh, this.yacht.group, this.far.mesh, this.near.mesh, this.decals.mesh, this.spray.pts, this.lidar.pts, this.flash.pts, this.beam, this.sign, this.moor.group, this.gulls, this.rain.mesh);
-    this.ocean.hideInReflection(this.atmo.dome, this.far.mesh, this.near.mesh, this.decals.mesh, this.lidar.pts, this.spray.pts, this.splash.mesh, this.beam, this.sign, this.rain.mesh, this.coastal.group);
+    this.ocean.hideInReflection(this.atmo.dome, this.far.mesh, this.near.mesh, this.decals.mesh, this.lidar.pts, this.spray.pts, this.splash.mesh, this.beam, this.sign, this.rain.mesh, this.coastal.group); if (this.land.town) this.ocean.hideInReflection(this.land.town.group);
     const few = this.wn === 384;
     if (few && !prep.lite) this.ocean.hideInReflection(this.dockLife.group, this.marinas.group);
   }
   /** Made the first time she needs them. */ private legs: WheelSet | null = null; /** How far the camera has been carried up with her. */ private lift = 0; /** How much of the way back from her the camera may go before a wall. */ private room = 1;
+  private dust: Dots | null = null; private grit: number[][] = [];
   private rolling(dt: number) {
+    this.dusty(dt);
     const W = this.sim.wheels; if (W.down <= 0) { if (this.legs) this.legs.group.visible = false; return; }
     if (this.legs?.id !== this.yacht.spec.id || this.legs.group.parent !== this.yacht.group) { this.legs?.dispose(); this.legs = new WheelSet(this.yacht.spec, (color, roughness, metalness) => air(new THREE.MeshStandardMaterial({ color, roughness, metalness }), 'plain'), !this.prep.lite); this.yacht.group.add(this.legs.group); }
     this.legs.update(W, dt);
   }
+  /** Earth kicked up at `x`, `y`, `n` puffs of it. */
+  private kick(x: number, y: number, z: number, n: number, up: number) { const b = this.sim.boat, g = this.grit; for (; n > 0 && g.length < 260; n--) g.push([x + (Math.random() - 0.5), z + 0.2, y + (Math.random() - 0.5), b.vx * 0.25 + (Math.random() - 0.5) * 2, up * (0.4 + Math.random()), b.vy * 0.25 + (Math.random() - 0.5) * 2, 0, 0.7 + Math.random() * 0.9, Math.random(), Math.random()]); }
+  /** Dust behind the wheels on grass and sand, when it is dry. */
+  private dusty(dt: number) {
+    const s = this.sim, b = s.boat, W = s.wheels, g = this.grit, v = Math.hypot(b.vx, b.vy); if (!s.ashore && !g.length) { if (this.dust) this.dust.pts.visible = false; return; }
+    if (!this.dust) { this.dust = new Dots(260, false, true); this.scene.add(this.dust.pts); this.ocean.hideInReflection(this.dust.pts); }
+    if (s.ashore && !W.air && !W.paved && v > 2.5 && this.dryness > 0) { const sh = Math.sin(b.h), ch = Math.cos(b.h), low = b.heave - rideOf(this.yacht.spec); for (const [a, f] of wheelAt(this.yacht.spec).slice(2)) this.kick(b.x + sh * f + ch * a, b.y + ch * f - sh * a, low + b.pitch * f, Math.floor(Math.min(1, v / 14) * this.dryness * 34 * dt + Math.random()), 0.9); }
+    const D = this.dust; D.begin(); for (let i = g.length - 1; i >= 0; i--) { const q = g[i]; q[6] += dt; if (q[6] > q[7]) { g[i] = g[g.length - 1]; g.pop(); continue; } const k = Math.exp(-dt * 1.6), a = q[6] / q[7]; q[0] += q[3] * dt; q[1] += q[4] * dt; q[2] += q[5] * dt; q[3] *= k; q[4] *= k; q[5] *= k; D.put(q[0], q[1], -q[2], 0.8 + a * 2.6, q[8], q[9], 0, 0.42 * (1 - a) * Math.min(1, a * 8 + 0.2)); } D.end();
+  }
+  /** 1 in dry weather, 0 once it rains. */ private dryness = 1;
   private cosmetics: BoatCosmetics | null = null;
   private customAccent: THREE.Color | null = null;
   /** Switches the active player vessel cleanly while preserving skipper appearance, moorings, cosmetics, and ocean cutout scale. */
@@ -231,7 +247,7 @@ export class RealView implements View {
   /** Changes what the skipper looks like. */
   dress(l: Look) { this.yacht.skipper.dress(l); if (!this.posing) this.yacht.skipper.seat(...this.yacht.seats[0]); }
   artifact(found: boolean, now = false) { this.yacht.artifact.set(found, now); }
-  jolt(x: number, y: number, k: number) { if (!still()) this.shake = Math.max(this.shake, k); this.spatter(x, y, k); }
+  jolt(x: number, y: number, k: number) { if (!still()) this.shake = Math.max(this.shake, k); if (this.sim.ashore) this.kick(x, y, this.sim.boat.heave - rideOf(this.yacht.spec), Math.floor(4 + k * 20), 1.6); else this.spatter(x, y, k); }
   /** Water thrown up at a spot. */
   private spatter(x: number, y: number, k: number) {
     const b = this.sim.boat; for (let n = Math.floor(30 + k * 330); n > 0 && this.drops.length < 2350; n--) { const a = Math.random() * 6.283, v = (0.6 + Math.random() * 3.4) * (0.4 + k), fine = Math.random() < 0.8; this.drops.push([x + Math.cos(a) * 0.5, 0.15, y + Math.sin(a) * 0.5, Math.cos(a) * v + b.vx * 0.5, (1.4 + Math.random() * 5.5) * (0.35 + k * 0.9), Math.sin(a) * v + b.vy * 0.5, 0, 0.6 + Math.random() * 0.9, Math.random(), Math.random(), fine ? 0.05 + Math.random() * 0.1 : 0.4 + Math.random() * 0.9]); }
@@ -250,7 +266,7 @@ export class RealView implements View {
     this.poseOff[0] = x; this.poseOff[1] = y;
     s.mesh.position.set(...this.yacht.platform); this.cam.setViewOffset(w, h, -x * w, -y * h, w, h);
   }
-  private posing = false; private riders: Riders; private bags: Bags; /** Somebody going home on another boat. */ private taken: Person | null = null;
+  private floats: Floats; private posing = false; private riders: Riders; private bags: Bags; /** Somebody going home on another boat. */ private taken: Person | null = null;
   private custody(dt: number) { const raid = this.sim.police?.raid, g = raid?.prisoner ? this.vessels.get(raid.boarder.id) : undefined; if (!g) { this.taken?.dispose(); this.taken = null; return; } if (!this.taken) { this.taken = new Person(raid!.prisoner!); this.taken.mesh.position.set(0, 1.1, 2.3); this.taken.mesh.rotation.y = Math.PI; g.add(this.taken.mesh); } this.taken.update(dt); }
   /** The man by the wrecked cutter: head in his hands until she comes near, and then he looks up at her. */
   private stranded(dt: number) {
@@ -297,6 +313,13 @@ export class RealView implements View {
     else if (this.posing) this.cam.setViewOffset(w, h, -this.poseOff[0] * w, -this.poseOff[1] * h, w, h);
     else this.cam.setViewOffset(w, h, 0, this.shift(), w, h);
   }
+  /** Seconds of the sim in each second on screen. */ private quick = 1; /** How far the picture has widened with speed, 0 to 1. */ private rush = 0; /** Leaves the picture as it is at speed, for people who want less motion. */ calm = false;
+  /** Opens the picture up as she gathers speed, which is most of what makes speed felt. */
+  private widen(sp: number, dt: number) {
+    const to = this.calm || this.sim.moored ? 0 : clamp((sp * Math.min(this.quick, 6) - 8) / 62, 0, 1); this.rush = this.first ? to : this.rush + (to - this.rush) * (1 - Math.exp(-dt * 2.2));
+    if (this.free || this.posing || this.deep > 0) return; this.cam.fov = this.lens();
+  }
+  private lens() { return this.wideFov() + this.rush * (this.size[0] < this.size[1] ? 9 : this.mode === 'top' ? 5 : 14); }
   private wideFov() { return this.size[0] < this.size[1] ? 60 : 48; }
   /** Keeps the boat a little above the middle, clear of the controls along the bottom. */
   private shift() { const [w, h] = this.size; return w < h ? h * 0.08 : h < 520 ? h * 0.05 : Math.min(h * 0.03, 30); }
@@ -319,19 +342,20 @@ export class RealView implements View {
 
   private camera(p: Pose, dt: number) {
     const { sim } = this, b = sim.boat, sp = Math.hypot(b.vx, b.vy), ap = sim.ap, idle = this.clock - this.touch > 6, k = 1 - Math.exp(-dt * 0.9); if (idle && this.mode !== 'orbit' && !this.posing) { this.orbit *= 1 - k; this.tilt *= 1 - k; }
-    const dockCam = ap.phase === 'align' || ap.phase === 'dock', close = dockCam || ['align', 'dock', 'undock', 'anchor-approach', 'anchor-set'].includes(ap.phase); this.yaw = this.first ? p.h : this.yaw + wrap(p.h - this.yaw) * (1 - Math.exp(-dt * 1.7));
+    this.widen(sp, dt);
+    const dockCam = ap.phase === 'align' || ap.phase === 'dock', close = dockCam || ['align', 'dock', 'undock', 'anchor-approach', 'anchor-set'].includes(ap.phase); this.yaw = this.first ? p.h : this.yaw + wrap(p.h - this.yaw) * (1 - Math.exp(-dt * 1.7 * Math.sqrt(Math.max(1, this.quick))));
     const to = this._to, at = this._at, z = this.zoom, tied = !!sim.moored && this.mode === 'chase' && !this.posing; { const f = tied ? facing(sim) : 0, want = f + Math.sign(f) * 0.32; /* nearly square on, between a marina's posts */ this.side = this.first ? want : this.side + (want - this.side) * (1 - Math.exp(-dt * 1.1)); }
     const setPolar = (out: THREE.Vector3, a: number, d: number, h: number) => out.set(p.x + Math.sin(a) * d, h, -(p.y + Math.cos(a) * d));
     let rate = 2.4, roll = 0;
     if (this.posing) { const o = this.yacht.group, [px, py, pz] = this.yacht.platform, d = (this.size[0] < this.size[1] ? 4.5 : 3.5) * clamp(z, 0.45, 1.3); o.updateMatrixWorld(); to.set(px, py + 1.30 + this.tilt, pz + d).applyMatrix4(o.matrixWorld); at.set(px, py + 0.96 + (1 - Math.min(1, z)) * 0.75, pz).applyMatrix4(o.matrixWorld); this.yacht.skipper.mesh.rotation.y = Math.PI + this.orbit; rate = 0; }
     else if (this.mode === 'helm') { const o = this.yacht.group, [ex, ey, ez] = this.yacht.helmEye; to.copy(this._e.set(ex, ey, ez)).applyMatrix4(o.matrixWorld); const a = p.h + this.orbit; this._d.set(Math.sin(a), -0.13 - this.tilt * 0.6 + p.pitch * 0.45, -Math.cos(a)); at.copy(to).addScaledVector(this._d, 30); rate = 0; roll = -p.roll * 0.55; }
     else if (this.mode === 'top') { const a = this.yaw + this.orbit; setPolar(to, a, -26 * z, 88 * z * (1 - this.tilt * 0.3)); setPolar(at, a, 16 * z, 0); }
-    else { if (this.mode === 'orbit') this.orbit = wrap(this.orbit + dt * 0.055); const orb = this.mode === 'orbit', m = this.sim.moored, a = orb && m && idle ? Math.atan2(m.ox, m.oy) + Math.PI + Math.sin(this.clock * 0.06 + 0.6) * 1.05 : this.yaw + this.side + this.orbit, R = (orb ? 27 + 5 * Math.sin(this.clock * 0.07) : tied ? 19 : dockCam ? 13 : close ? 23 : 21.5 + sp * 0.42) * z, H = (orb ? 5.6 + 2.8 * Math.sin(this.clock * 0.11) : tied ? 5.2 /* low enough to see in under a marina's roof */ : dockCam ? 38 : close ? 15 : 7.2 + sp * 0.12) * Math.pow(z, 0.9) * (1 + this.tilt * 2.6), F = (orb || tied ? 0 : dockCam ? 1.5 : close ? 3 : 15 + sp * 1.2) * Math.max(0, Math.cos(this.orbit)); setPolar(to, a, -R * Math.cos(clamp(this.tilt, 0, 1.3)), Math.max(1.6, H)); setPolar(at, a, F, orb || tied ? 2.2 : 2.6); const q = sim.ap.goal?.mode === 'dock' && (ap.phase === 'align' || ap.phase === 'dock') ? sim.ap.goal.berth : null; if (q && !orb) { const kx = (q.x - p.x) * 0.42, ky = (q.y - p.y) * 0.42; at.x += kx; at.z -= ky; to.x += kx; to.z -= ky; } }
+    else { if (this.mode === 'orbit') this.orbit = wrap(this.orbit + dt * 0.055); const orb = this.mode === 'orbit', m = this.sim.moored, a = orb && m && idle ? Math.atan2(m.ox, m.oy) + Math.PI + Math.sin(this.clock * 0.06 + 0.6) * 1.05 : this.yaw + this.side + this.orbit, R = (orb ? 27 + 5 * Math.sin(this.clock * 0.07) : tied ? 19 : dockCam ? 13 : close ? 23 : 21.5 + sp * 0.42 * (1 - 0.7 * this.rush)) * z, H = (orb ? 5.6 + 2.8 * Math.sin(this.clock * 0.11) : tied ? 5.2 /* low enough to see in under a marina's roof */ : dockCam ? 38 : close ? 15 : 7.2 + sp * 0.12 - 3 * this.rush) * Math.pow(z, 0.9) * (1 + this.tilt * 2.6), F = (orb || tied ? 0 : dockCam ? 1.5 : close ? 3 : 15 + sp * 1.2) * Math.max(0, Math.cos(this.orbit)); setPolar(to, a, -R * Math.cos(clamp(this.tilt, 0, 1.3)), Math.max(1.6, H)); setPolar(at, a, F, orb || tied ? 2.2 : 2.6); const q = sim.ap.goal?.mode === 'dock' && (ap.phase === 'align' || ap.phase === 'dock') ? sim.ap.goal.berth : null; if (q && !orb) { const kx = (q.x - p.x) * 0.42, ky = (q.y - p.y) * 0.42; at.x += kx; at.z -= ky; to.x += kx; to.z -= ky; } }
     { const up = sim.ashore ? Math.max(0, p.z) : 0; this.lift = this.first ? up : this.lift + (up - this.lift) * (1 - Math.exp(-dt * 7)); if (this.mode !== 'helm' && !this.posing) { to.y += this.lift; at.y += this.lift; } }
-    const g = sim.world.height(to.x, -to.z); if (this.mode !== 'helm' && !this.posing) to.y = Math.max(to.y, (g > 0 ? g + 3 : 0) + 1.6 + waveHeight(to.x, -to.z, sim.t, sim.env().sea * sim.world.shelter(to.x, -to.z)));
-    if (this.first || rate === 0) { this.pos.copy(to); this.look.copy(at); } else { this.blend = Math.min(1, this.blend + dt * 0.7); const q = 1 - Math.exp(-dt * rate * (0.35 + this.blend * 3)), mv = this._mv.set(b.vx, 0, -b.vy).multiplyScalar(dt); this.pos.add(mv).lerp(to, q); this.look.add(mv).lerp(at, q); }
+    const g = sim.world.height(to.x, -to.z); if (this.mode !== 'helm' && !this.posing) to.y = Math.max(to.y, (g > 0 ? g + 3 : 0) + 1.6 + waveHeight(to.x, -to.z, sim.swell, sim.env().sea * sim.world.shelter(to.x, -to.z)));
+    if (this.first || rate === 0) { this.pos.copy(to); this.look.copy(at); } else { this.blend = Math.min(1, this.blend + dt * 0.7); const q = 1 - Math.exp(-dt * rate * (0.35 + this.blend * 3)), mv = this._mv.set(b.vx, 0, -b.vy).multiplyScalar(dt * this.quick); this.pos.add(mv).lerp(to, q); this.look.add(mv).lerp(at, q); }
     const inside = this.mode === 'helm' && !this.posing; this.cam.near = inside ? 0.12 : this.posing ? 0.3 : 0.8; this.yacht.pane.opacity = inside ? 0.05 : 0.62; this.yacht.pane.envMapIntensity = inside ? 0.1 : 1.7; this.roll += (roll - this.roll) * (1 - Math.exp(-dt * 5)); this.cam.position.copy(this.pos); this.indoors(p, dt); this.cam.up.set(0, 1, 0); this.cam.lookAt(this.look); this.cam.rotateZ(this.roll); if (this.shake > 0.01) { this.shake *= Math.exp(-dt * 4.5); const s = this.shake, c = this.clock; this.cam.position.x += Math.sin(c * 61) * s * 0.42; this.cam.position.y = Math.max(0.6, this.cam.position.y + Math.sin(c * 73 + 1) * s * 0.34); this.cam.rotateZ(Math.sin(c * 47) * s * 0.022); }
-    if (this.free) this.circle(p); else if (this.deep > 0) this.fly(p); this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld();
+    if (this.free) this.circle(p); else if (this.deep > 0) this.fly(p); U.uSee.value.set(p.x, p.z + 1.5, -p.y, this.sim.ashore && !inside && !this.posing ? 5 : 0); this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld();
   }
   /** Keeps buildings from coming between the camera and the boat in town: it comes in closer, and goes back out slowly. */
   private indoors(p: Pose, dt: number) {
@@ -347,7 +371,7 @@ export class RealView implements View {
   }
   /** The camera on its way in or out. The boat carries the path along with her. */
   private fly(p: Pose) {
-    const c = this.cam, o = this.yacht.group, inv = this._inv.copy(o.matrixWorld).invert(), a = this._e.copy(c.position).applyMatrix4(inv), l = this._d.set(0, 0, -1).applyQuaternion(c.quaternion).multiplyScalar(14).add(c.position).applyMatrix4(inv), was = this.wideFov();
+    const c = this.cam, o = this.yacht.group, inv = this._inv.copy(o.matrixWorld).invert(), a = this._e.copy(c.position).applyMatrix4(inv), l = this._d.set(0, 0, -1).applyQuaternion(c.quaternion).multiplyScalar(14).add(c.position).applyMatrix4(inv), was = this.lens();
     this.from = { at: [a.x, a.y, a.z], look: [l.x, l.y, l.z], fov: was }; const s = dive(this.yacht.spec.id, this.yacht.glassAt, c.aspect, this.from, this.deep), up = this._mv.set(0, 1, 0).applyQuaternion(o.quaternion), k = ease(0.5, 0.9, this.deep);
     c.position.set(...s.at).applyMatrix4(o.matrixWorld); c.up.set(up.x * k, 1 + (up.y - 1) * k, up.z * k).normalize(); c.lookAt(this._d.set(...s.look).applyMatrix4(o.matrixWorld)); c.fov = s.fov; c.near = this.deep > 0.35 || this.mode === 'helm' ? 0.05 : 0.8; if (this.deep > 0.45) { this.yacht.pane.opacity = 0.05; this.yacht.pane.envMapIntensity = 0.1; }
     const shift = this.shift() * (1 - ease(0, 0.6, this.deep)); c.setViewOffset(this.size[0], this.size[1], 0, shift, this.size[0], this.size[1]);
@@ -374,11 +398,11 @@ export class RealView implements View {
       this.pendingScale = null;
       this.resize(this.size[0], this.size[1]);
     }
-    const { sim } = this, b = sim.boat, ap = sim.ap, w = sim.world, spec = this.yacht.spec, t = sim.t + lead, env = sim.env(), sea = env.sea, sp = Math.hypot(b.vx, b.vy), dry = sim.ashore, wash = dry ? 0 : sp, H = (x: number, y: number) => waveHeight(x, y, t, sea * w.shelter(x, y)), sh = Math.sin(p.h), ch = Math.cos(p.h);
+    const { sim } = this, b = sim.boat, ap = sim.ap, w = sim.world, spec = this.yacht.spec, t = sim.swell + lead / sim.pace, env = sim.env(), sea = env.sea, sp = Math.hypot(b.vx, b.vy), dry = sim.ashore, wash = dry ? 0 : sp, H = (x: number, y: number) => waveHeight(x, y, t, sea * w.shelter(x, y)), sh = Math.sin(p.h), ch = Math.cos(p.h);
     const active = rate > 0 || this.posing, wdt = active ? dt : 0; this.lastDt = dt;
-    this.clock += wdt; setWaves(t, sea);
+    this.clock += wdt; if (sim.shared) { const off = sim.shared.t / sim.pace - this.clock; if (Math.abs(off) > 0.5) { this.clock += off; this.touch += off; } } /* dolphins, beams and clouds keep the room's time */ this.marinas.setActiveBoat(sim.shared ? ROOM_FLEET : sim.spec.id); this.quick = rate; const fast = rate / sim.pace; /* time sped up on top of the normal pace */ setWaves(t, sea);
     const at = this.atmo, sky = sim.weather?.here; if (sky) { const k = this.first ? 1 : 1 - Math.exp(-wdt * 0.9); at.murk += (Math.max(sky.cloud > 0.35 ? (sky.cloud - 0.35) / 0.65 : 0, sky.fog * 0.8) - at.murk) * k; at.sight = 1 / (1 / at.sight + (1 / sky.sight - 1 / at.sight) * k); if (sim.weather!.flashes !== this.bolts) { this.bolts = sim.weather!.flashes; if (!this.first) at.bolt = sim.weather!.strike; } } else { at.murk = 0; at.sight = Infinity; }
-    at.update(this.first ? 0 : wdt, this.clock, this.scene, rate); this.scene.environmentIntensity = at.envK * 0.62; const night = U.uNight.value, stopping = ap.engaged && ap.phase === 'cruise' && (ap.target < 0.3 || ap.braking); uOver.uEx.value = at.exposure; uOver.uTime.value = this.clock;
+    at.update(this.first ? 0 : wdt, this.clock, this.scene, fast); this.scene.environmentIntensity = at.envK * 0.62; const night = U.uNight.value, stopping = ap.engaged && ap.phase === 'cruise' && (ap.target < 0.3 || ap.braking); uOver.uEx.value = at.exposure; uOver.uTime.value = this.clock;
     const o = this.yacht.group; o.position.set(p.x, p.z + 0.02, -p.y); o.rotation.set(p.pitch, -p.h, -p.roll, 'YXZ'); o.updateMatrixWorld(); this.yacht.update(this.clock, wdt, night, stopping ? AMBER : ap.engaged ? BLUE : (this.customAccent ?? WARM), b.rudder, b.throttle); this.yacht.artifact.update(this.clock, this.yacht.artifact.revealing ? dt : wdt);
     // Texel-snap the sun shadow frustum in light space so shadows never crawl across decks while cruising.
     { const key = U.uKey.value, sc = at.sun.shadow.camera, texel = (sc.right - sc.left) / Math.max(1, at.sun.shadow.mapSize.x);
@@ -389,12 +413,12 @@ export class RealView implements View {
       at.sun.target.position.copy(this._sRight).multiplyScalar(su).addScaledVector(this._sUp, sv).addScaledVector(key, sw);
       at.sun.position.copy(at.sun.target.position).addScaledVector(key, 45);
     }
-    this.land.city.update(sim.ashore ? sim.world.meta.id : null, p.x, p.y);
-    this.camera(p, wdt); if (sky) this.rain.update(rate > 0 ? dt * Math.min(rate, 2) : 0, this.cam.position, sky.rain, env.wx, env.wy, 0.5 + 0.35 * (1 - night), at.exposure); const px = this.size[1] * this.scale / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); this.land.shaded(!!sim.coast); this.land.update(this.pos.x, -this.pos.z, this.first ? 5000 : this.low ? 1 : 4, px, p.x, p.y); for (const d of [this.spray, this.lidar, this.flash]) d.px.value = px; { const L = sim.bridges.list; const shore = sim.ashore ? sim.coast : null, h = sim.boat.h, hit = this.land.cars.update(wdt * Math.max(1, rate), p.x, p.y, (k) => L[k]?.state === 'shut', shore && { x: sim.boat.x, y: sim.boat.y, h: sim.boat.heave - rideOf(sim.spec), long: sim.spec.length / 2, wide: sim.spec.beam / 2 + 0.7, s: Math.sin(h), c: Math.cos(h), vx: sim.boat.vx, vy: sim.boat.vy, floor: (x, y, z) => shore.ground(x, y, z).z - 0.14 }); if (hit > 0) sim.emit('thump', '', { zone: 'bow', cost: 0, kn: hit * 1.94, x: sim.boat.x, y: sim.boat.y }); }
+    this.camera(p, wdt); this.dryness = sky ? clamp(1 - sky.rain * 6, 0, 1) : 1; if (sky) this.rain.update(rate > 0 ? dt * Math.min(fast, 2) : 0, this.cam.position, sky.rain, env.wx, env.wy, 0.5 + 0.35 * (1 - night), at.exposure); const px = this.size[1] * this.scale / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); this.land.shaded(!!sim.coast); if (sim.coast && sim.coast.stems !== this.land.stems) { sim.coast.stems = this.land.stems; sim.coast.cars = () => this.land.cars.all; sim.coast.aside = (c, to) => this.land.cars.aside(c, to); } this.land.topple(wdt); this.land.update(this.pos.x, -this.pos.z, this.first ? 5000 : this.low ? 1 : 4, px, p.x, p.y); if (this.land.town) { const c = this.cam.position, f = this.foot, hits = this.land.town.hits; f.x = p.x; f.y = p.y; f.h = p.h; f.vx = b.vx; f.vy = b.vy; f.len = spec.length; f.beam = spec.beam; f.on = sim.ashore; this.land.town.update(rate > 0 ? dt * Math.min(fast, 3) : 0, c.x, -c.z, f, this.first); const T = this.land.town; for (const n of T.finds.notes.splice(0)) sim.emit('note', String(n)); if (T.strike) { T.strike = false; sim.emit('strike', ''); } if (this.land.town.hits > hits) sim.emit('thump', '', { zone: 'bow', cost: 0, kn: Math.min(9, sp * 0.8), x: b.x, y: b.y }); } for (const d of [this.spray, this.lidar, this.flash, ...(this.dust ? [this.dust] : [])]) d.px.value = px; { const L = sim.bridges.list; const shore = sim.ashore ? sim.coast : null, h = sim.boat.h, hit = this.land.cars.update(wdt * Math.max(1, rate), p.x, p.y, (k) => L[k]?.state === 'shut', shore && { x: sim.boat.x, y: sim.boat.y, h: sim.boat.heave - rideOf(sim.spec), long: sim.spec.length / 2, wide: sim.spec.beam / 2 + 0.7, s: Math.sin(h), c: Math.cos(h), vx: sim.boat.vx, vy: sim.boat.vy, floor: (x, y, z) => shore.ground(x, y, z).z - 0.14 }); if (hit > 0) sim.emit('thump', '', { zone: 'bow', cost: 0, kn: hit * 1.94, x: sim.boat.x, y: sim.boat.y }); }
 
     // ---- other vessels ----
     for (const g of this.vessels.values()) g.visible = false; // whoever has gone ashore for the night is no longer in the list
     const hulls: Hull[] = [{ x: p.x, y: p.y, h: p.h, len: spec.length, beam: spec.beam * 0.96, spd: wash, id: 0, slam: b.slam }], dc = this.decals, tiny = this.tiny; tiny.length = 0; dc.begin(); this.tags = []; const near: [number, Vessel, number, number][] = [];
+    this.floats.update(sim.flotsam.list, p.x, p.y, this.clock, lead, H);
     let built = 0; for (const v of sim.traffic.list) {
       const x = v.x + v.vx * lead, y = v.y + v.vy * lead, d = Math.hypot(x - p.x, y - p.y), range = this.free && v !== sim.astern?.v && sim.eyes.about(v, p)?.gone !== 0 ? -1 : REACH[v.kind] ?? (v.kind === 'ship' ? 11_000 : v.kind === 'ferry' ? 6000 : v.kind === 'log' ? 500 : v.kind === 'kayak' ? 900 : 3200); let g = this.vessels.get(v.id); if (d > range) { if (g) g.visible = false; continue; } if (!g) { if (d > 700 && built++) continue; /* one a frame, so none of them causes a hitch */ g = realVessel(v.kind, v.len, v.beam, v.id); this.vessels.set(v.id, g); this.scene.add(g); }
       const castaway = v.id === CASTAWAY_ID, list = castaway ? (sim.astern?.hooked ? -0.06 : -0.14) : 0;
@@ -421,9 +445,11 @@ export class RealView implements View {
     // ---- the plan ----
     const nr: number[][] = [], fr: number[][] = [], rb = ap.ribbon; let s0 = 0;
     if (rb.length > 4) { let acc = 0; const pts: number[][] = [[p.x, p.y]]; for (let i = 2; i < rb.length; i += 2) if ((rb[i] - p.x) * sh + (rb[i + 1] - p.y) * ch > 5 || i > 12) pts.push([rb[i], rb[i + 1]]); for (let i = 1; i < pts.length && nr.length < 188; i++) { const [ax, ay] = pts[i - 1], [bx, by] = pts[i], L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.ceil(L / 2.6)); for (let k = i === 1 ? 0 : 1; k <= n && nr.length < 188; k++) { const s = acc + (L * k) / n; nr.push([ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n, 1.9, clamp(1.25 - s / 330, 0, 1) * clamp((s - 6.5) / 7, 0, 1)]); } acc += L; } s0 = -sim.stats.distance; }
-    if (ap.path && (ap.engaged ? ap.phase === 'cruise' || ap.phase === 'undock' : true)) for (let s = ap.s + (nr.length ? 40 : 0), k = 0; s < ap.path.length && k < 188; s += 8, k++) { const [x, y] = ap.path.at(s); fr.push([x, y, 0.55 + k * 0.012, 0.75 * clamp(1 - k / 188, 0, 1) * clamp(k / 14, 0, 1)]); }
+    const road = ap.driver; if (road && ap.path && ap.engaged) for (let s = ap.s + sim.spec.length * 0.5 + 1, k = 0; s < ap.path.length && k < 80; s += 2.6, k++) { const [x, y] = ap.path.at(s); nr.push([x, y, 1.5, clamp(k / 4, 0, 1) * clamp(1.4 - k / 58, 0, 1), Math.max(0.02, road.up(s))]); } if (road) s0 = -sim.stats.distance;
+    if (road) { if (ap.path) for (let s = ap.s + (ap.engaged ? 190 : 0), k = 0; s < ap.path.length && k < 120; s += 8, k++) { const [x, y] = ap.path.at(s); fr.push([x, y, 0.5, 0.75 * clamp(1 - k / 120, 0, 1) * clamp(k / 8, 0, 1), Math.max(0.02, road.up(s))]); } }
+    else if (ap.path && (ap.engaged ? ap.phase === 'cruise' || ap.phase === 'undock' : true)) for (let s = ap.s + (nr.length ? 40 : 0), k = 0; s < ap.path.length && k < 188; s += 8, k++) { const [x, y] = ap.path.at(s); fr.push([x, y, 0.55 + k * 0.012, 0.75 * clamp(1 - k / 188, 0, 1) * clamp(k / 14, 0, 1)]); }
     this.near.color.copy(stopping ? GREY : PATH); this.near.set(nr, 1e5 - s0 * -1, this.clock * (4 + sp * 0.5)); this.far.set(fr, 1e4 + (ap.path ? ap.s : 0), 0);
-    const goal = ap.goal; this.beam.visible = false; if (goal) { const d = Math.hypot(goal.x - p.x, goal.y - p.y); if (d > 90) { this.beam.visible = true; this.beam.position.set(goal.x, 0, -goal.y); const r = clamp(d / 420, 2.2, 13); this.beam.scale.set(r, clamp(d / 9, 45, 420), r); (this.beam.material as THREE.ShaderMaterial).uniforms.uA.value = clamp((d - 90) / 160, 0, 1); this.tag('goal', goal.x, clamp(d / 28, 9, 130), goal.y, goal.name || 'Destination', d < 1852 ? `${Math.round(d / 10) * 10} m` : `${(d / 1852).toFixed(1)} nmi`, 'goal'); }
+    const goal = ap.goal?.mode === 'hold' && ap.goal.roam ? null : ap.goal; this.beam.visible = false; if (goal) { const d = Math.hypot(goal.x - p.x, goal.y - p.y); if (d > 90) { this.beam.visible = true; this.beam.position.set(goal.x, road ? Math.max(0, w.height(goal.x, goal.y) - 1) : 0, -goal.y); const r = clamp(d / 420, 2.2, 13); this.beam.scale.set(r, clamp(d / 9, 45, 420), r); (this.beam.material as THREE.ShaderMaterial).uniforms.uA.value = clamp((d - 90) / 160, 0, 1); this.tag('goal', goal.x, clamp(d / 28, 9, 130) + (road ? Math.max(0, w.height(goal.x, goal.y)) : 0), goal.y, goal.name || 'Destination', road ? `${(d / 1609).toFixed(1)} mi` : d < 1852 ? `${Math.round(d / 10) * 10} m` : `${(d / 1852).toFixed(1)} nmi`, 'goal'); }
       if (goal.mode === 'dock' && d < 500 && (ap.engaged || d > 25)) { const q = goal.berth; dc.put(D.Berth, q.x, q.y, Math.cos(q.h - p.h) < 0 ? q.h + Math.PI : q.h, spec.beam + 1.6, spec.length + 1.8, BLUE, clamp(1.6 - d / 340, 0, 1)); } }
     // Open berths, the tapped point, light ahead when you have the helm, red astern while slowing, and the next turn.
     for (const s of this.spots) { const d = Math.hypot(s.x - p.x, s.y - p.y); dc.put(D.Arrow, s.x + s.ox * 1.2, s.y + s.oy * 1.2, Math.atan2(-s.ox, -s.oy), 4.6, 4.6, WHITE, clamp(2 - d / 230, 0, 0.95)); if (d < 420 && this.mode !== 'helm') this.tag(`s${Math.round(s.x)},${Math.round(s.y)}`, s.x, 2.2, s.y, '', '', 'spot'); }
@@ -431,7 +457,7 @@ export class RealView implements View {
     if (!dry && !ap.engaged && !sim.moored && !sim.anchor && (sp > 0.4 || Math.abs(b.throttle) > 0.03)) { const L = 13 + sp * 2.6, bowOff = spec.length * 0.5 + 0.35; dc.put(D.Ahead, p.x + sh * (bowOff + L / 2), p.y + ch * (bowOff + L / 2), p.h, spec.beam * 1.6, L, ICE, 0.75); }
     const slowing = rate > 0 && dt > 0 ? clamp((this.wasSp - sp) / (dt * rate) / 0.5, 0, 1) : 0; this.wasSp = sp; this.glow += ((sp > 0.6 || ap.phase === 'dock' ? Math.max(slowing, clamp(-b.throttle * 2.4, 0, 1)) : 0) - this.glow) * (1 - Math.exp(-wdt * 3)); if (this.glow > 0.02 && !dry) { const sternOff = spec.length * 0.92; dc.put(D.Glow, p.x - sh * sternOff, p.y - ch * sternOff, p.h, spec.beam * 3.75, 13, RED, this.glow * (0.45 + 0.4 * night)); }
     const tn = this.turn; this.sign.visible = !!tn && tn.d < 1100 && tn.d > 25; if (tn && this.sign.visible) { const k = clamp(tn.d / 9, 13, 62), dx = this.pos.x - tn.x, dz = this.pos.z + tn.y, u = (this.sign.material as THREE.ShaderMaterial).uniforms; this.sign.position.set(tn.x, k * 0.30 + 2.5, -tn.y); this.sign.rotation.y = Math.atan2(dx, dz); this.sign.scale.set(k, k, k); u.uA.value = clamp((1100 - tn.d) / 200, 0, 1) * clamp((tn.d - 25) / 40, 0, 1) * 0.95; u.uDir.value = Math.sign(wrap(tn.h - p.h)) || 1; }
-    this.rolling(wdt); this.yacht.dress(sim, p, wdt); { const k = this.yacht.skipper; k.stance = this.posing ? 'stand' : ap.engaged || sim.moored || sim.anchor || sim.over ? 'sit' : 'steer'; k.update(wdt, 0, b.rudder, this.posing ? 0 : p.roll); } this.riders.update(this.rides, sim, p, w); this.bags.update(this.rides, t, H, (x, y) => this.spatter(x, y, 0.12)); this.custody(rate > 0 ? dt : 0); this.stranded(rate > 0 ? dt : 0); this.moor.update(sim, p, this.yacht.group, rate > 0 ? dt * Math.min(rate, 4) : 0, w, sim.charge < sim.shore.charge - 1e-4 || sim.shore.fast, H); this.dockLife.update(this.clock, rate > 0 ? dt : 0, p.x, p.y, night, H); this.marinas.update(t, p.x, p.y, sea, night); this.coastal.update(this.clock, wdt, p.x, p.y, night, at.murk, H, (x, y, k) => this.spatter(x, y, k)); if ((this.mode === 'helm' || this.deep > 0) && (this.first || this.helmT === 0 || (wdt > 0 && (this.helmT -= wdt) < 0))) { this.helmT = 0.2; this.yacht.drawHelm(sp / KN, ap.engaged, ap.status, ap.ribbon, p, sim.traffic.list, Math.max(0, w.depth(p.x, p.y)), sim.police?.holding ? words(sim.police.raid?.phase === 'aboard', sim.police.gap)[1] : '', this.clock); }
+    this.rolling(wdt); this.yacht.dress(sim, p, wdt); { const k = this.yacht.skipper; k.stance = this.posing ? 'stand' : ap.engaged || sim.moored || sim.anchor || sim.over ? 'sit' : 'steer'; k.update(wdt, 0, b.rudder, this.posing ? 0 : p.roll); } this.riders.update(this.rides, sim, p, w); this.bags.update(this.rides, t, H, (x, y) => this.spatter(x, y, 0.12)); this.custody(rate > 0 ? dt : 0); this.stranded(rate > 0 ? dt : 0); this.moor.update(sim, p, this.yacht.group, rate > 0 ? dt * Math.min(fast, 4) : 0, w, sim.charge < sim.shore.charge - 1e-4 || sim.shore.fast, H); this.dockLife.update(this.clock, rate > 0 ? dt : 0, p.x, p.y, night, H); this.marinas.update(t, p.x, p.y, sea, night); this.coastal.update(this.clock, wdt, p.x, p.y, night, at.murk, H, (x, y, k) => this.spatter(x, y, k)); if ((this.mode === 'helm' || this.deep > 0) && (this.first || this.helmT === 0 || (wdt > 0 && (this.helmT -= wdt) < 0))) { this.helmT = 0.2; this.yacht.drawHelm(sp / KN, ap.engaged, ap.status, ap.ribbon, p, sim.traffic.list, dry ? null : Math.max(0, w.depth(p.x, p.y)), sim.police?.holding ? words(sim.police.raid?.phase === 'aboard', sim.police.gap)[1] : '', this.clock); }
     const an = sim.anchor; if (an) dc.put(D.Circle, an.x, an.y, 0, (an.horiz + spec.length) * 2, (an.horiz + spec.length) * 2, BLUE, 0.6);
     dc.end();
 

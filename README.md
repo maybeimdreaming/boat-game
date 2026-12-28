@@ -12,7 +12,7 @@ A boat game that runs in your browser. You are Sock Boy: broke, with a sock for 
 - **Work.** Schlooper is the ride app: shared rides, VIPs, parcels, sightseeing cruises and tows, with fares, tips and reviews.
 - **Spend.** Charging, repairs, fines and self-driving cost game money. Marinas sell ten upgrades, paint and three more boats.
 - **Stay out of trouble.** There are drawbridges, ferries, whales, fog, squalls, speed limits and a harbor patrol. Damage is real, and a trip can end badly.
-- **Look around.** Day turns to night, the weather moves, and something is hidden aboard your boat.
+- **Look around.** Day turns to night, the weather moves, water and clouds catch the changing light, and something is hidden aboard your boat.
 
 The driving view has your speed, battery and money, a small live picture of what the self-driving sees (or the map), and the controls you reach for under way. **Menu** flies the camera to the display at the helm, with a 360 view from the boat's own cameras, a live map beside it, and everything else.
 
@@ -71,7 +71,15 @@ You need [Node.js](https://nodejs.org/) 22.18 or newer, because the tests and to
     npm test           # self-driving trips and rule checks, with no graphics
     npm run build      # a static site in dist/ that can be hosted anywhere
 
-There is no server, account or tracking code. Saves stay in the browser. Installing it as an app and playing offline need HTTPS or localhost.
+Solo play runs from the static site. Saves stay in the browser. Installing it as an app and playing offline need HTTPS or localhost.
+
+## Sail together
+
+After building, run `npm run multiplayer` and open [a new room](http://127.0.0.1:8080/crew). Choose a username, then use **Controls → Trips → Copy invite link**. Give everyone the same invite. Opening `/crew` again makes a different room.
+
+Up to eight people can sail together. Find each other by name on the chart and by flag color on the water. Tap **Chat** next to the little map or open **Room chat** in Trips. The boat keeps moving while you type.
+
+For another computer or phone, see [hosting a multiplayer session](docs/MULTIPLAYER.md). The optional Node server hosts both the game and the room. A static site alone runs solo play.
 
 Handy when testing: `?seed=3&from=Pepperwood&to=Argyle%20Pier&go&view=real&hour=18.4&cam=chase`
 
@@ -82,7 +90,7 @@ TypeScript, [three.js](https://threejs.org/) and [Vite](https://vite.dev/). Boat
 | Folder | What is in it |
 | --- | --- |
 | `src/sim/` | The whole simulation, with no graphics: hulls, sea, weather, traffic, self-driving, rides and money |
-| `src/render/` | The 3D views, at three graphics levels from old laptops to proper graphics cards |
+| `src/render/` | Three 3D graphics levels, from light phones to high detail with reflective water, changing weather and fine boat materials |
 | `src/ui/` | Menus, map, the boat's screen, sound and controllers |
 | `public/data/` | The finished maps, made by the tools |
 | `tools/` | Map drawing, self-driving practice, balance checks and the title film |

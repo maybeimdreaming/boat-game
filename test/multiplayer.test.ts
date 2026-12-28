@@ -9,12 +9,16 @@ import { sailing } from '../server/sailing.ts';
 import { gameServer } from '../server/main.ts';
 import * as THREE from 'three';
 import { chatError, nameError } from '../src/crew.ts';
+import { loadWorld, makeSim } from './load.ts';
+import { Follow } from '../src/sim/follow.ts';
+import { DT } from '../src/sim/sim.ts';
+import { PACE } from '../src/sim/wire.ts';
 import { FleetView } from '../src/render/fleet.ts';
-import { Fleet, interpolate, LIMIT, position } from '../src/fleet.ts';
+import { Fleet, blow, freeDock, interpolate, LIMIT, position } from '../src/fleet.ts';
 
 const origin = 'http://harbor.test';
 const path = '/sail?room=boatclub&place=foghorn';
-const pose = { x: 10, y: -20, z: 0, h: 3.1, boat: 'launch' as const };
+const pose = { x: 10, y: -20, z: 0, h: 3.1, vx: 0, vy: 0, tied: false, lost: false, boat: 'launch' as const };
 
 // Use the real HTTP upgrade and masked WebSocket frames without opening a network port.
 function link(server: Server) {
@@ -205,4 +209,137 @@ test('name checks allow ordinary maritime names and catch common disguises', () 
   assert.equal(chatError('Meet at Water Street!'), '');
   assert.ok(chatError('hello\nworld'));
   assert.ok(chatError('x'.repeat(181)));
+});
+
+test('a hit reaches the player it names, unless they are docked, far off or it makes no sense', async t => {
+  const { join, rooms, broadcast } = fleet(t);
+  const connect = () => new Fleet(new URL(path, origin), () => {}, url =>
+    join(new URL(url).pathname + new URL(url).search, origin, '') as unknown as globalThis.WebSocket);
+  const a = connect(), b = connect(), hit = { j: 90000, px: 1000, py: -20, ahead: 2, across: -1, kn: 11 };
+  let where = { ...pose, x: 30 }; const got: unknown[] = [];
+  a.name = 'Nori';
+  b.name = 'Rae';
+  b.onHit = (from, blow) => got.push([from, blow]);
+  const settle = async (n = 40) => { for (let k = 0; k < n; k++) { a.tick(performance.now(), pose); b.tick(performance.now(), where); broadcast(); await new Promise(done => setTimeout(done, 5)); } };
+  await settle();
+  assert.equal(a.rate, 1);
+  assert.equal([...rooms.values()][0].size, 2);
+  a.hit(b.id, hit);
+  await settle();
+  assert.deepEqual(got, [[a.id, hit]]);
+  for (const next of [{ ...where, tied: true }, { ...where, x: 900 }, { ...where, lost: true }]) {
+    where = next;
+    await settle();
+    a.hit(b.id, hit);
+    await settle();
+  }
+  assert.equal(got.length, 1);
+  assert.equal(blow({ ...hit, j: -1 }), null);
+  assert.equal(blow({ ...hit, px: Infinity }), null);
+  assert.equal(position({ ...pose, vx: 90 }), null);
+  a.leave();
+  assert.equal(a.together, false);
+  b.leave();
+});
+
+test('a room on a site without a server is given up, so solo play is not held to its rules', () => {
+  let socket: { onclose?: (e: { code: number; reason: string }) => void } = {}, dials = 0;
+  const f = new Fleet(new URL(path, origin), () => {}, () => { dials++; return (socket = {}) as unknown as globalThis.WebSocket; });
+  f.name = 'Nori';
+  for (let k = 0; k < 8; k++) { f.tick(performance.now() + 1e6, pose); socket.onclose?.({ code: 1006, reason: '' }); socket = {}; if (k < 2) assert.ok(f.together); }
+  assert.equal(dials, 4);
+  assert.equal(f.together, false);
+});
+
+test('two games on the real server follow one world, and the world waits for them after they go', async t => {
+  const { join, seas, rooms } = fleet(t), world = loadWorld('foghorn');
+  const player = (name: string, seed: number) => {
+    const sim = makeSim(world, { seed, density: 0.2, weather: true }), follow = new Follow(sim);
+    const f = new Fleet(new URL(path, origin), () => {}, url => join(new URL(url).pathname + new URL(url).search, origin, '') as unknown as globalThis.WebSocket);
+    f.name = name; f.onWorld = (n, me, now) => follow.hear(n, me, now); f.act = me => follow.act(me); sim.pace = PACE;
+    return { sim, follow, f };
+  };
+  const all = [player('Nori', 3), player('Rae', 8)];
+  let last = performance.now(), acc = 0;
+  for (const end = last + 2500; last < end;) {
+    await new Promise(done => setTimeout(done, 16));
+    const now = performance.now(); acc += (now - last) / 1000 * PACE; last = now;
+    for (const p of all) { p.f.tick(now, { ...pose, x: p.sim.boat.x, y: p.sim.boat.y, h: p.sim.boat.h, tied: true }); if (p.follow.on) p.follow.aim(now); }
+    while (acc >= DT) { acc -= DT; for (const p of all) p.sim.step(); }
+  }
+  const [a, b] = all, sea = seas.get('foghorn:boatclub')!;
+  assert.ok(a.follow.on && b.follow.on);
+  assert.ok(Math.abs(a.follow.t - b.follow.t) < 0.5);
+  const theirs = new Map(b.sim.traffic.list.map(v => [v.id, v]));
+  assert.equal(theirs.size, a.sim.traffic.list.length);
+  for (const v of a.sim.traffic.list) { const q = theirs.get(v.id)!; assert.ok(Math.hypot(q.x - v.x, q.y - v.y) < 60, v.kind); }
+  assert.equal(a.sim.weather!.pattern, b.sim.weather!.pattern);
+  a.f.leave(); b.f.leave();
+  for (let k = 0; k < 50 && rooms.size; k++) await new Promise(done => setTimeout(done, 10));
+  assert.equal(rooms.size, 0);
+  assert.equal(seas.get('foghorn:boatclub'), sea);
+});
+
+test('a server without the maps still lets people sail together', async t => {
+  const server = createServer(), { stop, broadcast, seas } = sailing(server, undefined, () => null);
+  t.after(stop);
+  const ws = new WebSocket(origin.replace('http:', 'ws:') + path, { origin, createConnection: () => link(server) }), got: string[] = [];
+  ws.on('message', raw => got.push(String(raw)));
+  ws.once('open', () => ws.send(JSON.stringify({ join: 'Nori' })));
+  await once(ws, 'message');
+  broadcast();
+  await once(ws, 'message');
+  assert.equal(seas.size, 0);
+  assert.ok(!got.some(m => m.includes('"world"')));
+  ws.terminate();
+});
+
+test('everybody who joins is given a dock of their own, by the server', async t => {
+  const { join, rooms } = fleet(t), world = loadWorld(), docks = world.meta.places.filter(p => p.mode === 'dock');
+  const enter = async (p: WebSocket) => JSON.parse(String((await once(p, 'message'))[0])).dock as string;
+  const given: string[] = [], players: WebSocket[] = [];
+  for (let i = 0; i < LIMIT; i++) { players.push(join()); given.push(await enter(players[i])); }
+  assert.equal(new Set(given).size, LIMIT);
+  assert.ok(given.every(n => docks.some(p => p.n === n)));
+  // Somebody who has sailed away to another harbor keeps it, and the one they were given is free again.
+  const members = rooms.get('foghorn:boatclub')!, spot = docks.find(p => !given.includes(p.n))!, heard = once(members.get(1)!.socket, 'message');
+  players[0].send(JSON.stringify({ ...pose, x: spot.x, y: spot.y }));
+  await heard;
+  for (let i = 0; i < 25; i++) {
+    const left = once(members.get(LIMIT)!.socket, 'close');
+    players.pop()!.close();
+    await left;
+    players.push(join());
+    const dock = await enter(players.at(-1)!);
+    assert.notEqual(dock, spot.n);
+    assert.ok(!given.slice(1, LIMIT - 1).includes(dock));
+  }
+});
+
+test('docks are picked at random, and shared only when there are no others', () => {
+  const docks = [0, 5000, 10000].map(x => ({ x, y: 0 }));
+  assert.deepEqual([0, 0.5, 0.99].map(r => freeDock(docks, [], () => r)!.x), [0, 5000, 10000]);
+  assert.equal(freeDock(docks, [{ x: 200, y: 0 }], () => 0)!.x, 5000);
+  assert.equal(freeDock(docks, [{ x: 0, y: 0 }, { x: 4900, y: 0 }, { x: 10400, y: 0 }], () => 0)!.x, 10000);
+  assert.equal(freeDock([], []), undefined);
+});
+
+test('a game tells nobody where it is until it lies at the dock it was given', async t => {
+  const { join, rooms } = fleet(t);
+  const a = new Fleet(new URL(path, origin), () => {}, url => join(new URL(url).pathname + new URL(url).search, origin, '') as unknown as globalThis.WebSocket);
+  let ready = false; const asked: string[] = [];
+  a.name = 'Nori';
+  a.onDock = dock => { asked.push(dock); return ready; };
+  const run = async (n: number) => { for (let k = 0; k < n; k++) { a.tick(performance.now(), pose); await new Promise(done => setTimeout(done, 5)); } };
+  await run(60);
+  const seat = () => [...rooms.values()][0].get(1)!;
+  assert.ok(asked.length && loadWorld().meta.places.some(p => p.n === asked[0]));
+  assert.equal(seat().pose, undefined);
+  ready = true;
+  await run(60);
+  assert.equal(seat().pose?.x, pose.x);
+  const n = asked.length;
+  await run(20);
+  assert.equal(asked.length, n);
+  a.leave();
 });

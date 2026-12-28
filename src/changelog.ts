@@ -4,6 +4,83 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.20.0', date: '2026-12-27', name: 'A closer look', changes: [
+    'Look over your boat for stitched seats, grain in the teak and new fittings around the helm',
+    'Watch the light shift on the seabed, rain break up reflections and twin trails of foam spread behind a catamaran',
+    'On Full, look through harbor windows as you sail past, follow the tide line along the beach and catch the Milky Way on a clear night',
+    'The soft glow around bright lights uses less memory on large screens, with the scene kept at the same resolution',
+  ] },
+  { v: '0.19.0', date: '2026-12-27', name: 'Turn it down a bit', changes: [
+    'Six new volumes in the sound settings: weather and water, your motor, towns and harbors, wildlife, horn and bumps, and alerts. You hear a bit of each as you move it, even while paused',
+    'The sound settings are the same everywhere now: in Controls, in the pause menu and on the title',
+    'Turning the weather off turns off the thunder too, and the city volume also covers sirens and bridge bells',
+    'The sound switch always shows whether you can hear anything, and works when the volume is at zero',
+  ] },
+  { v: '0.18.0', date: '2026-12-27', name: 'Nowhere in particular', changes: [
+    'Self-driving no longer needs a destination. Press Start, or pick No destination under Where to?, and she sails around until you stop her',
+    'With no destination she still looks after herself: low on battery or damaged, she heads for a dock',
+    'Every road on all four maps has been tidied up: no more loose ends, odd loops or roads that miss each other',
+    'Bridge columns no longer stand in the middle of a road',
+  ] },
+  { v: '0.17.3', date: '2026-12-27', name: 'After you', changes: [
+    'Buttons that open a page on the boat\u2019s screen no longer flash the page up before the camera gets there',
+  ] },
+  { v: '0.17.2', date: '2026-12-27', name: 'Keep talking', changes: [
+    'In a multiplayer room, a chatbox under the map always shows the latest messages. Press it to write or read back',
+    'On unfolded phones and other mid-sized screens, riders and alerts come up between the speed and the map, clear of your boat',
+    'The name of where you are going fades out instead of showing through a card',
+  ] },
+  { v: '0.17.1', date: '2026-12-27', name: 'A berth of your own', changes: [
+    'Join a multiplayer room and you start at a random dock, never one where another player is',
+    'Everybody makes their own character before they join a room. If you already have one, you go straight in',
+  ] },
+  { v: '0.17.0', date: '2026-12-27', name: 'Same boat, same sea', changes: [
+    'Everyone in a multiplayer room now sails in the same world: the same weather, waves, tide and time of day',
+    'Other boats, whales, drifting logs and harbor patrols are in the same place for all of you',
+    'Call a drawbridge and it opens for everybody. Sink a boat and it is gone for everybody',
+  ] },
+  { v: '0.16.3', date: '2026-12-27', name: 'Easy on the ropes', changes: [
+    'Lying at a dock runs more smoothly',
+  ] },
+  { v: '0.16.2', date: '2026-12-27', name: 'Fully insured', changes: [
+    'In a multiplayer room, one ram in the side at full speed can now sink a boat, and a hard one can leave her slowly filling',
+    'Everyone in a room pays for insurance by the day: more for a dearer boat, and more for each accident you have caused',
+    'If somebody else sinks you, the insurance pays most of the bill. If it was your fault, you pay it all',
+  ] },
+  { v: '0.16.1', date: '2026-12-27', name: 'Clean walls', changes: [
+    'Some buildings had speckled walls that flickered as you went past. They are clean now',
+  ] },
+  { v: '0.16.0', date: '2026-12-27', name: 'Get a move on', changes: [
+    'Normal speed is much quicker: open water goes by five times faster, and trips that took ten minutes take about two',
+    'She eases off near docks, so there is still time to line up and tie up',
+    'The picture opens up and the camera drops closer to the water as she gathers speed',
+    'Steering by hand is steadier at speed, and the waves roll at their own pace',
+    'Arrival times are in your own minutes, and the time buttons now go 1\u00d7, 2\u00d7 and 4\u00d7',
+  ] },
+  { v: '0.15.1', date: '2026-12-27', name: 'Into the rafts', changes: [
+    'When a boat goes down, her crew wave from an orange life raft',
+    'Planks, drums, cushions and life rings bob up where she sank, drift with the wind and tide, and slide out of your way',
+  ] },
+  { v: '0.15.0', date: '2026-12-27', name: 'Bumper boats', changes: [
+    'In a multiplayer room, boats are solid: run into a friend and you both feel it, and enough hard hits will sink a boat',
+    'Tied up at a dock you are safe, and being sunk by another player costs nothing',
+    'Time runs at one speed for everyone in a room, and nobody can pause it',
+  ] },
+  { v: '0.14.2', date: '2026-12-27', name: 'Out of the way', changes: [
+    'On computers, ride requests come up in the bottom left corner, clear of the large alerts at the top',
+  ] },
+  { v: '0.14.1', date: '2026-12-27', name: 'Real thunder', changes: [
+    'Thunder is recorded from real storms: a hard crack when it strikes close by, a long roll when it is far off',
+    'Rain, downpours, rain on a roof, gales, wakes and water along a dock are real recordings too',
+    'So are city traffic, passing cars, gulls, crickets, tree frogs, foghorns, ship horns and creaking docks',
+  ] },
+  { v: '0.14.0', date: '2026-12-27', name: 'Life in the streets', changes: [
+    'Every city has proper streets now, with pavements, crossings, street lights and parked cars',
+    'Shops have opened along them, with signs, awnings and windows that light up at night',
+    'People are out walking, on balanced and full graphics',
+    'Trees near you have leaves instead of smudges',
+    'There are a few new things in each city to look out for',
+  ] },
   { v: '0.13.0', date: '2026-12-26', name: 'Sail together', changes: [
     'On a multiplayer server, open an invite link and choose a username to sail with up to seven other skippers',
     'Find your friends by their flags and chart labels, then use Chat to plan a rendezvous or mute a player',

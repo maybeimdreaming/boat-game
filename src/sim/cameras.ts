@@ -88,6 +88,8 @@ export class Eyes {
     const m = WIDE / 2 + (x * f) / z, half = ((v.len * Math.abs(Math.sin(v.h - a)) + v.beam * Math.abs(Math.cos(v.h - a))) / 2 / z) * f, foot = UP + (c.z * f) / z; return m + half < 0 || m - half > WIDE ? null : [Math.max(0, m - half), Math.max(0, foot - (TALL[v.kind] * f) / z), Math.min(WIDE, m + half), foot];
   }
 
+  /** Everything she was looking at has changed for something else. */
+  forget() { this.was = !this.pictures; }
   sees(id: number) { const k = this.tracks.get(id); return !!k && k.looks > 1 && k.gone === 0; }
   /** What the driver has for a given vessel, if anything. For drawing only: with pictures on it has no idea which of the game's boats it is looking at, so this goes by where they are. */
   about(v: Vessel, o: { x: number; y: number }): Track | null { if (!this.was || Eyes.radio.has(v.kind)) return this.tracks.get(v.id) ?? null; let best: Track | null = null, m = Math.max(18, Math.hypot(v.x - o.x, v.y - o.y) * 0.12) + v.len / 2; for (const k of this.tracks.values()) { const d = Math.hypot(k.as.x - v.x, k.as.y - v.y); if (d < m) { m = d; best = k; } } return best; }

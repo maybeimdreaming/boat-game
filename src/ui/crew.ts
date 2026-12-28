@@ -11,8 +11,9 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '') {
 export function crewUI(session: Fleet, map: string, leave: () => void) {
   const dialog = el('dialog'), title = el('h2'), note = el('p'), error = el('small');
   const form = el('form'), input = el('input'), send = el('button'), close = el('button');
-  const history = el('section'), launcher = el('button', 'Chat');
-  const muted = new Set<string>();
+  const history = el('section'), box = el('button');
+  const latest = el('div'), prompt = el('span');
+  const muted = new Set<string>(), said: ChatLine[] = [];
   let naming = true, unread = 0;
   dialog.id = 'crew-dialog';
   dialog.setAttribute('aria-labelledby', title.id = 'crew-heading');
@@ -31,9 +32,25 @@ export function crewUI(session: Fleet, map: string, leave: () => void) {
   dialog.onkeydown = e => e.stopPropagation();
   dialog.onpointerdown = e => e.stopPropagation();
   dialog.oncancel = e => { if (naming) { e.preventDefault(); leave(); } };
-  launcher.id = 'crew-chat';
-  launcher.hidden = true;
-  document.getElementById('flip')!.after(launcher);
+  // The box under the picture always shows the last few messages. Pressing it opens the whole chat, to read back or write.
+  box.id = 'crew-chat';
+  box.hidden = true;
+  box.append(latest, prompt);
+  document.getElementById('flip')!.after(box);
+
+  function show() {
+    const lines = said.filter(l => !muted.has(l.name.toLowerCase())).slice(-4);
+    latest.replaceChildren(...lines.reverse().map(l => {
+      const row = el('p'), who = el('b', l.name);
+      who.style.color = colors[l.id - 1];
+      row.append(who, ' ' + l.text);
+      return row;
+    }));
+    if (!lines.length) latest.append(el('p', 'No messages yet'));
+    prompt.textContent = unread ? unread + ' new' : 'Message the room';
+    box.classList.toggle('new', unread > 0);
+    box.setAttribute('aria-label', 'Room chat' + (unread ? ', ' + unread + ' new' : ''));
+  }
 
   function open() {
     if (!dialog.open) dialog.showModal();
@@ -42,7 +59,7 @@ export function crewUI(session: Fleet, map: string, leave: () => void) {
   }
   function username(message = '') {
     naming = true;
-    launcher.hidden = history.hidden = true;
+    box.hidden = history.hidden = true;
     title.textContent = 'Sail together';
     note.textContent = map + ' · Choose a username for this room. Other players will see your name, boat position and messages.';
     input.maxLength = 18;
@@ -58,7 +75,7 @@ export function crewUI(session: Fleet, map: string, leave: () => void) {
     if (!session.name) return username();
     naming = false;
     unread = 0;
-    launcher.textContent = 'Chat';
+    show();
     history.hidden = false;
     title.textContent = 'Room chat';
     note.textContent = map + ' · ' + session.name + ' · Your boat keeps moving while you chat.';
@@ -70,7 +87,7 @@ export function crewUI(session: Fleet, map: string, leave: () => void) {
     close.textContent = 'Back to sailing';
     open();
   }
-  launcher.onclick = chat;
+  box.onclick = chat;
   form.onsubmit = e => {
     e.preventDefault();
     const value = input.value.trim();
@@ -81,13 +98,15 @@ export function crewUI(session: Fleet, map: string, leave: () => void) {
     if (naming) {
       session.name = value;
       naming = false;
-      launcher.hidden = false;
+      box.hidden = false;
+      show();
       dialog.close();
     } else input.focus();
   };
   session.onName = username;
   session.onError = message => { error.textContent = message; };
-  session.onChat = ({ name, id, text }: ChatLine) => {
+  session.onChat = (line: ChatLine) => {
+    const { name, id, text } = line;
     const key = name.toLowerCase();
     if (muted.has(key)) return;
     const row = el('article'), label = el('strong', id + ' · ' + name), words = el('p', text);
@@ -101,6 +120,7 @@ export function crewUI(session: Fleet, map: string, leave: () => void) {
         if (off) muted.delete(key); else muted.add(key);
         mute.textContent = off ? 'Mute' : 'Unmute';
         mute.setAttribute('aria-label', mute.textContent + ' ' + name);
+        show();
       };
       row.append(mute);
     }
@@ -108,8 +128,11 @@ export function crewUI(session: Fleet, map: string, leave: () => void) {
     history.append(row);
     while (history.childElementCount > 60) history.firstElementChild!.remove();
     history.scrollTop = history.scrollHeight;
-    if (!dialog.open && id !== session.id) launcher.textContent = 'Chat ' + Math.min(99, ++unread);
+    said.push(line);
+    if (said.length > 60) said.shift();
+    if (!dialog.open && id !== session.id) unread = Math.min(99, unread + 1);
+    show();
   };
   username();
-  return { chat, remove() { dialog.close(); dialog.remove(); launcher.remove(); } };
+  return { chat, remove() { dialog.close(); dialog.remove(); box.remove(); } };
 }

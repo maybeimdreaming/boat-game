@@ -20,6 +20,8 @@ const PATTERNS: Record<Pattern, Mix & { odds: number }> = {
 };
 /** A squall or a fog bank: a round patch that drifts, comes on over its first minute and fades over its last. */
 export interface Cell { k: 'squall' | 'fog'; x: number; y: number; r: number; vx: number; vy: number; age: number; life: number }
+/** The whole of the weather, as it goes from the server to every game in a room: pattern, how far it has come on, seconds left of it, sea, what it was before, and the cells. */
+export interface Sky { p: Pattern; k: number; l: number; s: number; m: number[]; c: number[][] }
 /** The weather at one point. */
 export interface Local { wx: number; wy: number; /** Wave height, 1 being a brisk day in open water. */ sea: number; rain: number; fog: number; cloud: number; /** Metres anyone can see. */ sight: number; /** 0..1, how far into a squall this is. */ squall: number }
 
@@ -54,14 +56,27 @@ export class Weather {
   }
 
   /** Moves the weather on, once every fifth of a second or so. Returns something worth telling the player, if there is any. */
-  step(dt: number, x: number, y: number): string | null {
-    this.t += dt; const R = this.R; if (this.k < 1) this.k = Math.min(1, this.k + dt / BLEND); if ((this.left -= dt) <= 0) this.turnTo(this.pick()); const want = this.swell(this.mix.wind); this.sea += (want - this.sea) * (1 - Math.exp(-dt / 70)); // the sea takes its time to get up, and to go down
+  step(dt: number, x: number, y: number, all: readonly { x: number; y: number }[] = [{ x, y }]): string | null {
+    this.t += dt; const R = this.R; if (this.k < 1) this.k = Math.min(1, this.k + dt / BLEND); if ((this.left -= dt) <= 0 && !this.led) this.turnTo(this.pick()); const want = this.swell(this.mix.wind); this.sea += (want - this.sea) * (1 - Math.exp(-dt / 70)); // the sea takes its time to get up, and to go down
     for (const c of this.cells) { c.age += dt; c.x += c.vx * dt; c.y += c.vy * dt; } for (let i = this.cells.length - 1; i >= 0; i--) { const c = this.cells[i]; if (c.age > c.life || Math.abs(c.x) > this.w.halfX + 3000 || Math.abs(c.y) > this.w.halfY + 3000) this.cells.splice(i, 1); }
-    if ((this.next -= dt) <= 0) { const C = this.climate, busy = this.wish === 'squalls', sq = busy ? 3 : this.wish === 'changing' ? C.squalls * (this.pattern === 'fair' ? 0.5 : this.pattern === 'fog' ? 0 : 1) : 0, fg = this.wish === 'changing' ? C.fog * (this.pattern === 'breezy' || this.pattern === 'rain' ? 0.2 : 0.8) : 0; this.next = (busy ? 90 : 130) + R() * (busy ? 60 : 200); if (this.cells.length < 4) { const q = R() * 2.6; if (q < sq) this.send('squall', x, y); else if (q < sq + fg) this.send('fog', x, y); } }
-    const l = (this.here = this.at(x, y)); let near = 0; for (const c of this.cells) if (c.k === 'squall') near = Math.max(near, 1 - Math.max(0, Math.hypot(c.x - x, c.y - y) - c.r * 0.5) / 4500);
+    if (!this.led && (this.next -= dt) <= 0) { const C = this.climate, busy = this.wish === 'squalls', sq = busy ? 3 : this.wish === 'changing' ? C.squalls * (this.pattern === 'fair' ? 0.5 : this.pattern === 'fog' ? 0 : 1) : 0, fg = this.wish === 'changing' ? C.fog * (this.pattern === 'breezy' || this.pattern === 'rain' ? 0.2 : 0.8) : 0; this.next = (busy ? 90 : 130) + R() * (busy ? 60 : 200); if (this.cells.length < 4) { const q = R() * 2.6; if (q < sq) this.send('squall', x, y); else if (q < sq + fg) this.send('fog', x, y); } }
+    const l = (this.here = this.at(x, y)), near = this.led ? 0 : Math.max(0, ...all.map((q) => this.nearTo(q.x, q.y)));
     if (near > 0 && (this.bolt -= dt) <= 0) { this.bolt = 5 + R() * 16; this.strike = near; this.flashes++; }
     return this.tell(l, x, y);
   }
+  /** How near the closest squall is, 0 to 1, for thunder. */
+  private nearTo(x: number, y: number) { let near = 0; for (const c of this.cells) if (c.k === 'squall') near = Math.max(near, 1 - Math.max(0, Math.hypot(c.x - x, c.y - y) - c.r * 0.5) / 4500); return near; }
+  /** In a room the server makes the weather, and every game only carries it on between one piece of news and the next. */
+  led = false;
+  /** Everything another game needs to have the same weather. */
+  share(): Sky { const m = this.from, r = (v: number) => Math.round(v * 1000) / 1000; return { p: this.pattern, k: r(this.k), l: Math.round(this.left), s: r(this.sea), m: [m.wind, m.turn, m.cloud, m.rain, m.fog].map(r), c: this.cells.map((c) => [c.k === 'fog' ? 1 : 0, c.x, c.y, c.r, c.vx, c.vy, c.age, c.life].map(r)) }; }
+  /** Takes on the weather that somebody else has. False if it makes no sense. */
+  follow(q: Sky): boolean {
+    const num = (a: unknown, n: number) => Array.isArray(a) && a.length === n && a.every(Number.isFinite); if (!q || !Object.hasOwn(PATTERNS, q.p) || ![q.k, q.l, q.s].every(Number.isFinite) || !num(q.m, 5) || !Array.isArray(q.c) || q.c.length > 8 || !q.c.every((c) => num(c, 8))) return false;
+    this.led = true; this.pattern = q.p; const [wind, turn, cloud, rain, fog] = q.m; this.from = { wind, turn, cloud, rain, fog }; this.k = clamp(q.k, 0, 1); this.left = q.l; this.sea = q.s; this.cells.length = 0; for (const c of q.c) this.cells.push({ k: c[0] ? 'fog' : 'squall', x: c[1], y: c[2], r: c[3], vx: c[4], vy: c[5], age: c[6], life: c[7] }); return true;
+  }
+  /** Lightning somewhere in the room, seen and heard from here if it is near enough. */
+  flash(x: number, y: number) { const near = this.nearTo(x, y); if (near > 0) { this.strike = near; this.flashes++; } }
   /** Sends one drifting in from upwind, on a track that passes near a point. */
   send(k: Cell['k'], x: number, y: number) {
     const R = this.R, m = this.mix, dir = this.climate.dir + m.turn + (R() - 0.5) * 0.5, v = k === 'squall' ? 7 + R() * 3 : 1.6 + R() * 1.6, r = k === 'squall' ? 420 + R() * 380 : 650 + R() * 700, back = k === 'squall' ? 2300 + R() * 900 : 900 + R() * 700, side = (R() - 0.5) * r * 2.2;
@@ -70,7 +85,7 @@ export class Weather {
   private pick(): Pattern { const C = this.climate, all = (Object.keys(PATTERNS) as Pattern[]).filter((p) => p !== this.pattern), odds = (p: Pattern) => PATTERNS[p].odds * (p === 'fog' ? C.fog : p === 'rain' ? C.rain : 1); if (this.wish !== 'changing') return this.wish === 'squalls' ? 'breezy' : this.wish; let q = this.R() * all.reduce((s, p) => s + odds(p), 0); for (const p of all) if ((q -= odds(p)) <= 0) return p; return all[0]; }
   private turnTo(p: Pattern) { this.left = 200 + this.R() * 300; if (p === this.pattern) return; this.from = this.mix; this.pattern = p; this.k = 0; }
   /** Asks for a kind of weather. It comes on over the next minute or two, as weather does, unless `now`. */
-  ask(w: Wish, x = 0, y = 0, now = false) { this.wish = w; if (w !== 'changing') { this.cells.length = 0; this.turnTo(this.pick()); if (now) { this.k = 1; this.sea = this.swell(PATTERNS[this.pattern].wind); } if (w === 'squalls') { this.send('squall', x, y); this.next = 90; } } this.here = this.at(x, y); }
+  ask(w: Wish, x = 0, y = 0, now = false) { if (this.led) return; this.wish = w; if (w !== 'changing') { this.cells.length = 0; this.turnTo(this.pick()); if (now) { this.k = 1; this.sea = this.swell(PATTERNS[this.pattern].wind); } if (w === 'squalls') { this.send('squall', x, y); this.next = 90; } } this.here = this.at(x, y); }
 
   private tell(l: Local, x: number, y: number): string | null {
     let say = l.squall > 0.3 ? 'squall' : l.sight < 420 ? 'fog' : l.rain > 0.35 ? 'rain' : ''; if (say === 'squall' || say === 'fog' || say === 'rain') { if (say === this.told) return null; } else {
