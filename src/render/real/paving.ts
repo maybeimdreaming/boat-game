@@ -23,10 +23,10 @@ const WET = /* glsl */ `
     float w = uWet, pool = smoothstep(0.46, 0.55, texture2D(uNoise, vWp.xz / 13.0).r * 0.75 + texture2D(uNoise, vWp.xz / 3.7).g * 0.25 + low - (1.0 - w) * 0.45) * smoothstep(0.02, 0.3, w); gWet = max(pool, w * 0.55); c *= mix(1.0, 0.36, max(w * 0.85, pool)); gRough = mix(mix(dry, 0.34, w), 0.045, pool);
     vec3 v = vWp - cameraPosition; float far_ = length(v); v /= far_; float grit = (1.0 - pool) * 0.055 + 0.012; vec2 n = (texture2D(uNoise, vWp.xz * 0.9).rg - 0.5) * grit + rings(vWp.xz) * 0.10 * pool * smoothstep(0.6, 1.0, w) * smoothstep(0.05, 0.01, px); gTilt = vec3(n.x, 0.0, n.y);
     if (w < 0.01) { gGlow = vec3(0.0); return; }
-    vec3 N = normalize(vec3(n.x, 1.0, n.y)), r = reflect(v, N); r.y = max(r.y, 0.004); float across = dot(r, L), run = dot(r.xz, vec2(-L.z, L.x)), t = ((across > 0.0 ? wall : -wall) - x) / (abs(across) < 0.02 ? (across < 0.0 ? -0.02 : 0.02) : across), h = r.y * t; float fres = 0.02 + 0.98 * pow(1.0 - max(dot(N, -v), 0.0), 5.0);
+    vec3 N = normalize(vec3(n.x, 1.0, n.y)), r = reflect(v, N); r.y = max(r.y, 0.004); float across = dot(r, L), run = dot(r.xz, vec2(-L.z, L.x)), t = ((across > 0.0 ? wall : -wall) - x) / (abs(across) < 0.02 ? (across < 0.0 ? -0.02 : 0.02) : across), h = r.y * t; float fres = min(0.42, 0.02 + 0.98 * pow(1.0 - max(dot(N, -v), 0.0), 5.0));
     // The fronts across the street, as light in windows and shops. Rough ground smears it upwards.
     t = clamp(t, 0.0, 900.0); float s = along + run * t; vec2 cell = vec2(s / 2.7, h / 3.7), id = floor(cell) + (across > 0.0 ? 31.0 : 0.0); vec2 f = abs(fract(cell) - 0.5); float a = k1(id), lit = step(0.66, a) * smoothstep(0.42, 0.30, f.x) * mix(1.0, smoothstep(0.42, 0.30, f.y), pool); vec3 lamp = mix(vec3(1.0, 0.66, 0.34), vec3(0.75, 0.88, 1.0), step(0.88, a)); float sid = floor(s / 6.4) + (across > 0.0 ? 57.0 : 0.0), b = k1(vec2(sid, 3.0)); float edge = mix(0.30, 0.06, pool), bay = 0.5 - abs(fract(s / 6.4) - 0.5); vec3 hue_ = 0.5 + 0.5 * cos(6.2832 * (b + vec3(0.0, 0.33, 0.67))), warm = mix(vec3(1.0, 0.70, 0.42), vec3(0.86, 0.92, 1.0), step(0.7, fract(b * 7.0))), shop = (warm * smoothstep(3.6 + edge, 3.4 - edge * 2.0, h) * smoothstep(0.25 - edge, 0.5 + edge, h) * (0.55 + 0.45 * step(0.3, fract(s / 1.6))) + mix(vec3(0.5), hue_, 0.6) * 0.35 * smoothstep(3.6 - edge, 3.8, h)) * step(0.25, b) * smoothstep(0.02, 0.06 + edge, bay);
-    vec3 seen = h < 4.9 ? shop * smoothstep(0.0, 0.5, h) * 0.75 : lamp * lit * 0.42; float open_ = smoothstep(45.0, 130.0, h); gGlow = seen * uNight * (1.0 - open_) * exp(-t / 160.0) * smoothstep(17.0, 9.0, abs(x)) * fres * 0.8 * mix(0.55, 1.0, pool) * w; }`;
+    float blur = smoothstep(0.7, 3.0, fwidth(s)); shop = mix(shop, vec3(0.62, 0.50, 0.38) * smoothstep(4.0, 2.0, h), blur * 0.8); lit = mix(lit, 0.16, blur); vec3 seen = h < 4.9 ? shop * smoothstep(0.0, 0.5, h) * 0.75 : lamp * lit * 0.42; float open_ = smoothstep(45.0, 130.0, h); gGlow = seen * uNight * (1.0 - open_) * exp(-t / 160.0) * smoothstep(17.0, 9.0, abs(x)) * fres * 0.8 * mix(0.55, 1.0, pool) * w; }`;
 const SHINE = '#include <lights_fragment_end>\nreflectedLight.indirectSpecular *= 1.0 - 0.6 * gWet;';
 const LEAN = '#include <normal_fragment_maps>\nnormal = normalize(normal + mat3(viewMatrix) * gTilt);';
 
@@ -35,7 +35,7 @@ type Shader = { vertexShader: string; fragmentShader: string; uniforms: Record<s
 export function wear(s: Shader) {
   s.uniforms.uWet = uWet; s.fragmentShader = s.fragmentShader.replace('void main() {', `${WET}\nvoid main() {`).replace('diffuseColor.rgb = c;', `
       gTilt = vec3(0.0); gGlow = vec3(0.0); gWet = 0.0; gRough = 0.92; if (kind < 1.5) {
-        vec3 ax = dFdx(vWp), ay = dFdy(vWp); vec2 g = vec2(dFdx(vR.x), dFdy(vR.x)); vec3 L = normalize(cross(ay, vec3(0.0, 1.0, 0.0)) * g.x + cross(vec3(0.0, 1.0, 0.0), ax) * g.y + 1e-6); L *= dot(ax, L) * g.x + dot(ay, L) * g.y < 0.0 ? -1.0 : 1.0; float close_ = smoothstep(0.045, 0.008, max(fu, fs)), low = -0.10;
+        vec3 ax = dFdx(vWp), ay = dFdy(vWp); vec2 g = vec2(dFdx(vR.x), dFdy(vR.x)); vec3 L = normalize(cross(ay, vec3(0.0, 1.0, 0.0)) * g.x + cross(vec3(0.0, 1.0, 0.0), ax) * g.y + 1e-6); L *= dot(ax, L) * g.x + dot(ay, L) * g.y < 0.0 ? -1.0 : 1.0; if (abs(L.x) > 0.98) L = vec3(sign(L.x), 0.0, 0.0); else if (abs(L.z) > 0.98) L = vec3(0.0, 0.0, sign(L.z)); float close_ = smoothstep(0.045, 0.008, max(fu, fs)), low = -0.10;
         if (pave < 0.5) {
           vec3 tar = vec3(0.062, 0.063, 0.067); float paint_ = smoothstep(0.20, 0.26, dot(c, vec3(0.333))), stone = k1(floor(vWp.xz * 55.0)), fine = texture2D(uNoise, vWp.xz * 2.3).g;
           c = mix(c * 0.86, tar * (0.8 + 0.5 * m), 0.35 * (1.0 - paint_)); // wheels polish two tracks in each lane, and drips darken the middle of it
@@ -48,7 +48,7 @@ export function wear(s: Shader) {
           c *= mix(1.0, 0.84 + 0.32 * stone, close_ * (1.0 - 0.6 * paint_)); c += 0.05 * step(0.965, stone) * close_;
           // Grates in the gutter.
           vec2 dr = vec2(half_ - 0.32 - u, (fract(vR.y / 34.0 + 0.4) - 0.5) * 34.0); float grate = step(abs(dr.x), 0.24) * step(abs(dr.y), 0.42) * step(6.0, j) * smoothstep(0.2, 0.05, fu); c = mix(c, vec3(0.05) * step(0.42, fract(dr.y * 9.0)) + 0.004, grate); low = 0.13 * smoothstep(half_ - 1.3, half_ - 0.2, u) + 0.05 * track + 0.10 * cut * smoothstep(0.0, 0.5, in_) - 0.04; }
-        soaked(c, low, 0.90, L, vR.x, vR.y, half_ + 3.6, max(fu, fs)); }
+        soaked(c, low, 0.90, L, vR.x, vR.y, half_ + 3.6, max(fu, fs)); gGlow *= mix(0.35, 1.0, smoothstep(-2.0, 5.0, j)); }
       diffuseColor.rgb = c;`).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;').replace('#include <normal_fragment_maps>', LEAN).replace('#include <lights_fragment_end>', SHINE).replace('totalEmissiveRadiance += uNight', 'totalEmissiveRadiance += gGlow + (1.0 - 0.6 * gWet) * uNight');
 }
 
