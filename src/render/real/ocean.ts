@@ -272,7 +272,7 @@ export class Ocean {
             { vec4 old = texture2D(uSpent, (m2 * lq) / ${TILES[2].toFixed(2)} + uOff[2]); float where = smoothstep(0.30, 0.68, grp * 0.55 + gust * 0.25 + texture2D(uNoise, vQ / 61.0).r * 0.30 + clamp(hn, -1.0, 1.0) * 0.05), rough = smoothstep(0.45, 1.05, vW);
               // What was just thrown up is thick. What lies there afterwards is a thin milky sheet, marbled with dark holes that open as it ages.
               float lies = rough * old.r * mix(0.45, 1.0, where); vec2 mq = wq + sl * 1.6; float cells = texture2D(uFoamT, mq * vec2(0.030, 0.052)).r * 0.62 + texture2D(uFoamT, mat2(0.8, 0.6, -0.6, 0.8) * mq * 0.11).r * 0.38;
-              veil = smoothstep(1.02 - lies * 1.05, 1.32 - lies * 0.85, cells + 0.10) * smoothstep(0.04, 0.35, lies);
+              veil = smoothstep(0.84 - lies * 0.95, 1.16 - lies * 0.80, cells + 0.10) * smoothstep(0.04, 0.35, lies);
               cap = max(cap * 0.8, max(rough * old.g * smoothstep(0.05, 0.27, fold.w) * mix(0.62, 1.0, where), veil * lies * 0.55)); }
             #endif
             float lap = 0.0; if (dep < 2.2) { float n1 = texture2D(uNoise, vQ / 38.0).r, n2 = texture2D(uNoise, vQ / 9.0 + t * 0.01).r, ph = dep * 5.5 + t * 0.55 + n1 * 7.0, ln = pow(0.5 + 0.5 * sin(ph), 7.0) * smoothstep(1.7, 0.25, dep); lap = (max(smoothstep(0.42 + 0.25 * n2, 0.0, dep + 0.10 * sin(t * 0.55 + n1 * 7.0)) * 0.72, ln * 0.58 * smoothstep(0.30, 0.62, n2 + n1 * 0.25))) * (0.55 + 0.45 * min(vW * 1.6, 1.0)); }
@@ -284,7 +284,7 @@ export class Ocean {
           if (vD < 12.0 * hMax) c *= 1.0 - 0.45 * hull(sl0, 0.8); // contact shade under the hull
           gl_FragColor = vec4(air(c, vP), 1.0); }`,
     });
-    this.mesh = new THREE.Mesh(g, this.mat); if (this.chop) { const u = this.mat.uniforms, s = spindrift({ ...U, ...uWave4, uC1: u.uC1, uC2: u.uC2, uCo: u.uCo, uSpent: this.spent, uO: u.uO, uSimT: u.uSimT, uPx: this.px }, WAVE_HEAD, o.full ? 44 : 30, o.full ? 14 : 8); this.mesh.add(s); } this.mesh.frustumCulled = false; this.mesh.renderOrder = 50;
+    this.mesh = new THREE.Mesh(g, this.mat); if (this.chop) { const u = this.mat.uniforms, s = spindrift({ ...U, ...uWave4, uC1: u.uC1, uC2: u.uC2, uCo: u.uCo, uSpent: this.spent, uO: u.uO, uSimT: u.uSimT, uPx: this.px }, WAVE_HEAD, o.full ? 44 : 30, o.full ? 22 : 10); this.mesh.add(s); } this.mesh.frustumCulled = false; this.mesh.renderOrder = 50;
   }
   /** Adapts the hull cutout, bow wave and shade to the active boat's length, beam and hull form. */
   setHullScale(len: number, beam: number, catamaran = false) {

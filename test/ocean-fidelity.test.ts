@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { boatById } from '../src/sim/boats.ts';
 import type { World } from '../src/sim/world.ts';
 import { Ocean, seaGeometry } from '../src/render/real/ocean.ts';
+import { Chop } from '../src/render/real/chop.ts';
+import { next } from '../src/render/look.ts';
 import { LIGHT_SEA, LightSea } from '../src/render/real/sealight.ts';
 
 const world = {
@@ -32,6 +34,22 @@ test('staggered sea rings use the nearest diagonal and face up at all three mesh
     }
     g.dispose();
   }
+});
+
+test('the new sea is only drawn when asked for, and leaves the waves the hull feels alone', () => {
+  assert.equal(next(), false);
+  const o = { full: true, rings: 20, seg: 24, reflect: 0 }, old = new Ocean(world, o), sea = new Ocean(world, { ...o, next: true });
+  const a = old.mesh.material as THREE.ShaderMaterial, b = sea.mesh.material as THREE.ShaderMaterial;
+  assert.equal(a.defines.NEXT, undefined); assert.equal(old.mesh.children.length, 0);
+  assert.equal(b.defines.NEXT, 1); assert.equal(sea.mesh.children.length, 1);
+  // The big waves are read after the small ones have moved the water, so the sea stands where the hull is told it does.
+  assert.ok(b.vertexShader.indexOf('q += ch.xy') < b.vertexShader.indexOf('float sea = uSea * shel(q)'));
+  const chop = (sea as unknown as { chop: Chop }).chop; assert.equal(chop.rt.textures.length, 2);
+});
+
+test('the finer grid carries small waves for 300 m and still reaches the horizon', () => {
+  const rings = 304, seg = 12, p = seaGeometry(rings, seg, true).attributes.position, r = (i: number) => Math.hypot(p.getX(1 + (i - 1) * seg), p.getZ(1 + (i - 1) * seg));
+  let last = 0; for (let i = 1; i <= rings; i++) { const d = r(i); assert.ok(d > last); if (d < 300) assert.ok(d - last < 4.5, `${d - last} m apart at ${d} m`); last = d; } assert.ok(last > 25_000);
 });
 
 test('only full water enables fine sand shading', () => {

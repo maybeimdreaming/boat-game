@@ -35,7 +35,7 @@ export class Chop {
     // Foam is born where water folds, spreads a little, is drawn out down the wind, and thins: thick foam fast, the last lace slowly.
     quad(new THREE.ShaderMaterial({ ...flat, uniforms: this.u, fragmentShader: `precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uP, uC2, uNoise; uniform float uDt, uK, uTx;
       void main() { vec2 c = textureLod(uP, vUv, 0.0).rg; float side = textureLod(uP, vUv + vec2(0.0, uTx), 0.0).r + textureLod(uP, vUv - vec2(0.0, uTx), 0.0).r, along = textureLod(uP, vUv - vec2(uTx * 1.6, 0.0), 0.0).r + textureLod(uP, vUv + vec2(uTx, 0.0), 0.0).r;
-        float a = mix(c.r, side * 0.18 + along * 0.32, 1.0 - exp(-uDt * 2.4)); a *= exp(-uDt * (0.13 + 0.55 * a * a));
+        float a = mix(c.r, side * 0.18 + along * 0.32, 1.0 - exp(-uDt * 2.4)); a *= exp(-uDt * (0.085 + 0.50 * a * a));
         float fold = textureLod(uC2, vUv, 0.0).w * ${f(RISE[1])} * uK, ragged = textureLod(uNoise, vUv * 5.0, 0.0).r * 0.6 + textureLod(uNoise, vUv * 19.0, 0.0).g * 0.4, born = smoothstep(0.12, 0.24, fold + (ragged - 0.5) * 0.12);
         a += (max(a, born) - a) * (1.0 - exp(-uDt * 5.0)); float fresh = max(c.g * exp(-uDt * 1.7), born); o = vec4(a, fresh, 0.0, 1.0); }` }), this.wash);
   }
@@ -60,11 +60,11 @@ export function spindrift(uniforms: Record<string, THREE.IUniform>, head: string
         vec4 r1 = textureLod(uNoise, (cell.yx + vec2(n * 7.0, n * 3.0) + 0.5) / 256.0, 0.0), r2 = textureLod(uNoise, vec2(aC.z * 0.97 + r1.a, r.a + n * 0.137), 0.0); float d1 = fract(r2.a * 13.7 + aC.z * 7.1), d2 = fract(r2.a * 57.3 + aC.z * 3.3), d3 = fract(r2.a * 191.0 + aC.z * 11.9);
         // One burst for each cell: a short piece of crest, across the wind.
         vec2 w = vec2(${f(Math.sin(blow))}, ${f(Math.cos(blow))}), c = vec2(-w.y, w.x), q = (cell + 0.15 + 0.7 * vec2(r1.a, fract(r1.a * 17.0))) * ${f(CELL)} + c * (d1 - 0.5) * 4.6; float sea = uSea * shel(q);
-        if (sea < 0.55) return; float fresh = textureLod(uSpent, (${turn(2)} * (q - uO)) / ${f(TILES[2])} + uCo[1], 1.0).g, big = at8(q, age) * sea, go = smoothstep(0.35, 0.85, fresh) * smoothstep(-0.02, 0.45, big) * smoothstep(0.55, 1.15, sea); if (go < 0.03) return;
-        float fine = step(d2, 0.90), life = mix(1.05, 0.55 + 0.45 * d3, fine), a = age / life; if (a > 1.0) return;
-        float v0 = 0.8 + 3.0 * d3 * d3 * go, drift = 6.0 + 3.0 * d2; vec4 k = chop(q - uO, 1.5, windOn(sea)); vec3 p = vec3(q + k.xy + w * (drift * age * (0.55 + 0.45 * a)) + c * (d1 - 0.5) * 1.6 * age, big + k.z + 0.05 + v0 * age - mix(1.4, 4.4, fine) * age * age);
-        vec4 e = viewMatrix * vec4(p.x, p.z, -p.y, 1.0); float z = max(-e.z, 0.4), s = mix(0.45 + 1.1 * a, 0.035 + 0.075 * d1 * d1, fine); vec2 fl = (viewMatrix * vec4(w.x * drift, v0 - 8.0 * age, -w.y * drift, 0.0)).xy * 0.02 * fine; float l = length(fl); vec2 d = l > 1e-4 ? fl / l : vec2(0.0, 1.0); float px = s * uPx / z, big1 = max(px, 0.8), dim = px / big1; s *= big1 / max(px, 1e-4);
-        e.xy += d * position.y * (s + l * 0.5) + vec2(-d.y, d.x) * position.x * s; vC = vec4(d1, d3, fine, go * mix(0.16, 0.95, fine) * (1.0 - a) * min(1.0, a * 8.0 + 0.2) * dim * smoothstep(${f(reach)}, ${f(reach * 0.55)}, distance(q, uO))); gl_Position = projectionMatrix * e; }`,
+        if (sea < 0.55) return; float fresh = textureLod(uSpent, (${turn(2)} * (q - uO)) / ${f(TILES[2])} + uCo[1], 1.0).g, big = at8(q, age) * sea, go = smoothstep(0.22, 0.70, fresh) * smoothstep(-0.02, 0.45, big) * smoothstep(0.55, 1.15, sea); if (go < 0.03) return;
+        float fine = step(d2, 0.84), life = mix(1.05, 0.55 + 0.45 * d3, fine), a = age / life; if (a > 1.0) return;
+        float v0 = (1.0 + 3.6 * d3 * d3 * go) * mix(0.30, 1.0, fine), drift = 6.0 + 3.0 * d2; vec4 k = chop(q - uO, 1.5, windOn(sea)); vec3 p = vec3(q + k.xy + w * (drift * age * (0.55 + 0.45 * a)) + c * (d1 - 0.5) * 1.6 * age, big + k.z + 0.05 + v0 * age - mix(1.4, 4.4, fine) * age * age);
+        vec4 e = viewMatrix * vec4(p.x, p.z, -p.y, 1.0); float z = max(-e.z, 0.4), s = mix(0.35 + 1.0 * a, 0.045 + 0.11 * d1 * d1, fine); vec2 fl = (viewMatrix * vec4(w.x * drift, v0 - 8.0 * age, -w.y * drift, 0.0)).xy * 0.02 * fine; float l = length(fl); vec2 d = l > 1e-4 ? fl / l : vec2(0.0, 1.0); float px = s * uPx / z, big1 = max(px, 0.8), dim = px / big1; s *= big1 / max(px, 1e-4);
+        e.xy += d * position.y * (s + l * 0.5) + vec2(-d.y, d.x) * position.x * s; vC = vec4(d1, d3, fine, go * mix(0.34, 1.0, fine) * (1.0 - a) * min(1.0, a * 8.0 + 0.2) * dim * smoothstep(${f(reach)}, ${f(reach * 0.55)}, distance(q, uO))); gl_Position = projectionMatrix * e; }`,
     fragmentShader: `uniform vec3 uAmb, uSunC, uKey; uniform sampler2D uNoise; varying vec2 vU; varying vec4 vC;
       void main() { float r = length(vU), n = texture2D(uNoise, vU * 0.13 + vC.xy).g * 0.55 + texture2D(uNoise, vU * 0.31 + vC.yx).g * 0.45, a = vC.z > 0.5 ? smoothstep(1.0, 0.55, r) : smoothstep(1.0, 0.0, r) * smoothstep(0.25, 0.85, n + 0.1); gl_FragColor = vec4(uAmb * 1.0 + uSunC * (0.12 + max(uKey.y, 0.0) * 0.28), a * vC.w); }` }));
   m.frustumCulled = false; m.renderOrder = 53; return m;
