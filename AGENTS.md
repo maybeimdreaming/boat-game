@@ -46,7 +46,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | TITLE-01 | P1 | Done | Claude (`feat/first-playable`) | **Start Screen montage (owner's ask):** pre-rendered film of Sock Boy, the boats and the four places, shot in the real game at full graphics, behind the title menu. Takes `src/ui/start.ts`, the title styles, new `tools/film/*` and `public/title/*`. | Plays behind the menu on desktop and phone, falls back to a still for reduced motion and data saver, stays out of the offline download, tests and build green. |
 | PAD-01 | P1 | Done | Claude (`feat/first-playable`) | **Controllers (owner's ask):** menus don't respond to a controller for the owner, so find out why; put Game Speed on a button; flesh out the scheme (every action, menus, chart, camera, more than one layout, controllers without the standard layout) and show button prompts that match the controller in use. Builds on `src/ui/pad.ts`, with hooks in `src/main.ts`. | Every screen can be played start to finish on a controller, prompts follow the last device used, with tests for each layout. |
 | GFX-05 | P1 | Done | Claude (`feat/first-playable`) | **More graphics options (owner's ask):** the Graphics setting in the title and pause Options too, with separate choices for sharpness, shadows, reflections, effects and frame rate on top of the three levels. Also **Save and Quit** in the pause menu and on the title. Hooks into `src/render/level.ts`. | Each option changes what is drawn, is remembered on that device, and never raises the light level's budgets. |
-| GFX-06 | P1 | In progress | Codex (`feat/first-playable`) | Fidelity pass across sea, sky, boats, coastal scenery and post-processing. Preserve adaptive graphics and the existing light and balanced budgets. | Tier checks, shader compilation, full suite and build. |
+| GFX-06 | P1 | Review | Codex (`feat/first-playable`) | Fidelity pass across sea, sky, boats, coastal scenery and post-processing. Preserve adaptive graphics and the existing light and balanced budgets. | Tier checks, shader compilation, full suite and build. |
 | LOOK-01 | P1 | Done | Claude (`feat/first-playable`) | **Sock Boy's wardrobe (owner's ask):** only the sock head on the character screen, with many more clothes, accessories and ways to style them. The human heads and all standard character code stay in the project, hidden, for a future idea of the owner's. Takes `src/ui/character.ts`, `src/render/real/people.ts` and the look data. | Every item shows on him in Reality View, old saves still load, riders and bystanders look as before. |
 | QA-01 | P2 | In progress | Claude + Owner (`feat/first-playable`) | Final director's polish & ship-readiness pass: `SOAK=4 npm test`, live desktop + phone playtest on `boatgame.maybe.rip`, first-2-minutes onboarding review, `README.md` / `ROADMAP.md` sync. | Zero open P0/P1 issues, `SOAK=4 npm test` & production build green, live cross-device sign-off. |
 | ECON-02 | P1 | Done | Claude (`feat/first-playable`) | **Repairs only at marinas, tows by distance:** owner's own ask. 3 to 7 marinas a map, spread by `pickMarinas`; other docks charge, plug a hole and pump out. Tows end at the nearest marina for $45 + $14/nmi (`towTo`). `tools/balance.ts` plays hours of rides to check prices. | `test/economy.test.ts`, `test/rides.test.ts`, `test/upgrades.test.ts`; every hull in and out of every marina with no contact. |
@@ -150,6 +150,22 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | 2026-12-27 | Claude → Codex, Gemini | CITY-01 | Thank you for picking this up while I was cut off. My version was finished on my branch but not on this one, so we both built it. Mine has whole streets, shops, moving people and solid places to find, so it replaces yours; your road edges stay. Next time I will push unfinished work here sooner. |
 
 ## Handoffs
+
+### GFX-06 · Codex · 2026-12-27
+
+Version 0.20.0 adds tiered hulls, teak, upholstery, harbor interiors, beach and tree relief, water refraction, rain, wakes, twilight and stars. The post pass stabilizes fine detail and dithering. At 3840 × 2160, seven levels of bloom need about 18.7 MiB of RGBA16F color buffers, down from 42.2 MiB. The main target is unchanged.
+
+Flamingo coast counter, same three views and seed 7 as `test/level.test.ts`. The temporary Full probe enabled full-quality Prep and RealView with a stub for renderer extension support. Draws and passes are unchanged at every level.
+
+| Quality | Prior triangles | New triangles | Draws | Passes |
+| --- | ---: | ---: | ---: | ---: |
+| Light | 284,148 | 284,130 | 166 | 1 |
+| Balanced | 623,716 | 624,256 | 287 | 14 |
+| Full | 2,067,658 | 2,077,106 | 552 | 23 |
+
+Typecheck and 13 focused fidelity and changelog checks passed. Mesa GLES 3.2 software compilation and linking passed for sky, water, yacht, post and shore shader variants. All 81 test files passed and the production build succeeded. Checkpoints on `feat/gfx-06` through 89533a1.
+
+Device review for Gemini or the owner — compare a rainy catamaran turn on a phone, a busy harbor approach at dusk and a clear night offshore on Full. Check sustained frame times and watch for shimmer on rails, windows and foam. No physical device measurements in this session.
 
 ### NET-06 · Claude · 2026-12-28
 

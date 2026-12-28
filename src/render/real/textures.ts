@@ -1,9 +1,10 @@
 // Tileable textures computed once at startup, so nothing extra has to be downloaded.
 import * as THREE from 'three';
+import type { Level } from '../level.ts';
 import { rng } from '../../sim/traffic.ts';
 
 const N = 256;
-const finish = (d: Uint8Array, aniso: number, n = N) => { const t = new THREE.DataTexture(d, n, n, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; t.needsUpdate = true; return t; };
+const finish = (d: Uint8Array, aniso: number, width = N, height = width) => { const t = new THREE.DataTexture(d, width, height, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; t.needsUpdate = true; return t; };
 
 /** Foam as a height to dissolve through: at full cover everything shows, and as cover drops holes open and widen until only
  * a lace of bubble walls is left. R is spread evenly from 0 to 1 so cover means the same thing at every level; G is fine froth. */
@@ -31,4 +32,57 @@ export function noiseTexture(): THREE.DataTexture {
     const edge = Math.max(0, 1 - (m2 - m1) * 2.6); d[i * 4] = Math.min(255, Math.max(0, (c[i] - 0.5) * 2.1 + 0.5) * 255); d[i * 4 + 1] = g[i] * 255; d[i * 4 + 2] = Math.min(255, (edge * 0.75 + g[i] * 0.45) * 235); d[i * 4 + 3] = R() * 255;
   }
   return finish(d, 4);
+}
+
+/** Six 70 mm deck planks, 1.7 m long. RGB is sRGB wood and caulk, alpha is linear roughness.
+ * Cache only the last CPU tile, so a boat swap reuses the grain but each boat can dispose its own GPU texture. */
+let boards: Uint8Array | undefined;
+export function teakTexture(level: Level) {
+  const height = level === 'full' ? 2048 : level === 'balanced' ? 1024 : 512;
+  const width = height / 4;
+  if (boards?.length !== width * height * 4) boards = cutBoards(width, height);
+  const tex = finish(boards, level === 'light' ? 2 : level === 'balanced' ? 4 : 8, width, height);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function cutBoards(width: number, height: number) {
+  const rgba = new Uint8Array(width * height * 4);
+  const rand = rng(207), grain = new Float32Array(256);
+  const pitch = width / 6;
+  for (let board = 0; board < 6; board++) {
+    // Each strip is a different radial cut. Bend both the coarse bands and the fine pores with one periodic curve.
+    const phase = board * 2.41, tone = 151 + (board * 13 % 23);
+    for (let j = 0; j < grain.length; j++) {
+      const wave = Math.sin(j * 0.13 + phase + Math.sin(j * 0.041));
+      grain[j] = wave * 7 + Math.sin(j * 0.38 + phase) * 4 + rand() * 13 - 7;
+    }
+    const lo = Math.ceil(board * pitch - 0.5), hi = Math.ceil((board + 1) * pitch - 0.5);
+    for (let y = 0; y < height; y++) {
+      const v = (y + 0.5) / height, angle = v * 2 * Math.PI;
+      const joint = Math.abs((v + board * 0.382) % 1 - 0.5) * 1700;
+      const bend = 32 + 9 * Math.sin(angle + phase) + 1.7 * Math.sin(angle * 4 - phase);
+      const scale = 2.4 + 0.1 * Math.cos(2 * angle - phase);
+      for (let x = lo, i = (y * width + lo) * 4; x < hi; x++, i += 4) {
+        const u = ((x + 0.5) / pitch - board) * 70;
+        const edge = Math.min(u, 70 - u, joint), j = u * scale + bend, base = j | 0;
+        const g = grain[base] + (grain[base + 1] - grain[base]) * (j - base);
+        let l = tone + g + (rand() - 0.5) * 9;
+        // End-grain plugs on both sides of each staggered butt joint.
+        if (joint < 39) {
+          const plug = (u - 35) ** 2 + (joint - 32) ** 2;
+          if (plug < 34) l = plug < 22 ? tone - 14 + g * 0.3 : 90;
+        }
+        if (edge < 2.2) {
+          rgba[i] = 37; rgba[i + 1] = 29; rgba[i + 2] = 24; rgba[i + 3] = 211;
+        } else {
+          const bevel = edge < 3.4;
+          if (bevel) l += 16;
+          rgba[i] = l; rgba[i + 1] = l * 0.72; rgba[i + 2] = l * 0.46;
+          rgba[i + 3] = bevel ? 106 : 144 - g * 1.1;
+        }
+      }
+    }
+  }
+  return rgba;
 }

@@ -4,6 +4,12 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.20.0', date: '2026-12-27', name: 'A closer look', changes: [
+    'Look over your boat for stitched seats, grain in the teak and new fittings around the helm',
+    'Watch the light shift on the seabed, rain break up reflections and twin trails of foam spread behind a catamaran',
+    'On Full, look through harbor windows as you sail past, follow the tide line along the beach and catch the Milky Way on a clear night',
+    'The soft glow around bright lights uses less memory on large screens, with the scene kept at the same resolution',
+  ] },
   { v: '0.19.0', date: '2026-12-27', name: 'Turn it down a bit', changes: [
     'Six new volumes in the sound settings: weather and water, your motor, towns and harbors, wildlife, horn and bumps, and alerts. You hear a bit of each as you move it, even while paused',
     'The sound settings are the same everywhere now: in Controls, in the pause menu and on the title',

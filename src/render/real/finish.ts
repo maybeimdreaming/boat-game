@@ -15,7 +15,10 @@ export class Fused {
   add(f: Finish, ...g: (THREE.BufferGeometry | THREE.BufferGeometry[])[]) { for (const q of g.flat()) this.parts.push({ f, g: q }); return this; }
   geometry() {
     let nv = 0, ni = 0; for (const { g } of this.parts) { const c = g.attributes.position.count; nv += c; ni += g.index ? g.index.count : c; }
-    const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), col = new Float32Array(nv * 3), mat = new Float32Array(nv * 4), ix = new Uint32Array(ni), c = new THREE.Color(); let v = 0, i = 0;
+    const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), col = new Float32Array(nv * 3), mat = new Float32Array(nv * 4), c = new THREE.Color();
+    // Halve index bandwidth on smaller models. WebGL reserves index 0xffff for primitive restart.
+    const ix = nv <= 0xffff ? new Uint16Array(ni) : new Uint32Array(ni);
+    let v = 0, i = 0;
     for (const { f, g } of this.parts) {
       const n = g.attributes.position.count; pos.set(g.attributes.position.array, v * 3); nor.set(g.attributes.normal.array, v * 3); if (g.attributes.uv) uv.set(g.attributes.uv.array, v * 2); c.set(f.c); const { r = 0.5, m = 0, k = 0, s = 0 } = f;
       for (let j = v; j < v + n; j++) { col[j * 3] = c.r; col[j * 3 + 1] = c.g; col[j * 3 + 2] = c.b; mat[j * 4] = r; mat[j * 4 + 1] = m; mat[j * 4 + 2] = k; mat[j * 4 + 3] = s; }
@@ -28,13 +31,29 @@ export class Fused {
 
 type Shader = { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> };
 const HEAD_V = '#include <common>\nattribute vec4 aM; varying vec4 vM; varying vec2 vT;', HEAD_F = '#include <common>\nvarying vec4 vM; varying vec2 vT; uniform vec3 uGlow[7]; uniform sampler2D uTeak;';
-const BODY = (night: string, sun: string) => /* glsl */ `#include <metalnessmap_fragment>
+// Twin lines of contrasting thread on each leather rib, fading before the individual stitches alias.
+const STITCHING = /* glsl */ `
+    float thread = vT.y * 85.0;
+    float stitch = 1.0 - smoothstep(0.009, 0.009 + max(e.x, 0.002), abs(f.x - 0.78));
+    stitch *= (1.0 - smoothstep(0.2, 0.7, fwidth(thread))) * (1.0 - smoothstep(0.22, 0.33, abs(fract(thread) - 0.5)));
+    stitch *= 1.0 - smoothstep(0.035, 0.12, e.x);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.78, 0.55), stitch * 0.47);`;
+const BODY = (night: string, sun: string, leatherDetail: boolean) => /* glsl */ `#include <metalnessmap_fragment>
   roughnessFactor = vM.x; metalnessFactor = vM.y; int kind = int(vM.w + 0.5);
   if (kind > 0 && kind < 7) totalEmissiveRadiance += uGlow[kind];
   else if (kind == 7) { vec2 f = fract(vT), w = floor(vT), e = max(fwidth(vT), 1e-3); float near = 1.0 - smoothstep(0.25, 0.8, e.x), fr = max(smoothstep(0.90 - e.x, 0.90, f.x), max(smoothstep(0.24 + e.y, 0.24, f.y), smoothstep(0.84 - e.y, 0.84, f.y))) * step(0.001, vT.x * vT.x + vT.y * vT.y); fr = mix(0.35 * step(0.001, vT.x * vT.x), fr, near);
     float on = fract(sin(dot(w, vec2(12.9, 78.2))) * 43758.5), glass = 1.0 - fr; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.81, 0.80), fr); roughnessFactor = mix(roughnessFactor, 0.4, fr); totalEmissiveRadiance += mix(vec3(1.0, 0.72, 0.42), vec3(0.85, 0.92, 1.0), step(0.86, on)) * ${night} * (0.14 + (0.35 + 0.8 * fract(on * 7.3)) * step(0.35, on)) * glass; }
-  else if (kind == 8) diffuseColor.rgb = texture2D(uTeak, vT).rgb * vColor.rgb;
-  else if (kind == 9) { vec2 q = vT / vec2(0.17, 0.62), f = abs(fract(q) - 0.5) * 2.0, e = fwidth(q) * 2.0; float fade = 1.0 - smoothstep(0.25, 0.9, e.x), a = smoothstep(1.0 - 0.16 - e.x, 1.0, f.x), b = smoothstep(1.0 - 0.045 - e.y, 1.0, f.y); diffuseColor.rgb *= 1.0 - (0.34 * a * a + 0.10 * f.x * f.x) * fade - 0.34 * b * (1.0 - smoothstep(0.3, 1.0, e.y)); }
+  else if (kind == 8) {
+    vec4 plank = texture2D(uTeak, vT);
+    diffuseColor.rgb = plank.rgb * vColor.rgb;
+    roughnessFactor = plank.a;
+  }
+  else if (kind == 9) {
+    vec2 q = vT / vec2(0.17, 0.62), f = abs(fract(q) - 0.5) * 2.0, e = fwidth(q) * 2.0;
+    float fade = 1.0 - smoothstep(0.25, 0.9, e.x);
+    float a = smoothstep(0.84 - e.x, 1.0, f.x), b = smoothstep(0.955 - e.y, 1.0, f.y);
+    diffuseColor.rgb *= 1.0 - (0.34 * a * a + 0.10 * f.x * f.x) * fade - 0.34 * b * (1.0 - smoothstep(0.3, 1.0, e.y));${leatherDetail ? STITCHING : ''}
+  }
   else if (kind == 10) { vec2 q = vT / 0.156, f = abs(fract(q) - 0.5) * 2.0, e = fwidth(q) * 2.0; float cut = step(1.72, f.x + f.y), l = max(smoothstep(0.985 - e.x * 1.5, 0.985, f.x), smoothstep(0.985 - e.y * 1.5, 0.985, f.y)), bus = smoothstep(0.03 + e.y, 0.03, abs(f.y - 0.45)); float fade = 1.0 - smoothstep(0.3, 1.0, max(e.x, e.y)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.19, 0.23), max(max(l, cut) * 0.55, bus * 0.22) * fade); }
   else if (kind == 12) { float e = fwidth(vT.y * 6.0), f = abs(fract(vT.y * 6.0 - vT.x * 0.5) - 0.5) * 2.0; diffuseColor.rgb *= 1.0 - 0.13 * smoothstep(0.95 - e * 1.5, 0.97, f) * (1.0 - smoothstep(0.3, 1.0, e)); totalEmissiveRadiance += (${sun} * 0.045 + ${night} * 0.03) * diffuseColor.rgb; }
   else if (kind == 13) { vec2 f = abs(fract(vT / 0.05) - 0.5) * 2.0; float e = max(fwidth(vT.x), fwidth(vT.y)) / 0.05; diffuseColor.rgb *= 1.0 - 0.16 * step(0.55, max(f.x, f.y)) * (1.0 - smoothstep(0.3, 1.0, e)); }
@@ -46,7 +65,7 @@ export const glowSet = () => Array.from({ length: 7 }, () => new THREE.Vector3()
 const patch = (s: Shader, glow: THREE.Vector3[], teak: THREE.Texture | null, night: string, sun: string) => {
   s.uniforms.uGlow = { value: glow }; s.uniforms.uTeak = { value: teak }; s.uniforms.uNight = U.uNight;
   s.vertexShader = s.vertexShader.replace('#include <common>', HEAD_V).replace('#include <begin_vertex>', '#include <begin_vertex>\nvM = aM; vT = uv;');
-  s.fragmentShader = s.fragmentShader.replace('#include <common>', HEAD_F).replace('#include <metalnessmap_fragment>', BODY(night, sun) + (light() ? '\n  gloss = vM.z;' : ''));
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', HEAD_F).replace('#include <metalnessmap_fragment>', BODY(night, sun, !!teak && !light()) + (light() ? '\n  gloss = vM.z;' : ''));
 };
 /** The player's boat: lacquer over colour, with the sea shimmering in it. */
 export function yachtFinish(glow: THREE.Vector3[], teak: THREE.Texture): THREE.MeshPhysicalMaterial {
