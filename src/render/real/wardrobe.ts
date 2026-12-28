@@ -1,5 +1,6 @@
 // Sock Boy's wardrobe: patterns, shirts, coats, shoes, hats and things round the neck. Anything here can also be worn by somebody with an ordinary head.
 import * as THREE from 'three';
+import { next } from '../look.ts';
 import { S } from './finish.ts';
 import type { Finish } from './finish.ts';
 import { ELBOW, HIP, KNEE, LX, SX, WAIST, ball, shade } from './figure.ts';
@@ -10,6 +11,15 @@ import type { Look, Wear } from '../../sim/look.ts';
 
 const TAU = Math.PI * 2, FRONT = -Math.PI / 2, GOLD: Finish = { c: 0xdead38, r: 0.24, m: 1 }, V = (l: number[][]) => l.map(([r, h]) => new THREE.Vector2(r, h));
 export type Torso = (u: number, a: number, out?: number) => P3;
+/** Radial drape in metres, evaluated on the same profile for cloth, trims and patches. */
+export function drape(u: number, a: number) {
+  const side = Math.cos(a), tension = Math.sin(Math.PI * u);
+  const waist = Math.exp(-((u - 0.22) ** 2) * 36);
+  const crease = Math.sin(43 * u + 2.8 * side + 1.3 * Math.sin(3 * a));
+  const ribs = Math.cos(9 * a + 2 * u) + 0.42 * Math.sin(15 * a - 4 * u);
+  return tension * (0.0026 * ribs + 0.006 * waist * crease + 0.003 * side * side * Math.sin(33 * u - 3 * a));
+}
+
 const knit = (g: THREE.BufferGeometry, su: number, sv: number) => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv); return g; };
 const ring = (r: number, t: number, sx = 1, sz = 1, n = 34) => { const g = new THREE.TorusGeometry(r, t, 8, n).rotateX(Math.PI / 2); g.scale(sx, 1, sz); return g; };
 /** A small round patch lying on a curved surface. `p` gives points by angle and height. */
@@ -18,6 +28,14 @@ const spot = (p: (du: number, da: number) => P3, r: number, ra: number, petals =
 /** The cloth of the body, with its pattern. `u` runs from hem to neck. */
 export function cloth(b: Body, torso: Torso, W: Wear, main: Finish, second: Finish) {
   const part = (f: Finish, u0: number, u1: number, n: number, out = 0) => b.add(f, f.s === S.knit ? knit(surf(n, 40, (u, v) => torso(u0 + (u1 - u0) * u, v * TAU, out)), (u1 - u0) * 48, 46) : surf(n, 36, (u, v) => torso(u0 + (u1 - u0) * u, v * TAU, out)), 'chest', 'hips', WAIST, 0.08);
+  if (next()) {
+    // A turned hem and two narrow side seams share the garment's skin weights.
+    const thread = { c: shade(main.c, 0.64), r: 0.94 };
+    b.add(thread, surf(3, 40, (u, v) => torso(0.018 + 0.006 * u, TAU * v, 0.0018)), 'chest', 'hips', WAIST, 0.08);
+    for (const a of [0, Math.PI]) {
+      b.add(thread, surf(42, 3, (u, v) => torso(u * 0.62, a + (v - 0.5) * 0.024, 0.0018)), 'chest', 'hips', WAIST, 0.08);
+    }
+  }
   if (W.pattern === 'stripes') { const n = 15; for (let i = 0; i < n; i++) part(i % 2 ? second : main, i / n, (i + 1) / n, 4); return; }
   if (W.pattern === 'band') { part(main, 0, 0.44, 18); part(second, 0.44, 0.62, 8); part(main, 0.62, 1, 16); return; }
   part(main, 0, 1, 42); if (W.pattern === 'plain') return;

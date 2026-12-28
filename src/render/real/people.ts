@@ -9,7 +9,7 @@ import type { P3 } from './shapes.ts';
 import { GOLD, wearOf } from '../../sim/look.ts';
 import type { Look, Wear } from '../../sim/look.ts';
 import { B, Body, ELBOW, HIP, KNEE, LX, NECK, PIVOT, SHOULDER, SX, WAIST, ball, ease, shade } from './figure.ts';
-import { below, cloth, coat, hands, longSleeve, neck, newHat, shirt } from './wardrobe.ts';
+import { drape, below, cloth, coat, hands, longSleeve, neck, newHat, shirt } from './wardrobe.ts';
 import type { Torso } from './wardrobe.ts';
 import { faceOf, weave } from './sockface.ts';
 
@@ -349,7 +349,7 @@ function build(o: Look): THREE.BufferGeometry {
     line.getPoint(Math.min(1, Math.max(0, u)), v3); v3.y += out; v3.z += out;
     const cs = Math.cos(a), sn = Math.sin(a), k = Math.pow(Math.abs(cs) ** 2.35 + Math.abs(sn) ** 2.35, -1 / 2.35);
     const chest = sn < 0 ? 0.0095 * Math.exp(-(((v3.x - 1.30) / 0.088) ** 2)) * -sn : 0;
-    const fold = 0.0022 * Math.sin(a * 5 + v3.x * 24) * Math.exp(-(((v3.x - 0.98) / 0.09) ** 2));
+    const fold = detail ? drape(u, a) : 0.0022 * Math.sin(a * 5 + v3.x * 24) * Math.exp(-(((v3.x - 0.98) / 0.09) ** 2));
     return [cs * k * (v3.y + fold), v3.x, sn * k * (v3.z + chest + fold) + 0.004];
   };
   if (o.wear && o.hat !== 'hood') { dressed(b, o, o.wear, torso, sk, detail); return b.geometry(); }

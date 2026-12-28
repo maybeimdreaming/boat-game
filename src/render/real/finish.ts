@@ -84,7 +84,20 @@ export function yachtFinish(glow: THREE.Vector3[], teak: THREE.Texture): THREE.M
 }
 let shared: THREE.MeshStandardMaterial | null = null; const sharedGlow = glowSet();
 /** Everyone else's boat. */
-export function vesselFinish(): THREE.MeshStandardMaterial { return (shared ??= air(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'fused', (s) => { patch(s as never, sharedGlow, null, 'uNight', 'uSunC'); if (next()) yarn(s); })); }
+export function vesselFinish(): THREE.MeshStandardMaterial { return (shared ??= air(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'fused', (s) => { patch(s as never, sharedGlow, null, 'uNight', 'uSunC'); if (next()) {
+    yarn(s);
+    // Chest to hips blend (figure.B). Move the layers together before skinning.
+    s.uniforms.uClothTime = U.uT;
+    s.vertexShader = 'uniform float uClothTime;\n' + s.vertexShader.replace('#include <skinning_vertex>', `
+      #ifdef USE_SKINNING
+        if (skinIndex.x == 1.0 && skinIndex.y == 0.0) {
+          float loose = 1.0 - smoothstep(0.90, 1.20, position.y);
+          float phase = position.y * 22.0 + position.x * 9.0 - uClothTime * 3.1;
+          transformed.z += loose * (0.0035 * sin(phase) + 0.0015 * sin(phase * 1.7 + position.z * 8.0));
+        }
+      #endif
+      #include <skinning_vertex>`);
+  } })); }
 
 /** A lamp: where it is, its colour, which way it faces and how wide an arc it covers (degrees either side; 180 is all round). */
 export interface Lamp { p: P3; c: number; face?: number; arc?: number; size?: number }
