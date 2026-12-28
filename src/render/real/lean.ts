@@ -7,7 +7,7 @@ import { U } from './atmosphere.ts';
 type Shader = { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> };
 /** The sky's colour in any direction, without clouds. Corners need it for the haze, and pixels for what shines. */
 const SKY = /* glsl */ `uniform vec3 uSun, uZen, uHor, uHorS; uniform float uHaze, uGlowK;
-vec3 skyBase(vec3 d) { float h = max(d.y, 0.0), s = dot(normalize(d.xz + 1e-5), normalize(uSun.xz + 1e-5)) * 0.5 + 0.5, m = max(dot(d, uSun), 0.0), m2 = m * m, m8 = m2 * m2 * m2 * m2; return mix(mix(uHor, uHorS, s * s * s * exp(-h * 2.2)), uZen, 1.0 - exp(-h * 3.4)) + uHorS * uGlowK * (m8 * 0.14 + m8 * m8 * m8 * 0.25) * exp(-h * 1.2); }
+vec3 skyBase(vec3 d) { float h = max(d.y, 0.0), s = dot(normalize(d.xz + 1e-5), normalize(uSun.xz + 1e-5)) * 0.5 + 0.5, m = max(dot(d, uSun), 0.0), m2 = m * m, m8 = m2 * m2 * m2 * m2; return mix(mix(uHor, uHorS, s * s * s * exp(-h * 4.1)), uZen, 1.0 - exp(-h * 6.8)) + uHorS * uGlowK * (m8 * 0.14 + m8 * m8 * m8 * 0.25) * exp(-h * 1.2); }
 `;
 /** What patches of the full shaders may ask for, without the clouds, shade maps and fog bank behind it. */
 export const LEAN_GLSL = `${SKY}\nuniform vec3 uSunC, uAmb, uCl, uCd, uKey, uMoon; uniform float uLook, uStars, uNight, uT, uDisc, uMurk; uniform sampler2D uNoise;\n`;

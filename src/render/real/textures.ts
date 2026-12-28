@@ -86,3 +86,28 @@ function cutBoards(width: number, height: number) {
   }
   return rgba;
 }
+
+// A periodic wind sea for the low-cost renderer. Each harmonic contributes both
+// derivatives of the same height field, so a crest turns the reflection coherently.
+export function windTexture() {
+  const rand = rng(811), cosine = Float32Array.from({ length: N }, (_, i) => Math.cos(i * Math.PI * 2 / N));
+  const x = new Float32Array(N * N), y = new Float32Array(N * N), data = new Uint8Array(N * N * 4);
+  for (let j = 0; j < 64; j++) {
+    const frequency = 4 * 2 ** (j / 16), angle = 1.08 + (rand() + rand() - 1) * 1.45;
+    const k = Math.round(frequency * Math.cos(angle)), l = Math.round(frequency * Math.sin(angle));
+    const gain = 8 / Math.hypot(k, l), phase = Math.floor(rand() * N);
+    for (let v = 0, i = 0; v < N; v++) {
+      for (let u = 0, p = phase + l * v; u < N; u++, i++, p += k) {
+        const s = cosine[p & (N - 1)] * gain;
+        x[i] += s * k; y[i] += s * l;
+      }
+    }
+  }
+  for (let i = 0; i < x.length; i++) {
+    data[4 * i] = Math.max(0, Math.min(255, 128 + x[i]));
+    data[4 * i + 1] = Math.max(0, Math.min(255, 128 + y[i]));
+    data[4 * i + 2] = Math.min(255, Math.hypot(x[i], y[i]) * 3);
+    data[4 * i + 3] = 255;
+  }
+  return finish(data, 4);
+}
