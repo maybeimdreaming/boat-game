@@ -33,6 +33,7 @@ test('writeSlot, listSlots, loadSlotToLive, and deleteSlot round-trip 3 independ
   const st = memStorage({
     // Global user preferences (must survive New Game & Load Game!)
     sound: 'on',
+    mix: '{"water":0.3}',
     volume: '0.8',
     view: 'real',
     // Career 1 keys
@@ -71,6 +72,7 @@ test('writeSlot, listSlots, loadSlotToLive, and deleteSlot round-trip 3 independ
   assert.equal(st.getItem(keyFor(PLACES[1], 'last')), null);
   assert.equal(st.getItem('place'), 'empire-harbor');
   assert.equal(st.getItem('sound'), 'on');
+  assert.equal(st.getItem('mix'), '{"water":0.3}');
   assert.equal(st.getItem('volume'), '0.8');
   assert.equal(st.getItem('view'), 'real');
 
@@ -105,6 +107,7 @@ test('writeSlot, listSlots, loadSlotToLive, and deleteSlot round-trip 3 independ
   assert.equal(st.getItem('place'), 'foghorn');
   assert.equal(st.getItem(keyFor(PLACES[1], 'last')), 'Pelican Cove');
   assert.equal(st.getItem('sound'), 'on');
+  assert.equal(st.getItem('mix'), '{"water":0.3}');
 
   // Delete active slot 1 -> active shifts to remaining most recent slot (2)
   assert.equal(deleteSlot(st, 1), true);

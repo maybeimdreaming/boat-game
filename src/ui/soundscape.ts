@@ -84,18 +84,21 @@ const WALTZ: readonly [number, number][] = [[587, 1], [494, 1], [587, 1], [784, 
 /** How loud each recording is at its loudest. They are all cut to about the same level. */
 const MIX = { rain: 0.5, downpour: 0.7, roof: 0.6, wind: 0.5, gale: 0.6, ocean: 0.7, wake: 0.5, lap: 0.35, city: 0.28, streets: 0.36, birds: 0.35, crickets: 0.3, treefrogs: 0.3, car: 0.35, gull: 0.35, creak: 0.2, foghorn: 0.5, shiphorn: 0.5 };
 
+/** What can be silenced on its own. */
+export type Part = 'water' | 'town' | 'animals';
+
 export class Soundscape {
   private readonly c: BaseAudioContext; private readonly n: Noises; private readonly R: Rand; private readonly most: number;
-  /** Weather and water go through one, everything alive or ashore through the other, so that each can be switched off. */
-  private readonly sky: GainNode; private readonly life: GainNode; private readonly cabin: BiquadFilterNode;
+  /** Weather and water, towns and harbors, and animals each go their own way out, so that each can be turned down or off. */
+  private readonly sky: GainNode; private readonly life: GainNode; private readonly wild: GainNode; private readonly cabins: BiquadFilterNode[];
   private readonly beds: Record<string, Bed> = {}; private readonly boats: Passing[]; private readonly due = new Map<string, number>(); private ends: number[] = [];
-  private gust = 0.5; private gustTo = 0.5; private gustAt = 0; private last = -1; private hour = -1; private skyOn = true; private lifeOn = true; private readonly store = new Map<Loop, AudioBuffer>(); private readonly making = new Map<Loop, Making>();
+  private gust = 0.5; private gustTo = 0.5; private gustAt = 0; private last = -1; private hour = -1; private was = { water: true, town: true, animals: true }; private readonly store = new Map<Loop, AudioBuffer>(); private readonly making = new Map<Loop, Making>();
 
   /** `plain` for weak machines: fewer things at once. */
   private readonly tapes: Recordings;
-  constructor(c: BaseAudioContext, to: AudioNode, n: Noises, o: { plain?: boolean; random?: Rand; tapes?: Recordings } = {}) {
+  constructor(c: BaseAudioContext, to: Record<Part, AudioNode>, n: Noises, o: { plain?: boolean; random?: Rand; tapes?: Recordings } = {}) {
     this.tapes = o.tapes ?? recordings; this.c = c; this.n = n; this.R = o.random ?? Math.random; this.most = o.plain ? 9 : 26;
-    this.sky = c.createGain(); this.life = c.createGain(); this.sky.gain.value = this.life.gain.value = 1; this.cabin = c.createBiquadFilter(); this.cabin.type = 'lowpass'; this.cabin.frequency.value = 18_000; this.cabin.Q.value = 0.4; this.sky.connect(this.cabin); this.life.connect(this.cabin); this.cabin.connect(to);
+    this.cabins = []; const way = (end: AudioNode) => { const g = c.createGain(), f = this.filter('lowpass', 18_000, 0.4, end); g.gain.value = 1; this.cabins.push(f); g.connect(f); return g; }; this.sky = way(to.water); this.life = way(to.town); this.wild = way(to.animals);
     this.boats = Array.from({ length: o.plain ? 1 : 3 }, () => new Passing(c, this.life, n.brown)); this.build();
   }
   /** How many steady sounds and engines are running, for the tests. */
@@ -123,7 +126,7 @@ export class Soundscape {
       return { all: sides.map((q) => q.s), tune: (h, t) => { for (const q of sides) q.p.pan?.setTargetAtTime(clamp(pan(h) + q.x * spread, -1, 1), t, 0.8); } };
     }, () => !!this.tapes.get(c, k)); };
     tape('rain', this.sky); tape('downpour', this.sky); tape('roof', this.sky); tape('wind', this.sky, (h) => h.windPan * 0.4); tape('gale', this.sky, (h) => h.windPan * 0.4); tape('ocean', this.sky, (h) => h.surf.pan * 0.5 * h.surf.near, 0.6); tape('wake', this.sky); tape('lap', this.sky);
-    tape('city', this.life, (h) => h.town.pan * 0.5, 0.45); tape('streets', this.life, (h) => h.road.pan * 0.6, 0.35); for (const k of ['birds', 'crickets', 'treefrogs'] as const) tape(k, this.life, (h) => h.green.pan * 0.5, 0.45);
+    tape('city', this.life, (h) => h.town.pan * 0.5, 0.45); tape('streets', this.life, (h) => h.road.pan * 0.6, 0.35); for (const k of ['birds', 'crickets', 'treefrogs'] as const) tape(k, this.wild, (h) => h.green.pan * 0.5, 0.45);
     // Plain noise, for as long as the recordings are missing
     bed('noRain', this.sky, (g) => ({ all: this.wide(n.pink, 'highpass', 1500, 0.3, g) }));
     from('noWind', this.sky, n.brown, 'bandpass', 0.7, () => 260 + 330 * this.gust, (h) => h.windPan * 0.6);
@@ -131,9 +134,9 @@ export class Soundscape {
     from('noStreets', this.life, n.pink, 'bandpass', 0.6, (h) => 560 + 340 * h.road.near, (h) => h.road.pan * 0.7);
     from('deck', this.life, n.pink, 'bandpass', 1.8, (h) => 260 + 90 * h.over, () => 0);
     from('span', this.life, n.brown, 'bandpass', 2.5, () => 170, (h) => h.spots.find((s) => s.k === 'drawspan')?.pan ?? 0);
-    bed('peepers', this.life, (g) => { const p = this.panner(0, g); return { all: [this.loop(this.store.get('peepers')!, p.in)], tune: (h, t) => p.pan?.setTargetAtTime(h.green.pan * 0.6, t, 0.8) }; }, 'peepers');
+    bed('peepers', this.wild, (g) => { const p = this.panner(0, g); return { all: [this.loop(this.store.get('peepers')!, p.in)], tune: (h, t) => p.pan?.setTargetAtTime(h.green.pan * 0.6, t, 0.8) }; }, 'peepers');
     // Cicadas: a dry buzz that swells and dies away in the heat of the day.
-    bed('cicadas', this.life, (g) => { const a = c.createGain(), o = c.createOscillator(), k = c.createGain(), p = this.panner(0, g); a.gain.value = 0.5; o.frequency.value = 43; k.gain.value = 0.5; o.connect(k).connect(a.gain); a.connect(p.in); o.start(); return { all: [o, this.loop(n.white, this.filter('bandpass', 5100, 7, a))], tune: (h, t) => p.pan?.setTargetAtTime(h.green.pan * 0.6, t, 0.8) }; });
+    bed('cicadas', this.wild, (g) => { const a = c.createGain(), o = c.createOscillator(), k = c.createGain(), p = this.panner(0, g); a.gain.value = 0.5; o.frequency.value = 43; k.gain.value = 0.5; o.connect(k).connect(a.gain); a.connect(p.in); o.start(); return { all: [o, this.loop(n.white, this.filter('bandpass', 5100, 7, a))], tune: (h, t) => p.pan?.setTargetAtTime(h.green.pan * 0.6, t, 0.8) }; });
   }
 
   // ---- single sounds ----
@@ -159,10 +162,11 @@ export class Soundscape {
   }
 
   /** Brings everything into line with what is around, about ten times a second. `t` is the audio clock. */
-  set(h: Heard, t: number, sky = true, life = true) {
+  set(h: Heard, t: number, on: Record<Part, boolean> = { water: true, town: true, animals: true }) {
+    const { water: sky, town: life, animals: wild } = on;
     const { beds: B, R } = this, dt = this.last < 0 ? 0 : clamp(t - this.last, 0, 1); this.last = t; this.ends = this.ends.filter((e) => e > t); this.work();
-    if (sky !== this.skyOn) { this.skyOn = sky; this.sky.gain.setTargetAtTime(sky ? 1 : 0, t, 0.12); } if (life !== this.lifeOn) { this.lifeOn = life; this.life.gain.setTargetAtTime(life ? 1 : 0, t, 0.12); }
-    this.cabin.frequency.setTargetAtTime(h.inside ? 2600 : 18_000, t, 0.25);
+    for (const [k, g] of [['water', this.sky], ['town', this.life], ['animals', this.wild]] as const) if (on[k] !== this.was[k]) { this.was[k] = on[k]; g.gain.setTargetAtTime(on[k] ? 1 : 0, t, 0.12); }
+    for (const f of this.cabins) f.frequency.setTargetAtTime(h.inside ? 2600 : 18_000, t, 0.25);
     if (t > this.gustAt) { this.gustAt = t + 0.8 + 2.6 * R(); this.gustTo = R(); } this.gust += (this.gustTo - this.gust) * (1 - Math.exp(-dt / 0.9));
 
     // weather
@@ -175,11 +179,11 @@ export class Soundscape {
     if (sky) this.water(h, t);
 
     // ashore
-    const q = life ? 1 : 0, busy = bustle(h.hour), dark = 1 - clamp(h.day, 0, 1), still = clamp(1 - rain * 1.6, 0, 1) * clamp(1.25 - h.blow / 14, 0, 1), dusk = h.hour > 4.5 && h.hour < 9 ? 1 : 0.35;
+    const q = life ? 1 : 0, w = wild ? 1 : 0, busy = bustle(h.hour), dark = 1 - clamp(h.day, 0, 1), still = clamp(1 - rain * 1.6, 0, 1) * clamp(1.25 - h.blow / 14, 0, 1), dusk = h.hour > 4.5 && h.hour < 9 ? 1 : 0.35;
     const town = q * h.town.near * (0.35 + 0.65 * busy), cars = q * h.road.near ** 1.3 * (0.2 + 0.8 * busy); B.city.set(MIX.city * town, h, t, 1); B.noCity.set(B.city.on ? 0 : 0.105 * town, h, t, 1); B.streets.set(MIX.streets * cars, h, t, 1); B.noStreets.set(B.streets.on ? 0 : 0.24 * cars, h, t, 1); B.deck.set(q * 0.4 * h.over * (0.3 + 0.7 * busy), h, t, 0.6); B.span.set(q * 0.32 * (h.spots.find((s) => s.k === 'drawspan')?.near ?? 0), h, t, 0.4);
-    const calls = q * h.green.near * dark * still; B.crickets.set(MIX.crickets * calls * (h.warm ? 0.6 : 1), h, t, 1.5); B.treefrogs.set(h.warm ? MIX.treefrogs * calls : 0, h, t, 1.5); B.birds.set(q * MIX.birds * h.green.near * clamp(h.day * 1.6, 0, 1) * still * (0.35 + 0.65 * dusk), h, t, 1.5); B.peepers.set(h.lakes ? 0.24 * calls : 0, h, t, 1.5); B.cicadas.set(h.warm ? q * 0.17 * h.green.near * clamp(h.day * 1.4 - 0.4, 0, 1) * still * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 0.21))) : 0, h, t, 1.5);
+    const calls = w * h.green.near * dark * still; B.crickets.set(MIX.crickets * calls * (h.warm ? 0.6 : 1), h, t, 1.5); B.treefrogs.set(h.warm ? MIX.treefrogs * calls : 0, h, t, 1.5); B.birds.set(w * MIX.birds * h.green.near * clamp(h.day * 1.6, 0, 1) * still * (0.35 + 0.65 * dusk), h, t, 1.5); B.peepers.set(h.lakes ? 0.24 * calls : 0, h, t, 1.5); B.cicadas.set(h.warm ? w * 0.17 * h.green.near * clamp(h.day * 1.4 - 0.4, 0, 1) * still * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 0.21))) : 0, h, t, 1.5);
     this.boats.forEach((p) => { if (p.id > 0 && !h.engines.some((e) => e.id === p.id)) p.set(undefined, t); }); for (const e of life ? h.engines : []) { const mine = this.boats.find((p) => p.id === e.id) ?? this.boats.find((p) => p.id <= 0); mine?.set(e, t); } for (const p of this.boats) if (p.id <= 0 || !life) p.set(undefined, t);
-    if (life) { this.streets(h, t, busy); this.harbor(h, t, busy); this.animals(h, t, dark, still); } this.hour = h.hour;
+    if (life) { this.streets(h, t, busy); this.harbor(h, t, busy); } if (wild) this.animals(h, t, dark, still); this.hour = h.hour;
   }
 
   private water(h: Heard, t: number) {
@@ -218,10 +222,10 @@ export class Soundscape {
   private animals(h: Heard, t: number, dark: number, still: number) {
     const { n, R } = this;
     if (h.shore.near > 0.05 && h.day > 0.25 && h.rain < 0.6 && this.now('gull', t, 5, 14 + 30 * (1 - h.shore.near))) {
-      const near = 0.25 + 0.5 * R() * h.shore.near; this.clip('gull', t, MIX.gull * near * (0.5 + 0.5 * h.shore.near), this.spot({ near, pan: clamp(h.shore.pan * 0.5 + (R() - 0.5) * 1.7, -1, 1) }), 0.92 + 0.18 * R());
+      const near = 0.25 + 0.5 * R() * h.shore.near; this.clip('gull', t, MIX.gull * near * (0.5 + 0.5 * h.shore.near), this.spot({ near, pan: clamp(h.shore.pan * 0.5 + (R() - 0.5) * 1.7, -1, 1) }, this.wild), 0.92 + 0.18 * R());
     }
-    const herd = h.spots.find((s) => s.k === 'lions'); if (herd && this.now('lions', t, 1.6, 7)) { const to = this.spot({ near: herd.near, pan: clamp(herd.pan + (R() - 0.5) * 0.5, -1, 1) }), f = 190 + 130 * R(), m = 3 + Math.floor(R() * 8), beat = 0.24 + 0.12 * R(); for (let i = 0; i < m; i++) { const v = this.filter('bandpass', 620 + 180 * R(), 1.8, to), s = t + i * beat; this.note('sawtooth', [[0, f], [0.05, f * 1.28], [0.16, f * 0.9]], s, 0.36 * herd.near * (0.7 + 0.3 * R()), 0.03, 0.19, v); } this.started(t + m * beat); }
-    if (h.lakes && dark > 0.6 && h.town.near < 0.45 && this.now('loon', t, 25, 80, still > 0.3)) { const pan = R() * 1.6 - 0.8, f = 560 + 90 * R(); for (const [s, a, near] of [[0, 1, 0.4], [0.62, 0.35, 0.1], [1.2, 0.16, 0.05]]) { const to = this.spot({ near, pan: s ? -pan * 0.6 : pan }); this.note('sine', [[0, f], [0.35, f * 1.03], [0.6, f * 1.52], [1.5, f * 1.5], [1.9, f * 1.02], [2.4, f]], t + s, 0.06 * a, 0.3, 2.5, to); } this.started(t + 3.5); }
-    const whale = h.spots.find((s) => s.k === 'whale'); if (whale && this.now('whale', t, 9, 24)) { const to = this.spot(whale); this.rush(n.white, 'bandpass', 0.8, [[0, 900], [0.25, 620], [1.5, 300]], t, 0.34 * whale.near, 0.06, 1.5, to); this.rush(n.brown, 'lowpass', 0.4, [[0, 380], [1.1, 160]], t, 0.3 * whale.near, 0.1, 1.2, to); this.started(t + 1.5); }
+    const herd = h.spots.find((s) => s.k === 'lions'); if (herd && this.now('lions', t, 1.6, 7)) { const to = this.spot({ near: herd.near, pan: clamp(herd.pan + (R() - 0.5) * 0.5, -1, 1) }, this.wild), f = 190 + 130 * R(), m = 3 + Math.floor(R() * 8), beat = 0.24 + 0.12 * R(); for (let i = 0; i < m; i++) { const v = this.filter('bandpass', 620 + 180 * R(), 1.8, to), s = t + i * beat; this.note('sawtooth', [[0, f], [0.05, f * 1.28], [0.16, f * 0.9]], s, 0.36 * herd.near * (0.7 + 0.3 * R()), 0.03, 0.19, v); } this.started(t + m * beat); }
+    if (h.lakes && dark > 0.6 && h.town.near < 0.45 && this.now('loon', t, 25, 80, still > 0.3)) { const pan = R() * 1.6 - 0.8, f = 560 + 90 * R(); for (const [s, a, near] of [[0, 1, 0.4], [0.62, 0.35, 0.1], [1.2, 0.16, 0.05]]) { const to = this.spot({ near, pan: s ? -pan * 0.6 : pan }, this.wild); this.note('sine', [[0, f], [0.35, f * 1.03], [0.6, f * 1.52], [1.5, f * 1.5], [1.9, f * 1.02], [2.4, f]], t + s, 0.06 * a, 0.3, 2.5, to); } this.started(t + 3.5); }
+    const whale = h.spots.find((s) => s.k === 'whale'); if (whale && this.now('whale', t, 9, 24)) { const to = this.spot(whale, this.wild); this.rush(n.white, 'bandpass', 0.8, [[0, 900], [0.25, 620], [1.5, 300]], t, 0.34 * whale.near, 0.06, 1.5, to); this.rush(n.brown, 'lowpass', 0.4, [[0, 380], [1.1, 160]], t, 0.3 * whale.near, 0.1, 1.2, to); this.started(t + 1.5); }
   }
 }

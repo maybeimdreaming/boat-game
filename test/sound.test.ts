@@ -1,21 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { BoatId } from '../src/sim/boats.ts';
+import { recordings } from '../src/ui/recordings.ts';
 import {
   BOAT_SOUND_PROFILES,
+  GROUPS,
   ambient,
   chime,
   electricDrive,
   getBoatSound,
   hush,
+  readMix,
+  readVolume,
   resetAudio,
-  setAmbient,
+  sample,
+  evenMix,
+  setMix,
   setBoatSound,
   setSound,
   setVolume,
   vibrate,
   wake,
 } from '../src/ui/sound.ts';
+import type { Group } from '../src/ui/sound.ts';
+import { KINDS } from '../src/ui/soundpage.ts';
 
 // ---- Lightweight Web Audio API mock ----
 
@@ -61,6 +69,7 @@ class MockAudioNode {
   constructor(kind: string) {
     this.kind = kind;
   }
+  disconnect() { this.targets.length = 0; }
   connect(dest: MockAudioNode): MockAudioNode {
     this.targets.push(dest);
     return dest;
@@ -112,6 +121,7 @@ class MockBufferSourceNode extends MockAudioNode {
   startedAt: number | null = null;
   offset = 0;
   stoppedAt: number | null = null;
+  readonly playbackRate = new MockAudioParam(1);
   constructor() { super('bufferSource'); }
   start(when = 0, offset = 0) { this.startedAt = when; this.offset = offset; }
   stop(when = 0) { this.stoppedAt = when; }
@@ -187,6 +197,11 @@ class MockAudioContext {
   close() { this.state = 'closed'; this.closeCount++; return Promise.resolve(); }
 }
 
+/** Whether what goes into `from` comes out at `to`. */
+function reaches(from: MockAudioNode, to: MockAudioNode): boolean {
+  return from === to || (from.targets as MockAudioNode[]).some((n) => reaches(n, to));
+}
+
 function withMockAudio(opts: MockContextOpts, fn: (getCtx: () => MockAudioContext) => void): void {
   resetAudio();
   const prev = (globalThis as Record<string, unknown>).AudioContext;
@@ -239,7 +254,7 @@ test('graceful no-op when AudioContext is unavailable or throws', () => {
       wake();
       setSound(true);
       setVolume(0.5);
-      setAmbient(true);
+      setMix(evenMix());
       setBoatSound('catamaran');
       hush(true);
       hush(false);
@@ -364,7 +379,7 @@ test('chime.alert() uses triangle waves routed through a lowpass BiquadFilterNod
     const lp = c.filters.find((f) => f.type === 'lowpass');
     assert.ok(lp, 'alert should create a lowpass filter');
     assert.ok(lp.frequency.value >= 1200 && lp.frequency.value <= 2600);
-    assert.ok(lp.targets.includes(c.gains[0]), 'lowpass filter connects to master gain');
+    assert.ok(reaches(lp, c.gains[0]), 'lowpass filter leads to the overall volume');
 
     assert.equal(c.oscillators.length, 8, 'four two-tone alert pulses = 8 oscillators');
     for (const osc of c.oscillators) {
@@ -516,7 +531,7 @@ test('optional stereo panning (-1..1) on crash, horn, siren with graceful fallba
     assert.equal(c.panners[0].pan.value, -0.75);
     assert.equal(c.panners[1].pan.value, 0.6);
     assert.equal(c.panners[2].pan.value, 1);
-    for (const p of c.panners) assert.ok(p.targets.includes(c.gains[0]));
+    for (const p of c.panners) assert.ok(reaches(p, c.gains[0]));
 
     // Calling without pan creates no StereoPannerNode
     const nBefore = c.panners.length;
@@ -607,11 +622,77 @@ test('mute, volume clamping, hush suspend/resume, and ambient toggle', () => {
     assert.equal(c.state, 'running');
     assert.equal(c.resumeCount, 1);
 
-    // setAmbient(false) silences ambient bed and suppresses wave slams
-    setAmbient(false);
+    // Weather and water at 0 silences the bed and suppresses wave slams
+    setMix({ ...evenMix(), water: 0 });
     const oscBeforeSlam = c.oscillators.length;
     ambient({ throttle: 0.9, speed: 10, thrust: 0.5, charging: true, slam: 1.5, sea: 1.5 }, 14, false, 0.9);
-    assert.equal(c.gains[1].gain.value, 0, 'wash muted when ambient is off');
-    assert.equal(c.oscillators.length, oscBeforeSlam, 'slam suppressed when ambient is off');
+    assert.equal(c.gains[1].gain.value, 0, 'wash muted when weather and water are off');
+    assert.equal(c.oscillators.length, oscBeforeSlam, 'slam suppressed when weather and water are off');
   });
+});
+
+/** The volume each single sound goes by. */
+const BELONGS: Record<keyof typeof chime, Group> = {
+  engage: 'chimes', disengage: 'chimes', arrive: 'chimes', notice: 'chimes', alert: 'chimes', shanty: 'chimes', lockdown: 'chimes', rattle: 'chimes', latch: 'chimes',
+  fanfare: 'chimes', step: 'chimes', text: 'chimes', tap: 'chimes', offer: 'chimes', payout: 'chimes', gameOver: 'chimes',
+  key: 'town', siren: 'town', bridgeBell: 'town', thunder: 'water', slam: 'water',
+  plop: 'boat', crash: 'boat', horn: 'boat', anchorDrop: 'boat', anchorWeigh: 'boat', tieUp: 'boat', castOff: 'boat',
+};
+const quietBut = (g: Group) => ({ ...evenMix(), ...Object.fromEntries(GROUPS.map((k) => [k, k === g ? 0.4 : 0])) });
+
+test('every single sound follows the volume of its own kind and no other', (t) => {
+  t.mock.method(recordings, 'get', () => ({ duration: 8 }) as AudioBuffer);
+  assert.deepEqual(Object.keys(BELONGS).sort(), Object.keys(chime).sort());
+  for (const [name, g] of Object.entries(BELONGS) as [keyof typeof chime, Group][]) withMockAudio({}, (getCtx) => {
+    const kinds = name === 'gameOver' ? ['sunk', 'charge', 'aground', 'police', 'broke'] : [0.8];
+    const play = () => { for (const k of kinds) (chime[name] as (k: unknown) => void)(k); };
+    chime.tap(); wake();
+    const c = getCtx(), made = () => c.oscillators.length + c.sources.length;
+    setMix({ ...evenMix(), [g]: 0 });
+    const before = made(); play();
+    assert.equal(made(), before, `${name} is silent with ${g} at 0`);
+    setMix(quietBut(g));
+    const o = c.oscillators.length, s = c.sources.length; play();
+    const fresh = [...c.oscillators.slice(o), ...c.sources.slice(s)] as MockAudioNode[];
+    assert.ok(fresh.length, `${name} plays with everything else at 0`);
+    // whichever way out it takes, it passes a gain set to its own volume just before the overall one
+    const last = (n: MockAudioNode): MockAudioNode[] => (n.targets as MockAudioNode[]).flatMap((m) => (m === c.gains[0] ? [n] : last(m)));
+    for (const n of fresh.flatMap(last)) assert.equal((n as MockGainNode).gain.value, 0.4, `${name} goes through ${g}`);
+  });
+});
+
+test('water, motor and tyres in the bed each follow their own volume', () => {
+  withMockAudio({}, (getCtx) => {
+    wake();
+    const c = getCtx(), wash = c.gains[1].gain, d = { throttle: 0.8, speed: 10, thrust: 0, charging: false };
+    const afloat = () => { ambient(d, 0, false); return wash.value; }, ashore = () => { ambient({ ...d, speed: 0 }, 0, false, 0, { roll: 12, paved: true }); return wash.value; };
+    const sea = afloat(), road = ashore();
+    setMix({ ...evenMix(), water: 0 }); assert.equal(afloat(), 0); assert.equal(ashore(), road);
+    setMix({ ...evenMix(), motor: 0 }); assert.equal(afloat(), sea); assert.equal(ashore(), 0);
+    setMix({ ...evenMix(), water: 0.5 }); assert.ok(Math.abs(afloat() - sea / 2) < 1e-9);
+  });
+});
+
+test('setting a volume lets you hear that kind of sound for a moment, though the game is paused', () => {
+  withMockAudio({}, (getCtx) => {
+    wake();
+    const c = getCtx(), wash = c.gains[1].gain, idle = { throttle: 0, speed: 0, thrust: 0, charging: false }, tick = () => ambient(idle, 0, true);
+    tick(); assert.equal(wash.value, 0);
+    sample('water'); tick(); assert.ok(wash.value > 0);
+    c.currentTime += 5; tick(); assert.equal(wash.value, 0, 'then it is quiet again');
+    sample('motor'); tick(); c.currentTime += 1; tick(); assert.equal(wash.value, 0, 'nothing but the one being set'); assert.ok(c.oscillators.some((o) => (o.targets as MockAudioNode[]).some((g) => g instanceof MockGainNode && g.gain.value > 0.005)));
+    const n = c.oscillators.length; sample('chimes'); assert.ok(c.oscillators.length > n);
+    c.currentTime += 5; setMix({ ...evenMix(), water: 0 }); sample('water'); tick(); assert.equal(wash.value, 0);
+    setMix(evenMix()); setSound(false); sample('water'); tick(); assert.equal(wash.value, 0, 'not while the sound is off');
+  });
+});
+
+test('saved volumes are read back, whatever is in there', () => {
+  assert.deepEqual(readMix(null), evenMix());
+  assert.deepEqual(readMix(null, '0', '1'), { ...evenMix(), water: 0, motor: 0 }, 'the old weather switch');
+  assert.deepEqual(readMix(null, '1', '0'), { ...evenMix(), town: 0, animals: 0 }, 'the old city switch');
+  assert.deepEqual(readMix(JSON.stringify({ water: 0.3, town: 7, animals: 'x', boat: -1, other: 0 }), '0', '0'), { ...evenMix(), water: 0.3, boat: 0 });
+  for (const junk of ['', 'null', '[]', '{', '5']) assert.deepEqual(readMix(junk), evenMix());
+  assert.equal(readVolume(null), 0.7); assert.equal(readVolume('0'), 0); assert.equal(readVolume('0.35'), 0.35); assert.equal(readVolume('9'), 1); assert.equal(readVolume('loud'), 0.7); assert.equal(readVolume(''), 0.7);
+  assert.deepEqual(KINDS.map((k) => k.g), [...GROUPS], 'the page has a slider for every kind');
 });

@@ -4,6 +4,12 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.18.0', date: '2026-12-27', name: 'Turn it down a bit', changes: [
+    'Six new volumes in the sound settings: weather and water, your motor, towns and harbors, wildlife, horn and bumps, and alerts. You hear a bit of each as you move it, even while paused',
+    'The sound settings are the same everywhere now: in Controls, in the pause menu and on the title',
+    'Turning the weather off turns off the thunder too, and the city volume also covers sirens and bridge bells',
+    'The sound switch always shows whether you can hear anything, and works when the volume is at zero',
+  ] },
   { v: '0.17.2', date: '2026-12-27', name: 'Keep talking', changes: [
     'In a multiplayer room, a chatbox under the map always shows the latest messages. Press it to write or read back',
     'On unfolded phones and other mid-sized screens, riders and alerts come up between the speed and the map, clear of your boat',

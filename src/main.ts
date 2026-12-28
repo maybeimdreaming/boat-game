@@ -8,7 +8,7 @@ import { StartScreen } from './ui/start.ts';
 import { BOATS, boatById } from './sim/boats.ts';
 import type { BoatId } from './sim/boats.ts';
 import { fitImageSize } from './render/texfit.ts';
-import { frameGap, readTuning } from './render/tuning.ts'; import { drawGraphics } from './ui/graphics.ts'; import type { GraphicsPage } from './ui/graphics.ts';
+import { frameGap, readTuning } from './render/tuning.ts'; import { drawGraphics } from './ui/graphics.ts'; import { drawSound } from './ui/soundpage.ts'; import type { SoundPage } from './ui/soundpage.ts'; import type { GraphicsPage } from './ui/graphics.ts';
 import { below, drawing, light, needsTest, readSaved, startLevel } from './render/level.ts';
 import type { Choice, Level } from './render/level.ts';
 import { probe } from './render/machine.ts';
@@ -98,7 +98,7 @@ import { awaken, newborn } from './sim/brain.ts';
 import { createLearner } from './sim/learner.ts';
 import { PLACES, keyFor, placeInfo } from './places.ts';
 import { PLACE, choosePlace } from './ui/places.ts';
-import { ambient, chime, hush, onRumble, setAmbient, setBoatSound, setNearby, setPlain, setSound, setVolume, wake } from './ui/sound.ts';
+import { ambient, chime, hush, onRumble, readMix, readVolume, sample, setBoatSound, setMix, setPlain, setSound, setVolume, wake } from './ui/sound.ts';
 import { crewUI } from './ui/crew.ts';
 import { Fleet, validRoom } from './fleet.ts';
 import { Earshot, QUIET } from './sim/earshot.ts';
@@ -371,10 +371,15 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const capKn = () => Math.min(ap.maxKn ?? 99, profileTop(ap.profile));
   const setCap = (kn: number) => { const top = profileTop(ap.profile), v = clamp(Math.round(kn), 4, top); ap.setSpeedCap(v >= top ? null : v); $('capv').textContent = String(v); };
   const setProfile = (p: ProfileName) => { ap.profile = p; ap.maxKn = null; store.set('profile', p); $('prof').textContent = p; $('capv').textContent = String(profileTop(p)); };
-  let sound = store.get('sound') !== 'off', volume = clamp(Number(store.get('volume') ?? 0.7), 0, 1);
-  const setSnd = (on: boolean) => { sound = on; setSound(on); store.set('sound', on ? 'on' : 'off'); $('bvol').classList.toggle('off', !on); $('volw').setAttribute('d', on ? 'M14.5 9a4.5 4.5 0 0 1 0 6M17 6.500a8 8 0 0 1 0 11'.replace('.500', '.5') : 'M15 9.5l5 5M20 9.5l-5 5'); };
-  const setVol = (v: number) => { volume = clamp(Math.round(v * 10) / 10, 0, 1); store.set('volume', String(volume)); setVolume(volume); if (volume && !sound) setSnd(true); }, bumpVol = (d: number) => { setVol(volume + d); chime.tap(); alerts.show('Volume', `${Math.round(volume * 100)}%`, 'plain', 900); };
-  setAmbient(flag('ambient')); setNearby(flag('nearby')); setBoatSound(sim.spec.id); setVolume(volume); setRate(rate); setSnd(sound); setProfile(names.find((p) => p === (store.get('profile') ?? '').replace('Drift', 'Sloth')) ?? 'Standard');
+  let sound = store.get('sound') !== 'off', volume = readVolume(store.get('volume'));
+  /** Whether anything is to be heard: at 0% that is no, whatever the switch says. */
+  const loud = () => sound && volume > 0;
+  const showSnd = () => { $('bvol').classList.toggle('off', !loud()); $('volw').setAttribute('d', loud() ? 'M14.5 9a4.5 4.5 0 0 1 0 6M17 6.5a8 8 0 0 1 0 11' : 'M15 9.5l5 5M20 9.5l-5 5'); };
+  const setSnd = (on: boolean) => { sound = on; setSound(on); store.set('sound', on ? 'on' : 'off'); if (on && !volume) setVol(0.5); showSnd(); };
+  const setVol = (v: number) => { volume = clamp(Math.round(v * 20) / 20, 0, 1); store.set('volume', String(volume)); setVolume(volume); if (volume && !sound) setSnd(true); showSnd(); }, bumpVol = (d: number) => { setVol(volume + d); chime.tap(); redrawTab('Sound'); alerts.show('Volume', `${Math.round(volume * 100)}%`, 'plain', 900); };
+  const mix = readMix(store.get('mix'), store.get('ambient'), store.get('nearby'));
+  const soundPage: SoundPage = { on: loud, setOn: setSnd, volume: () => volume, setVolume: setVol, mix, apply: () => { store.set('mix', JSON.stringify(mix)); setMix(mix); }, sample, redraw: () => { redrawTab('Sound'); if (pauseMenu.currentView === 'sound') pauseMenu.draw(); } };
+  setMix(mix); setBoatSound(sim.spec.id); setVolume(volume); setRate(rate); setSound(sound); showSnd(); setProfile(names.find((p) => p === (store.get('profile') ?? '').replace('Drift', 'Sloth')) ?? 'Standard');
 
   // ---- destinations ----
   const near = (m: number) => (m < 185 ? `${Math.round(m / 10) * 10} m` : `${(m / 1852).toFixed(1)} nmi`), far = (x: number, y: number) => Math.hypot(x - sim.boat.x, y - sim.boat.y);
@@ -799,7 +804,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       p.head('Performance'); p.toggle('Frame rate', 'How many pictures a second, and how sharp they are drawn', () => flag('fps', false), (v) => { setFlag('fps', v); meter.on(v); });
       live = () => wxHead(sky.name);
     } },
-    { icon: 'vol', name: 'Sound', draw: (p: Panel) => { const set = p.head('Volume', `${Math.round(volume * 100)}%`); p.slider('Volume', 0, 1, 0.1, volume, (v) => { setVol(v); set(`${Math.round(volume * 100)}%`); }); p.toggle('Sound', '', () => sound, setSnd); p.toggle('Weather, water and motor', 'Rain, wind and waves, and a motor that follows your speed', () => flag('ambient'), (v) => { setFlag('ambient', v); setAmbient(v); }); p.toggle('City, harbor and wildlife', 'Traffic, bells, passing boats and animals nearby', () => flag('nearby'), (v) => { setFlag('nearby', v); setNearby(v); }); } },
+    { icon: 'vol', name: 'Sound', draw: (p: Panel) => drawSound(p, soundPage) },
     { icon: 'trip', name: 'Trips', draw: (p: Panel) => {
       const s = sim.stats, n = (m: number) => `${(m / 1852).toFixed(1)} nmi`;
       if (fleet) {
@@ -864,7 +869,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const nextTime = () => { if (shared.on) { alerts.show(clockAt(), 'Everybody here has the same time of day', 'plain', 2200); return; } const i = TIMES.findIndex(([, h]) => h > hour % 24 + 0.2), [n, h] = TIMES[i < 0 ? 0 : i]; setHour(h); alerts.show(n, clockAt(), 'plain', 1100); redrawTab('Display', 'Cheats'); };
   const on = (id: string, f: () => void) => { $(id).onclick = f; };
   on('start', toggle); on('take', toggle); on('menu', () => { chime.tap(); if (mode === 'calm') setMode(back); else screen.enter(); }); on('drive', () => { chime.tap(); leaveScreen(); }); on('panchor', () => { const was = holding; if (was) setPause(false); tieUp(); if (loose() && !sim.tying) { if (was) { holding = false; hold(); } alerts.show(sim.speedKn > 2.2 ? 'Slow down first' : 'Can\u2019t anchor here', '', 'plain', 2200); } }); on('flip', flip); on('qanchor', () => $('panchor').click()); on('qcam', () => { chime.tap(); nextCam(); }); on('qhorn', () => $('phorn').click()); on('pcam', () => panel.open('Cameras')); on('phorn', () => { if (holding) chime.horn?.(); else if (!paused) sim.horn(); }); on('phull', () => panel.open('Boat')); on('tie', () => tieUp()); on('marina-btn', () => { chime.tap(); openMarina(); }); on('bmenu', () => { chime.tap(); if (pauseMenu.isOpen) pauseMenu.close(); else openPauseMenu(); }); /* a button that has been clicked lets go of the keyboard, or Space would press it again */ addEventListener('click', (e) => { if (e.detail) (e.target as Element).closest<HTMLElement>('button')?.blur(); }); on('go', toggle); on('mode', () => panel.open('Self-Driving')); on('fsd-wheel', () => panel.open('Self-Driving')); on('bset', () => panel.open('Self-Driving')); on('bboat', () => (panel.isOpen ? panel.close() : panel.open(hunt.hunt.news ? 'Artifact' : undefined))); on('tend', endTrip); on('tadd', openSearch); on('tnav', openSearch); on('bfind', openSearch); on('wclose', closeSearch);
-  on('bmap', () => setMode(mode === 'reality' ? 'map' : 'reality')); on('thumb', () => setMode(mode === 'map' ? 'reality' : 'map')); on('bcalm', () => setMode(mode === 'calm' ? back : 'calm')); on('bcam', () => (panel.isOpen && panel.tab === 'Cameras' ? panel.close() : panel.open('Cameras'))); on('bsky', nextTime); on('bhorn', () => { if (!paused) sim.horn(); }); on('bvol', () => { setSnd(!sound); chime.tap(); }); on('volm', () => bumpVol(-0.1)); on('volp', () => bumpVol(0.1)); on('capm', () => setCap(capKn() - 1)); on('capp', () => setCap(capKn() + 1));
+  on('bmap', () => setMode(mode === 'reality' ? 'map' : 'reality')); on('thumb', () => setMode(mode === 'map' ? 'reality' : 'map')); on('bcalm', () => setMode(mode === 'calm' ? back : 'calm')); on('bcam', () => (panel.isOpen && panel.tab === 'Cameras' ? panel.close() : panel.open('Cameras'))); on('bsky', nextTime); on('bhorn', () => { if (!paused) sim.horn(); }); on('bvol', () => { setSnd(!loud()); chime.tap(); redrawTab('Sound'); }); on('volm', () => bumpVol(-0.1)); on('volp', () => bumpVol(0.1)); on('capm', () => setCap(capKn() - 1)); on('capp', () => setCap(capKn() + 1));
   on('slow', () => step(-1)); on('fast', () => step(1, portraitPhone() || screen.stage === 'off')); /* no room for a slower button beside it there */ on('pause', playPause); on('recent', () => { map.follow = true; map.scale = Math.max(map.scale, 0.12); map.zoomBy(1); }); on('zin', () => map.zoomBy(1.6)); on('zout', () => map.zoomBy(1 / 1.6)); on('sat', () => setSat(!map.sat));
   on('pager', () => { const n = (Number($('now').dataset.page) + 1) % 3; $('now').dataset.page = String(n); }); on('tmore', () => { const a = $('arrive'); a.hidden = !a.hidden; });
   for (const b of $('arrive').querySelectorAll<HTMLElement>('button')) b.onclick = () => { const g = ap.goal; if (g) go(g.x, g.y, g.name, b.dataset.a as 'dock' | 'anchor'); };
@@ -1509,6 +1514,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     resume: () => { if (!pausedBeforeMenu) setPause(false); },
     drawPad: (p) => drawPad(p, padPage),
     drawGraphics: (p) => drawGraphics(p, gfxPage),
+    drawSound: (p) => drawSound(p, soundPage),
     quit: () => quit(),
     saveToSlot,
     loadSlot,
@@ -1529,14 +1535,6 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     options: {
       getView: () => style,
       setView: (v) => void setStyle(v),
-      getSound: () => sound,
-      setSound: (on) => setSnd(on),
-      getVolume: () => volume,
-      setVolume: (v) => setVol(v),
-      getAmbient: () => flag('ambient'),
-      setAmbient: (on) => { setFlag('ambient', on); setAmbient(on); },
-      getNearby: () => flag('nearby'),
-      setNearby: (on) => { setFlag('nearby', on); setNearby(on); },
       getDayLen: () => dayLen,
       setDayLen: (v) => { dayLen = v as DayLen; hourT = sim.t; store.set('day', v); },
       getSat: () => map.sat,

@@ -32,7 +32,7 @@ class Fake {
 }
 /** Every recording already here, eight seconds long; `new Recordings()` has none yet. */
 const all = { want() {}, get: () => ({ duration: 8 }) } as unknown as Recordings;
-const start = (plain = false, tapes = all) => { let a = 9; const random = () => { a = (a * 16807) % 2147483647; return a / 2147483647; }, c = new Fake(), ctx = c as unknown as AudioContext, n = ctx.createBuffer(1, 8000, 8000), s = new Soundscape(ctx, ctx.createGain(), { white: n, pink: n, brown: n }, { plain, random, tapes }); return { c, s, run: (h: Heard, secs: number, sky = true, life = true) => { let most = 0; for (let i = 0; i < secs * 10; i++) { c.currentTime += 0.1; s.set(h, c.currentTime, sky, life); most = Math.max(most, c.alive); } return most; } }; };
+const start = (plain = false, tapes = all) => { let a = 9; const random = () => { a = (a * 16807) % 2147483647; return a / 2147483647; }, c = new Fake(), ctx = c as unknown as AudioContext, n = ctx.createBuffer(1, 8000, 8000), s = new Soundscape(ctx, { water: ctx.createGain(), town: ctx.createGain(), animals: ctx.createGain() }, { white: n, pink: n, brown: n }, { plain, random, tapes }); return { c, s, run: (h: Heard, secs: number, water = true, town = true, animals = true) => { let most = 0; for (let i = 0; i < secs * 10; i++) { c.currentTime += 0.1; s.set(h, c.currentTime, { water, town, animals }); most = Math.max(most, c.alive); } return most; } }; };
 
 test('towns, ports, coves and open water each have their own things to hear', () => {
   const city = listen('empire-harbor', 'Fulton Wharf'), port = listen('empire-harbor', 'Ironworks Wharf'), park = listen('empire-harbor', 'Fort Park Landing'), sea = listen('foghorn', [-13000, 1500]), pier = listen('foghorn', 'Argyle Pier');
@@ -65,9 +65,12 @@ test('each kind of night and day plays its own animals', () => {
   const night = asked(cove), noon = asked({ ...cove, day: 1, hour: 12 }); assert.ok(night.has('crickets') && !night.has('birds') && !night.has('treefrogs')); assert.ok(noon.has('birds') && !noon.has('crickets')); assert.ok(asked({ ...cove, warm: true }).has('treefrogs'));
   assert.ok(count({ ...cove, lakes: true }) > count(cove)); const gale = { ...cove, rain: 1, blow: 17 }; assert.equal(count(gale), count({ ...gale, green: { near: 0, pan: 0 } }), 'nobody sings in a gale');
 });
-test('each of the two switches silences its own half, and a pause silences both', () => {
+test('weather, towns and animals are each silenced on their own, and a pause silences them all', () => {
   const loud: Heard = { ...QUIET, rain: 1, blow: 15, wind: 15, sea: 1, town: { near: 1, pan: 0 }, road: { near: 1, pan: 0 }, over: 1, shore: { near: 1, pan: 0 }, engines: [{ id: 3, kind: 'ferry', near: 0.8, pan: 0.2, push: 1 }] };
-  const both = start(), sky = start(), life = start(), none = start(); both.run(loud, 20); sky.run(loud, 20, true, false); life.run(loud, 20, false, true); assert.equal(none.run(loud, 20, false, false), 0); assert.ok(sky.s.running > 3 && life.s.running > 3); assert.equal(both.s.running, sky.s.running + life.s.running);
+  const still: Heard = { ...loud, rain: 0, blow: 2, wind: 2, green: { near: 1, pan: 0 }, day: 1, hour: 7 }, runs = (h: Heard, ...on: boolean[]) => { const { s, run } = start(); const most = run(h, 20, ...on); return { most, n: s.running }; };
+  assert.equal(runs(loud, false, false, false).most, 0); assert.equal(runs(still, false, false, false).most, 0);
+  for (const h of [loud, still]) assert.equal(runs(h).n, runs(h, true, false, false).n + runs(h, false, true, false).n + runs(h, false, false, true).n);
+  assert.ok(runs(loud, true, false, false).n > 3 && runs(loud, false, true, false).n > 3); assert.equal(runs(still, false, false, true).n, 1, 'birds, and nothing else');
 });
 test('an engine fades out before it is handed to another boat, and at most three are heard', () => {
   const { s, run } = start(), e = (id: number) => ({ id, kind: 'powerboat' as const, near: 0.5, pan: 0, push: 1 }), h = (...ids: number[]): Heard => ({ ...QUIET, engines: ids.map(e) }); run(h(1, 2, 3), 1); const three = s.running; run(h(2, 3, 4), 0.3); assert.equal(s.running, three - 1, 'nobody yet in place of the first'); run(h(2, 3, 4), 3); assert.equal(s.running, three);
@@ -99,11 +102,11 @@ test('recordings wait for audible weather and wildlife, then reuse decoded clips
   Object.assign(c, { decodeAudioData: async () => ({ duration: 15, sampleRate: 8000, length: 1, numberOfChannels: 1 }) });
   const close = { near: 1, pan: 0 };
   const h = { ...QUIET, day: 1, hour: 6, rain: 0.1, wind: 10, surf: close, green: close };
-  run(h, 1, false, false);
+  run(h, 1, false, false, false);
   assert.deepEqual(calls, []);
-  run(h, 1, true, false);
+  run(h, 1, true, false, false);
   assert.deepEqual(calls.slice().sort(), ['lap', 'ocean', 'rain', 'wind'].map((k) => `./sounds/${k}-1.mp3`));
-  run(h, 1, false, true);
+  run(h, 1, false, false, true);
   assert.equal(calls.at(-1), './sounds/birds-1.mp3');
   await new Promise((done) => setImmediate(done));
   run(h, 2);

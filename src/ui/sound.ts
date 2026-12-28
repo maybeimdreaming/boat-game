@@ -168,7 +168,32 @@ function getNoiseBank(c: BaseAudioContext): NoiseBank {
 }
 
 let ctx: AudioContext | null = null, out: GainNode | null = null, limiter: DynamicsCompressorNode | null = null;
-let vol = 0.7, on = true, hushed = false, bedOn = true, lifeOn = true, plain = false, activeBoat: BoatId = 'yacht', lastSlam = -Infinity;
+/** The kinds of sound that can be turned up and down on their own. */
+export const GROUPS = ['water', 'motor', 'town', 'animals', 'boat', 'chimes'] as const;
+export type Group = typeof GROUPS[number];
+export type Mix = Record<Group, number>;
+export const evenMix = (): Mix => ({ water: 1, motor: 1, town: 1, animals: 1, boat: 1, chimes: 1 });
+/** Reads what was saved. `weather` and `nearby` are the two switches there were before, `'0'` for off. */
+export function readMix(saved: string | null, weather: string | null = null, nearby: string | null = null): Mix {
+  const m = evenMix();
+  if (saved === null) {
+    if (weather === '0') m.water = m.motor = 0;
+    if (nearby === '0') m.town = m.animals = 0;
+    return m;
+  }
+  try {
+    const o = JSON.parse(saved) as Partial<Mix> | null;
+    for (const g of GROUPS) { const v = o?.[g]; if (typeof v === 'number' && Number.isFinite(v)) m[g] = clamp(v, 0, 1); }
+  } catch { /* not ours: everything stays at full */ }
+  return m;
+}
+/** What was saved as the overall volume. */
+export const readVolume = (saved: string | null) => { const v = saved === null || saved.trim() === '' ? NaN : Number(saved); return Number.isFinite(v) ? clamp(v, 0, 1) : 0.7; };
+
+let mix = evenMix(), buses: Partial<Record<Group, GainNode>> = {};
+/** A kind of sound played for a moment while its volume is being set, though the game may be paused. */
+let trial: { g: Group; from: number } | null = null;
+let vol = 0.7, on = true, hushed = false, plain = false, activeBoat: BoatId = 'yacht', lastSlam = -Infinity;
 let bed: { wash: GainNode; washF: BiquadFilterNode; drive: Drive; around: Soundscape } | null = null;
 
 /** What the electric drive is doing: motor power -1..1, boat speed in m/s, side thrusters 0..1, and whether she is plugged in. */
@@ -348,15 +373,25 @@ function audio(): AudioContext | null {
   }
 }
 
-/** Optional stereo panning destination (-1 port .. +1 starboard), falling back cleanly to master gain. */
-function route(c: BaseAudioContext, pan?: number): AudioNode {
+/** The audio, if this kind of sound is to be heard at all. */
+const open = (g: Group) => (on && mix[g] > 0 ? audio() : null);
+/** Where a kind of sound goes in, at the volume chosen for it. Only once there is audio. */
+function bus(g: Group): GainNode {
+  let b = buses[g];
+  if (!b) { b = buses[g] = ctx!.createGain(); b.gain.value = mix[g]; b.connect(out!); }
+  return b;
+}
+
+/** Optional stereo panning destination (-1 port .. +1 starboard), falling back cleanly to the middle. */
+function route(g: Group, pan?: number): AudioNode {
+  const c = ctx!, to = bus(g);
   if (pan !== undefined && Number.isFinite(pan) && typeof c.createStereoPanner === 'function') {
     const p = c.createStereoPanner();
     p.pan.value = clamp(pan, -1, 1);
-    p.connect(out!);
+    p.connect(to);
     return p;
   }
-  return out!;
+  return to;
 }
 
 /** Subtle mobile haptics helper; safely no-ops in Node, desktop, or hidden tabs. */
@@ -380,9 +415,26 @@ export const hush = (v: boolean) => {
   hushed = v;
   if (ctx) void (v ? ctx.suspend() : ctx.resume()).catch(() => { /* the next touch wakes it */ });
 };
-export const setAmbient = (v: boolean) => { bedOn = v; };
-/** Towns, harbors, other boats and animals, apart from the weather, the water and her own motor. */
-export const setNearby = (v: boolean) => { lifeOn = v; };
+/** How loud each kind of sound is, 0..1, under the overall volume. */
+export const setMix = (m: Mix) => {
+  mix = { ...m };
+  if (ctx) for (const g of GROUPS) buses[g]?.gain.setTargetAtTime(mix[g], ctx.currentTime, 0.04);
+};
+/** Lets the player hear a kind of sound while setting its volume. The horn and chimes play once, the others for a few seconds. */
+export function sample(g: Group) {
+  if (g === 'chimes') { trial = null; chime.text(); }
+  else if (g === 'boat') { trial = null; chime.horn(); }
+  else trial = open(g) && { g, from: trial?.g === g ? trial.from : ctx!.currentTime };
+  if (trial) trialEnd = ctx!.currentTime + TRIAL;
+}
+const TRIAL = 4;
+let trialEnd = 0;
+/** What is around during a trial, whatever is around her really. */
+const SCENE: Partial<Record<Group, Partial<Heard>>> = {
+  water: { rain: 0.5, wind: 9, blow: 9, sea: 0.6, surf: { near: 0.6, pan: 0 } },
+  town: { town: { near: 0.9, pan: 0 }, road: { near: 0.8, pan: 0 }, hour: 17 },
+  animals: { green: { near: 1, pan: 0 }, shore: { near: 1, pan: 0 }, day: 1, hour: 7 },
+};
 /** Fewer sounds at once, for weak machines. Takes effect when the sound first starts. */
 export const setPlain = (v: boolean) => { plain = v; };
 /** Selects the active boat's electric drive synthesis profile. */
@@ -404,15 +456,16 @@ export function resetAudio(): void {
   vol = 0.7;
   on = true;
   hushed = false;
-  bedOn = true;
-  lifeOn = true;
+  mix = evenMix();
+  buses = {};
+  trial = null;
   plain = false;
   activeBoat = 'yacht';
   lastSlam = -Infinity;
 }
 
 function tone(freq: number, at: number, len: number, gain = 0.12, type: OscillatorType = 'sine', dest?: AudioNode) {
-  const c = on ? audio() : null;
+  const c = dest ? ctx : open('chimes');
   if (!c) return;
   const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + at;
   o.type = type;
@@ -420,7 +473,7 @@ function tone(freq: number, at: number, len: number, gain = 0.12, type: Oscillat
   g.gain.setValueAtTime(0, t);
   g.gain.linearRampToValueAtTime(gain, t + 0.015);
   g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-  o.connect(g).connect(dest ?? out!);
+  o.connect(g).connect(dest ?? bus('chimes'));
   o.start(t);
   o.stop(t + len + 0.05);
 }
@@ -432,20 +485,20 @@ export const chime = {
   notice() { tone(740, 0, 0.18, 0.1); tone(740, 0.2, 0.3, 0.1); },
   /** Crisp nautical two-tone alert: triangle wave softened through a lowpass filter. */
   alert() {
-    const c = on ? audio() : null;
+    const c = open('chimes');
     if (!c) return;
     const lp = c.createBiquadFilter();
     lp.type = 'lowpass';
     lp.frequency.value = 1850;
     lp.Q.value = 0.85;
-    lp.connect(out!);
+    lp.connect(bus('chimes'));
     for (let i = 0; i < 4; i++) {
       tone(880, i * 0.26, 0.12, 0.11, 'triangle', lp);
       tone(698, i * 0.26 + 0.13, 0.12, 0.11, 'triangle', lp);
     }
   },
   /** One key of the floor piano, white keys only, from C. */
-  key(k: number) { const f = 261.63 * 2 ** ((Math.floor(k / 7) * 12 + [0, 2, 4, 5, 7, 9, 11][k % 7]) / 12); tone(f, 0, 1.1, 0.13, 'triangle'); tone(f * 2, 0, 0.5, 0.04); },
+  key(k: number) { if (!open('town')) return; const to = bus('town'), f = 261.63 * 2 ** ((Math.floor(k / 7) * 12 + [0, 2, 4, 5, 7, 9, 11][k % 7]) / 12); tone(f, 0, 1.1, 0.13, 'triangle', to); tone(f * 2, 0, 0.5, 0.04, 'sine', to); },
   /** A few bars to set off to, plucked. */
   shanty() {
     [[392, 0], [523, 0.18], [523, 0.36], [659, 0.54], [587, 0.72], [523, 0.90], [587, 1.08], [784, 1.44]].forEach(([f, t], i) => {
@@ -456,7 +509,7 @@ export const chime = {
   },
   /** One wail of a siren, quieter the further off, `k` 0..1, optional stereo `pan` -1..1. */
   siren(k: number, pan?: number) {
-    const c = on ? audio() : null;
+    const c = open('town');
     if (!c) return;
     const t = c.currentTime, o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter();
     f.type = 'lowpass';
@@ -470,7 +523,7 @@ export const chime = {
     g.gain.linearRampToValueAtTime(peak, t + 0.12);
     g.gain.setValueAtTime(peak, t + 1.7);
     g.gain.linearRampToValueAtTime(0, t + 1.95);
-    o.connect(f).connect(g).connect(route(c, pan));
+    o.connect(f).connect(g).connect(route('town', pan));
     o.start(t);
     o.stop(t + 2);
   },
@@ -483,12 +536,12 @@ export const chime = {
   /** Something small and loose, knocking about in a box. */
   rattle() { [0, 0.07, 0.11, 0.24, 0.29, 0.43].forEach((t, i) => tone(i % 2 ? 310 : 235, t, 0.045, 0.09 - i * 0.008, 'square')); },
   /** Something heavy going into the water. */
-  plop() { tone(170, 0.62, 0.16, 0.22); tone(88, 0.68, 0.34, 0.2); tone(420, 0.84, 0.07, 0.05); },
+  plop() { if (!open('boat')) return; const to = bus('boat'); tone(170, 0.62, 0.16, 0.22, 'sine', to); tone(88, 0.68, 0.34, 0.2, 'sine', to); tone(420, 0.84, 0.07, 0.05, 'sine', to); },
   /** A lock letting go. */
   latch() { tone(160, 0, 0.07, 0.16, 'square'); tone(90, 0.09, 0.22, 0.2); },
   /** Thunder, `k` 0..1 for how near, optional stereo `pan`. Always a real recording: a crack when it is close, a long roll from far away. Silent if none has arrived. */
   thunder(k: number, pan?: number) {
-    const c = on ? audio() : null;
+    const c = open('water');
     if (!c) return;
     const kk = clamp(k, 0, 1), take = recordings.get(c, kk > 0.66 ? 'thunder-near' : kk > 0.3 ? 'thunder-mid' : 'thunder-far');
     if (!take) return;
@@ -500,7 +553,7 @@ export const chime = {
     f.frequency.value = 900 + 17_000 * kk * kk;
     f.Q.value = 0.3;
     g.gain.value = 0.85 + 0.15 * kk; // the takes themselves get softer with distance
-    s.connect(f).connect(g).connect(route(c, (pan ?? 0) * 0.6));
+    s.connect(f).connect(g).connect(route('water', (pan ?? 0) * 0.6));
     s.start(c.currentTime + (1 - kk) * 5);
   },
   /** Something hidden has been found. */
@@ -519,10 +572,10 @@ export const chime = {
   crash(k: number, pan?: number) {
     const kk = clamp(k, 0, 1);
     vibrate(kk > 0.45 ? [40, 30, Math.round(60 + 80 * kk)] : Math.round(25 + 45 * kk));
-    const c = on ? audio() : null;
+    const c = open('boat');
     if (!c) return;
     const bank = getNoiseBank(c);
-    const dest = route(c, pan);
+    const dest = route('boat', pan);
     const t = c.currentTime, len = 0.18 + 0.75 * kk;
     const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
     s.buffer = bank.white;
@@ -547,7 +600,7 @@ export const chime = {
   },
   /** Deep marine air horn, optional stereo `pan` -1..1. */
   horn(pan?: number) {
-    const c = on ? audio() : null;
+    const c = open('boat');
     if (!c) return;
     const t = c.currentTime, g = c.createGain(), f = c.createBiquadFilter();
     f.type = 'lowpass';
@@ -557,7 +610,7 @@ export const chime = {
     g.gain.linearRampToValueAtTime(0.32, t + 0.06);
     g.gain.setValueAtTime(0.32, t + 1.15);
     g.gain.exponentialRampToValueAtTime(0.0005, t + 1.7);
-    f.connect(g).connect(route(c, pan));
+    f.connect(g).connect(route('boat', pan));
     for (const q of [147, 185, 148.5, 220]) {
       const o = c.createOscillator();
       o.type = 'sawtooth';
@@ -572,11 +625,11 @@ export const chime = {
   },
   /** Sea-state hull-slap / wave slam thump, `strength` 0..1, optional stereo `pan`. */
   slam(strength = 0.6, pan?: number) {
-    const c = on ? audio() : null;
+    const c = open('water');
     if (!c) return;
     const s = clamp(strength, 0.05, 1);
     const bank = getNoiseBank(c);
-    const dest = route(c, pan);
+    const dest = route('water', pan);
     const t = c.currentTime;
 
     // Hollow hull thump
@@ -609,7 +662,7 @@ export const chime = {
   /** Anchor chain rattling out through the hawsepipe followed by a heavy water splash. */
   anchorDrop() {
     vibrate([15, 25, 15, 25, 45]);
-    const c = on ? audio() : null;
+    const c = open('boat');
     if (!c) return;
     const bank = getNoiseBank(c);
     const t = c.currentTime;
@@ -620,7 +673,7 @@ export const chime = {
     bp.type = 'bandpass';
     bp.frequency.value = 1150;
     bp.Q.value = 2.2;
-    bp.connect(out!);
+    bp.connect(bus('boat'));
     clanks.forEach((dt, i) => {
       const f = 820 - i * 38 + (i % 2 ? 165 : -45);
       tone(f, dt, 0.045, 0.07 - i * 0.004, 'triangle', bp);
@@ -636,7 +689,7 @@ export const chime = {
     og.gain.setValueAtTime(0.0001, splashAt);
     og.gain.linearRampToValueAtTime(0.18, splashAt + 0.015);
     og.gain.exponentialRampToValueAtTime(0.0001, splashAt + 0.28);
-    o.connect(og).connect(out!);
+    o.connect(og).connect(bus('boat'));
     o.start(splashAt);
     o.stop(splashAt + 0.32);
 
@@ -650,13 +703,13 @@ export const chime = {
     sg.gain.setValueAtTime(0.0001, splashAt);
     sg.gain.linearRampToValueAtTime(0.22, splashAt + 0.025);
     sg.gain.exponentialRampToValueAtTime(0.0001, splashAt + 0.56);
-    src.connect(sf).connect(sg).connect(out!);
+    src.connect(sf).connect(sg).connect(bus('boat'));
     src.start(splashAt, Math.random() * 1.2);
     src.stop(splashAt + 0.62);
   },
   /** Electric windlass hauling the anchor chain back aboard and locking home. */
   anchorWeigh() {
-    const c = on ? audio() : null;
+    const c = open('boat');
     if (!c) return;
     const bank = getNoiseBank(c);
     const t = c.currentTime;
@@ -670,7 +723,7 @@ export const chime = {
     wg.gain.linearRampToValueAtTime(0.045, t + 0.05);
     wg.gain.setValueAtTime(0.045, t + 0.36);
     wg.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
-    w.connect(wg).connect(out!);
+    w.connect(wg).connect(bus('boat'));
     w.start(t);
     w.stop(t + 0.52);
 
@@ -679,7 +732,7 @@ export const chime = {
     bp.type = 'bandpass';
     bp.frequency.value = 1350;
     bp.Q.value = 2.4;
-    bp.connect(out!);
+    bp.connect(bus('boat'));
     [0.03, 0.14, 0.25, 0.35].forEach((dt, i) => {
       tone(640 + i * 75, dt, 0.045, 0.06, 'triangle', bp);
     });
@@ -694,18 +747,18 @@ export const chime = {
     sg.gain.setValueAtTime(0.0001, t + 0.16);
     sg.gain.linearRampToValueAtTime(0.09, t + 0.22);
     sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
-    src.connect(sf).connect(sg).connect(out!);
+    src.connect(sf).connect(sg).connect(bus('boat'));
     src.start(t + 0.16, Math.random() * 2);
     src.stop(t + 0.46);
 
     // Anchor seated in bow roller
-    tone(220, 0.43, 0.09, 0.11, 'sine');
-    tone(128, 0.45, 0.14, 0.12, 'triangle');
+    tone(220, 0.43, 0.09, 0.11, 'sine', bus('boat'));
+    tone(128, 0.45, 0.14, 0.12, 'triangle', bus('boat'));
   },
   /** Mooring cleat thump and taut dock-line creak. */
   tieUp() {
     vibrate([22, 35, 18]);
-    const c = on ? audio() : null;
+    const c = open('boat');
     if (!c) return;
     const bank = getNoiseBank(c);
     const t = c.currentTime;
@@ -719,7 +772,7 @@ export const chime = {
       og.gain.setValueAtTime(0.0001, t + dt);
       og.gain.linearRampToValueAtTime(i === 0 ? 0.16 : 0.13, t + dt + 0.008);
       og.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.15);
-      o.connect(og).connect(out!);
+      o.connect(og).connect(bus('boat'));
       o.start(t + dt);
       o.stop(t + dt + 0.18);
 
@@ -732,7 +785,7 @@ export const chime = {
       ng.gain.setValueAtTime(0.0001, t + dt);
       ng.gain.linearRampToValueAtTime(0.11, t + dt + 0.006);
       ng.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.065);
-      src.connect(f).connect(ng).connect(out!);
+      src.connect(f).connect(ng).connect(bus('boat'));
       src.start(t + dt, Math.random() * 2);
       src.stop(t + dt + 0.09);
     });
@@ -749,13 +802,13 @@ export const chime = {
     cg.gain.setValueAtTime(0.0001, t + 0.10);
     cg.gain.linearRampToValueAtTime(0.04, t + 0.22);
     cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.46);
-    cr.connect(cf).connect(cg).connect(out!);
+    cr.connect(cf).connect(cg).connect(bus('boat'));
     cr.start(t + 0.10);
     cr.stop(t + 0.50);
   },
   /** Mooring lines slipping off the cleat with a light line-whip and splash. */
   castOff() {
-    const c = on ? audio() : null;
+    const c = open('boat');
     if (!c) return;
     const bank = getNoiseBank(c);
     const t = c.currentTime;
@@ -768,7 +821,7 @@ export const chime = {
     og.gain.setValueAtTime(0.0001, t);
     og.gain.linearRampToValueAtTime(0.10, t + 0.006);
     og.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
-    o.connect(og).connect(out!);
+    o.connect(og).connect(bus('boat'));
     o.start(t);
     o.stop(t + 0.12);
 
@@ -783,18 +836,18 @@ export const chime = {
     ng.gain.setValueAtTime(0.0001, t + 0.02);
     ng.gain.linearRampToValueAtTime(0.09, t + 0.05);
     ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.20);
-    src.connect(f).connect(ng).connect(out!);
+    src.connect(f).connect(ng).connect(bus('boat'));
     src.start(t + 0.02, Math.random() * 2);
     src.stop(t + 0.24);
 
     // Soft water flick
-    tone(480, 0.13, 0.11, 0.05, 'sine');
+    tone(480, 0.13, 0.11, 0.05, 'sine', bus('boat'));
   },
   /** Classic maritime drawbridge warning bell (three bronze strikes), optional stereo `pan`. */
   bridgeBell(pan?: number) {
-    const c = on ? audio() : null;
+    const c = open('town');
     if (!c) return;
-    const dest = route(c, pan);
+    const dest = route('town', pan);
     const fundamental = 660;
     const partials: readonly [number, number, number][] = [
       [1.0, 0.10, 0.52],
@@ -838,7 +891,7 @@ export const chime = {
   },
   /** Dramatic cinematic Game Over sound cues tailored to each maritime failure kind. */
   gameOver(kind: 'sunk' | 'charge' | 'aground' | 'disabled' | 'incident' | 'police' | 'broke') {
-    const c = on ? audio() : null;
+    const c = open('chimes');
     if (!c) return;
     const t = c.currentTime;
     if (kind === 'sunk') {
@@ -855,7 +908,7 @@ export const chime = {
       g.gain.setValueAtTime(0.0001, t);
       g.gain.linearRampToValueAtTime(0.14, t + 0.14);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 1.65);
-      o.connect(lp).connect(g).connect(out!);
+      o.connect(lp).connect(g).connect(bus('chimes'));
       o.start(t);
       o.stop(t + 1.7);
       tone(196, 0.12, 1.35, 0.08, 'triangle');
@@ -870,7 +923,7 @@ export const chime = {
       ng.gain.setValueAtTime(0.0001, t + 0.2);
       ng.gain.linearRampToValueAtTime(0.11, t + 0.55);
       ng.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
-      n.connect(f).connect(ng).connect(out!);
+      n.connect(f).connect(ng).connect(bus('chimes'));
       n.start(t + 0.2);
       n.stop(t + 1.65);
     } else if (kind === 'police') {
@@ -885,7 +938,7 @@ export const chime = {
         g.gain.setValueAtTime(0.0001, t + off);
         g.gain.linearRampToValueAtTime(0.10, t + off + 0.03);
         g.gain.exponentialRampToValueAtTime(0.0001, t + off + 0.32);
-        o.connect(g).connect(out!);
+        o.connect(g).connect(bus('chimes'));
         o.start(t + off);
         o.stop(t + off + 0.34);
       }
@@ -899,7 +952,7 @@ export const chime = {
       g.gain.setValueAtTime(0.0001, t);
       g.gain.linearRampToValueAtTime(0.11, t + 0.04);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 1.0);
-      o.connect(g).connect(out!);
+      o.connect(g).connect(bus('chimes'));
       o.start(t);
       o.stop(t + 1.05);
       tone(329.6, 0.25, 0.45, 0.06, 'triangle');
@@ -942,7 +995,7 @@ export function wake() {
     return { f, g };
   };
   const w = noise('lowpass', 500, 0.4, bank.brown);
-  bed = { wash: w.g, washF: w.f, drive: electricDrive(c, out!, bank.brown, activeBoat), around: new Soundscape(c, out!, bank, { plain }) };
+  bed = { wash: w.g, washF: w.f, drive: electricDrive(c, bus('motor'), bank.brown, activeBoat), around: new Soundscape(c, { water: bus('water'), town: bus('town'), animals: bus('animals') }, bank, { plain }) };
 }
 
 /** Water, wind (m/s), rain (0..1), sea state, bow slam, per-boat electric drive, and whatever else is within hearing. */
@@ -950,21 +1003,32 @@ export function ambient(d: DriveState, wind: number, quiet: boolean, rain = 0, o
   const boat = opts?.boat ?? d.boat;
   if (boat && boat !== activeBoat) setBoatSound(boat);
   if (!ctx || !bed) return;
-  const t = ctx.currentTime, k = quiet || !bedOn ? 0 : 1, v = Math.min(1, d.speed / 13);
+  const t = ctx.currentTime;
+  if (trial && (t > trialEnd || !mix[trial.g] || !on)) trial = null;
+  const only = trial?.g;
+  /** 1 for a kind of sound that is to be heard now. During a trial that is only the one being set. */
+  const plays = (g: Group) => (mix[g] > 0 && (only ? only === g : !quiet) ? 1 : 0);
+  if (only) {
+    d = { ...d, throttle: 0.7, speed: only === 'motor' ? 7 : 3, thrust: 0, charging: false, slam: 0 };
+    opts = { boat: opts?.boat, heard: { ...QUIET, ...SCENE[only] } };
+    rain = opts.heard!.rain;
+    wind = opts.heard!.wind;
+  }
+  const k = plays('water'), run = plays('motor'), v = Math.min(1, d.speed / 13);
   const sea = opts?.sea ?? opts?.heard?.sea ?? d.sea ?? 0;
   const seaWash = Math.max(0, sea - 0.35) * 0.035;
   if (opts?.roll !== undefined) {
     // Tyres: a low rumble that brightens with speed, duller and louder on grass and sand.
     const r = Math.min(1, opts.roll / 20);
-    bed.wash.gain.setTargetAtTime(k * (opts.paved ? 0.13 : 0.2) * Math.sqrt(r), t, 0.15);
+    bed.wash.gain.setTargetAtTime(run * mix.motor * (opts.paved ? 0.13 : 0.2) * Math.sqrt(r), t, 0.15);
     bed.washF.frequency.setTargetAtTime(opts.paved ? 260 + 900 * r : 160 + 420 * r, t, 0.2);
   } else {
-    bed.wash.gain.setTargetAtTime(k * (0.02 + 0.17 * v + seaWash) * (bed.around.washing ? 0.2 : 1), t, 0.35); // hardly needed once the recorded wake is here
+    bed.wash.gain.setTargetAtTime(k * mix.water * (0.02 + 0.17 * v + seaWash) * (bed.around.washing ? 0.2 : 1), t, 0.35); // hardly needed once the recorded wake is here
     bed.washF.frequency.setTargetAtTime(320 + 1700 * v + Math.max(0, sea - 0.35) * 260, t, 0.4);
   }
   const heard = opts?.heard ?? { ...QUIET, wind, blow: wind, rain, sea, speed: d.speed };
-  bed.around.set(opts?.roll === undefined ? heard : { ...heard, ashore: true }, t, !!k, !quiet && lifeOn);
-  bed.drive.set(boat ? { ...d, boat } : d, t, !!k);
+  bed.around.set(opts?.roll === undefined ? heard : { ...heard, ashore: true }, t, { water: !!k, town: !!plays('town'), animals: !!plays('animals') });
+  bed.drive.set(boat ? { ...d, boat } : d, t, !!run);
 
   const slam = opts?.slam ?? d.slam ?? 0;
   if (t < lastSlam) lastSlam = -Infinity;

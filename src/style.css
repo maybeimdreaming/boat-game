@@ -477,8 +477,6 @@ body.photo #app { grid-template-rows: minmax(0, 1fr); }
 .sbtn.ghost { flex: 0 0 auto; padding: 0 16px; background: transparent; color: #ff8c85; border-color: rgba(255, 110, 102, .32); }
 .sbtn:disabled { opacity: .4; cursor: not-allowed; }
 .pseg { max-width: none; }
-.prange { width: 100%; height: 34px; accent-color: var(--blue); }
-.ptog { min-height: 52px; }
 .pextras { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 @media (max-width: 580px) { .pplaces { grid-template-columns: 1fr; } .pbody { padding: 14px; } .phead { padding: 12px 12px 10px 14px; } }
 /* Narrow phones: the bar gives up its margins and the gap round the speed before it is wider than the screen, which would stretch the whole page. */
