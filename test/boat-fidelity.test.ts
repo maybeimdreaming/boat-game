@@ -88,7 +88,7 @@ test('all player boats scale geometry within the tier budget and batch fittings 
         });
         boat.dispose();
         const label = level + ' ' + spec.id;
-        assert.equal(meshes, 6, label);
+        assert.equal(meshes, spec.id === 'runabout' ? 8 : 6, label); // her two engines turn, so each is a mesh of its own
         assert.ok(triangles > (counts.get(spec.id) ?? 0), label);
         assert.ok(triangles <= { light: 21100, balanced: 61000, full: 80000 }[level], label);
         counts.set(spec.id, triangles);

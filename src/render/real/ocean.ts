@@ -92,7 +92,7 @@ export function seaGeometry(rings: number, seg: number, even = false) {
 export class Ocean {
   /** She is up on land, so the water keeps its place where she would be. */ dry = false;
   private rip: Ripples; private chop: Chop | null = null; private spent = { value: null as THREE.Texture | null }; /** How many pixels a metre covers, a metre away. */ private px = { value: 900 }; private t = 0; readonly mesh: THREE.Mesh; readonly refl: THREE.WebGLRenderTarget | null; private mat: THREE.ShaderMaterial; private rcam = new THREE.PerspectiveCamera(); private hide: THREE.Object3D[] = [];
-  private _sz = new THREE.Vector2(); private _p = new THREE.Vector3(); private _f = new THREE.Vector3(); private _up = new THREE.Vector3(); private _pl = new THREE.Plane(); private _cp = new THREE.Vector4(); private _q = new THREE.Vector4(); private _was: boolean[] = [];
+  private _p = new THREE.Vector3(); private _f = new THREE.Vector3(); private _up = new THREE.Vector3(); private _pl = new THREE.Plane(); private _cp = new THREE.Vector4(); private _q = new THREE.Vector4(); private _was: boolean[] = [];
 
   constructor(w: World, o: { reflect: number; rings: number; seg: number; full: boolean; maxTex?: number; next?: boolean }) {
     const fresh = o.next ?? next();
@@ -254,7 +254,7 @@ export class Ocean {
             spec = sun * min(D * 1.1, 30.0) * smoothstep(-0.02, 0.05, Lk.y) * mix(1.0, 0.45, uNight); }
           #ifdef NEXT
           // Close by, the sun shows as small hard chips of light, each one a facet that happens to tilt just right.
-          { vec3 H = normalize(V + Lk); vec2 ze = vec2(-H.x, H.z) / max(H.y, 0.05) - (sl + fine * 1.5); float off = length(ze), e = max(fwidth(off), 0.012), chip = smoothstep(0.105 + e, 0.105 - e, off) * smoothstep(0.32, 0.06, pm) * smoothstep(0.02, 0.10, Lk.y); spec = spec * mix(1.0, 0.22, smoothstep(0.32, 0.06, pm)) + sun * chip * mix(1.5, 0.35, uNight); }
+          { vec3 H = normalize(V + Lk); vec2 ze = vec2(-H.x, H.z) / max(H.y, 0.05) - (sl + fine * 2.4); float off = length(ze), e = max(fwidth(off), 0.012), size = mix(0.055, 0.105, smoothstep(0.008, 0.05, pm)) /* right under the camera a facet covers many pixels, and would look like a scrap of paper */, chip = smoothstep(size + e, size - e, off) * smoothstep(0.32, 0.06, pm) * smoothstep(0.02, 0.10, Lk.y); spec = spec * mix(1.0, 0.22, smoothstep(0.32, 0.06, pm)) + sun * chip * mix(1.5, 0.35, uNight); }
           #endif
           vec3 c = mix(body, sky, F) + spec;
           // Foam: wakes, breaking crests, and small waves lapping along the shore.
@@ -272,7 +272,7 @@ export class Ocean {
             { vec4 old = texture2D(uSpent, (m2 * lq) / ${TILES[2].toFixed(2)} + uOff[2]); float where = smoothstep(0.30, 0.68, grp * 0.55 + gust * 0.25 + texture2D(uNoise, vQ / 61.0).r * 0.30 + clamp(hn, -1.0, 1.0) * 0.05), rough = smoothstep(0.45, 1.05, vW);
               // What was just thrown up is thick. What lies there afterwards is a thin milky sheet, marbled with dark holes that open as it ages.
               float lies = rough * old.r * mix(0.45, 1.0, where); vec2 mq = wq + sl * 1.6; float cells = texture2D(uFoamT, mq * vec2(0.030, 0.052)).r * 0.62 + texture2D(uFoamT, mat2(0.8, 0.6, -0.6, 0.8) * mq * 0.11).r * 0.38;
-              veil = smoothstep(0.84 - lies * 0.95, 1.16 - lies * 0.80, cells + 0.10) * smoothstep(0.04, 0.35, lies);
+              float bits = texture2D(uFoamT, mq * 0.43).g; veil = smoothstep(0.74 - lies * 0.95, 1.34 - lies * 0.80, cells + 0.10 + (bits - 0.5) * 0.22 * (1.0 - soft)) * mix(0.55 + 0.75 * bits, 1.0, soft) * smoothstep(0.04, 0.35, lies);
               cap = max(cap * 0.8, max(rough * old.g * smoothstep(0.05, 0.27, fold.w) * mix(0.62, 1.0, where), veil * lies * 0.55)); }
             #endif
             float lap = 0.0; if (dep < 2.2) { float n1 = texture2D(uNoise, vQ / 38.0).r, n2 = texture2D(uNoise, vQ / 9.0 + t * 0.01).r, ph = dep * 5.5 + t * 0.55 + n1 * 7.0, ln = pow(0.5 + 0.5 * sin(ph), 7.0) * smoothstep(1.7, 0.25, dep); lap = (max(smoothstep(0.42 + 0.25 * n2, 0.0, dep + 0.10 * sin(t * 0.55 + n1 * 7.0)) * 0.72, ln * 0.58 * smoothstep(0.30, 0.62, n2 + n1 * 0.25))) * (0.55 + 0.45 * min(vW * 1.6, 1.0)); }
@@ -309,7 +309,7 @@ export class Ocean {
   }
   /** Renders the scene mirrored in the plane of the sea. */
   reflect(r: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera) {
-    this.rip.update(r, this.t); if (this.chop) { this.chop.update(r, this.t, uWave4.uSea.value); this.spent.value = this.chop.foam.texture; this.px.value = (r.getDrawingBufferSize(this._sz).y / 2) * cam.projectionMatrix.elements[5]; } if (!this.refl) return; if (this.still) { if (!this.blank) { this.blank = true; (this.mat.uniforms.uRM.value as THREE.Matrix4).multiplyScalar(0); /* nothing is ever in view of an all-zero camera, so the water skips the look-up as well */ } return; } this.blank = false; if (this.turn++ % this.every) return;
+    this.rip.update(r, this.t); if (this.chop) { this.chop.update(r, this.t, uWave4.uSea.value); this.spent.value = this.chop.foam.texture; this.px.value = (r.domElement.height / 2) * cam.projectionMatrix.elements[5]; } if (!this.refl) return; if (this.still) { if (!this.blank) { this.blank = true; (this.mat.uniforms.uRM.value as THREE.Matrix4).multiplyScalar(0); /* nothing is ever in view of an all-zero camera, so the water skips the look-up as well */ } return; } this.blank = false; if (this.turn++ % this.every) return;
     const c = this.rcam, e = cam.matrixWorld.elements, p = this._p.setFromMatrixPosition(cam.matrixWorld), f = this._f.set(-e[8], -e[9], -e[10]), up = this._up.set(e[4], e[5], e[6]);
     c.position.set(p.x, -p.y, p.z); c.up.set(up.x, -up.y, up.z).multiplyScalar(-1); c.lookAt(p.x + f.x, -p.y - f.y, p.z + f.z); c.projectionMatrix.copy(cam.projectionMatrix); c.projectionMatrixInverse.copy(cam.projectionMatrixInverse); c.near = cam.near; c.far = cam.far; c.updateMatrixWorld();
     (this.mat.uniforms.uRM.value as THREE.Matrix4).set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);

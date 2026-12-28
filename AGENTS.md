@@ -52,7 +52,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | N-02b | P0 | Open, wave 1 | Unclaimed (size S) | **Ferns and bushes.** By trunks, walls and fences. Files: new `real/undergrowth.ts`. Needs: A-04. | Same limits, shared with grass. |
 | N-03a | P0 | Open, wave 2 | Unclaimed (size M) | **The grove, on the map.** Road, cove, clearing. Files: `tools/places/foghorn.ts` before C-04c. Needs: N-01. | Roads and self-driving tests pass. |
 | N-03b | P0 | Open, wave 2 | Unclaimed (size S) | **The grove, dressed.** Ferns, fallen trunks, light. Files: new `real/grove.ts`. Needs: N-03a, N-02b, L-02b. | Passes beside the reference. |
-| B-01 | P0 | Review | Claude (`feat/first-playable`), new files `src/render/real/skipjack*.ts`, only behind `?look=next` | **Skipjack 30 remodel.** Same size, seats and handling; flared bow, glossy coat, wet line, real outboards, tower, rods, cleats and hatches. Needs: G-03. | Stands up at 3 m from the camera, and paint, name and flag choices still work. |
+| B-01 | P0 | Done | Claude (`feat/first-playable`), approved by the owner | **Skipjack 30 remodel.** Same size, seats and handling; flared bow, glossy coat, wet line, real outboards, tower, rods, cleats and hatches. Needs: G-03. | Stands up at 3 m from the camera, and paint, name and flag choices still work. |
 | W-04a | P0 | Open, wave 2 | Unclaimed (size M) | **Surf.** Waves that break and run up beaches. Files: new `real/surf.ts`. Needs: W-03. | Every sandy beach, no seam with the sea. |
 | W-04b | P0 | Open, wave 2 | Unclaimed (size S) | **Wet sand and shore line.** Dark, shining sand that dries; foam lines. Files: new `real/wetsand.ts`. Needs: W-04a, N-04a. | Flamingo shore view. |
 | W-04c | P0 | Open, wave 2 | Unclaimed (size S) | **Harbor water.** Calm, darker, with clean reflections. Files: `real/ocean.ts`. Needs: W-02. | Dusk dock view. |
@@ -252,7 +252,8 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 - **Boats still sit right** — `WAVES` is untouched. The eight big waves are read where the small ones have moved the water to, so they match the hull. Small waves shrink to 30% beside the player's boat, not beside others.
 - **Checks** — Typecheck, build, all 689 tests. Looked at in a software renderer: the sea alone from six sides at 15:00 with sea 1.05, and once in the game.
 - **Not done** — The hull seen through the water. Light graphics keeps its old sea.
-- **Not checked** — Speed on a real graphics card, a phone, night, rain and the shallow parts of each map.
+- **On an RTX 3060 Ti** (1920 by 1080, full graphics, the `open-sea` view) — The main scene takes 2.3 to 2.5 ms, 2.0 to 2.1 before, with the new Skipjack in it too. No errors. The sun's chips looked like scraps of paper near the camera and are smaller since, seen only in a software renderer.
+- **Not checked** — Movement on a real screen (flicker, shimmer), a phone, rain, and the other views.
 
 ### GFX-06 · Codex · 2026-12-27
 

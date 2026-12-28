@@ -1,4 +1,4 @@
-// The remodelled Skipjack 30, shown with ?look=next: she must fit where the old one did, on every graphics level.
+// The remodelled Skipjack 30, which replaced the old one (still there with ?look=old): she must fit where the old one did, on every graphics level.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
@@ -16,7 +16,7 @@ const uber = (y: Yacht) => (y as unknown as { uber: THREE.Material }).uber;
 
 test('the new Skipjack fits the old one\'s size, seats and fittings, within a budget for each level', () => {
   for (const level of LEVELS) {
-    let old!: Yacht, now!: Yacht; inLook('', () => { drawing.level = level; old = new Yacht('runabout'); }); inLook('?look=next', () => { drawing.level = level; now = new Yacht('runabout', { hullColor: 0x2f988c, name: 'Knit Happens', port: '', accentColor: null, ensign: 'sock' }); });
+    let old!: Yacht, now!: Yacht; inLook('?look=old', () => { drawing.level = level; old = new Yacht('runabout'); }); inLook('', () => { drawing.level = level; now = new Yacht('runabout', { hullColor: 0x2f988c, name: 'Knit Happens', port: '', accentColor: null, ensign: 'sock' }); });
     assert.deepEqual([now.seats, now.helmEye, now.platform, now.socket], [old.seats, old.helmEye, old.platform, old.socket]);
     now.cleats.slice(0, 3).forEach((c, i) => c.forEach((v, j) => assert.ok(Math.abs(v - old.cleats[i][j]) < 0.03, `${level} cleat ${i}`)));
     const box = new THREE.Box3(), v = new THREE.Vector3(), hull = new THREE.Color(0x2f988c); let tris = 0, painted = 0;
@@ -34,4 +34,4 @@ test('the new Skipjack fits the old one\'s size, seats and fittings, within a bu
   }
 });
 
-test('without the switch she is the boat she was', () => { inLook('', () => { drawing.level = 'full'; const y = new Yacht('runabout'); assert.equal(parts(y).filter((m) => m.material === uber(y)).length, 5); y.dispose(); }); });
+test('?look=old is the boat she was', () => { inLook('?look=old', () => { drawing.level = 'full'; const y = new Yacht('runabout'); assert.equal(parts(y).filter((m) => m.material === uber(y)).length, 5); y.dispose(); }); });
