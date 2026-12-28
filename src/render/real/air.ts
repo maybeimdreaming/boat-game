@@ -1,6 +1,7 @@
 // What makes an ordinary material belong in this world: haze, shade, and light off the water. Every new material goes through air() or byWater().
 import * as THREE from 'three';
 import { SHADE_GLSL, shaded, uShade } from './shade.ts';
+import { sunMaps } from './sunmaps.ts';
 import { light } from '../level.ts';
 import { lean } from './lean.ts';
 import { SKY_GLSL, U } from './skyglsl.ts';
@@ -11,11 +12,11 @@ export function air<T extends THREE.Material>(m: T, key = '', patch?: (s: { vert
     if (light()) { lean(s as never); patch?.(s as never); return; }
     Object.assign(s.uniforms, U);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 wA = vec4(transformed, 1.0);\n#ifdef USE_BATCHING\nwA = batchingMatrix * wA;\n#endif\n#ifdef USE_INSTANCING\nwA = instanceMatrix * wA;\n#endif\nvWp = (modelMatrix * wA).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp;\n${SKY_GLSL}`).replace('#include <fog_fragment>', 'gl_FragColor.rgb = air(gl_FragColor.rgb, vWp);');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `${sunMaps() ? '#define SUNMAPS\n' : ''}#include <common>\nvarying vec3 vWp;\n${SKY_GLSL}`).replace('#include <fog_fragment>', 'gl_FragColor.rgb = air(gl_FragColor.rgb, vWp);');
     s.fragmentShader = shaded(s.fragmentShader, `sunThrough(vWp) * landSun(vWp, inverseTransformDirection(normal, viewMatrix), ${lift.toFixed(1)})`, 'skyOpen(vWp, inverseTransformDirection(normal, viewMatrix))');
     patch?.(s as never);
   };
-  m.customProgramCacheKey = () => `${light() ? 'lean' : 'air'}-${key}`; return m;
+  m.customProgramCacheKey = () => `${light() ? 'lean' : sunMaps() ? 'sun' : 'air'}-${key}`; return m;
 }
 
 /** Sunlight bouncing off the water onto anything standing beside it, and a dark wet band at the waterline. */

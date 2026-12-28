@@ -49,6 +49,8 @@ export class Land {
   }
   /** Draws less in the distance from now on. */
   thin() { this.dirty = true; this.q = Math.min(this.q, light() ? 0.1 : 0.3); }
+  /** The smaller things that a sharp shadow shows: pilings, lamps, and whatever stands in the streets. */
+  furnishings(): THREE.Object3D[] { const l: THREE.Object3D[] = []; for (const [m] of this.props) if (m.visible) l.push(m); if (this.town) l.push(this.town.group); return l; }
   /** Everything standing on the shore big enough to throw a shadow you would notice. */
   casters(): THREE.Object3D[] { const l = [this.terrain.group, ...this.solid]; for (const c of this.cells) { for (const o of [c.inst, c.trees, ...c.near]) if (o) l.push(o); for (const e of c.extra) if (e instanceof THREE.Object3D) l.push(e); } return l.filter((o) => o.visible); }
 

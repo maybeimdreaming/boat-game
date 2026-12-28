@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { World } from '../../sim/world.ts';
 import type { BoatSpec } from '../../sim/boats.ts';
 import { CREST, WAVES } from '../../sim/physics.ts';
+import { sunMaps } from './sunmaps.ts';
 import { SKY_GLSL, U } from './atmosphere.ts';
 import { Ripples, TILES, TURN } from './ripples.ts';
 import { foamTexture } from './textures.ts';
@@ -95,7 +96,7 @@ export class Ocean {
     this.refl = o.reflect ? new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }) : null;
     const g = seaGeometry(o.rings, o.seg); const sum = 2.7 * Math.sqrt(WAVES.reduce((s, v) => s + (v[2] * v[2]) / 2, 0)); // about as high as crests get
     this.mat = new THREE.ShaderMaterial({
-      defines: { ...(o.reflect ? { REFLECT: o.reflect } : {}), ...(o.full ? { FINE_SEA: 1 } : {}) },
+      defines: { ...(o.reflect ? { REFLECT: o.reflect } : {}), ...(o.full ? { FINE_SEA: 1 } : {}), ...(sunMaps() ? { SUNMAPS: 1 } : {}) },
       uniforms: { ...U, ...uWave4, uSimT: { value: 0 }, uRain: { value: 0 }, uGustOff: { value: new THREE.Vector4() }, uO: { value: new THREE.Vector2() }, uZ: { value: tex }, uRefl: { value: this.refl?.texture ?? null }, uRM: { value: new THREE.Matrix4() }, uR0: { value: this.rip.rt.textures[0] }, uR1: { value: this.rip.rt.textures[1] }, uR2: { value: this.rip.rt.textures[2] }, uOff: { value: TURN.map(() => new THREE.Vector2()) }, uFoamT: { value: foamT }, uRip: { value: null }, uRipO: { value: new THREE.Vector2() }, uRipS: { value: 400 }, uRipN: { value: 512 }, uShip: { value: new THREE.Vector4() }, uAcc: { value: new THREE.Vector3() }, uAtt: { value: new THREE.Vector3() }, uHullScale: { value: new THREE.Vector2(1, 1) }, uHullMode: { value: 0 } },
       vertexShader: `${WAVE_HEAD} uniform vec2 uO, uRipO; uniform float uRipS; uniform sampler2D uRip; uniform vec4 uShip; varying vec2 vQ; varying float vD; varying float vH; varying float vW; varying vec3 vP; ${BOW_GLSL}
         void main() { vec2 q = uO + vec2(position.x, -position.z); float dist = length(position.xz), h = 0.0; vec2 n = vec2(0.0);

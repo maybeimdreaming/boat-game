@@ -29,7 +29,7 @@ This comes from version 0.20.0: its code, and four fresh pictures on Full graphi
 | Trees and ground | Four species for each climate, swaying leaves | Crowns are lumpy balls. No grass, ferns or bushes to speak of. Ground is one blurry pattern |
 | Boats and people | Neat hulls, teak, animated helm, a great sock head | Few small parts, no wear or wetness, simple outboards, stiff people |
 | Picture | Film-like tone, glow, corner shade | Edges shimmer in motion, and every place shares one colour grade |
-| Speed on the test PC (RTX 3060 Ti, 1920 by 1080) | About 20 ms a picture at street level | Flamingo Coast takes about 27 ms. Both are rough and include some measuring cost, so G-01 has to set a proper starting point |
+| Speed on the test PC (RTX 3060 Ti, 1920 by 1080) | 4 to 7.4 ms a picture | Measured by G-01 on 2026-12-28, see [the note](graphics-notes/G-01.md). The 20 and 27 ms first written here were rough and too high |
 
 Every texture is worked out in code at startup, and nothing loads a 3D model file. That kept downloads small, and it is also the main reason surfaces look plain.
 
