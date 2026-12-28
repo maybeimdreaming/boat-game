@@ -29,6 +29,11 @@ class Wood {
     const [u0, v0] = [(cell & 1) * 0.5, (cell >> 1) * 0.5], K = pts.length - 1, lo = half > 0 ? 0 : -1, hi = half < 0 ? 0 : 1;
     for (let i = 0; i < K; i++) for (const [e, v] of [[0, lo], [1, lo], [1, hi], [0, lo], [1, hi], [0, hi]]) { const u = (i + e) / K; this.at(add(pts[i + e], b, v * w), n, u0 + u * 0.5, v0 + (v * 0.5 + 0.5) * 0.5, [1, s0 + (s1 - s0) * u, 0, 0.4 + 0.6 * u]); }
   }
+  /** Brings foliage that sticks out back inside a height of 1.02 and a width of `wide`, since a few big cards reach further than many small ones. Nothing below `foot` moves up or down. */
+  trim(foot: number, wide: number) {
+    const { p, l } = this; let top = 0, r = 0; for (let i = 0; i < p.length; i += 3) { top = Math.max(top, p[i + 1]); if (l[(i / 3) * 4]) r = Math.max(r, Math.hypot(p[i], p[i + 2])); }
+    const ky = Math.min(1, (1.02 - foot) / (top - foot)), k = Math.min(1, wide / r); for (let i = 0; i < p.length; i += 3) { if (p[i + 1] > foot) p[i + 1] = foot + (p[i + 1] - foot) * ky; if (l[(i / 3) * 4]) { p[i] *= k; p[i + 2] *= k; } } return this;
+  }
   done() { const g = new THREE.BufferGeometry(); for (const [k, a, n] of [['position', this.p, 3], ['normal', this.n, 3], ['uv', this.t, 2], ['aL', this.l, 4]] as const) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(a), n)); return g; }
 }
 
@@ -61,7 +66,7 @@ function crowned(o: Shape, f: Fine) {
       const dir = norm([out[0] + 0.25 * e1[0], out[1] * 0.35 + 0.16, out[2] + 0.25 * e1[2]]), b1 = norm(cross(dir, [0, 1, 0])), pts: P3[] = [add(c, dir, -s * 1.25), add(add(c, dir, s * 1.15), [0, 1, 0], -s * 0.10)], n1 = norm(add(n0, [0, 1, 0], 0.5)), tilt = (R() - 0.5) * 0.7;
       w.strip(pts, norm(add(b1, [0, 1, 0], tilt)), s * 1.05, NEEDLES, n1, lit * 0.72, lit * 1.12); w.strip(pts, norm(add([0, 1, 0], b1, 0.45)), s * 0.72, NEEDLES, n1, lit * 0.66, lit); continue; }
     const sq = (v: P3): P3 => [v[0], v[1] * low, v[2]]; w.card(c, sq(e1), sq(tip), s, o.cell, n0, lit); w.card(c, sq(norm(add(e1, e2, 0.6))), sq(norm(add(out, e2, -0.35))), s * 0.95, o.cell, n0, lit * 0.94);
-  } }); return w.done();
+  } }); return w.trim(o.fork, 1.1 * Math.max(...B.map((b) => Math.hypot(b[0], b[2]) + b[3]))).done();
 }
 /** A curved stem with ring marks, and a head of long arching fronds, the oldest hanging. */
 export function palm(f: Fine) {
