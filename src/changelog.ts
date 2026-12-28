@@ -4,6 +4,11 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.21.0', date: '2026-12-27', name: 'A new Skipjack', changes: [
+    'The Skipjack 30 has been remodeled from the waterline up, with a taller flared bow, a padded top, fishing rods, bow seats and two outboards that turn with the wheel',
+    'Her paint is glossy, and darker where the sea has just washed over it',
+    'She is the same size and handles the same, and your paint, name and flag carry over',
+  ] },
   { v: '0.20.0', date: '2026-12-27', name: 'A closer look', changes: [
     'Look over your boat for stitched seats, grain in the teak and new fittings around the helm',
     'Watch the light shift on the seabed, rain break up reflections and twin trails of foam spread behind a catamaran',

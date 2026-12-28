@@ -20,7 +20,7 @@ import type { BoatId, BoatSpec } from '../../sim/boats.ts';
 import type { BoatCosmetics, EnsignId } from '../../sim/upgrades.ts';
 import type { Sim } from '../../sim/sim.ts';
 import type { Pose } from '../view.ts';
-import { next } from '../look.ts';
+import { old } from '../look.ts';
 import { buildSkipjack, wetHull } from './skipjack.ts';
 import type { Skipjack } from './skipjack.ts';
 
@@ -159,7 +159,7 @@ export class Yacht {
 
     let out: BuildOut;
     switch (this.spec.id) {
-      case 'runabout': out = next() ? this.skipjack = this.buildSkipjack(k, P) : this.buildRunabout(k, P, uber); break;
+      case 'runabout': out = old() ? this.buildRunabout(k, P, uber) : this.skipjack = this.buildSkipjack(k, P); break;
       case 'catamaran': out = this.buildCatamaran(k, P, uber); break;
       case 'launch': out = this.buildLaunch(k, P, uber); break;
       case 'yacht':
