@@ -87,7 +87,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | B-04c | P0 | Open, wave 1 | Unclaimed (size M) | **Great bridges and road decks.** Rivets, cables, stone, lamps. Files: `render/spans.ts`, new `real/land-bridges.ts`. Needs: A-01, G-04c. | Stand up from right underneath. |
 | B-04d | P0 | Open, wave 1 | Unclaimed (size S) | **Drawbridges.** Machinery, gates, bridge house. Files: `render/drawbridge.ts`. Needs: A-01. | Same standard, opening and shut. |
 | B-04e | P0 | Open, wave 1 | Unclaimed (size S) | **Ropes and dock clutter.** Rope weave, cleats, crates, nets, hoses. Files: `real/moor.ts`, `real/docklife.ts`. Needs: A-01. | Same standard. |
-| B-05a | P0 | Open, wave 1 | Unclaimed (size M) | **Sock Boy's knit.** Visible stitches, soft edge light, no change of character. Files: `real/sockface.ts`, `real/figure.ts`. Needs: None. | The character page, close up, every outfit. |
+| B-05a | P0 | In progress | Codex (gfx/B-05a) (size M) | **Sock Boy's knit.** Visible stitches, soft edge light, no change of character. Files: `real/sockface.ts`, `real/figure.ts`. Needs: None. | The character page, close up, every outfit. |
 | B-05b | P0 | Open, wave 1 | Unclaimed (size S) | **His clothes.** Cloth folds, seams, wind. Files: `real/wardrobe.ts`. Needs: None. | Every item on the character page. |
 | B-05c | P0 | Open, wave 1 | Unclaimed (size M) | **The helm.** Dials, stitching, screen glare, wear. Files: new `real/yacht-helm.ts`. Needs: G-04a. | The helm view in all four boats. |
 | S-01a | P0 | Open, wave 1 | Unclaimed (size M) | **Cloud shapes.** Cleaner edges, lit rims, flat bases. Files: `real/clouds.ts`. Needs: None. | No smears at any hour, no slower. |
