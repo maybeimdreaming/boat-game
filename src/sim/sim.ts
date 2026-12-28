@@ -327,8 +327,11 @@ export class Sim implements Host {
     this.watch(dt);
   }
 
+  /** Something wrong with the helm, felt only when steering by hand: a pull to one side, and less power ahead. See src/sim/jinx.ts. */
+  quirk: { pull: number; power: number } | null = null;
   /** What the player's hands do to the controls. When the world goes by quicker than life the wheel is eased, or she would spin like a top. */
   private byHand(m: Controls, dt: number): Controls {
+    const q = this.quirk; if (q) m = { ...m, throttle: m.throttle > 0 ? m.throttle * q.power : m.throttle, rudder: clamp(m.rudder + q.pull, -1, 1) };
     if (this.pace <= 1) { this.wheel = m.rudder; return { ...m, yaw: m.rudder * 0.8 }; }
     const b = this.boat, u = b.vx * Math.sin(b.h) + b.vy * Math.cos(b.h), most = this.ashore ? 1 : helmShare(u, TURN / this.pace, this.spec), by = dt / this.pace / WHEEL;
     this.wheel += clamp(m.rudder * most - this.wheel, -by, by); return { ...m, rudder: this.wheel, yaw: this.wheel * 0.8 };

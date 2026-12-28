@@ -623,6 +623,8 @@ export const chime = {
       o.stop(t + 1.8);
     }
   },
+  /** What is left of the horn for somebody the sea has it in for: a rubber toy, twice. */
+  squeak() { if (!open('boat')) return; const to = route('boat'); for (const [f, d] of [[1150, 0], [1480, 0.09], [1050, 0.3], [1560, 0.4]]) { tone(f, d, 0.13, 0.13, 'triangle', to); tone(f * 2.02, d, 0.08, 0.04, 'sine', to); } },
   /** Sea-state hull-slap / wave slam thump, `strength` 0..1, optional stereo `pan`. */
   slam(strength = 0.6, pan?: number) {
     const c = open('water');

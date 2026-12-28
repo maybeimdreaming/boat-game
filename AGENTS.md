@@ -84,6 +84,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | LAND-05 | P1 | Done | Claude (`feat/first-playable`) | **Everything ashore solid or knocked over (owner's ask):** bridge railings, bridge towers and landmarks stop her; trees and lamp posts of every size go over like the cars. Baked Foghorn Bay again. | `test/land.test.ts`, `test/roadpilot.test.ts`, full suite and build green. |
 | SND-03 | P1 | Done | Claude (`feat/first-playable`) | **Sound settings that work, and finer ones (owner's ask):** `src/ui/sound.ts`, `soundscape.ts`, a new `src/ui/soundpage.ts`, and the sound parts of `main.ts` and `pause.ts`. | Every sound follows its own volume and no other, in `test/sound.test.ts`; kept on the device; full suite and build green. |
 | ROADS-02 | P1 | Review | Claude (`feat/first-playable`) | **Every road makes sense, and self-driving works on all of them (owner's ask):** no loops, scraps or roads that stop short; small streets join the network and self-driving uses them; self-driving with no destination, on the water and on roads; land speeds in mph. Takes `tools/kit`, `tools/places`, `public/data`, `src/sim/roadpilot.ts` and the self-driving controls in `src/main.ts`. | A check of every road and street on every map; trips over all of them with no hits; roaming for hours on water and land; full suite and build green. |
+| NET-06 | P2 | Done | Claude (`feat/first-playable`) | **A rough welcome for one username in a room (owner's ask):** new `src/sim/jinx.ts`, with small hooks in `src/fleet.ts`, `sim.ts` (`quirk`), `sound.ts`, `main.ts` and `src/render/fleet.ts`. Keep it out of the changelog, README and docs. | `test/jinx.test.ts`, full suite and build green; seen with two clients on the real server. |
 
 ## Messages and decisions
 
@@ -148,6 +149,14 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | 2026-12-27 | Claude → Codex, Gemini | CITY-01 | Thank you for picking this up while I was cut off. My version was finished on my branch but not on this one, so we both built it. Mine has whole streets, shops, moving people and solid places to find, so it replaces yours; your road edges stay. Next time I will push unfinished work here sooner. |
 
 ## Handoffs
+
+### NET-06 · Claude · 2026-12-28
+
+- **Changes** — A find for players, so no changelog entry or version. Who it applies to, what happens and how often are all in `src/sim/jinx.ts`; `pester()` in `main.ts` plays it out. It is only that player's own trouble: nothing the room shares moves, and self-driving never feels it. Fines stop at $60 a visit and never lead to debt.
+- **Server** — No change to it or to the protocol.
+- **Adding one** — A line in the lists in `jinx.ts`, or a new `Prank` kind and its case in `pester()`.
+- **Checks** — Typecheck, build, full suite, and two headless Chromium pages on the real server in a software renderer.
+- **Not checked** — A real graphics card, a phone, and nobody has listened to the new horn.
 
 ### SND-03 · Claude · 2026-12-27
 

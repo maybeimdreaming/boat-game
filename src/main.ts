@@ -101,6 +101,7 @@ import { PLACE, choosePlace } from './ui/places.ts';
 import { ambient, chime, hush, onRumble, readMix, readVolume, sample, setBoatSound, setMix, setPlain, setSound, setVolume, wake } from './ui/sound.ts';
 import { crewUI } from './ui/crew.ts';
 import { Fleet, validRoom } from './fleet.ts';
+import { Jinx, jinxed } from './sim/jinx.ts';
 import { Earshot, QUIET } from './sim/earshot.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -248,6 +249,18 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     const c = garage.policy; if (!fleet?.id || !purse.on || sim.over || asleep) return;
     if (c.tick(dt, BOAT_PRICES[sim.spec.id])) { if (purse.cash < c.due) { chime.notice(); alerts.show('Insurance not paid', `You owe ${usd(c.due)}. It comes out once you have it`, 'blue', 6000); } saveGarage(); redrawTab('Trips'); }
     if (c.due > 0 && purse.cash >= c.due) { const n = c.due; c.due = 0; purse.bill(n, 'insurance'); bank(); saveGarage(); alerts.show('Insurance paid', `${usd(n)} for a day in ${here.name}. Now ${usd(policyRate())} a day`, 'plain', 5000); redrawTab('Trips'); }
+  };
+  /** One name gets a rough welcome in a room. It goes with the room. */
+  let jinx: Jinx | null = null;
+  const pester = (dt: number) => {
+    if (!fleet || !together() || !jinxed(fleet.name)) { if (jinx) jinx = sim.quirk = null; return; }
+    jinx ??= new Jinx(); sim.quirk = jinx.helm; if (!fleet.id || sim.over || asleep) return;
+    const p = jinx.tick(dt, { cash: purse.on ? purse.cash : 0, steering: !ap.engaged && !sim.moored && !sim.tying && !sim.anchor && !sim.ashore && sim.speedKn > 4 }); if (!p) return;
+    if (p.kind === 'hello') { chime.squeak(); alerts.show('Oh. It\u2019s you, Ahsok', 'The sea remembers', 'blue', 6000); }
+    else if (p.kind === 'squeak') { chime.squeak(); alerts.show('Your horn went off by itself', 'Everyone looked', 'plain', 3500); }
+    else if (p.kind === 'pull') alerts.show('The boat wants to go this way', 'It won\u2019t say why', 'plain', 3000);
+    else if (p.kind === 'tax') { purse.bill(p.cost, 'being Ahsok'); bank(); chime.notice(); alerts.show(p.title, `${usd(p.cost)}. ${p.sub}`, 'plain', 4500); }
+    else chats.take([{ who: p.who, text: p.text }]);
   };
   const policyRate = () => premium(BOAT_PRICES[sim.spec.id], garage.policy.accidents);
   type Mode = 'reality' | 'map' | 'calm'; let mode: Mode = 'reality', back: Mode = 'reality';
@@ -1339,7 +1352,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       else if (type === 'wreck') { if (show) { chime.notice(); alerts.show('A boat is sinking', msg, 'plain', 4500); } }
       else if (type === 'sank') { chime.alert(); setRate(1); alerts.show('You sank a boat', msg, 'red', 6000); }
       else if (type === 'unpaid') { chime.notice(); alerts.show('Self-driving is off', sub.renew ? `It costs ${usd(DAY_PRICE)} a day, and you have ${usd(purse.cash)}` : 'Turn on Renew each day to use it again', 'blue', 5500); if (!sub.renew) panel.open('Self-Driving'); }
-      else if (type === 'horn') { chime.horn(); const reply = hornReply(sim); if (reply) { rides.text(reply); chats.take(rides.texts); } if (msg && show) alerts.show(msg.endsWith('timetable') ? msg : `Calling ${msg}`, '', 'plain', 2600); } else if (type === 'bridge') { if (show) { chime.bridgeBell(); alerts.show(msg, '', 'plain', 3200); } }
+      else if (type === 'horn') { if (jinx) chime.squeak(); else chime.horn(); const reply = hornReply(sim); if (reply) { rides.text(reply); chats.take(rides.texts); } if (msg && show) alerts.show(msg.endsWith('timetable') ? msg : `Calling ${msg}`, '', 'plain', 2600); } else if (type === 'bridge') { if (show) { chime.bridgeBell(); alerts.show(msg, '', 'plain', 3200); } }
       else if (type === 'ais') { if (show) { chime.notice(); alerts.show('Patrol AIS', msg, 'blue', 3600); } }
       else if (type === 'weather') { /* surfaced via the FSD-style weather symbol (#wx), never as a navigation alert */ }
       else if (type === 'fouled') { chime.notice(); alerts.show('Low power', msg, 'blue', 5000); }
@@ -1407,7 +1420,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       crew ??= crewUI(fleet, here.name, leaveFleet);
       fleet.tick(now, { boat: sim.spec.id, x: pose.x, y: pose.y, z: pose.z, h: wrap(pose.h), vx: b.vx, vy: b.vy, tied: !!(sim.moored || sim.tying), lost: !!sim.over });
     }
-    if (!document.body.classList.contains('titled')) { meetRoom(); insure(dt); }
+    if (!document.body.classList.contains('titled')) { meetRoom(); insure(dt); pester(dt); }
     if (fleetViews) {
       if (real) fleetViews.update(real.scene, fleet?.players ?? [], pose.x, pose.y);
       if (simple) fleetViews.update(simple.scene, fleet?.players ?? [], pose.x, pose.y);

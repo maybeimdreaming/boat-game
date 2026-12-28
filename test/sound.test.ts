@@ -636,7 +636,7 @@ const BELONGS: Record<keyof typeof chime, Group> = {
   engage: 'chimes', disengage: 'chimes', arrive: 'chimes', notice: 'chimes', alert: 'chimes', shanty: 'chimes', lockdown: 'chimes', rattle: 'chimes', latch: 'chimes',
   fanfare: 'chimes', step: 'chimes', text: 'chimes', tap: 'chimes', offer: 'chimes', payout: 'chimes', gameOver: 'chimes',
   key: 'town', siren: 'town', bridgeBell: 'town', thunder: 'water', slam: 'water',
-  plop: 'boat', crash: 'boat', horn: 'boat', anchorDrop: 'boat', anchorWeigh: 'boat', tieUp: 'boat', castOff: 'boat',
+  plop: 'boat', crash: 'boat', horn: 'boat', squeak: 'boat', anchorDrop: 'boat', anchorWeigh: 'boat', tieUp: 'boat', castOff: 'boat',
 };
 const quietBut = (g: Group) => ({ ...evenMix(), ...Object.fromEntries(GROUPS.map((k) => [k, k === g ? 0.4 : 0])) });
 

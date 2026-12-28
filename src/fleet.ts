@@ -1,6 +1,7 @@
 // Shared sailing protocol. No career, input or navigation commands cross this boundary.
 import { chatError, nameError, type ChatLine } from './crew.ts';
 import { BOATS } from './sim/boats.ts';
+import { jinxed, socked } from './sim/jinx.ts';
 import { ROOM_RATE, type Blow, type MateState } from './sim/mates.ts';
 import type { Act, News } from './sim/wire.ts';
 
@@ -90,7 +91,7 @@ export class Fleet {
     const error = chatError(text);
     if (error) return error;
     if (!this.id || this.socket?.readyState !== 1) return 'Waiting for the server.';
-    this.socket.send(JSON.stringify({ chat: text }));
+    this.socket.send(JSON.stringify({ chat: jinxed(this.name) ? socked(text) : text }));
     return '';
   }
 
