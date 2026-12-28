@@ -4,6 +4,13 @@
 
 The left side shows the original models and the right side shows the preview. These isolated renders use the game meshes under simplified lighting.
 
+## Fisherman and Captain
+Compare the raised storm hood, pockets, reflective bands and drawcords. The Captain has shoulder boards, cuff stripes, lapel piping and ribbons.
+
+![Fisherman](storm-wide.png)
+![Captain](captain-wide.png)
+![Raincoat detail](stormcoat.png)
+
 ## Sock Boy
 The knit now follows the head and catches light along the edges.
 
