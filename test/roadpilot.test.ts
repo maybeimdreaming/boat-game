@@ -5,6 +5,7 @@ import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { Cars } from '../src/render/cars.ts';
 import { unpackCity } from '../src/render/real/land.ts';
+import { unpackStreets } from '../src/sim/city.ts';
 import { read, save } from '../src/sim/save.ts';
 import { Shore, rideOf } from '../src/sim/shore.ts';
 import type { Sim } from '../src/sim/sim.ts';
@@ -13,6 +14,7 @@ import { loadWorld, makeSim } from './load.ts';
 
 const IDS = ['foghorn', 'flamingo', 'great-leaks', 'empire-harbor'], BOATS = ['runabout', 'yacht', 'catamaran', 'launch'] as const;
 const town = (id: string) => { const raw = readFileSync(new URL(`../public/data/${id}-city.bin`, import.meta.url)); return unpackCity(new Uint8Array(raw[0] === 0x1f ? gunzipSync(raw) : raw)); };
+const lanes = (id: string) => { const raw = readFileSync(new URL(`../public/data/${id}-streets.bin`, import.meta.url)); return unpackStreets(new Uint8Array(raw[0] === 0x1f ? gunzipSync(raw) : raw)); };
 const plain = (w: World) => w.meta.roads!.filter((r) => r.e && r.gate === undefined && !r.own && r.h!.length > 8);
 /** Stands her on a road, facing along it. */
 const stand = (s: Sim, r: Road, i: number, back = false) => { const h = Math.atan2(r.p[2 * i + 2] - r.p[2 * i], r.p[2 * i + 3] - r.p[2 * i + 1]) + (back ? Math.PI : 0); s.castOff(); Object.assign(s.boat, { x: r.p[2 * i], y: r.p[2 * i + 1], h: (h + 2 * Math.PI) % (2 * Math.PI), heave: r.h![i] + rideOf(s.spec) + 0.15, vx: 0, vy: 0, r: 0 }); s.step(); assert.ok(s.ashore); };
@@ -64,4 +66,23 @@ test('the helm, the switch and the water all end it, and places without a road a
   s.setDestination(s.reachable(on[1].x, on[1].y, on[1].n)); assert.ok(s.engage()); for (let t = 0; t < 300; t++) s.step(); assert.ok(s.ap.engaged && s.speedKn > 5); s.disengage(); assert.ok(!s.ap.engaged && s.ap.goal); s.boat.vx = s.boat.vy = 0; assert.ok(s.engage(), 'and she can carry on from there');
   const kept = read(JSON.stringify(save(s)), w); assert.ok(kept?.goal && !kept.goal.self && Math.hypot(kept.goal.x - on[1].x, kept.goal.y - on[1].y) < 1, 'a saved trip keeps where she was going, for the water');
   assert.ok(s.setLand(null)); assert.ok(!s.ap.engaged && !s.ap.driver && !s.ashore && !s.ap.goal);
+});
+
+for (const id of IDS) test(`${id}: she knows the small streets, and drives on and on with no destination`, () => {
+  const w = loadWorld(id), land = new Shore(w, town(id)), all = lanes(id), R = plain(w), rnd = random(7); land.lanes = all;
+  { // from the middle of town, nearly every street and road can be driven to
+    const r = R.reduce((a, b) => (Math.hypot(a.p[0], a.p[1]) < Math.hypot(b.p[0], b.p[1]) ? a : b)), s = makeSim(w, { boat: 'runabout', density: 0, seed: 3 }); s.setLand(land); stand(s, r, 2); let there = 0, asked = 0;
+    for (let k = 0; k < 150; k++) { const q = Math.floor(rnd() * all.kind.length); if (all.kind[q] === 2) continue; const i = (all.from[q] + all.from[q + 1]) >> 1; asked++; if (s.byRoad(all.x[i], all.y[i], 'There')) there++; } assert.ok(there > asked * 0.85, `${there} of ${asked} streets`);
+  }
+  for (const boat of BOATS) {
+    const s = makeSim(w, { boat, density: 0, seed: 3 }); s.setLand(land); const r = R.filter((q) => q.h!.length > 20)[BOATS.indexOf(boat) * 3]; stand(s, r, r.h!.length >> 1); s.ap.setGoal(null); assert.ok(s.engage(), 'off she goes'); assert.ok(s.ap.goal?.mode === 'hold' && s.ap.goal.roam);
+    let far = 0, still = 0, most = 0; for (let t = 0; t < 30 * 600; t++) { s.step(); s.charge = 0.8; assert.ok(s.ap.engaged, `${boat} ${s.ap.status} ${bad(s)}`); far += s.speedKn * 0.514 / 30; still = s.speedKn < 0.5 ? still + 1 / 30 : 0; most = Math.max(most, still); }
+    assert.deepEqual(bad(s), [], boat); assert.ok(far > 3000, `${boat} went ${far | 0} m`); assert.ok(most < 45, `${boat} stood for ${most | 0} s`); assert.ok(!s.events.some((e) => e.type === 'arrived'), 'she never gets anywhere');
+  }
+});
+
+test('no destination on the water: she sails on, is saved that way, and taking over ends it', () => {
+  const w = loadWorld('foghorn'), s = makeSim(w, { boat: 'yacht', density: 0.5, seed: 4 }); assert.equal(s.ap.goal, null); assert.ok(s.engage()); const roams = () => s.ap.goal?.mode === 'hold' && !!s.ap.goal.roam; assert.ok(roams());
+  let far = 0; for (let t = 0; t < 30 * 900; t++) { s.step(); s.charge = 0.8; assert.ok(s.ap.engaged && !s.ashore); far += s.speedKn * 0.514 / 30; } assert.ok(far > 4000, `${far | 0} m`); assert.deepEqual(bad(s), []); assert.ok(roams());
+  assert.ok(read(JSON.stringify(save(s)), w)!.goal!.roam); s.disengage(); assert.equal(s.ap.goal, null); assert.ok(s.engage() && roams());
 });

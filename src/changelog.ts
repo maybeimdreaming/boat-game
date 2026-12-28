@@ -4,11 +4,17 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
-  { v: '0.18.0', date: '2026-12-27', name: 'Turn it down a bit', changes: [
+  { v: '0.19.0', date: '2026-12-27', name: 'Turn it down a bit', changes: [
     'Six new volumes in the sound settings: weather and water, your motor, towns and harbors, wildlife, horn and bumps, and alerts. You hear a bit of each as you move it, even while paused',
     'The sound settings are the same everywhere now: in Controls, in the pause menu and on the title',
     'Turning the weather off turns off the thunder too, and the city volume also covers sirens and bridge bells',
     'The sound switch always shows whether you can hear anything, and works when the volume is at zero',
+  ] },
+  { v: '0.18.0', date: '2026-12-27', name: 'Nowhere in particular', changes: [
+    'Self-driving no longer needs a destination. Press Start, or pick No destination under Where to?, and she sails around until you stop her',
+    'With no destination she still looks after herself: low on battery or damaged, she heads for a dock',
+    'Every road on all four maps has been tidied up: no more loose ends, odd loops or roads that miss each other',
+    'Bridge columns no longer stand in the middle of a road',
   ] },
   { v: '0.17.3', date: '2026-12-27', name: 'After you', changes: [
     'Buttons that open a page on the boat\u2019s screen no longer flash the page up before the camera gets there',

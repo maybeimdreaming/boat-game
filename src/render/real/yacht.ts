@@ -8,6 +8,7 @@ import { U } from './atmosphere.ts';
 import { Fused, S, duskFall, glowSet, halos, running, yachtFinish } from './finish.ts';
 import type { Finish, Lamp } from './finish.ts';
 import { Person } from './people.ts';
+import { MPH } from '../../sim/autopilot.ts';
 import { CAMERAS } from '../../sim/cameras.ts';
 import { Artifact } from './artifact.ts';
 import { SOCK_BOY } from '../../sim/look.ts';
@@ -993,7 +994,7 @@ export class Yacht {
       c.beginPath(); c.moveTo(ox - 42, by); c.quadraticCurveTo(ox - 44, by - 62, ox, by - 98); c.quadraticCurveTo(ox + 44, by - 62, ox + 42, by); c.closePath(); c.fill();
       c.fillStyle = '#161c26'; c.beginPath(); c.roundRect(ox - 24, by - 60, 48, 34, 9); c.fill();
     }
-    c.fillStyle = '#ffffff'; font(300, 128); c.fillText(String(Math.round(kn)), 26, 118); font(500, 24); c.fillStyle = '#93a1b3'; c.fillText('knots', 34, 154); c.fillStyle = engaged ? '#2f7bff' : '#2a3446'; c.beginPath(); c.roundRect(30, 184, engaged ? 158 : 104, 40, 20); c.fill(); c.fillStyle = '#ffffff'; font(600, 21); c.fillText(engaged ? 'Self-Driving' : 'Manual', 47, 211); font(500, 23); c.fillStyle = '#d5dbe4'; const w = status.split(' '); let line = '', y = 350; for (const q of w) { if (c.measureText(line + q).width > 220) { c.fillText(line, 32, y); y += 29; line = ''; } line += `${q} `; } c.fillText(line, 32, y); this.helmTex.needsUpdate = true;
+    c.fillStyle = '#ffffff'; font(300, 128); c.fillText(String(Math.round(depth === null ? kn * MPH : kn)), 26, 118); font(500, 24); c.fillStyle = '#93a1b3'; c.fillText(depth === null ? 'mph' : 'knots', 34, 154); c.fillStyle = engaged ? '#2f7bff' : '#2a3446'; c.beginPath(); c.roundRect(30, 184, engaged ? 158 : 104, 40, 20); c.fill(); c.fillStyle = '#ffffff'; font(600, 21); c.fillText(engaged ? 'Self-Driving' : 'Manual', 47, 211); font(500, 23); c.fillStyle = '#d5dbe4'; const w = status.split(' '); let line = '', y = 350; for (const q of w) { if (c.measureText(line + q).width > 220) { c.fillText(line, 32, y); y += 29; line = ''; } line += `${q} `; } c.fillText(line, 32, y); this.helmTex.needsUpdate = true;
   }
   /** night 0..1, engaged turns the light line blue, helm is the rudder, throttle is -0.6..1. */
   update(t: number, dt: number, night: number, accent: THREE.Color, helm: number, throttle = 0) {

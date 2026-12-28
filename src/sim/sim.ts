@@ -23,7 +23,7 @@ import { ROOM_FLEET } from './wire.ts';
 import type { Follow } from './follow.ts';
 import { Hazards, fouls, person } from './hazards.ts';
 import { Eyes } from './cameras.ts';
-import { Autopilot, KN, PROFILES, hullPoints, zoneLimit } from './autopilot.ts';
+import { Autopilot, KN, MPH, PROFILES, hullPoints, zoneLimit } from './autopilot.ts';
 import type { Goal, Host, PlanFn } from './autopilot.ts';
 import { HAUL, anchorSpot, haul, tieSpot } from './moor.ts';
 import { berthOccupied, findAnchorSpot, findOpenBerths } from './berths.ts';
@@ -32,6 +32,7 @@ import { ACCIDENT_J, BLAME, Mates, clash } from './mates.ts';
 import type { Blow, Mate } from './mates.ts';
 import { STEP, feel, rideOf, roll, shallow, stowed, wheelAt } from './shore.ts';
 import { clearWay } from './roadpilot.ts';
+import type { RoadRoute } from './roadpilot.ts';
 import type { Shore, Wheels } from './shore.ts';
 
 /** `hit` comes with a collision: which side, what it cost the hull, and how fast they closed. */
@@ -216,10 +217,14 @@ export class Sim implements Host {
   /** Somewhere to go, by water or by road, whichever she can use from here. */
   reachable(x: number, y: number, name = '', prefer: Place['mode'] | null = null): Goal | null { return this.ashore ? this.byRoad(x, y, name, prefer ?? 'hold') : this.resolve(x, y, name, prefer); }
   engage(): boolean {
-    this.tying = null;
-    if (this.over || this.ap.engaged || !this.ap.goal || this.police?.holding) return false; { /* a way worked out on the water is no good on land, or the other way round, or from somewhere else */ const g = this.ap.goal, r = g.mode === 'hold' ? g.road : undefined; if (this.ashore) { const n = this.byRoad(...(r ? r.to : [g.x, g.y] as const).slice(0, 2) as [number, number], g.name, r ? r.to[2] : g.mode); if (!n) { this.emit('wait', this.wheels.air ? 'Wait until she is down' : 'No road near enough. Drive her to one first'); return false; } this.ap.setGoal(n); } else if (r) { const n = this.resolve(r.to[0], r.to[1], g.name, r.to[2] === 'hold' ? null : r.to[2]); if (!n) { this.emit('wait', 'No way there by water'); return false; } this.ap.setGoal(n); } } if (!this.selfDriving) { this.emit('unpaid', 'Self-driving is not paid for'); return false; }
+    this.tying = null; if (this.over || this.ap.engaged || this.police?.holding) return false;
+    if (!this.ap.goal) { if (!this.selfDriving) { this.emit('unpaid', 'Self-driving is not paid for'); return false; } const g = this.somewhere(); if (!g) { this.emit('wait', this.ashore ? 'No road near enough. Drive her to one first' : 'Nowhere to go from here'); return false; } this.ap.setGoal(g); const ok = this.setOff(); if (!ok) this.ap.setGoal(null); return ok; }
+    return this.setOff();
+  }
+  private setOff(): boolean {
+    if (!this.ap.goal) return false; { /* a way worked out on the water is no good on land, or the other way round, or from somewhere else */ const g = this.ap.goal, r = g.mode === 'hold' ? g.road : undefined; if (g.mode === 'hold' && g.roam) { /* worked out just now, from here */ } else if (this.ashore) { const n = this.byRoad(...(r ? r.to : [g.x, g.y] as const).slice(0, 2) as [number, number], g.name, r ? r.to[2] : g.mode); if (!n) { this.emit('wait', this.wheels.air ? 'Wait until she is down' : 'No road near enough. Drive her to one first'); return false; } this.ap.setGoal(n); } else if (r) { const n = this.resolve(r.to[0], r.to[1], g.name, r.to[2] === 'hold' ? null : r.to[2]); if (!n) { this.emit('wait', 'No way there by water'); return false; } this.ap.setGoal(n); } } if (!this.selfDriving) { this.emit('unpaid', 'Self-driving is not paid for'); return false; }
     if (this.moored && this.harm) {
-      const g = this.ap.goal, d = this.ap.path ? this.ap.path.length : Math.hypot(g.x - this.boat.x, g.y - this.boat.y) * 1.25; if (this.chargeFor(d, 8) > this.charge - 0.05) { this.emit('wait', `Charge to ${Math.min(100, Math.ceil(this.chargeFor(d, 8) * 100 + 6))}% to reach ${g.name}`); return false; }
+      const g = this.ap.goal, d = this.ap.path ? this.ap.path.length : Math.hypot(g.x - this.boat.x, g.y - this.boat.y) * 1.25; if (this.chargeFor(d, 8) > this.charge - 0.05) { this.emit('wait', `Charge to ${Math.min(100, Math.ceil(this.chargeFor(d, 8) * 100 + 6))}% ${g.mode === 'hold' && g.roam ? 'before setting out' : `to reach ${g.name}`}`); return false; }
       if (crippled(this.body) && this.shore.mend) { this.emit('wait', 'Too damaged to leave. Repairs are under way'); return false; }
       if (this.body.water > 0.03 || [this.body.bow, this.body.port, this.body.starboard, this.body.stern].some((v) => v > BREACH)) { this.emit('wait', 'Still plugging the hole and pumping her out'); return false; }
       if (this.body.motors <= 0) { this.emit('wait', 'Motors out. She needs a tow'); return false; }
@@ -228,6 +233,40 @@ export class Sim implements Host {
     const m = this.moored, a = !!this.anchor; this.manual = idle();
     const ok = this.ap.engage(m, a); if (ok) this.emit('engage', 'Self-driving on'); return ok;
   }
+  // ---- nowhere to go ----
+  /** Off she goes with no destination, dropping the one she had. */
+  roam(): boolean { if (!this.ap.engaged) { this.ap.setGoal(null); return this.engage(); } const g = this.somewhere(); if (g) this.ap.setGoal(g); else this.emit('wait', 'Nowhere to go from here'); return !!g; }
+  private tRoam = 0; private seen: [number, number][] = []; private luck = 11;
+  private roll() { return (this.luck = (this.luck * 48271) % 2147483647) / 2147483647; }
+  /** With no destination: along the roads if she is on her wheels, or else out over the water. She stays on whichever she is on. */
+  private somewhere(): Goal | null {
+    const b = this.boat, roam = { last: false }, land = this.coast; if (this.ashore) return land ? this.along(land.roadmap.roam(b.x, b.y, b.h, b.heave - rideOf(this.spec), this.spec, null, (x, y) => clearWay(land, b.x, b.y, x, y, this.spec.beam / 2 + 0.8))) : null;
+    const w = this.world, m = this.moored, x0 = m ? m.x + m.ox * m.off : b.x, y0 = m ? m.y + m.oy * m.off : b.y, h = m ? Math.atan2(m.ox, m.oy) : b.h; let best: [number, number] | null = null, top = -Infinity;
+    for (let i = 0; i < 160 && (i < 60 || !best); i++) {
+      const wide = i < 30 ? 1.2 : i < 60 ? 2.2 : Math.PI, turn = (this.roll() * 2 - 1) * wide, far = i < 60 ? 1500 + this.roll() * 3000 : 600 + this.roll() * 6000, x = x0 + Math.sin(h + turn) * far, y = y0 + Math.cos(h + turn) * far; if (Math.abs(x) > w.halfX - 500 || Math.abs(y) > w.halfY - 500 || w.clearance(x, y) < (i < 100 ? 70 : 35) || w.depth(x, y) < this.spec.draft + 2 || !w.reachable(x, y)) continue;
+      let shut = 0; const n = Math.ceil(far / 60); for (let k = 1; k < n; k++) if (w.clearance(x0 + ((x - x0) * k) / n, y0 + ((y - y0) * k) / n) < 25) shut++; const old = this.seen.reduce((s, [u, v]) => s + Math.max(0, 1 - Math.hypot(u - x, v - y) / 1800), 0), good = this.roll() * 0.6 - (shut / n) * 3 - Math.abs(turn) * 0.35 - old; if (good > top) { top = good; best = [x, y]; }
+    }
+    if (!best) return null; this.seen.push(best); if (this.seen.length > 12) this.seen.shift(); return { mode: 'hold', name: 'No destination', x: best[0], y: best[1], roam };
+  }
+  private along(route: RoadRoute | null): Goal | null { if (!route) return null; const [x, y] = route.path.at(route.path.length); return { mode: 'hold', name: 'No destination', x, y, roam: { last: false }, road: { route, to: [x, y, 'hold'] } }; }
+  /** She has come to the end of a road with nowhere to go: back the other way. */
+  onward(): boolean { const g = this.ashore ? this.somewhere() : null; if (g) this.ap.setGoal(g); return !!g; }
+  /** Nobody is paying for any more driving: she finds somewhere to stop. */
+  wrapUp() { const g = this.ap.goal; if (g?.mode !== 'hold' || !g.roam || g.roam.last) return; if (this.ashore) { g.roam.last = true; return; } const n = this.nearestDock(); if (n) { this.ap.setGoal(n); this.emit('divert', `Heading for ${n.name}`); } else g.roam.last = true; }
+  /** Finds her the next stretch before she gets to the end of this one. */
+  private wander(dt: number) {
+    const ap = this.ap, g = ap.goal; if (g?.mode !== 'hold' || !g.roam || g.roam.last || (this.tRoam -= dt) > 0) return; this.tRoam = 0.5; const b = this.boat;
+    if (ap.driver) {
+      if (ap.remaining > 900 || !this.coast) return; const route = ap.driver.route, q = route.legs.find((l) => ap.s < l.to); if (!q || ap.s < q.from + 12 || ap.s > q.to - 40 || Math.abs(ap.path!.project(b.x, b.y, ap.s)[1]) > 1.5) return; // not in the middle of a corner
+      const n = this.along(this.coast.roadmap.roam(b.x, b.y, b.h, b.heave - rideOf(this.spec), this.spec, { route, s: ap.s })); this.tRoam = 4; if (n?.mode === 'hold' && n.road!.route.path.length > ap.remaining + 100) ap.setGoal(n); return;
+    }
+    if (ap.phase === 'hold') { const n = this.somewhere(); this.tRoam = 5; if (n) ap.setGoal(n); return; }
+    if (ap.phase !== 'cruise' || !ap.path) return; const dock = this.harm ? this.closest() : null;
+    if (dock && (crippled(this.body) || this.chargeFor(Math.hypot(dock.x - b.x, dock.y - b.y) * 1.6 + 1500, Math.min(ap.cruiseKn, 15)) > this.charge - 0.08)) { const n = crippled(this.body) ? this.nearestYard() ?? this.nearestDock() : this.nearestDock(); this.tRoam = 5; if (n) { ap.setGoal(n); this.emit('divert', `${crippled(this.body) ? 'Damaged' : 'The battery is getting low'}. Heading for ${n.name}`); } return; }
+    if (ap.remaining < 700) { const n = this.somewhere(); this.tRoam = 4; if (n) ap.follow(n); }
+  }
+  private closest() { const b = this.boat; let d = Infinity, best: Place | null = null; for (const p of this.world.meta.places) { const q = Math.hypot(p.x - b.x, p.y - b.y); if (p.mode === 'dock' && q < d) { d = q; best = p; } } return best; }
+
   disengage(why = 'You took over') { if (!this.ap.engaged) return; this.ap.disengage(); this.stats.interventions++; this.streak = 0; this.emit('disengage', why); }
 
   step() {
@@ -246,6 +285,7 @@ export class Sim implements Host {
       if (haul(b, this.tying, HAUL * dt)) { const to = this.tying; this.tying = null; this.secureLines(to); this.ap.setGoal(null); this.emit('arrived', `Docked at ${this.nameNear(to.x, to.y, 'dock')}`); }
       return;
     }
+    if (this.ap.engaged && !held && !pulled) this.wander(dt);
     const c: Controls = this.over ? idle() : held || this.ap.engaged ? (held || pulled ? { throttle: clamp(-(b.vx * Math.sin(b.h) + b.vy * Math.cos(b.h)) * 0.35, -0.6, 0), rudder: 0, sway: 0, yaw: clamp(-b.r * 3, -1, 1) } : this.ap.step(dt)) : this.byHand(m, dt);
     if (this.moored) { { const S = this.shore; if (this.charge < S.charge) this.charge = Math.min(S.charge, this.charge + dt / this.chargeSeconds(S.fast)); } if (this.charge > this.warned + 0.05) this.warned = this.charge; mend(hurt, dt * (this.shore.quick ? (this.shore.marina ? 2 : 1) : 0.4), this.shore.mend); this.stuckT = this.flatT = 0; this.saveKn = this.wasKn = 99; this.ap.limpKn = this.paceNow; /* mended and charged, she is quick again */ const x = b.x, y = b.y, h = b.h; stepBoat(b, idle(), this._env, dt, undefined, this.spec); b.x = x; b.y = y; b.h = h; b.vx = b.vy = b.r = 0; return; }
     const extra: Extra = { fx: 0, fy: 0, n: 0, ...(this.garage && this.garage.gyroScale() < 1 && { gyro: this.garage.gyroScale() }) };
@@ -463,7 +503,7 @@ export class Sim implements Host {
       if (harm && !cost && this.body.hull > 0.02 && Math.abs(vt) > 1.2) { const q = Math.abs(vt) * 0.0012 * dt * hardness * hurtScale; this.body.hull = Math.max(0.02, this.body.hull - q); this.body[zone] = Math.min(BREACH_SAFE, this.body[zone] + q * 2); }
     }
     if (others && (give || px || py || blow)) this.shared?.bump(others, -nx * give, -ny * give, px, py, blow, t.x, t.y, vn < -1);
-    const kn = Math.max(0, -vn) / KN, fresh = this.t - this.hitAt > 8; if (vn < -0.3 || fresh) this.cause = `${what}${kn > 0.8 ? ` at ${kn.toFixed(0)} kn` : ''}`;
+    const kn = Math.max(0, -vn) / KN, fresh = this.t - this.hitAt > 8; if (vn < -0.3 || fresh) this.cause = `${what}${kn > 0.8 ? ` at ${this.ashore ? `${(kn * MPH).toFixed(0)} mph` : `${kn.toFixed(0)} kn`}` : ''}`;
     if (fresh && kn < (this.ashore && !v ? 3.5 : 0.6) && !cost) return; // resting on the fenders, or a wheel brushing a wall
     if (fresh) this.stats.collisions++; if (fresh || holed || cost > 0.03) this.emit('collision', `Hit ${this.cause}${holed ? '. She is taking on water' : ''}`, { zone, cost, kn, x: t.x, y: t.y }); this.hitAt = this.t;
     if (v && person(v.kind) && kn > (v.kind === 'swimmer' ? 1 : 3)) this.fail('incident', v.kind === 'swimmer' ? 'You hit a swimmer' : v.kind === 'jetski' ? 'You hit a jet skier' : 'You hit a kayaker', 'The Coast Guard is on its way. Your trip ends here.'); else if (v?.kind === 'whale' && kn > 4) this.fail('incident', 'You hit a whale', 'Boats must stay 100 yards from whales. Your trip ends here.');
