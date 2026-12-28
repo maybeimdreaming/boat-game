@@ -1,6 +1,7 @@
 // The streets of a town, up close: where they run and cross, what stands along them, which walls have shops, and the places worth finding.
 // It is worked out a patch at a time, from the streets file and the buildings, and is the same on every visit. Nothing here draws or touches
 // the page. Metres, x east and y north. A facing `a` is a compass bearing in radians: 0 looks north.
+import { joinsDeck, TOUCH } from './streetnet.ts';
 import { ROOM, findsOf } from './finds.ts';
 import type { FindKind } from './finds.ts';
 import type { World } from './world.ts';
@@ -11,8 +12,10 @@ export function unpackStreets(b: Uint8Array): Streets {
   const [n, m] = new Uint32Array(b.slice(0, 8).buffer); let o = 8; const take = (k: number) => b.slice(o, (o += k)), at = new Int32Array(take(n * 8).buffer), count = new Uint16Array(take(n * 2).buffer), half = Float32Array.from(take(n), (v) => v / 10), kind = take(n), d = take(m * 4), from = new Uint32Array(n + 1), x = new Float32Array(n + m), y = new Float32Array(n + m), s = new Float32Array(n + m);
   for (let i = 0, k = 0, p = 0; i < n; i++) {
     let X = at[2 * i], Y = at[2 * i + 1]; from[i] = p; x[p] = X / 4; y[p] = Y / 4; p++;
-    for (let j = 1; j < count[i]; j++, k++, p++) { X += ((d[k] | (d[m + k] << 8)) << 16) >> 16; Y += ((d[2 * m + k] | (d[3 * m + k] << 8)) << 16) >> 16; x[p] = X / 4; y[p] = Y / 4; s[p] = s[p - 1] + Math.hypot(x[p] - x[p - 1], y[p] - y[p - 1]); } from[i + 1] = p;
-  } return { n, half, kind, from, x, y, s };
+    for (let j = 1; j < count[i]; j++, k++) { X += ((d[k] | (d[m + k] << 8)) << 16) >> 16; Y += ((d[2 * m + k] | (d[3 * m + k] << 8)) << 16) >> 16; // Quarter-metre quantization can collapse consecutive points.
+      if (X / 4 === x[p - 1] && Y / 4 === y[p - 1] && (j + 1 < count[i] || p > from[i] + 1)) continue;
+      x[p] = X / 4; y[p] = Y / 4; s[p] = s[p - 1] + Math.hypot(x[p] - x[p - 1], y[p] - y[p - 1]); p++; } from[i + 1] = p;
+  } return { n, half, kind, from, x: x.subarray(0, from[n]), y: y.subarray(0, from[n]), s: s.subarray(0, from[n]) };
 }
 /** The buildings, as city.bin has them (`CityData` in render/real/land.ts). */
 export interface Blocks { n: number; x: Int16Array; y: Int16Array; w: Uint8Array; l: Uint8Array; a: Uint8Array; h: Uint8Array; polys: Int16Array; k: number }
@@ -92,10 +95,19 @@ export class City {
   private doors = new Map<number, Mouth | null>();
   /** Where a street comes out on a main road, at its start (0) or its end (1). Null if it does not. */
   mouth(n: number, end: 0 | 1): Mouth | null {
-    const k = 2 * n + end, had = this.doors.get(k); if (had !== undefined) return had; const L = this.long(n), [x, y] = this.at(n, end ? L : 0), [bx, by] = this.at(n, end ? Math.max(0, L - 14) : Math.min(L, 14)); let best: Piece | null = null, d = Infinity; for (const q of this.mains(x, y, 6)) { const e = near(q, x, y) - q.half; if (e < Math.min(d, 4)) { d = e; best = q; } }
-    let out: Mouth | null = null; const r = best && this.world.meta.roads![-1 - best.lane]; if (best && r && r.gate === undefined && this.streets.kind[n] !== 2) {
-      const l = Math.hypot(best.bx - best.ax, best.by - best.ay) || 1, ux = (best.bx - best.ax) / l, uy = (best.by - best.ay) / l, off = (bx - best.ax) * uy - (by - best.ay) * ux, s = off < 0 ? -1 : 1, nx = uy * s, ny = -ux * s, tx = bx - x, ty = by - y, rise = tx * nx + ty * ny, slant = Math.max(-1.5, Math.min(1.5, (tx * ux + ty * uy) / (rise > 0.5 ? rise : 0.5))), u = (x - best.ax) * nx + (y - best.ay) * ny, a = (x - best.ax) * ux + (y - best.ay) * uy - u * slant, h0 = r.h?.[best.s] ?? 2, climb = ((r.h?.[best.s + 1] ?? 2) - h0) / l, h = h0 + climb * Math.max(0, Math.min(l, a)), X = best.ax + ux * a, Y = best.ay + uy * a;
-      if (Math.abs(h - this.world.height(X, Y)) < 1.6) out = { x: X, y: Y, ux, uy, nx, ny, slant, w: this.streets.half[n], half: r.half, out: Math.max(0, ...r.lanes.map(Math.abs)), h, climb };
+    const k = 2 * n + end, had = this.doors.get(k); if (had !== undefined) return had; const L = this.long(n), [x, y] = this.at(n, end ? L : 0), [bx, by] = this.at(n, end ? Math.max(0, L - 14) : Math.min(L, 14));
+    let out: Mouth | null = null, d = TOUCH;
+    if (this.streets.kind[n] !== 2) for (const best of this.mains(x, y, 6)) {
+      const e = near(best, x, y) - best.half;
+      if (e >= d) continue;
+      const r = this.world.meta.roads![-1 - best.lane];
+      const dx = best.bx - best.ax, dy = best.by - best.ay;
+      const t = Math.max(0, Math.min(1, ((x - best.ax) * dx + (y - best.ay) * dy) / (dx * dx + dy * dy || 1)));
+      if (!joinsDeck(r, best.s, t, this.world.height(x, y), this.world.height(best.ax + t * dx, best.ay + t * dy))) continue;
+      const l = Math.hypot(best.bx - best.ax, best.by - best.ay) || 1, ux = (best.bx - best.ax) / l, uy = (best.by - best.ay) / l, off = (bx - best.ax) * uy - (by - best.ay) * ux, s = off < 0 ? -1 : 1, nx = uy * s, ny = -ux * s, tx = bx - x, ty = by - y, rise = tx * nx + ty * ny, slant = Math.max(-1.5, Math.min(1.5, (tx * ux + ty * uy) / (rise > 0.5 ? rise : 0.5))), u = (x - best.ax) * nx + (y - best.ay) * ny, a = Math.max(0, Math.min(l, (x - best.ax) * ux + (y - best.ay) * uy - u * slant)), h0 = r.h?.[best.s] ?? 2, climb = ((r.h?.[best.s + 1] ?? 2) - h0) / l, h = h0 + climb * Math.max(0, Math.min(l, a)), X = best.ax + ux * a, Y = best.ay + uy * a;
+      if (Math.abs(h - this.world.height(X, Y)) >= 1.6) continue;
+      d = e;
+      out = { x: X, y: Y, ux, uy, nx, ny, slant, w: this.streets.half[n], half: r.half, out: Math.max(0, ...r.lanes.map(Math.abs)), h, climb };
     } this.doors.set(k, out); return out;
   }
   /** Those of the streets that start or end in one patch. */

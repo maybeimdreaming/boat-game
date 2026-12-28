@@ -15,6 +15,14 @@ const SAME = 11;
 /** How far past the edge of a road the end of a street may be and still join it. */
 export const TOUCH = 3.5;
 
+/** Both ends of the short approach must reach the deck. Checking only the street
+ * end would let a road on a hillside turn onto the bridge above a cut. */
+export function joinsDeck(road: Road, segment: number, t: number, groundAtEnd: number, groundAtRoad: number) {
+  if (road.gate !== undefined || !road.h) return false;
+  const h = road.h[segment] + t * (road.h[segment + 1] - road.h[segment]);
+  return Math.max(Math.abs(h - groundAtEnd), Math.abs(h - groundAtRoad)) < 1.6;
+}
+
 export class Net {
   /** Whether a line lies on the ground at a spot, so that a street can join it there. */ readonly level: (l: Line, s: number, x: number, y: number) => boolean;
   readonly lines: Line[] = []; readonly nodes: Junct[] = []; private cells = new Map<number, number[]>(); /** Line and segment by turns. */ private segs: number[] = [];
@@ -32,7 +40,21 @@ export class Net {
       const sa = A.s[m / 2] + t * Math.hypot(ex, ey), sb = B.s[n / 2] + q * Math.hypot(fx, fy), x = ax + ex * t, y = ay + ey * t; if (level(A, sa, x, y) && level(B, sb, x, y)) J.push({ a, sa, b, sb });
     }
     // Where one ends at another.
-    this.lines.forEach((l, a) => { if (l.road >= 0) return; for (const sa of [0, l.len]) { const [x, y] = this.at(l, sa); for (const q of this.near(x, y, 24)) if (q.line !== a && q.d < this.lines[q.line].half + TOUCH && level(this.lines[q.line], q.s, x, y)) J.push({ a, sa, b: q.line, sb: q.s }); } });
+    this.lines.forEach((l, a) => {
+      if (l.road >= 0) return;
+      for (const sa of [0, l.len]) {
+        const [x, y] = this.at(l, sa);
+        for (const q of this.near(x, y, 24)) {
+          const target = this.lines[q.line];
+          if (q.line === a || q.d >= target.half + TOUCH) continue;
+          if (target.road >= 0) {
+            const [i, t] = this.where(target, q.s);
+            if (!joinsDeck(roads[target.road], i, t, ground(x, y), ground(q.x, q.y))) continue;
+          }
+          J.push({ a, sa, b: q.line, sb: q.s });
+        }
+      }
+    });
     // Joints close together on one line are one junction.
     const top = J.map((_, i) => i), find = (i: number): number => { while (top[i] !== i) i = top[i] = top[top[i]]; return i; }, on = this.lines.map((): [number, number][] => []); J.forEach((j, i) => { on[j.a].push([j.sa, i]); on[j.b].push([j.sb, i]); });
     const ends = new Map<number, number>(); roads.forEach((r, n) => { if (!r.e) return; for (const [e, s] of [[r.e[0], 0], [r.e[1], this.lines[n].len]]) { let i = ends.get(e); if (i === undefined) { i = top.length; top.push(i); ends.set(e, i); } on[n].push([s, i]); } });

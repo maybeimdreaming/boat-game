@@ -50,6 +50,9 @@ export function lanesOf(b: Builder, w: World): Lane[] {
   /** Whether a street can go straight from one spot to another: on dry land, not up a wall, through no house. */
   const clear = (a: Pt, z: Pt, half: number) => { const L = Math.hypot(z[0] - a[0], z[1] - a[1]), n = Math.ceil(L / 4); for (let i = 1; i <= n; i++) { const x = a[0] + ((z[0] - a[0]) * i) / n, y = a[1] + ((z[1] - a[1]) * i) / n; if (w.height(x, y) < 0.8 || Math.hypot(w.height(x + 8, y) - w.height(x - 8, y), w.height(x, y + 8) - w.height(x, y - 8)) / 16 > 0.4 || housed(x, y, half * 0.7) || barred(x, y, half) || b.sights.some((s) => Math.hypot(s.x - x, s.y - y) < 25)) return false; } return true; };
   const lanes = weave(b, w, out, clear);
+  if (w.meta.id === 'flamingo') for (const link of flamingoLinks()) {
+    if (clear(link.p[0], link.p[1], link.half)) lanes.push(link);
+  }
   // A house that still has a corner in a street makes way.
   const cells = new Near<Dot>(); let broad = 0; for (const l of lanes) if (l.kind !== 2) { broad = Math.max(broad, l.half); for (const q of dots(l.p, l.half)) cells.add(q); }
   const kept = b.buildings.filter((q) => { const c = Math.cos(q.a), s = Math.sin(q.a); return !cells.some(q.x, q.y, Math.hypot(q.w, q.l) / 2 + broad + 1, (d) => { const dx = d.x - q.x, dy = d.y - q.y; return Math.hypot(Math.max(0, Math.abs(dx * c + dy * s) - q.w / 2), Math.max(0, Math.abs(dy * c - dx * s) - q.l / 2)) < d.half + 0.2; }); }), gone = b.buildings.length - kept.length; if (gone) { b.buildings.length = 0; for (const q of kept) b.buildings.push(q); console.log(`${gone} buildings made way for streets`); }
@@ -84,6 +87,15 @@ function weave(b: Builder, w: World, all: Lane[], clear: (a: Pt, z: Pt, half: nu
 }
 
 /** As streets.bin has them: for each its half width, kind and number of points, where it starts, and the way from each point to the next in quarter metres. */
+// Side streets between existing blocks. The nearest ends face houses, so these
+// join the long sides of the blocks with two T junctions apiece.
+export function flamingoLinks(): Lane[] {
+  return [
+    { half: 4.5, kind: 0, p: [[-6878.75, 10106.25], [-6794.5, 10138.25]] },
+    { half: 4.5, kind: 0, p: [[-9273.75, -8633.5], [-9196.5, -8667.25]] },
+  ];
+}
+
 export function packLanes(l: Lane[]): Uint8Array {
   const n = l.length, m = l.reduce((s, q) => s + q.p.length - 1, 0), at = new Int32Array(n * 2), count = new Uint16Array(n), d = new Uint8Array(m * 4); let k = 0;
   l.forEach((q, i) => { let x = Math.round(q.p[0][0] * 4), y = Math.round(q.p[0][1] * 4); at[2 * i] = x; at[2 * i + 1] = y; count[i] = q.p.length; for (const [px, py] of q.p.slice(1)) { const X = Math.round(px * 4), Y = Math.round(py * 4), u = (X - x) & 0xffff, v = (Y - y) & 0xffff; x = X; y = Y; d[k] = u & 255; d[m + k] = u >> 8; d[2 * m + k] = v & 255; d[3 * m + k] = v >> 8; k++; } });
