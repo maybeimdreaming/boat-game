@@ -66,7 +66,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | C-04f | P0 | Open, wave 2 | Unclaimed (size M) | **Landmarks.** Towers, lighthouses, market halls. Files: `render/sights.ts`, `real/landmarks.ts`. Needs: A-02. | Each stands up at 40 m. |
 | C-05a | P0 | Open, wave 1 | Unclaimed (size M) | **Cars.** Three car bodies with glass, wheels, lights and wear. Files: new `real/cars3d.ts`, hook in `render/cars.ts`. Needs: G-03. | A car stands up at 3 m; 160 in one draw call for each body. |
 | C-05b | P0 | Open, wave 1 | Unclaimed (size S) | **Taxis, buses and trucks.** Same kit. Files: new `real/trucks3d.ts`. Needs: C-05a. | As C-05a. |
-| C-06a | P0 | Open, wave 1 | Unclaimed (size M) | **People: bodies.** Better proportions, hands and faces. Files: `real/people.ts`. Needs: None. | Passengers stand up at 2 m. |
+| C-06a | P0 | In progress | Codex (gfx/C-06a) (size M) | **People: bodies.** Better proportions, hands and faces. Files: `real/people.ts`. Needs: None. | Passengers stand up at 2 m. |
 | C-06b | P0 | Open, wave 1 | Unclaimed (size S) | **People: clothes and hair.** More kinds, less repeated. Files: new `real/clothes.ts`. Needs: C-06a. | No two alike among twelve on a pavement. |
 | C-06c | P0 | Open, wave 1 | Unclaimed (size S) | **People: walking and waiting.** Weight, turns, leaning, phones, talking. Files: `render/walkers.ts`. Needs: C-06a. | No sliding feet. |
 | N-04a | P0 | Open, wave 1 | Unclaimed (size M) | **Ground close up.** Soil, grass and rock by slope and height, instead of the painted photo near the camera. Files: `real/ground.ts`. Needs: A-03. | No blur within 100 m, no seam where it hands over. |
