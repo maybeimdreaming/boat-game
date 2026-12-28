@@ -1,6 +1,7 @@
 // People: one skinned mesh each, with joints, so the same figure can sit, stand, walk, steer and wave. Sock Boy is one of them.
 // In her own frame a figure stands at the origin, feet at y = 0, facing -Z.
 import * as THREE from 'three';
+import { next } from '../look.ts';
 import { S, vesselFinish } from './finish.ts';
 import type { Finish } from './finish.ts';
 import { at, box, cyl, limb, surf } from './shapes.ts';
@@ -62,16 +63,25 @@ function sockHead(b: Body, o: Look) {
   faceOf(b, o, W, skin, (t) => c.getPointAt(t));
 }
 
-function personHead(b: Body, o: Look) {
+function personHead(b: Body, o: Look, detail: boolean) {
   const cy = 1.615, sk: Finish = { c: o.skin, r: 0.50, k: 0.14 }, hr: Finish = { c: o.hair, r: 0.72 };
   const bump = (x: number, y: number, cx: number, py: number, w: number, h: number) => Math.exp(-(((x - cx) / w) ** 2) - (((y - py) / h) ** 2));
   const face = (u: number, a: number, out = 0): P3 => { // u from crown to chin, a round the head with 0 at the nose
     const f = u * Math.PI, y = Math.cos(f), q = Math.sin(f), x = Math.sin(a) * q, z = -Math.cos(a) * q, low = Math.max(0, -y), front = Math.max(0, -z);
     let rx = 0.076 * (1 - 0.31 * Math.pow(low, 1.65)), rz = 0.096 * (1 - 0.13 * low), ry = 0.118;
+    // Keep the crown and temples fitted to the same hats and glasses.
+    if (detail && !out) rx += low * (0.014 + 0.025 * (o.build - 1));
     if (z > 0) rz *= 1 - 0.22 * low;
     rx += out; rz += out; ry += out;
     let push = 0;
     if (front > 0.28 && !out) {
+      if (detail) {
+        const side = Math.abs(x);
+        push += 0.005 * bump(side, y, 0.13, -0.17, 0.08, 0.08)
+          + 0.003 * bump(side, y, 0.56, -0.09, 0.19, 0.11)
+          + 0.005 * bump(side, y, 0.12, -0.46, 0.29, 0.19)
+          + 0.011 * bump(side, y, 0, -0.77, 0.35, 0.20);
+      }
       push += 0.025 * bump(x, y, 0, -0.15, 0.14, 0.125)
         + 0.011 * bump(x, y, 0, 0.04, 0.095, 0.175)
         - 0.008 * (bump(x, y, 0.39, 0.09, 0.185, 0.105) + bump(x, y, -0.39, 0.09, 0.185, 0.105))
@@ -82,7 +92,7 @@ function personHead(b: Body, o: Look) {
     }
     return [x * rx, cy + y * ry, z * rz - push];
   };
-  b.add(sk, surf(34, 42, (u, v) => face(u, v * Math.PI * 2 + Math.PI), true), 'head');
+  b.add(sk, surf(detail ? 40 : 34, detail ? 52 : 42, (u, v) => face(u, v * Math.PI * 2 + Math.PI), true), 'head');
   // Sculpted ears with subtle helix rim.
   b.add(sk, [1, -1].flatMap((s) => {
     const ear = new THREE.SphereGeometry(0.0205, 10, 8); ear.scale(0.36, 1.28, 0.78);
@@ -90,7 +100,16 @@ function personHead(b: Body, o: Look) {
     return [at(ear, s * 0.076, cy - 0.006, 0.008, 0, s * 0.34), at(lobe, s * 0.075, cy - 0.026, 0.007)];
   }), 'head');
   for (const s of [1, -1]) {
-    b.add({ c: 0xf6f3ee, r: 0.14, k: 1 }, ball(0.0135, s * 0.0295, cy + 0.010, -0.0775, 1.15, 0.78, 0.8), 'head');
+    if (detail) {
+      const warm: Finish = { c: shade(o.skin, 0.69), r: 0.61 };
+      // Recessed ear bowl, lower eyelid and nostril in the shadow of the nose.
+      b.add(warm, [
+        ball(0.010, s * 0.082, cy - 0.004, 0.007, 0.19, 1.50, 0.90, 8),
+        limb([[s * 0.017, cy + 0.010, -0.091], [s * 0.031, cy + 0.004, -0.087], [s * 0.044, cy + 0.010, -0.078]], [0.001, 0.002, 0.001], 1, 7, 5),
+      ], 'head');
+      b.add({ c: shade(o.skin, 0.32), r: 0.75 }, ball(0.0025, s * 0.007, cy - 0.023, -0.112, 1.13, 0.5, 0.75, 7), 'head');
+    }
+    b.add({ c: detail ? 0xe1dacf : 0xf6f3ee, r: 0.14, k: 1 }, ball(0.0135, s * 0.0295, cy + 0.010, -0.0775, 1.15, 0.78, 0.8), 'head');
     b.add({ c: o.eyes, r: 0.08, k: 1 }, ball(0.0068, s * 0.0290, cy + 0.010, -0.0862, 1, 1, 0.5, 10), 'head');
     b.add({ c: 0x070709, r: 0.04, k: 1 }, ball(0.0035, s * 0.0288, cy + 0.010, -0.0888, 1, 1, 0.4, 8), 'head');
     b.add({ c: 0xffffff, r: 0.05, k: 1 }, ball(0.0015, s * 0.0290 + 0.0022, cy + 0.0124, -0.0902, 1, 1, 0.5, 6), 'head');
@@ -101,6 +120,13 @@ function personHead(b: Body, o: Look) {
     limb([[-0.021, cy - 0.052, -0.0865], [0, cy - 0.0545, -0.0958], [0.021, cy - 0.052, -0.0865]], [0.0022, 0.0048, 0.0022], 0.9, 10, 6),
     limb([[-0.017, cy - 0.057, -0.087], [0, cy - 0.060, -0.0955], [0.017, cy - 0.057, -0.087]], [0.0020, 0.0044, 0.0020], 0.9, 8, 6),
   ], 'head');
+
+  if (detail) {
+    b.add({ c: shade(o.skin, 0.32), r: 0.63 }, limb([
+      [-0.021, cy - 0.052, -0.087], [-0.010, cy - 0.057, -0.097],
+      [0, cy - 0.0575, -0.0995], [0.010, cy - 0.057, -0.097], [0.021, cy - 0.052, -0.087],
+    ], [0.0008, 0.0013, 0.0008], 0.9, 12, 5), 'head');
+  }
 
   // Refined hair volume with fuller crown silhouette, layered locks & clean parting.
   const hat = o.hat !== 'none';
@@ -252,11 +278,31 @@ function shortSleeve(b: Body, tp: Finish, trim: Finish, s: number) {
   b.add(trim, at(new THREE.TorusGeometry(0.055, 0.0036, 7, 24).rotateX(Math.PI / 2), x + s * 0.0085, SHOULDER - 0.191, 0.003), arm);
 }
 /** The arm itself, and the hand. */
-function arm(b: Body, sk: Finish, s: number, bare = false) {
+function arm(b: Body, sk: Finish, s: number, detail: boolean, bare = false) {
   const arm = s > 0 ? 'armR' : 'armL', fore = s > 0 ? 'foreR' : 'foreL', x = s * SX, e = s * (SX + 0.03), h = s * (SX + 0.036);
   if (bare) b.add(sk, limb([[x - s * 0.040, SHOULDER - 0.002, 0.003], [x - s * 0.006, SHOULDER - 0.026, 0.003], [x + s * 0.006, SHOULDER - 0.09, 0.003], [x + s * 0.018, ELBOW + 0.06, 0.002]], [0.034, 0.047, 0.045, 0.040], 1, 18, 16), arm);
   // Cleaner forearm taper to wrist.
   b.add(sk, limb([[x + s * 0.016, ELBOW + 0.13, 0.002], [e, ELBOW, 0.004], [h, 0.99, -0.004], [h, 0.872, -0.010]], [0.041, 0.038, 0.034, 0.024], 1, 18, 14), arm, fore, ELBOW, 0.045);
+  if (detail) {
+    // limb() flattens along Z. The palm needs its widest axis along the
+    // finger row instead, with enough overlap to join the wrist and knuckles.
+    const palm = limb([[h, 0.901, -0.010], [h, 0.842, -0.013], [h, 0.802, -0.013], [h, 0.782, -0.013]],
+      [0.022, 0.020, 0.017, 0.014], 1.85, 12, 12);
+    const thumb = limb([[h, 0.851, -0.027], [h - s * 0.009, 0.824, -0.047],
+      [h - s * 0.021, 0.803, -0.059], [h - s * 0.027, 0.780, -0.056]],
+      [0.017, 0.014, 0.010, 0.008], 1, 9, 8);
+    b.add(sk, [palm, thumb], fore);
+    // Little and ring fingers curl furthest toward the palm in a relaxed grip.
+    const lengths = [0.078, 0.085, 0.080, 0.066];
+    lengths.forEach((len, i) => {
+      const z = -0.041 + i * 0.0185, curl = s * (0.013 + i * 0.005);
+      const y = 0.806 - i * 0.001, r = 0.0104 - 0.00045 * i;
+      b.add(sk, limb([[h, y, z], [h - curl * 0.10, y - len * 0.46, z],
+        [h - curl * 0.48, y - len * 0.77, z + 0.001], [h - curl, y - len, z + 0.002]],
+        [r, r, r * 0.84, r * 0.73], 0.95, 9, 7), fore);
+    });
+    return;
+  }
   // Refined hand proportions: anatomical palm, angled thumb & gently tapered curved fingers.
   const fLen = [0.068, 0.075, 0.072, 0.057];
   b.add(sk, [
@@ -269,15 +315,16 @@ function arm(b: Body, sk: Finish, s: number, bare = false) {
   ], [0.0098, 0.0090, 0.0068], 1, 6, 7))), fore);
 }
 /** Somebody who has been through the wardrobe. */
-function dressed(b: Body, o: Look, W: Wear, torso: Torso, sk: Finish) {
+function dressed(b: Body, o: Look, W: Wear, torso: Torso, sk: Finish, detail: boolean) {
   const rough = W.top === 'sweater' ? { r: 0.98, s: S.knit } : { r: 0.86 }, main: Finish = { c: o.top, ...rough }, second: Finish = { c: W.top2, r: W.pattern === 'stripes' || W.pattern === 'band' ? 0.86 : 0.8 }, trim: Finish = { c: shade(o.top, 0.78), r: 0.9 }, w = o.build;
   cloth(b, torso, W, main, second); shirt(b, torso, W, main, second, trim);
   if (o.head !== 'sock') b.add(sk, limb([[0, 1.43, 0.006], [0, 1.50, 0.002], [0, 1.56, -0.002]], [0.053, 0.047, 0.049], 1, 8, 16), 'head', 'chest', NECK, 0.03);
-  coat(b, torso, W); below(b, o, W, torso, sk, w); neck(b, W, torso); for (const s of [1, -1]) { const covered = W.over === 'blazer' || W.over === 'slicker', bare = W.sleeves === 'none' && !covered; if (W.sleeves === 'long' && !covered) longSleeve(b, main, trim, s, 0, W, second); else if (!bare && !covered) shortSleeve(b, main, trim, s); arm(b, sk, s, bare); }
-  hands(b, W); if (o.head === 'sock') sockHead(b, o); else personHead(b, o); hat(b, o);
+  coat(b, torso, W); below(b, o, W, torso, sk, w); neck(b, W, torso); for (const s of [1, -1]) { const covered = W.over === 'blazer' || W.over === 'slicker', bare = W.sleeves === 'none' && !covered; if (W.sleeves === 'long' && !covered) longSleeve(b, main, trim, s, 0, W, second); else if (!bare && !covered) shortSleeve(b, main, trim, s); arm(b, sk, s, detail, bare); }
+  hands(b, W); if (o.head === 'sock') sockHead(b, o); else personHead(b, o, detail); hat(b, o);
 }
 
 function build(o: Look): THREE.BufferGeometry {
+  const detail = next();
   const b = new Body(), sk: Finish = { c: o.skin, r: 0.54 }, tp: Finish = { c: o.top, r: 0.86 }, trim: Finish = { c: shade(o.top, 0.78), r: 0.90 }, lg: Finish = { c: o.legs, r: 0.90 }, w = o.build;
   // Smoother sculpted torso with natural shoulder taper, chest contour, waist definition & clean hem.
   const prof: [number, number, number][] = [
@@ -285,6 +332,16 @@ function build(o: Look): THREE.BufferGeometry {
     [1.17, 0.152 * w, 0.110 * w], [1.275, 0.173 * w, 0.116], [1.350, 0.186, 0.109],
     [1.398, 0.174, 0.093], [1.434, 0.124, 0.076], [1.460, 0.078, 0.065], [1.476, 0.062, 0.061],
   ];
+  if (detail) {
+    // A fuller rib cage tapers into the waist. Leave the neck, arm and seat
+    // attachments fixed so both wardrobe paths follow the same body.
+    prof[2][1] += 0.006;
+    prof[3][1] += 0.009;
+    prof[3][2] += 0.006;
+    prof[4][2] += 0.008 * w;
+    prof[5][1] += 0.006 * w;
+    prof[6][1] += 0.009 * w;
+  }
   const line = new THREE.CatmullRomCurve3(prof.map((q) => new THREE.Vector3(...q))), v3 = new THREE.Vector3();
   /** The outside of the shirt: `u` from hem to neck, `a` round it, `out` metres further out. */
   const torso = (u: number, a: number, out = 0): P3 => {
@@ -294,7 +351,7 @@ function build(o: Look): THREE.BufferGeometry {
     const fold = 0.0022 * Math.sin(a * 5 + v3.x * 24) * Math.exp(-(((v3.x - 0.98) / 0.09) ** 2));
     return [cs * k * (v3.y + fold), v3.x, sn * k * (v3.z + chest + fold) + 0.004];
   };
-  if (o.wear && o.hat !== 'hood') { dressed(b, o, o.wear, torso, sk); return b.geometry(); }
+  if (o.wear && o.hat !== 'hood') { dressed(b, o, o.wear, torso, sk, detail); return b.geometry(); }
   b.add(tp, surf(42, 36, (u, v) => torso(u, v * 6.28318), true), 'chest', 'hips', WAIST, 0.08);
 
   // Jacket/shirt collar trim, subtle center placket & bottom hem welt (when not in a hoodie).
@@ -322,7 +379,7 @@ function build(o: Look): THREE.BufferGeometry {
     if (o.hat !== 'hood') {
       shortSleeve(b, tp, trim, s);
     }
-    arm(b, sk, s);
+    arm(b, sk, s, detail);
     // Smooth trouser legs with ankle cuff welt.
     b.add(lg, limb([[s * LX * 0.92, HIP + 0.03, 0.004], [s * LX, 0.70, 0.002], [s * (LX + 0.006), KNEE, 0], [s * (LX + 0.008), 0.27, 0.006], [s * (LX + 0.008), 0.085, 0.008]], [0.074 * w, 0.077 * w, 0.059, 0.054, 0.048], 1, 26, 16), thigh, shin, KNEE, 0.055);
     b.add({ c: shade(o.legs, 0.82), r: 0.92 }, at(new THREE.TorusGeometry(0.049, 0.0045, 6, 20).rotateX(Math.PI / 2), s * (LX + 0.008), 0.088, 0.008), shin);
@@ -332,7 +389,7 @@ function build(o: Look): THREE.BufferGeometry {
     b.add({ c: shade(o.top, 0.9), r: 0.8 }, at(box(0.038, 0.012, 0.065, 0.004), f, 0.072, -0.048, 0.28), shin);
     b.add({ c: 0x262930, r: 0.85 }, at(box(0.090, 0.022, 0.262, 0.010), f, 0.012, -0.052), shin);
   }
-  if (o.head === 'sock') sockHead(b, o); else personHead(b, o);
+  if (o.head === 'sock') sockHead(b, o); else personHead(b, o, detail);
   hat(b, o);
   return b.geometry();
 }
