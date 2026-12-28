@@ -49,7 +49,8 @@ function sockHead(b: Body, o: Look) {
   };
   const patch = (t0: number, t1: number, a0: number, a1: number, col: number, n: number, m: number, puff = 0) => {
     const g = surf(n, m, (u, v) => skin(t0 + (t1 - t0) * u, a0 + (a1 - a0) * v, puff), true), uv = g.attributes.uv;
-    for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) uv.setXY(i * (m + 1) + j, ((t0 + ((t1 - t0) * i) / n) * len) / 0.012, ((a0 + ((a1 - a0) * j) / m) / 6.28318) * 46);
+    if (b.knitHead) b.knitPatch(uv, len, t0, t1, a0, a1);
+    else for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) uv.setXY(i * (m + 1) + j, ((t0 + ((t1 - t0) * i) / n) * len) / 0.012, ((a0 + ((a1 - a0) * j) / m) / 6.28318) * 46);
     const gold = col === GOLD;
     b.add(gold ? { c: col, r: 0.34, m: 0.55, k: 0.65, s: S.knit } : { c: col, r: 0.97, s: S.knit }, g, 'head');
   };
