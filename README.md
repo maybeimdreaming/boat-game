@@ -98,6 +98,7 @@ TypeScript, [three.js](https://threejs.org/) and [Vite](https://vite.dev/). Boat
 
 - [How it works](docs/HOW-IT-WORKS.md): the code, graphics levels, money, patrols, damage and saves
 - [Self-driving](docs/SELF-DRIVING.md): how the boat learns to drive, and how a new driver is checked
+- [Graphics plan](docs/GRAPHICS-PLAN.md): the next big step for how the game looks
 - [Places](docs/PLACES.md): the maps, and how to draw a new one
 - [Roadmap](ROADMAP.md): what is done and what may come next
 - [Team board](AGENTS.md): who is working on what

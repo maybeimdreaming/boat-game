@@ -29,6 +29,7 @@ Ideas for the game, not started unless marked. The order is a suggestion: each b
 
 ## 3. Looks
 
+- [ ] **Graphics overhaul. Top priority, planned, not started.** Water, light, city, nature and boats to a big studio's standard, in four stages: [docs/GRAPHICS-PLAN.md](docs/GRAPHICS-PLAN.md).
 - [x] **The boat's own screen.** Menu flies the camera to the display at the helm, where everything but the essentials now lives, around a 360 view from the boat's cameras.
 - [x] **GFX-03.** Animated helm throttles, sweeping lighthouse beams, dolphin pods and towline hooks.
 - [x] **GFX-04.** The salvage tow and parcel cargo: the disabled boat lists, the skipper waves, the line meets the bow in both views, and crates show on deck until delivery.
