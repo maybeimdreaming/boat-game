@@ -12,7 +12,7 @@ test('fused models switch index size before the WebGL restart sentinel', () => {
     const source = new THREE.BufferGeometry();
     source.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
     source.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
-    const model = new Fused().add({ c: 0xffffff }, source).geometry();
+    const model = new Fused().add({ c: 0xffffff, r: 0.5 }, source).geometry();
     const indices = model.index!.array;
     assert.equal(indices.BYTES_PER_ELEMENT, count === 65535 ? 2 : 4);
     assert.equal(indices[count - 1], count - 1);
