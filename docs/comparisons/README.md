@@ -23,3 +23,9 @@ The geometry view shows where the fingers now join the palm.
 The twelve designs share a texture. This still shows the artwork before animation and placement in the square.
 
 ![Twelve original signs](signs.png)
+
+## Clothing preview
+The Classic shirt and Captain jacket follow the new folds at the waist. The before and after images also show the hand and knit changes. These stills show the rest pose.
+
+![Classic shirt](cloth.png)
+![Captain jacket](captain.png)
