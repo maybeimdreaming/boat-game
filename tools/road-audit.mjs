@@ -97,7 +97,7 @@ function audit(place) {
   if (invalid) return report;
   const main = new Roads(world).net, net = streets ? new Roads(world, streets).net : main;
   const parts = components(net, roads), mainParts = components(main, roads);
-  const gaps = [], isolated = [];
+  const gaps = [], isolated = [], steep = [];
   const mainSpans = mainParts.length > 1 ? separations(main, world, roads, 500) : [];
   const spans = parts.length > 1 ? separations(net, world, roads, 100) : [];
   let deadEnds = 0;
@@ -115,6 +115,19 @@ function audit(place) {
         const h = roads[l.road].h;
         if (Math.abs(h[j]-h[j-1]) >= ds*0.14) add('grade at least 14%', name, xy(l.p[2*j],l.p[2*j+1]));
       }
+    }
+    // A steep hill is a review item. Sample along the street because terrain
+    // may crest or dip between the vertices kept by the map compressor.
+    if (l.road < 0) {
+      const steps = Math.ceil(l.len / 2), ds = l.len / steps;
+      let previous = world.height(l.p[0], l.p[1]), worst = 0, at;
+      for (let k = 1; k <= steps; k++) {
+        const [x,y] = net.at(l,k*ds), h = world.height(x,y);
+        const grade = Math.abs(h-previous) / ds;
+        if (grade > worst) { worst = grade; at = xy(x,y); }
+        previous = h;
+      }
+      if (worst > .20) steep.push({ name, percent: round(100*worst), at });
     }
     if (net.part(i) < 0) isolated.push({ name, metres: round(l.len), at: xy(l.p[0], l.p[1]) });
     for (const s of [0,l.len]) {
@@ -140,7 +153,7 @@ function audit(place) {
   }
   gaps.sort((a,b) => Number(b.across)-Number(a.across) || a.metres-b.metres);
   return { ...report, mainParts, parts, lines: net.lines.length, nodes: net.nodes.length,
-    deadEnds, isolated, mainSpans, spans, gapEnds: gaps.length, across: gaps.filter(q => q.across).length, gaps };
+    deadEnds, isolated, steep: steep.sort((a,b) => b.percent-a.percent), mainSpans, spans, gapEnds: gaps.length, across: gaps.filter(q => q.across).length, gaps };
 }
 
 const args = process.argv.slice(2), ids = args.filter(a => a !== '--json');
@@ -157,6 +170,7 @@ else for (const r of results) {
   console.log('  main components (roads):', r.mainParts.map(g => g.lines).join(', '));
   console.log('  combined components (lines):', r.parts.map(g => g.lines).join(', '));
   console.log(' ', r.lines, 'lines,', r.nodes, 'nodes,', r.deadEnds, 'free ends,', r.isolated.length, 'isolated lines');
+  console.log(' ', r.parts.filter(p => !p.main).reduce((sum,p) => sum+p.lines,0), 'local streets without a main road,', r.steep.length, 'above 20% grade');
   console.log(' ', r.gapEnds, 'candidate gap ends,', r.across, 'between components');
   console.log(' ', r.mainSpans.length, 'main component pairs within 500 m,', r.spans.length, 'combined pairs within 100 m');
   for (const q of [...r.isolated,...r.spans.filter(q => !q.water && q.bothAtGround),...r.gaps.slice(0,3)]) console.log(' ', JSON.stringify(q));
