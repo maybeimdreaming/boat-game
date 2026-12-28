@@ -29,14 +29,23 @@ vec2 sunMap(vec3 p, vec3 n) {
 #endif
 `;
 
+/** Whether something is one of the new trees or palms, made of bark and leaf cards. */
+const leaves = (o: THREE.Object3D) => ((o as THREE.Mesh).geometry ?? (o.children[0] as THREE.Mesh | undefined)?.geometry)?.attributes.aL?.itemSize === 4;
+
 export class SunMaps {
-  private map: THREE.WebGLRenderTarget; private cam = new THREE.OrthographicCamera(); private scene = new THREE.Scene(); private at = LAYERS.map(() => new THREE.Vector3(1e9, 0, 0)); private sun = LAYERS.map(() => new THREE.Vector3(0, -1, 0)); private age = [0, 0];
+  private map: THREE.WebGLRenderTarget; private cam = new THREE.OrthographicCamera(); private scene = new THREE.Scene(); private leafy = new THREE.Scene(); private sheet = { value: null as THREE.Texture | null }; private at = LAYERS.map(() => new THREE.Vector3(1e9, 0, 0)); private sun = LAYERS.map(() => new THREE.Vector3(0, -1, 0)); private age = [0, 0];
   private c = new THREE.Vector3(); private f = new THREE.Vector3(); private x = new THREE.Vector3(); private y = new THREE.Vector3(); private half = new THREE.Matrix4().makeScale(0.5, 0.5, 0.5).setPosition(0.5, 0.5, 0.5);
-  constructor() {
+  private leafSheet: () => THREE.Texture | null;
+  /** `leafSheet` hands over the painted leaves, asked for once there are any. */
+  constructor(leafSheet: () => THREE.Texture | null = () => null) {
+    this.leafSheet = leafSheet;
     const d = new THREE.DepthTexture(SIZE * 2, SIZE, THREE.UnsignedIntType); d.compareFunction = THREE.LessEqualCompare; d.minFilter = d.magFilter = THREE.LinearFilter;
     this.map = new THREE.WebGLRenderTarget(SIZE * 2, SIZE, { depthTexture: d, format: THREE.RedFormat, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.map.scissorTest = true;
     this.scene.matrixWorldAutoUpdate = false; this.cam.layers.enableAll();
-    this.scene.overrideMaterial = new THREE.ShaderMaterial({ side: THREE.DoubleSide, colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1.6, polygonOffsetUnits: 4, vertexShader: '#include <common>\n#include <batching_pars_vertex>\nvoid main() {\n#include <batching_vertex>\n#include <begin_vertex>\n#include <project_vertex>\ngl_Position.z = max(gl_Position.z, -gl_Position.w); }', fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }' });
+    const plain = { side: THREE.DoubleSide, colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1.6, polygonOffsetUnits: 4 } as const, vert = (more: string, at = '') => `#include <common>\n#include <batching_pars_vertex>\n${more}\nvoid main() {\n${at}\n#include <batching_vertex>\n#include <begin_vertex>\n#include <project_vertex>\ngl_Position.z = max(gl_Position.z, -gl_Position.w); }`;
+    this.scene.overrideMaterial = new THREE.ShaderMaterial({ ...plain, vertexShader: vert(''), fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }' });
+    // Leaves are pictures on cards, so what is see-through has to let the sun by.
+    this.leafy.matrixWorldAutoUpdate = false; this.leafy.overrideMaterial = new THREE.ShaderMaterial({ ...plain, uniforms: { uLeaf: this.sheet }, vertexShader: vert('attribute vec4 aL; varying vec2 vT; varying float vLeaf;', 'vT = uv; vLeaf = aL.x;'), fragmentShader: 'uniform sampler2D uLeaf; varying vec2 vT; varying float vLeaf; void main() { if (vLeaf > 0.5 && texture2D(uLeaf, vT).a < 0.45) discard; gl_FragColor = vec4(1.0); }' });
   }
   /** Draws whichever layer is out of date, one at a time unless `all`. `near` is what stands close by, `far` a plainer list for the wide layer. */
   update(r: THREE.WebGLRenderer, eye: THREE.PerspectiveCamera, sun: THREE.Vector3, near: () => THREE.Object3D[], far: () => THREE.Object3D[], all: boolean) {
@@ -54,6 +63,8 @@ export class SunMaps {
     const { half } = LAYERS[i], c = this.cam, g = (half * 2) / SIZE, p = this.at[i], a = Math.round(p.dot(this.x) / g) * g, b = Math.round(p.dot(this.y) / g) * g, e = c.matrixWorld;
     c.left = c.bottom = -half; c.right = c.top = half; c.near = 0; c.far = BACK + 500; c.updateProjectionMatrix(); e.makeBasis(this.x, this.y, sun).setPosition(this.x.x * a + this.y.x * b + sun.x * (p.dot(sun) + BACK), this.x.y * a + this.y.y * b + sun.y * (p.dot(sun) + BACK), this.x.z * a + this.y.z * b + sun.z * (p.dot(sun) + BACK));
     c.matrixAutoUpdate = c.matrixWorldAutoUpdate = false; c.matrixWorldInverse.copy(e).invert(); uSunMaps.uSunM.value[i].multiplyMatrices(this.half, c.projectionMatrix).multiply(c.matrixWorldInverse);
-    const was = r.getRenderTarget(), t = this.map, auto = r.shadowMap.autoUpdate; r.shadowMap.autoUpdate = false; t.viewport.set(i * SIZE, 0, SIZE, SIZE); t.scissor.copy(t.viewport); this.scene.children = what; r.setRenderTarget(t); r.clear(true, true, false); r.render(this.scene, c); this.scene.children = []; r.setRenderTarget(was); r.shadowMap.autoUpdate = auto; uSunMaps.uSunMap.value = t.depthTexture;
+    const was = r.getRenderTarget(), t = this.map, auto = r.shadowMap.autoUpdate, wipe = r.autoClear, cards = what.filter(leaves); r.shadowMap.autoUpdate = r.autoClear = false; t.viewport.set(i * SIZE, 0, SIZE, SIZE); t.scissor.copy(t.viewport); this.scene.children = what.filter((o) => !leaves(o)); r.setRenderTarget(t); r.clear(true, true, false); r.render(this.scene, c); this.scene.children = [];
+    if (cards.length) { this.sheet.value ??= this.leafSheet(); this.leafy.children = cards; r.render(this.leafy, c); this.leafy.children = []; }
+    r.setRenderTarget(was); r.shadowMap.autoUpdate = auto; r.autoClear = wipe; uSunMaps.uSunMap.value = t.depthTexture;
   }
 }

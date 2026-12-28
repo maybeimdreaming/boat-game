@@ -2,10 +2,11 @@
 // gravity and tears into droplets on the way down.
 import * as THREE from 'three';
 import type { BoatSpec } from '../../sim/boats.ts';
+import { next } from '../look.ts';
 import { U } from './atmosphere.ts';
 
 export class Splash {
-  readonly mesh: THREE.Mesh; private u: Record<string, THREE.IUniform>; private k = 0; private lenScale = 1; private flowA = 0; private flowB = 0; private flowR = 0;
+  readonly mesh: THREE.Mesh; private u: Record<string, THREE.IUniform>; private k = 0; private lenScale = 1; private flowA = 0; private flowB = 0; private flowR = 0; private readonly heft = next() ? 1.4 : 1;
   constructor() {
     const NU = 56, NV = 10, pos: number[] = [], ix: number[] = [];
     for (const s of [1, -1]) { const o = pos.length / 3; for (let i = 0; i <= NU; i++) for (let j = 0; j <= NV; j++) pos.push(i / NU, j / NV, s); for (let i = 0; i < NU; i++) for (let j = 0; j < NV; j++) { const a = o + i * (NV + 1) + j; ix.push(a, a + 1, a + NV + 1, a + 1, a + NV + 2, a + NV + 1); } }
@@ -40,7 +41,7 @@ export class Splash {
     this.flowA = (this.flowA + dt * sp * 0.035) % 1;
     this.flowB = (this.flowB + dt * sp * 0.11) % 1;
     this.flowR = (this.flowR + dt * 1.9 * 0.22) % 1;
-    this.u.uK.value = this.k; this.u.uS.value = sp; this.u.uE.value += ((5.3 - Math.max(0, Math.min(1, (sp - 4) / 7)) * 2.2 + Math.min(0.8, slam)) * this.lenScale - this.u.uE.value) * (1 - Math.exp(-dt * 3)); this.u.uSlam.value = Math.min(0.7, slam); (this.u.uFlow.value as THREE.Vector3).set(this.flowA, this.flowB, this.flowR); this.mesh.visible = this.k > 0.02;
+    this.u.uK.value = this.k * this.heft; this.u.uS.value = sp; this.u.uE.value += ((5.3 - Math.max(0, Math.min(1, (sp - 4) / 7)) * 2.2 + Math.min(0.8, slam)) * this.lenScale - this.u.uE.value) * (1 - Math.exp(-dt * 3)); this.u.uSlam.value = Math.min(0.7, slam); (this.u.uFlow.value as THREE.Vector3).set(this.flowA, this.flowB, this.flowR); this.mesh.visible = this.k > 0.02;
   }
 }
 

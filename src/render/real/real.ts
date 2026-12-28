@@ -25,6 +25,7 @@ import { BridgeModel } from '../drawbridge.ts';
 import { Rain } from '../rain.ts';
 import { Shade } from './shade.ts';
 import { SunMaps, sunMaps } from './sunmaps.ts';
+import { leafSheet } from './forest.ts';
 import { REACH, RIDE } from '../hazards.ts';
 import { isThing } from '../../sim/traffic.ts';
 import { EARSHOT, HIS_LOOK, seat } from '../../sim/shipwrecked.ts';
@@ -151,7 +152,7 @@ export class Prep {
 export class RealView implements View {
   readonly cam = new THREE.PerspectiveCamera(48, 1, 0.8, 30_000); readonly scene: THREE.Scene; readonly atmo: Atmosphere; zoom = 1; tags: Tag[] = []; scale: number; spots: View['spots'] = []; pin: View['pin'] = null; show = { labels: true, sensing: true }; turn: { x: number; y: number; h: number; d: number } | null = null;
   private r: THREE.WebGLRenderer; private sim: Sim; private land: Land; private ocean: Sea; private wakes: Wakes | null; private wn: 768 | 384; private post: Post | null; private yacht: Yacht; private prep: Prep; private splash = new Splash(); private back = new THREE.Vector2(); private near = new Ribbon(190, 4, true); private far = new Ribbon(190, 3, false); private decals = new Decals(320); private spray = new Drops(2400); private lidar = new Dots(1400, true); private beam = beacon(); private sign = turnSign(); private glow = 0; private helmT = 0; private wasSp = 0; moor: Moorings; private dockLife: DockLife; private marinas: MarinaStructures; private coastal: CoastalLife; private towTarget: TowTarget | null = null; private bagMat: THREE.MeshStandardMaterial; private parcelMat: THREE.MeshStandardMaterial;
-  private vessels = new Map<number, THREE.Group>(); private aids: { g: THREE.Group; x: number; y: number; b: boolean; c: number; per: number }[] = []; private flash: Dots; private spans: { x: number; y: number; make: () => BridgeModel; m: BridgeModel | null }[] = []; private rain = new Rain(); private shade: Shade | null; private sunMaps = sunMaps() ? new SunMaps() : null; private bolts = 0; private gulls: THREE.InstancedMesh; private drops: number[][] = [];
+  private vessels = new Map<number, THREE.Group>(); private aids: { g: THREE.Group; x: number; y: number; b: boolean; c: number; per: number }[] = []; private flash: Dots; private spans: { x: number; y: number; make: () => BridgeModel; m: BridgeModel | null }[] = []; private rain = new Rain(); private shade: Shade | null; private sunMaps = sunMaps() ? new SunMaps(leafSheet) : null; private bolts = 0; private gulls: THREE.InstancedMesh; private drops: number[][] = [];
   private mode: CamMode = 'chase'; private yaw = 0; private orbit = 2.3; private tilt = 0; private touch = -3.5; /* opens on a sweep round the boat */ private pos = new THREE.Vector3(); private look = new THREE.Vector3(); private first = true; private clock = 0; private size: [number, number] = [1, 1]; private sharp: Sharpness; private pendingScale: number | null = null; private seen = 0; private tiny: THREE.Object3D[] = []; private lidarT = 0; private roll = 0; private blend = 1;
   private poseOff: [number, number] = [0, 0];
   // What the boat's own screen shows, and the flight to it.
@@ -510,8 +511,8 @@ export class RealView implements View {
       else o.updateMatrixWorld();
     }
     if (this.sunMaps) { // the wide layer makes do with the plain trees the water shows
-      const still = () => [...this.land.casters(), this.marinas.group, ...this.spans.flatMap((s) => (s.m ? [s.m.group] : []))], q = U.uKey.value; let plain = false;
-      this.sunMaps.update(r, this.cam, q, () => [...still(), ...this.land.furnishings(), ...this.vessels.values()], () => { plain = true; this.land.mirror(true, false); return still(); }, this.first); if (plain) this.land.mirror(false, false);
+      const still = (crowns = true) => [...this.land.casters(crowns), this.marinas.group, ...this.spans.flatMap((s) => (s.m ? [s.m.group] : []))], q = U.uKey.value; let plain = false;
+      this.sunMaps.update(r, this.cam, q, () => [...still(false), ...this.land.leafy(), ...this.land.furnishings(), ...this.vessels.values()], () => { plain = true; this.land.mirror(true, false); return still(); }, this.first); if (plain) this.land.mirror(false, false);
     }
     if (this.free) this.marinas.open(p.x, p.y); else this.marinas.open(); const hid = this.free ? this.clearView() : this.unseen;
     if (!this.post) { for (const o of tiny) o.visible = true; r.shadowMap.enabled = false; r.setRenderTarget(null); curve(r, at.exposure); r.render(this.scene, this.cam); curve(r, null); for (const o of hid) o.visible = true; hid.length = 0; this.first = false; if (active && ++this.seen > 0 && document.visibilityState === 'visible' && this.tuning.sharp === 'auto' && this.sharp.tick(dt)) this.pendingScale = this.sharp.scale; return; }

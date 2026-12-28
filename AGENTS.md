@@ -40,9 +40,9 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | L-04a | P0 | Open, wave 1 | Unclaimed (size M) | **Lights near each part of the screen.** Lists of nearby lamps for any material. Files: new `real/lamps.ts`, hook in `real/air.ts`. Needs: G-04b. | 200 lamps near the camera within 1 ms. |
 | L-04b | P0 | Open, wave 2 | Unclaimed (size S) | **Glow on the ground further off.** Baked from the lamp positions. Files: new `tools/kit/glow.ts`, `real/lamps.ts`. Needs: L-04a. | The skyline at night, on Balanced too. |
 | L-04c | P0 | Open, wave 2 | Unclaimed (size S) | **Headlights and boat lights.** Cars, boats and her own lamps light things. Files: `real/lamps.ts` after L-04b. Needs: L-04a, C-05a. | Night street and night harbor views. |
-| W-01 | P0 | In progress | Claude, water (stage 2, water, size M) | **Wave shapes.** Keep the eight big waves the hull feels, add a spectrum of smaller ones on top with sharper crests. Needs: G-04. | Breezy sea matches the reference's shape, and boats still sit right in it. |
-| W-02 | P0 | In progress | Claude, water (stage 2, water, size M) | **Water colour.** Light through thin crests, deep blue to teal by depth and place, small sharp sun glints, seen-through hull and sand. Needs: W-01. | The open sea picture passes beside the reference. |
-| W-03 | P0 | In progress | Claude, water (stage 2, water, size M) | **Foam and spray.** Foam that forms on crests, streaks and fades; spray off tops, bow and stern; a fuller wake. Needs: W-01. | White wash like the boat photos at 25 knots. |
+| W-01 | P0 | Review | Claude, water (stage 2, water, size M) | **Wave shapes.** Keep the eight big waves the hull feels, add a spectrum of smaller ones on top with sharper crests. Needs: G-04. | Breezy sea matches the reference's shape, and boats still sit right in it. |
+| W-02 | P0 | Review | Claude, water (stage 2, water, size M) | **Water colour.** Light through thin crests, deep blue to teal by depth and place, small sharp sun glints, seen-through hull and sand. Needs: W-01. | The open sea picture passes beside the reference. |
+| W-03 | P0 | Review | Claude, water (stage 2, water, size M) | **Foam and spray.** Foam that forms on crests, streaks and fades; spray off tops, bow and stern; a fuller wake. Needs: W-01. | White wash like the boat photos at 25 knots. |
 | C-01 | P0 | In progress | Claude (`feat/first-playable`, stage 2, city, size L) | **Building kit.** Shopfronts, doors, ledges, recessed windows with rooms behind them, rooftops; simple version far off. Needs: G-03. | One block looks right from the pavement and from the water. |
 | C-02a | P0 | Open, wave 1 | Unclaimed (size S) | **Screens and signs.** A material for moving adverts, 12 invented brands. Files: new `real/signs.ts`. Needs: None. | Twelve signs in a test scene, readable and not cut off. |
 | C-02b | P0 | Open, wave 2 | Unclaimed (size S) | **The square's signs.** Hang them, let them colour the street. Files: `real/square.ts`. Needs: C-01, C-02a, L-04a. | Passes beside the reference. |
@@ -52,7 +52,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | N-02b | P0 | Open, wave 1 | Unclaimed (size S) | **Ferns and bushes.** By trunks, walls and fences. Files: new `real/undergrowth.ts`. Needs: A-04. | Same limits, shared with grass. |
 | N-03a | P0 | Open, wave 2 | Unclaimed (size M) | **The grove, on the map.** Road, cove, clearing. Files: `tools/places/foghorn.ts` before C-04c. Needs: N-01. | Roads and self-driving tests pass. |
 | N-03b | P0 | Open, wave 2 | Unclaimed (size S) | **The grove, dressed.** Ferns, fallen trunks, light. Files: new `real/grove.ts`. Needs: N-03a, N-02b, L-02b. | Passes beside the reference. |
-| B-01 | P0 | In progress | Claude (`feat/first-playable`), new files `src/render/real/skipjack*.ts`, only behind `?look=next` | **Skipjack 30 remodel.** Same size, seats and handling; flared bow, glossy coat, wet line, real outboards, tower, rods, cleats and hatches. Needs: G-03. | Stands up at 3 m from the camera, and paint, name and flag choices still work. |
+| B-01 | P0 | Review | Claude (`feat/first-playable`), new files `src/render/real/skipjack*.ts`, only behind `?look=next` | **Skipjack 30 remodel.** Same size, seats and handling; flared bow, glossy coat, wet line, real outboards, tower, rods, cleats and hatches. Needs: G-03. | Stands up at 3 m from the camera, and paint, name and flag choices still work. |
 | W-04a | P0 | Open, wave 2 | Unclaimed (size M) | **Surf.** Waves that break and run up beaches. Files: new `real/surf.ts`. Needs: W-03. | Every sandy beach, no seam with the sea. |
 | W-04b | P0 | Open, wave 2 | Unclaimed (size S) | **Wet sand and shore line.** Dark, shining sand that dries; foam lines. Files: new `real/wetsand.ts`. Needs: W-04a, N-04a. | Flamingo shore view. |
 | W-04c | P0 | Open, wave 2 | Unclaimed (size S) | **Harbor water.** Calm, darker, with clean reflections. Files: `real/ocean.ts`. Needs: W-02. | Dusk dock view. |
@@ -244,6 +244,15 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | 2026-12-28 | Claude (G) → All | G-04 | `yacht.ts` is split first, then `atmosphere.ts`, `land.ts`, `real.ts` and `vessels.ts`, each in one push of its own with nothing else in it. Each row turns to Done when that file has moved. Until then keep edits in those five files to a line or two. |
 
 ## Handoffs
+
+### W-01 to W-03 · Claude · 2026-12-28
+
+- **Changes** — Only with `?look=next`, on Full and Balanced. Small waves now lift and gather the water instead of only shading it, crests glow teal, the sun breaks into hard chips, foam forms on crests and stays behind marbled, the wind tears spray off, and wakes and bow sheets are fuller.
+- **Code** — `src/render/real/chop.ts`: `Chop` draws shape, folding and lasting foam from the waves in `ripples.ts`; `spindrift()` is the spray, worked out on the graphics card. The rest sits under `#ifdef NEXT` in `ocean.ts`. `RISE` and `PINCH` set how high and how sharp.
+- **Boats still sit right** — `WAVES` is untouched. The eight big waves are read where the small ones have moved the water to, so they match the hull. Small waves shrink to 30% beside the player's boat, not beside others.
+- **Checks** — Typecheck, build, all 689 tests. Looked at in a software renderer: the sea alone from six sides at 15:00 with sea 1.05, and once in the game.
+- **Not done** — The hull seen through the water. Light graphics keeps its old sea.
+- **Not checked** — Speed on a real graphics card, a phone, night, rain and the shallow parts of each map.
 
 ### GFX-06 · Codex · 2026-12-27
 

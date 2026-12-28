@@ -8,6 +8,9 @@ import { U, air } from './atmosphere.ts';
 import { drawing, light } from '../level.ts';
 import { Kit, at, cyl } from './shapes.ts';
 import { facade, houseGeometry } from './facade.ts';
+import { Forest, leafyMaterial } from './forest.ts';
+import { palm } from './treekit.ts';
+import { next } from '../look.ts';
 import { dotTree, farTree, palmTree, plainSpecies, species, treeMaterial, warmSpecies } from './trees.ts';
 import { cutters } from '../cutter.ts';
 import { sights } from '../sights.ts';
@@ -36,23 +39,29 @@ export const FAR = 1;
 const PLOT = 40, CELL = 1000, gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
 /** Smallest height, extra height, width, hue, saturation and lightness of cypress, eucalyptus, broadleaf and pine. */
 const TREE = [[7, 8, 1.1, 0.24, 0.24, 0.080], [14, 18, 0.95, 0.215, 0.19, 0.092], [5, 6, 1.05, 0.235, 0.29, 0.088], [10, 13, 0.95, 0.265, 0.24, 0.068]];
+/** The new trees: a redwood stands where the eucalyptus did. */
+const TREE_NEXT = [[7, 8, 1.1, 0.27, 0.26, 0.070], [14, 18, 0.95, 0.27, 0.30, 0.066], [5, 6, 1.05, 0.245, 0.32, 0.084], [10, 13, 0.95, 0.275, 0.28, 0.066]];
 /** The same for a warm coast: palm, banyan, sea grape and mangrove. */
 const WARM = [[8, 9, 0.95, 0.225, 0.42, 0.062], [9, 8, 1.35, 0.265, 0.36, 0.062], [5, 5, 1.15, 0.25, 0.38, 0.072], [4, 4, 1.5, 0.28, 0.40, 0.056]];
-interface Cell { x: number; y: number; r: number; inst: THREE.InstancedMesh | null; n: number; extra: { visible: boolean; layers?: THREE.Layers }[]; trees: THREE.InstancedMesh | null; near: THREE.InstancedMesh[]; plant: (() => void) | null; nt: number; pts: THREE.Points | null; /** How many trees of each kind, and the step their order was shuffled with. */ kinds: number[]; step: number; /** So far off that a simpler tree will do. */ far?: boolean }
+interface Cell { x: number; y: number; r: number; inst: THREE.InstancedMesh | null; n: number; extra: { visible: boolean; layers?: THREE.Layers }[]; trees: THREE.InstancedMesh | null; near: THREE.InstancedMesh[]; plant: (() => void) | null; nt: number; pts: THREE.Points | null; /** How many trees of each kind, and the step their order was shuffled with. */ kinds: number[]; step: number; /** So far off that a simpler tree will do. */ far?: boolean; /** Plain crowns in the same places, for the shade map: a flat picture throws no shade seen from above. */ cast?: THREE.InstancedMesh }
 export class Land {
   readonly group = new THREE.Group(); dirty = true; private terrain: Terrain; private cells: Cell[] = []; private q: number; private palmy = false; /** How far off buildings and towers are drawn, in metres. */ private homes = 13_000; private towers = 15_000; private lamps: THREE.ShaderMaterial; private traffic: THREE.Points; readonly cars: Traffic; /** The streets close by, where the place has them. */ readonly town: Town | null = null; private bridges: THREE.Group; private crown = light() ? dotTree() : farTree(); private speck = dotTree(); private solid: THREE.Object3D[] = [];
-  private swapped: Cell[] = []; private small: THREE.Object3D[] = [];
+  /** The new trees, where they are switched on. */ private forest: Forest | null = null; private swapped: Cell[] = []; private small: THREE.Object3D[] = [];
   /** Simplifies the shore while it is drawn in the water: plain trees for detailed ones, and nothing small when `few`. Call again with `on` false afterwards. */
   mirror(on: boolean, few: boolean) {
-    if (on) { for (const c of this.cells) if (c.near[0]?.visible && c.trees) { this.swapped.push(c); c.trees.visible = true; c.trees.count = c.nt; c.trees.layers.set(0); for (const m of c.near) m.visible = false; } for (const c of this.cells) if (c.trees) c.trees.geometry = this.speck; if (few) for (const [m] of this.props) if (m.visible) { m.visible = false; this.small.push(m); } }
-    else { for (const c of this.swapped) { c.trees!.visible = false; for (const m of c.near) m.visible = true; } for (const m of this.small) m.visible = true; this.swapped.length = this.small.length = 0; for (const c of this.cells) if (c.trees) c.trees.geometry = c.far ? this.speck : this.crown; }
+    this.forest?.mirror(on);
+    if (on) { for (const c of this.cells) if (c.near[0]?.visible && c.trees) { this.swapped.push(c); c.trees.visible = true; c.trees.count = c.nt; c.trees.layers.set(0); for (const m of c.near) m.visible = false; } if (!this.forest) for (const c of this.cells) if (c.trees) c.trees.geometry = this.speck; if (few) for (const [m] of this.props) if (m.visible) { m.visible = false; this.small.push(m); } }
+    else { for (const c of this.swapped) { c.trees!.visible = false; for (const m of c.near) m.visible = true; } for (const m of this.small) m.visible = true; this.swapped.length = this.small.length = 0; if (!this.forest) for (const c of this.cells) if (c.trees) c.trees.geometry = c.far ? this.speck : this.crown; }
   }
   /** Draws less in the distance from now on. */
   thin() { this.dirty = true; this.q = Math.min(this.q, light() ? 0.1 : 0.3); }
   /** The smaller things that a sharp shadow shows: pilings, lamps, and whatever stands in the streets. */
   furnishings(): THREE.Object3D[] { const l: THREE.Object3D[] = []; for (const [m] of this.props) if (m.visible) l.push(m); if (this.town) l.push(this.town.group); return l; }
   /** Everything standing on the shore big enough to throw a shadow you would notice. */
-  casters(): THREE.Object3D[] { const l = [this.terrain.group, ...this.solid]; for (const c of this.cells) { for (const o of [c.inst, c.trees, ...c.near]) if (o) l.push(o); for (const e of c.extra) if (e instanceof THREE.Object3D) l.push(e); } return l.filter((o) => o.visible); }
+  casters(crowns = true): THREE.Object3D[] { const l = [this.terrain.group, ...this.solid]; for (const c of this.cells) { if (c.cast && c.trees) { c.cast.visible = c.trees.visible; c.cast.count = c.trees.count; } for (const o of [c.inst, c.cast ? crowns ? c.cast : null : c.trees, ...c.near]) if (o) l.push(o); for (const e of c.extra) if (e instanceof THREE.Object3D) l.push(e); } return l.filter((o) => o.visible); }
+
+  /** The new trees as they are close by, leaf by leaf. */
+  leafy(): THREE.Object3D[] { return this.forest ? [this.forest.group] : []; }
 
   constructor(w: World, c: CityData, photo: THREE.Texture, low: boolean, city: City | null = null) {
     this.q = light() ? 0.2 : low ? 0.45 : 1; if (light()) { this.homes = 4600; this.towers = 8000; } const warm = (this.palmy = w.meta.look === 'tropic'); uLand.uPhoto.value = photo; uLand.uSize.value.set(w.halfX, w.halfY);
@@ -89,22 +98,22 @@ export class Land {
     if (lanes) for (let i = 0; i < lanes.n; i++) for (let k = lanes.from[i]; k + 1 < lanes.from[i + 1]; k++) { const ax = lanes.x[k], ay = lanes.y[k], dx = lanes.x[k + 1] - ax, dy = lanes.y[k + 1] - ay, L = Math.hypot(dx, dy) || 1, H = lanes.half[i] + 1.5; for (let s = 0; s <= L; s += 6) for (const o of [-H, 0, H]) taken[clamp(w.row(ay + (dy * s) / L - (dx / L) * o), 0, w.h - 1) * w.w + clamp(w.col(ax + (dx * s) / L + (dy / L) * o), 0, w.w - 1)] = 1; }
     for (const r of w.meta.roads ?? []) for (let i = 0, n = r.p.length / 2; i + 1 < n; i++) { if ((r.h?.[i] ?? 0) - w.height(r.p[2 * i], r.p[2 * i + 1]) > 6) continue; const [ax, ay, bx, by] = r.p.slice(2 * i, 2 * i + 4), L = Math.hypot(bx - ax, by - ay) || 1, R = r.half + 4; for (let s = 0; s <= L; s += 6) for (let o = -R; o <= R; o += Math.min(6, R)) { const x = ax + ((bx - ax) * s) / L + ((by - ay) / L) * o, y = ay + ((by - ay) * s) / L - ((bx - ax) / L) * o; taken[clamp(w.row(y), 0, w.h - 1) * w.w + clamp(w.col(x), 0, w.w - 1)] = 1; } }
     // ---- trees: where the land-cover map says forest, thinner in parks and streets, scrub on slopes too steep to build on ----
-    const kinds = light() ? plainSpecies(warm) : warm ? warmSpecies(low) : species(low), SIZES = warm ? WARM : TREE, farG = this.crown, nearM = treeMaterial(false, low), farM = treeMaterial(true, low), byCell = new Map<number, number[][]>(), sx = (2 * w.halfX) / c.cw, sy = (2 * w.halfY) / c.ch, dens = low ? 0.35 : 1, col = new THREE.Color();
+    const kinds = light() ? plainSpecies(warm) : warm ? warmSpecies(low) : species(low), SIZES = warm ? WARM : next() ? TREE_NEXT : TREE, farG = this.crown, nearM = treeMaterial(false, low), farM = treeMaterial(true, low), byCell = new Map<number, number[][]>(), sx = (2 * w.halfX) / c.cw, sy = (2 * w.halfY) / c.ch, dens = low ? 0.35 : 1, col = new THREE.Color();
     for (let r = 0; r < c.ch; r++) for (let q = 0; q < c.cw; q++) {
       const v = c.cover[r * c.cw + q]; if (v === 0) continue; let want = (v === 2 ? 2.4 : v === 6 ? 1.8 : v === 5 ? 0.5 : v === 3 ? (warm ? 0.7 : 0.22) : v === 1 ? 0.24 : warm ? 0.10 : 0) * dens; if (v === 1 || v === 5) { const zr = clamp(Math.floor(((r + 0.5) * w.h) / c.ch), 1, w.h - 2), zc = clamp(Math.floor(((q + 0.5) * w.w) / c.cw), 1, w.w - 2), i = zr * w.w + zc, dx = w.z[i + 1] - w.z[i - 1], dy = w.z[i + w.w] - w.z[i - w.w]; if (dx * dx + dy * dy > 2700) want = 2.2 * dens; } // steeper than about 0.26
       for (let t = want; t > 0; t--) {
         if (R() > t) break; const x = (q + R()) * sx - w.halfX, y = w.halfY - (r + R()) * sy, z = w.height(x, y); if (z < (warm ? 0.2 : 1.9)) continue; if (taken[clamp(w.row(y), 0, w.h - 1) * w.w + clamp(w.col(x), 0, w.w - 1)]) continue; const k = key(x, y); let e = byCell.get(k); if (!e) byCell.set(k, (e = [[], [], [], []]));
         // Groves keep to one kind: cypress and pine by the coast, gums on the hills, broadleaf in town.
         const grove = Math.sin(x * 0.0061 + y * 0.0037) + Math.sin(y * 0.0083 - x * 0.0029) + (R() - 0.5) * 1.3, sp = warm ? (v === 2 ? (z < 1.6 || R() < 0.3 ? 3 : 2) : v === 3 ? (R() < 0.4 ? 0 : 2) : v === 6 ? (grove > 0.4 ? 1 : R() < 0.5 ? 0 : 2) : R() < 0.62 ? 0 : 2) : v === 1 || v === 5 ? (R() < 0.8 ? 2 : 0) : grove > 0.7 ? 1 : grove > -0.2 ? 3 : grove > -0.9 ? 0 : 2; e[sp].push(x, y, z); } }
-    this.warm(nearM, true, true); for (const [k, l] of byCell) {
+    const forest = next() ? (this.forest = new Forest(warm)) : null; if (forest) { this.group.add(forest.group); for (const m of forest.materials) this.warm(m, true, true); } else this.warm(nearM, true, true); for (const [k, l] of byCell) {
       // Far away every kind shares one crown, in shuffled order so thinning them out is even; close by each has its own shape and trunk.
-      const e = cell(k), n = l.reduce((a, t) => a + t.length / 3, 0), far = new THREE.InstancedMesh(farG, farM, n), FM = far.instanceMatrix.array as Float32Array, FC = new Float32Array(n * 3); let st = Math.floor(n * 0.618) | 1, j = 0; while (gcd(st, n) > 1) st += 2;
+      const e = cell(k), n = l.reduce((a, t) => a + t.length / 3, 0), sorts = forest && new Uint8Array(n), far = new THREE.InstancedMesh(farG, farM, n), FM = far.instanceMatrix.array as Float32Array, FC = new Float32Array(n * 3); let st = Math.floor(n * 0.618) | 1, j = 0; while (gcd(st, n) > 1) st += 2;
       l.forEach((t, sp) => {
         const m = t.length / 3, [h0, h1, wide, hue, sat, lit] = SIZES[sp], tints = Array.from({ length: 24 }, () => { col.setHSL(hue + (R() - 0.5) * 0.07, sat + R() * 0.14, lit * (0.75 + R() * 0.6)); return [col.r, col.g, col.b]; });
-        for (let i = 0; i < m; i++, j++) { const S = h0 + R() * (0.35 + 0.65 * R()) * h1, a = R() * 6.283, W = S * wide * (0.85 + R() * 0.4), ca = Math.cos(a) * W, sa = Math.sin(a) * W, q = (j * st) % n, f = q * 16, T = tints[(R() * 24) | 0]; FM[f] = ca; FM[f + 2] = -sa; FM[f + 5] = S; FM[f + 8] = sa; FM[f + 10] = ca; FM[f + 12] = t[i * 3]; FM[f + 13] = t[i * 3 + 2] - 0.3; FM[f + 14] = -t[i * 3 + 1]; FM[f + 15] = 1; FC[q * 3] = T[0]; FC[q * 3 + 1] = T[1]; FC[q * 3 + 2] = T[2]; } });
+        for (let i = 0; i < m; i++, j++) { const S = h0 + R() * (0.35 + 0.65 * R()) * h1, a = R() * 6.283, W = S * wide * (0.85 + R() * 0.4), ca = Math.cos(a) * W, sa = Math.sin(a) * W, q = (j * st) % n, f = q * 16, T = tints[(R() * 24) | 0]; FM[f] = ca; FM[f + 2] = -sa; FM[f + 5] = S; FM[f + 8] = sa; FM[f + 10] = ca; FM[f + 12] = t[i * 3]; FM[f + 13] = t[i * 3 + 2] - 0.3; FM[f + 14] = -t[i * 3 + 1]; FM[f + 15] = 1; FC[q * 3] = T[0]; FC[q * 3 + 1] = T[1]; FC[q * 3 + 2] = T[2]; if (sorts) sorts[q] = sp; } });
       // The detailed trees are copies of the far ones, made when the boat first comes close.
-      const counts = l.map((t) => t.length / 3); e.plant = () => { let j = 0; counts.forEach((m, sp) => { if (!m) return; const im = new THREE.InstancedMesh(kinds[sp], nearM, m), M = im.instanceMatrix.array as Float32Array, C = new Float32Array(m * 3); for (let i = 0; i < m; i++, j++) { const q = (j * st) % n; M.set(FM.subarray(q * 16, q * 16 + 16), i * 16); C.set(FC.subarray(q * 3, q * 3 + 3), i * 3); } im.instanceColor = new THREE.InstancedBufferAttribute(C, 3); bounded(im); this.group.add(im); e.near.push(im); }); };
-      far.instanceColor = new THREE.InstancedBufferAttribute(FC, 3); bounded(far); e.trees = far; e.nt = n; e.kinds = counts; e.step = st; this.group.add(far);
+      const counts = l.map((t) => t.length / 3); if (!forest) e.plant = () => { let j = 0; counts.forEach((m, sp) => { if (!m) return; const im = new THREE.InstancedMesh(kinds[sp], nearM, m), M = im.instanceMatrix.array as Float32Array, C = new Float32Array(m * 3); for (let i = 0; i < m; i++, j++) { const q = (j * st) % n; M.set(FM.subarray(q * 16, q * 16 + 16), i * 16); C.set(FC.subarray(q * 3, q * 3 + 3), i * 3); } im.instanceColor = new THREE.InstancedBufferAttribute(C, 3); bounded(im); this.group.add(im); e.near.push(im); }); };
+      far.instanceColor = new THREE.InstancedBufferAttribute(FC, 3); bounded(far, sorts ? 34 : 12); if (forest && sorts) { far.geometry = forest.cards(sorts); far.material = forest.picture; const s = far.boundingSphere!; forest.add({ x: s.center.x, y: -s.center.z, r: s.radius, at: far, kinds: sorts }); if (!light()) { e.cast = new THREE.InstancedMesh(this.speck, unseen, 0); e.cast.instanceMatrix = far.instanceMatrix; e.cast.boundingSphere = s; e.cast.matrixAutoUpdate = false; } } e.trees = far; e.nt = n; e.kinds = counts; e.step = st; this.group.add(far);
     }
 
     // ---- street lights ----
@@ -157,6 +166,7 @@ export class Land {
       const f = this.falling[k], { s } = f; f.t = Math.min(1, f.t + dt / (0.45 + s.h * 0.045)); m.makeRotationAxis(ax.set(-s.fell![1], 0, -s.fell![0]).normalize(), 1.5 * f.t * f.t); T.makeTranslation(s.x, s.base, -s.y).multiply(m).multiply(m.makeTranslation(-s.x, -s.base, s.y));
       s.parts().forEach(([im, i], n) => { const at = im.instanceMatrix; m.multiplyMatrices(T, f.from[n] ?? f.from[0]).toArray(at.array, i * 16); at.addUpdateRange(i * 16, 16); at.needsUpdate = true; }); if (f.t >= 1) { this.falling.splice(k, 1); this.dirty = true; }
     }
+    this.forest?.sync();
   }
   private fallM = new THREE.Matrix4(); private fallT = new THREE.Matrix4(); private fallA = new THREE.Vector3();
 
@@ -189,7 +199,7 @@ export class Land {
     for (let i = 0; i < st.lamps.length; i += 3) { const p = st.lamps.slice(i, i + 3); put(posts, p, 1.6); lights.push(p[0], p[1] + 7.4, p[2]); } for (let i = 0; i < st.palms.length; i += 3) put(palms, st.palms.slice(i, i + 3), 11 + R() * 4, R() * 6.28);
     const iron = air(new THREE.MeshStandardMaterial({ color: 0x1d2a27, roughness: 0.5, metalness: 0.4 }), 'plain'), K = new Kit(); if (light()) K.add(iron, at(cyl(0.07, 0.11, 4.8, 4), 0, 2.4)); else K.add(iron, at(cyl(0.05, 0.09, 4.4, 6), 0, 2.2), at(cyl(0.14, 0.18, 0.5, 6), 0, 0.25), at(cyl(0.2, 0.1, 0.42, 8), 0, 4.6)); const pg = (K.build(false).children[0] as THREE.Mesh).geometry, cells = new Map<string, number[]>();
     const spread = (g: THREE.BufferGeometry, m: THREE.Material, src: number[], range: number) => { cells.clear(); for (let i = 0; i < src.length; i += 16) { const k = `${Math.floor(src[i + 12] / 1100)},${Math.floor(src[i + 14] / 1100)}`; let l = cells.get(k); if (!l) cells.set(k, (l = [])); l.push(...src.slice(i, i + 16), i / 16); } for (const b of cells.values()) { const a = b.filter((_, i) => i % 17 < 16); const im = new THREE.InstancedMesh(g, m, a.length / 16); (im.instanceMatrix.array as Float32Array).set(a); for (let i = 0; i < a.length / 16; i++) { const o = i * 16, h = a[o + 5] * (src === palms ? 1 : 4.7); this.plantStem({ x: a[o + 12], y: -a[o + 14], base: a[o + 13], r: src === palms ? h * 0.028 : 0.18, h, what: src === palms ? 'a palm' : 'a lamp post', fell: null, parts: () => [[im, i]], ...(src !== palms && { light: (n = b[i * 17 + 16]) => [this.lampLights!, n] as [THREE.BufferAttribute, number] }) }); } if (src === palms) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(a.length / 16 * 3).map((_, i) => [0.055, 0.082, 0.024][i % 3] * (0.8 + R() * 0.5)), 3); this.prop(bounded(im), range); if (src === palms) this.solid.push(im); } };
-    spread(pg, iron, posts, 900); spread(palmTree(), treeMaterial(false, low), palms, 1600);
+    spread(pg, iron, posts, 900); spread(next() ? palm(light() ? 0 : 1) : palmTree(), next() ? leafyMaterial() : treeMaterial(false, low), palms, 1600);
     const lit = this.points(lights, () => 0.5 + R() * 0.45); this.lampLights = lit.geometry.attributes.position as THREE.BufferAttribute; this.group.add(lit);
   }
 
@@ -204,6 +214,7 @@ export class Land {
       this.dirty = true;
     }
     for (let i = 0, n = budget; i < this.later.length && n > 0; i++) { const l = this.later[i]; if (Math.hypot(l.x - x, l.y - y) < l.r) { l.make(); this.later.splice(i--, 1); n -= 4; this.dirty = true; } }
+    this.forest?.update(x, y);
     // What is in range only changes as she gets about, so it is gone through every few metres and not with every picture.
     if (this.frames > 4 && !this.dirty && night === this.wasNight && Math.hypot(x - this.sortX, y - this.sortY) < 8) return; this.sortX = x; this.sortY = y; this.wasNight = night;
     for (const [m, r] of this.props) { const s = (m as THREE.InstancedMesh).boundingSphere ?? m.geometry.boundingSphere!; m.visible = Math.hypot(s.center.x - x, -s.center.z - y) - s.radius < r; }
@@ -211,7 +222,7 @@ export class Land {
     for (const c of this.cells) {
       const d = Math.max(0, Math.hypot(c.x - x, c.y - y) - c.r), f = clamp(1.25 - d / (light() ? 1700 : this.q < 1 ? 2900 : 6700), 0.1, 1) * (d > (light() ? this.homes : this.homes * Math.max(0.6, this.q)) ? 0 : 1);
       const near = 1 + d * 1e-4; /* nearest first, for the same reason */ if (c.inst) { c.inst.renderOrder = near; c.inst.visible = f > 0; c.inst.count = Math.ceil(c.n * f); c.inst.layers.set(d > 3800 ? FAR : 0); } for (const e of c.extra) { e.visible = d < this.towers; e.layers?.set(d > 3800 ? FAR : 0); }
-      if (c.trees) { const g = clamp(1.2 - d / (3000 * this.q + 600), 0, 1), close = d < 380 * this.q + (light() ? 100 : 60); if (close && c.plant) { c.plant(); c.plant = null; this.dirty = true; } for (const m of c.near) m.visible = close; c.trees.renderOrder = 10 + near; c.trees.visible = !close && g > 0.03 && d < 6500; c.trees.count = Math.ceil(c.nt * Math.max(0.12, g)); c.trees.layers.set(d > 2600 ? FAR : 0); c.far = d > (this.q < 1 ? 700 : 1300); c.trees.geometry = c.far ? this.speck : this.crown; } if (c.pts) c.pts.visible = night && d < 14_000;
+      if (c.trees) { const g = clamp(1.2 - d / (3000 * this.q + 600), 0, 1), close = d < 380 * this.q + (light() ? 100 : 60); if (close && c.plant) { c.plant(); c.plant = null; this.dirty = true; } for (const m of c.near) m.visible = close; c.trees.renderOrder = 10 + near; c.trees.visible = (!close || !!this.forest) && g > 0.03 && d < 6500; c.trees.count = Math.ceil(c.nt * Math.max(0.12, g)); c.trees.layers.set(d > 2600 ? FAR : 0); c.far = d > (this.q < 1 ? 700 : 1300); if (!this.forest) c.trees.geometry = c.far ? this.speck : this.crown; } if (c.pts) c.pts.visible = night && d < 14_000;
     }
   }
 }
