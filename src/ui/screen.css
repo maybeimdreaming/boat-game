@@ -30,7 +30,10 @@
 /* ---- on the way in: the page is laid on the glass, over a picture that still fills the window ---- */
 [data-screen='lay'] :is(#left, #right, #cards, #bar, #drive) { opacity: var(--fade); pointer-events: none; will-change: transform; animation: none !important; } [data-screen='lay'] :is(#left, #right, #cards, #bar, #drive) * { pointer-events: none !important; }
 [data-screen='lay'] #bar { position: fixed; inset: auto 0 0; z-index: 2; } [data-screen='lay'] :is(#hud, #cards) { bottom: calc(var(--bar) + var(--sb)); } [data-screen='lay'] :is(#fsd-faults, #points, #meter) { display: none !important; } [data-screen='lay'] #stage { grid-row: 1 / 3; grid-column: 1; }
-[data-screen='lay'] :is(#controls, #schlooper, #nav) { visibility: hidden; }
+/* A page waits until she is all the way in, or it would flash up over the sea before the flight starts. */
+:is([data-screen='off'], [data-screen='go'], [data-screen='lay']) :is(#controls, #schlooper, #nav) { visibility: hidden; }
+/* What the page will cover stays off the glass too, instead of being swapped for it at the end. */
+[data-screen='lay'][data-page='open'] :is(#now, #trip, #corner, #side, #zone, #streak, #marina-btn, #lamps) { opacity: 0; visibility: hidden; }
 
 /* ---- the screen itself ---- */
 [data-screen='on'] #right { right: calc(136px + var(--sr)); } [data-screen='on'] #mapbtn { top: calc(70px + var(--st)); }

@@ -4,6 +4,9 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.17.3', date: '2026-12-27', name: 'After you', changes: [
+    'Buttons that open a page on the boat\u2019s screen no longer flash the page up before the camera gets there',
+  ] },
   { v: '0.17.2', date: '2026-12-27', name: 'Keep talking', changes: [
     'In a multiplayer room, a chatbox under the map always shows the latest messages. Press it to write or read back',
     'On unfolded phones and other mid-sized screens, riders and alerts come up between the speed and the map, clear of your boat',
