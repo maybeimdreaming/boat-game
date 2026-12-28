@@ -34,8 +34,9 @@ export class StreetFinish {
       .replace('diffuseColor.rgb = c;', surface + '\ndiffuseColor.rgb = c;')
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, mix(0.48, 0.095, poolMask), wetRoad);`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        ${this.count ? reflection(this.count) : ''}`);
+      .replace('totalEmissiveRadiance += uNight', `
+        ${this.count ? reflection(this.count) : ''}
+        totalEmissiveRadiance += uNight`);
   }
 }
 
