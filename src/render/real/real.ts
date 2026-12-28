@@ -58,6 +58,7 @@ import type { Hull } from './wakes.ts';
 import { Drops, Splash } from './splash.ts';
 import { Yacht } from './yacht.ts';
 import { WheelSet } from '../wheels.ts';
+import { artStep, startArt } from './art.ts';
 import { glowSet, vesselFinish } from './finish.ts';
 import { DockLife, dockMaterial } from './docklife.ts';
 import { MarinaStructures } from './marina3d.ts';
@@ -74,7 +75,7 @@ export class Prep {
   readonly scene = new THREE.Scene(); readonly atmo: Atmosphere; readonly yacht: Yacht; readonly post: Post | null; readonly wakes: Wakes | null; readonly lite = light(); readonly wn: 768 | 384; readonly r: THREE.WebGLRenderer;
   private cam = new THREE.PerspectiveCamera(60, 1, 0.5, 26_000); private target: THREE.WebGLRenderTarget | null = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType }); private aid = new Map<string, THREE.Group>(); private samples = new THREE.Group(); private sampleAids: THREE.Group[] = []; private warmed = false; private warming: Promise<void> | null = null;
   constructor(r: THREE.WebGLRenderer, hour: number, low: boolean, boatId: BoatId = 'yacht') {
-    if (this.lite) goLean(); this.r = r; r.debug.checkShaderErrors = import.meta.env?.DEV ?? false; /* asking for the log makes the page wait for each shader in turn */ r.shadowMap.enabled = !this.lite; r.shadowMap.type = THREE.PCFShadowMap; this.atmo = new Atmosphere(r, low); this.yacht = new Yacht(boatId); this.wn = low ? 384 : 768; this.wakes = this.lite ? null : new Wakes(r, this.wn); this.post = this.lite ? null : new Post(low ? 2 : 4, low ? 5 : 7, !low);
+    if (this.lite) goLean(); this.r = r; startArt(r); r.debug.checkShaderErrors = import.meta.env?.DEV ?? false; /* asking for the log makes the page wait for each shader in turn */ r.shadowMap.enabled = !this.lite; r.shadowMap.type = THREE.PCFShadowMap; this.atmo = new Atmosphere(r, low); this.yacht = new Yacht(boatId); this.wn = low ? 384 : 768; this.wakes = this.lite ? null : new Wakes(r, this.wn); this.post = this.lite ? null : new Post(low ? 2 : 4, low ? 5 : 7, !low);
     const s = this.atmo.sun; s.castShadow = !this.lite; s.shadow.mapSize.setScalar(low ? 1024 : 2048); const sc = s.shadow.camera; sc.left = sc.bottom = -11; sc.right = sc.top = 11; sc.near = 1; sc.far = 90; s.shadow.bias = -0.0006; s.shadow.normalBias = 0.02; s.shadow.radius = 3;
     // One of everything that will be drawn, each in view of the camera.
     const wall = facade(uLand, low), cube = new THREE.BoxGeometry(1, 1, 1); cube.deleteAttribute('uv'); cube.setAttribute('aB', new THREE.InstancedBufferAttribute(new Float32Array(4), 4)); const one = new THREE.InstancedMesh(cube, wall, 1), many = batch([new THREE.BoxGeometry(1, 1, 1).deleteAttribute('uv').setAttribute('aB', new THREE.BufferAttribute(new Float32Array(96), 4))], wall);
@@ -392,6 +393,7 @@ export class RealView implements View {
 
   /** Where she was in the last picture, if that was ashore. Put back in the water, the camera goes with her at once. */ private landed: [number, number] | null = null;
   render(p: Pose, lead: number, dt: number, rate: number) {
+    artStep(dt);
     if (this.landed && Math.hypot(p.x - this.landed[0], p.y - this.landed[1]) > 120) this.first = true; this.landed = this.sim.ashore ? [p.x, p.y] : null;
     if (this.pendingScale !== null) {
       this.scale = this.pendingScale;

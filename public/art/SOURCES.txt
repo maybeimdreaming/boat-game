@@ -1,0 +1,10 @@
+Where the surfaces and models in this folder come from.
+Written by tools/art/build.mjs. Change it there.
+
+Every one was made for this game or was given away under CC0 1.0
+(https://creativecommons.org/publicdomain/zero/1.0/): free to use, with no
+royalties and no credit required. They were resized and compressed.
+
+skins/planks - weathered pier planks, running down the picture
+Made for this game, tools/art/own.mjs
+

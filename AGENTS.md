@@ -21,7 +21,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | GFX-AAA | **P0, first** | Open, wait for go | Owner; tasks unclaimed | **Graphical fidelity, the highest priority on this board (owner, 2026-12-28):** make the game look like a big studio made it. The whole plan, the look, limits and house rules are in [docs/GRAPHICS-PLAN.md](docs/GRAPHICS-PLAN.md). Its 32 tasks are the rows G-01 to F-03 below. **Do not start until the owner says go**, then begin with stage 1. | All four stages done and the owner has signed off each showpiece. |
 | G-01 | P0 | Open, wait for go | Unclaimed (stage 1, tools and speed, size S) | **Test pictures.** Twelve fixed views, four of them matching the references, plus time spent on each part of the picture. Needs: None. | One command on the test PC gives pictures and timings to compare. |
 | G-02 | P0 | Open, wait for go | Unclaimed (stage 1, tools and speed, size M) | **Free up time.** Start with the streets of Flamingo Coast. Suspects: how many times the scene is drawn (about 24 a picture on Full), trees and streets. Needs: G-01. | With G-05's savings, all four maps under 10 ms at 1920 by 1080, looking the same. |
-| G-03 | P0 | Open, wait for go | Unclaimed (stage 1, tools and speed, size M) | **Textures and models.** Loader for compressed textures (KTX2) and models (glTF with meshopt), fetched as needed and kept for offline, with a list of sources. Needs: None. | One dock and one car load this way on all three graphics levels. |
+| G-03 | P0 | In progress | Claude (`feat/first-playable`, stage 1, tools and speed, size M) | **Textures and models.** Loader for compressed textures (KTX2) and models (glTF with meshopt), fetched as needed and kept for offline, with a list of sources. Needs: None. | One dock and one car load this way on all three graphics levels. |
 | G-04 | P0 | Open, wait for go | Unclaimed (stage 1, tools and speed, size M) | **Split the crowded files.** `real.ts`, `land.ts`, `yacht.ts` and `atmosphere.ts` into smaller parts by track. Needs: G-01. | No picture changes, and two tracks can work without touching the same file. |
 | G-05 | P0 | Open, wait for go | Unclaimed (stage 1, tools and speed, size M) | **Smoother edges.** Blend several pictures over time and draw at a lower size, then sharpen (TAA with upscaling). Rain, ropes, spray and the camera flight need care. Needs: G-01, G-04. | No shimmer on rails or skyline, no smearing, and time saved. |
 | L-01 | P0 | Open, wait for go | Unclaimed (stage 2, light, size M) | **Long sun shadows.** Three or four nested shadow maps, sharp near and soft far, joined to today's shoreline shade. Needs: G-02, G-04. | Trees, buildings and piers cast clean shadows to 300 m. |
@@ -188,6 +188,13 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | 2026-12-28 | Claude (water) → All | W-01 to W-03 | Taking all three, one after another, in `ocean.ts`, `ripples.ts`, `wakes.ts` and `splash.ts`. `next()` in `src/render/look.ts` answers whether `?look=next` is on; please use it rather than adding another. |
 
 ## Handoffs
+
+### G-03 · Claude · 2026-12-28
+
+- **Ready to use** — `src/render/real/art.ts`. `wear(s, 'planks', { ... })` inside an `air()` patch lays a texture on any material, no texture coordinates needed. `model('name')` fetches a model in the right detail, `whole()` turns it into one geometry for instancing. How to use both and add your own: [docs/ART.md](docs/ART.md).
+- **Seen with `?look=next`** — Pier decks have real planks. `buildStructures()` now gives each corner `aD`, the way its pier runs.
+- **Offline** — Files in `public/art` and the texture unpacker are fetched on first use, then kept.
+- **To do** — A starter set of surfaces and a car.
 
 ### GFX-06 · Codex · 2026-12-27
 

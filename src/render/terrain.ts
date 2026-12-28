@@ -89,13 +89,14 @@ export function batch(list: THREE.BufferGeometry[], mat: THREE.Material): THREE.
 
 /** Piers, breakwaters and pylons, extruded from their charted outlines and merged by map cell. */
 export function buildStructures(w: World, mat: THREE.Material, want: (s: Structure) => boolean = (s) => s.k !== 'lowbridge' /* the road itself is drawn from its span */): THREE.Group {
-  const cells = new Map<string, { p: number[]; i: number[] }>(), group = new THREE.Group();
-  const cell = (x: number, y: number) => { const k = `${Math.floor(x / 1500)},${Math.floor(y / 1500)}`; let c = cells.get(k); if (!c) cells.set(k, (c = { p: [], i: [] })); return c; };
+  const cells = new Map<string, { p: number[]; i: number[]; d: number[] }>(), group = new THREE.Group();
+  const cell = (x: number, y: number) => { const k = `${Math.floor(x / 1500)},${Math.floor(y / 1500)}`; let c = cells.get(k); if (!c) cells.set(k, (c = { p: [], i: [], d: [] })); return c; };
   const prism = (o: number[][], base: number, top: number) => {
     const c = cell(o[0][0], o[0][1]), v2 = o.map(([x, y]) => new THREE.Vector2(x, y)); if (THREE.ShapeUtils.isClockWise(v2)) v2.reverse();
-    let b = c.p.length / 3; for (const p of v2) c.p.push(p.x, top, -p.y);
+    let b = c.p.length / 3; const from = b; for (const p of v2) c.p.push(p.x, top, -p.y);
     for (const f of THREE.ShapeUtils.triangulateShape(v2, [])) c.i.push(b + f[0], b + f[1], b + f[2]);
     for (let k = 0; k < v2.length; k++) { const p = v2[k], q = v2[(k + 1) % v2.length]; b = c.p.length / 3; c.p.push(p.x, base, -p.y, q.x, base, -q.y, q.x, top, -q.y, p.x, top, -p.y); c.i.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+    let L = 0, dx = 1, dy = 0; /* which way it runs: along its longest side */ for (let k = 0; k < v2.length; k++) { const p = v2[k], q = v2[(k + 1) % v2.length], l = Math.hypot(q.x - p.x, q.y - p.y); if (l > L) { L = l; dx = (q.x - p.x) / l; dy = (q.y - p.y) / l; } } for (let k = from; k < c.p.length / 3; k++) c.d.push(dx, dy);
   };
   const bar = (g: Seg, h: number) => { const L = Math.hypot(g.bx - g.ax, g.by - g.ay) || 1, tx = (g.bx - g.ax) / L, ty = (g.by - g.ay) / L, r = g.r, e = r * 0.7; prism([[g.ax - tx * e + ty * r, g.ay - ty * e - tx * r], [g.bx + tx * e + ty * r, g.by + ty * e - tx * r], [g.bx + tx * e - ty * r, g.by + ty * e + tx * r], [g.ax - tx * e - ty * r, g.ay - ty * e + tx * r]], h > 1 ? h - 1.1 : -2, h); };
   const filled = new Set<Structure>();
@@ -103,7 +104,7 @@ export function buildStructures(w: World, mat: THREE.Material, want: (s: Structu
     const s = g.s; if (s.k === 'hulk' /* cutter.ts draws her */ || !want(s)) continue;
     if (s.c && s.k !== 'ruin') { if (filled.has(s)) continue; filled.add(s); const o: number[][] = []; for (let k = 0; k < s.p.length; k += 2) o.push([s.p[k], s.p[k + 1]]); prism(o, -2, s.h); } else bar(g, s.h);
   }
-  const parts: THREE.BufferGeometry[] = []; for (const c of cells.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(c.p, 3)); g.setIndex(c.i); const flat = g.toNonIndexed(); flat.computeVertexNormals(); g.dispose(); parts.push(flat); }
+  const parts: THREE.BufferGeometry[] = []; for (const c of cells.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(c.p, 3)); g.setAttribute('aD', new THREE.Float32BufferAttribute(c.d, 2)); g.setIndex(c.i); const flat = g.toNonIndexed(); flat.computeVertexNormals(); g.dispose(); parts.push(flat); }
   group.add(batch(parts, mat)); return group;
 }
 
