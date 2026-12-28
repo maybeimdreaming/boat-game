@@ -17,7 +17,7 @@ import { Traffic, streets } from './streets.ts';
 import { builtMap, coverTexture, groundMaterial, uCover } from './ground.ts';
 import { WALL, boulders, seaWalls, trace } from './shore.ts';
 import type { Edge } from './shore.ts';
-import { Town, signs } from './city.ts';
+import { Town, signs, drawnGround } from './city.ts';
 import { Square, hasSquare } from './square.ts';
 import { ROOM, findsOf } from '../../sim/finds.ts';
 import type { City } from '../../sim/city.ts';
@@ -61,7 +61,7 @@ export class Land {
 
     // ---- buildings ----
     // The showpiece square brings its own.
-    const names = city ? signs() : undefined, square = city && hasSquare(w.meta.id) ? new Square(w, city, names!, low) : null; if (square) { this.group.add(square.group); this.solid.push(square.group); }
+    const names = city ? signs() : undefined, square = city && hasSquare(w.meta.id) ? new Square(w, city, names!, low, (x, y) => drawnGround(w, x, y)) : null; if (square) { this.group.add(square.group); this.solid.push(square.group); }
     const nx = Math.ceil((2 * w.halfX) / CELL), key = (x: number, y: number) => Math.floor((y + w.halfY) / CELL) * nx + Math.floor((x + w.halfX) / CELL), map = new Map<number, Cell>(), cell = (k: number) => { let e = map.get(k); if (!e) { e = { x: ((k % nx) + 0.5) * CELL - w.halfX, y: (Math.floor(k / nx) + 0.5) * CELL - w.halfY, r: CELL * 0.72, inst: null, n: 0, extra: [], trees: null, near: [], plant: null, nt: 0, pts: null, kinds: [], step: 1 }; map.set(k, e); this.cells.push(e); } return e; };
     const fmat = facade(uLand, low), unit = houseGeometry(), base = (x: number, y: number) => { const z = w.height(x, y); return z > 0.4 ? z : w.structDist(x, y, 20) < 15 ? QUAY : 0.15; }, R = rng(5), lampP = new Map<number, number[]>(), taken = new Uint8Array(w.w * w.h) /* 1: something stands here */, town = (x: number, y: number) => { const rr = clamp(Math.floor(((w.halfY - y) / (2 * w.halfY)) * c.ch), 0, c.ch - 1), qq = clamp(Math.floor(((x + w.halfX) / (2 * w.halfX)) * c.cw), 0, c.cw - 1); return c.cover[rr * c.cw + qq] === 1; };
     for (let i = 0; i < c.n; ) {
