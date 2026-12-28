@@ -45,11 +45,11 @@ export function wear(s: Shader) {
           // A line to stop behind, on the side that is driving towards the crossing.
           float to = dFdx(vR.w) * dFdx(vR.y) + dFdy(vR.w) * dFdy(vR.y), stop_ = town * step(0.0, -vR.x * to) * smoothstep(4.55 - fs, 4.55 + fs, j) * smoothstep(5.0 + fs, 5.0 - fs, j) * step(0.35, u) * step(u, half_ - 2.4); c = mix(c, vec3(0.60, 0.59, 0.55), stop_ * 0.9); paint_ = max(paint_, stop_);
           c = mix(c, tar * 1.25, paint_ * smoothstep(0.50, 0.68, fine * 0.6 + n * 0.4 + 0.10 * track) * 0.85); // paint wears off
-          c *= mix(1.0, 0.72 + 0.56 * stone, close_ * (1.0 - 0.6 * paint_)); c += 0.05 * step(0.965, stone) * close_;
+          c *= mix(1.0, 0.84 + 0.32 * stone, close_ * (1.0 - 0.6 * paint_)); c += 0.05 * step(0.965, stone) * close_;
           // Grates in the gutter.
           vec2 dr = vec2(half_ - 0.32 - u, (fract(vR.y / 34.0 + 0.4) - 0.5) * 34.0); float grate = step(abs(dr.x), 0.24) * step(abs(dr.y), 0.42) * step(6.0, j) * smoothstep(0.2, 0.05, fu); c = mix(c, vec3(0.05) * step(0.42, fract(dr.y * 9.0)) + 0.004, grate); low = 0.13 * smoothstep(half_ - 1.3, half_ - 0.2, u) + 0.05 * track + 0.10 * cut * smoothstep(0.0, 0.5, in_) - 0.04; }
         soaked(c, low, 0.90, L, vR.x, vR.y, half_ + 3.6, max(fu, fs)); }
-      diffuseColor.rgb = c;`).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;').replace('#include <normal_fragment_maps>', LEAN).replace('#include <lights_fragment_end>', SHINE).replace('totalEmissiveRadiance += uNight', 'totalEmissiveRadiance += gGlow + uNight');
+      diffuseColor.rgb = c;`).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;').replace('#include <normal_fragment_maps>', LEAN).replace('#include <lights_fragment_end>', SHINE).replace('totalEmissiveRadiance += uNight', 'totalEmissiveRadiance += gGlow + (1.0 - 0.6 * gWet) * uNight');
 }
 
 /** The pavements and yards of whole blocks. aP: metres in from the kerb, and 1 where the kerb drops. */

@@ -14,6 +14,9 @@ import { BLACK, GLASS, GREY, IRON, ONE, PALE, RED, WOOD, box, kitMaterial, part,
 import { Finds } from './finds.ts';
 import { wear } from './paving.ts';
 import type { Square } from './square.ts';
+import { leafyMaterial } from './forest.ts';
+import { grow } from './treekit.ts';
+import { next } from '../look.ts';
 import { palmTree, plainSpecies, species, treeMaterial } from './trees.ts';
 
 /** How far off the streets are drawn, in metres, how much of that the small things get, and how many people are about. */
@@ -121,7 +124,7 @@ export class Town {
     this.square = square; this.street = streetMaterial(!!square); this.w = w; this.city = city; const T = TOWN[drawing.level]; this.far = T.far; const warm = w.meta.look === 'tropic', kit = kitMaterial(), S = shapes(), near = T.small / 200;
     const pool = (g: THREE.BufferGeometry, m: THREE.Material, most: number, reach: number, k = 1, name = 'aS', tinted = false): Pool => { const look = new THREE.InstancedBufferAttribute(new Float32Array(most * k), k); look.setUsage(THREE.DynamicDrawUsage); if (!tinted) g.setAttribute(name, look); const mesh = new THREE.InstancedMesh(g, m, most); if (tinted) mesh.instanceColor = look; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.count = 0; mesh.frustumCulled = false; mesh.receiveShadow = !light(); this.group.add(mesh); return { mesh, look, n: 0, reach }; };
     const small = (k: Exclude<ThingKind, 'car' | 'tree'>, most: number) => pool(S[k], kit, Math.ceil(most * Math.max(0.4, near)), T.small);
-    this.pools = { lamp: pool(S.lamp, kit, light() ? 90 : 420, T.far * 0.8), bench: small('bench', 90), bin: small('bin', 110), hydrant: small('hydrant', 110), post: small('post', 90), stand: small('stand', 40), cart: small('cart', 40), shelter: small('shelter', 24), pin: small('pin', 25), gnome: small('gnome', 35), pink: small('pink', 50), bucket: small('bucket', 13), car: pool(S.car, kit, T.cars, T.small * 1.4), tree: pool(warm ? palmTree() : light() ? plainSpecies(false)[2] : species(low)[2], treeMaterial(false, low), light() ? 60 : low ? 150 : 420, T.far * 0.75, 3, '', true) };
+    this.pools = { lamp: pool(S.lamp, kit, light() ? 90 : 420, T.far * 0.8), bench: small('bench', 90), bin: small('bin', 110), hydrant: small('hydrant', 110), post: small('post', 90), stand: small('stand', 40), cart: small('cart', 40), shelter: small('shelter', 24), pin: small('pin', 25), gnome: small('gnome', 35), pink: small('pink', 50), bucket: small('bucket', 13), car: pool(S.car, kit, T.cars, T.small * 1.4), tree: pool(next() ? grow(warm, light() ? 0 : 1)[warm ? 0 : 2] : warm ? palmTree() : light() ? plainSpecies(false)[2] : species(low)[2], next() ? leafyMaterial() : treeMaterial(false, low), light() ? 60 : low ? 150 : 420, T.far * 0.75, 3, '', true) };
     this.shops = pool(shopGeometry(), shopMaterial(names), light() ? 80 : low ? 160 : 420, T.far * 0.75, 3); this.people = pool(personGeometry(), personMaterial(), Math.max(1, T.people), 0, 3); this.walkers = new Walkers(city, T.people, Math.min(150, T.small));
     this.tint = new Float32Array(48); const c = new THREE.Color(); for (let i = 0; i < 16; i++) { if (warm) c.setRGB(0.055, 0.082, 0.024).multiplyScalar(0.8 + 0.5 * chance(i, 3)); else c.setHSL(0.235 + 0.05 * (chance(i, 1) - 0.5), 0.30 + 0.12 * chance(i, 2), 0.075 + 0.045 * chance(i, 3)); this.tint.set([c.r, c.g, c.b], i * 3); }
     this.finds = new Finds(w, city, kit, this.street, (x, y) => this.ground(x, y)); this.group.add(this.finds.group);

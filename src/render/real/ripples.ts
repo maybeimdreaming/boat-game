@@ -9,8 +9,9 @@ export const TURN = [0.62, -0.41, 0.17, -0.93] as const;
 /** Steepness each tile adds (mean square slope), and the range of waves in it, in cycles per tile. */
 const MSS = [0.0150, 0.0115, 0.0042], BAND: [number, number][] = [[4, 58], [4, 30], [4, 24]];
 
+export interface Ripple { k: number; s: number; a: number; o: number; p: number; x: number; y: number }
 export class Ripples {
-  readonly rt: THREE.WebGLRenderTarget; private w: { k: number; s: number; a: number; o: number; p: number; x: number; y: number }[] = []; private mat: THREE.ShaderMaterial; private scene = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private lastT = NaN;
+  readonly rt: THREE.WebGLRenderTarget; readonly w: Ripple[] = []; /** Where each wave is now, in `w` of each vector. */ get phases() { return this.mat.uniforms.uW as { value: THREE.Vector4[] }; } private mat: THREE.ShaderMaterial; private scene = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private lastT = NaN;
 
   constructor(n: number, waves: number, aniso: number) {
     const R = rng(41), P2 = Math.PI * 2; this.rt = new THREE.WebGLRenderTarget(n, n, { count: 3, type: THREE.HalfFloatType, format: THREE.RGBAFormat, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: aniso, depthBuffer: false });
