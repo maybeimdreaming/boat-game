@@ -50,3 +50,8 @@ test('everything that left the driving view is on the screen, and there is a way
 test('the rattle is a word on the boat, not a notice', () => {
   const hunt = readFileSync(new URL('../src/ui/hunt.ts', import.meta.url), 'utf8'); assert.ok(hunt.includes('rattle()')); assert.ok(!/alerts?\.show\([^)]*rattles/i.test(hunt)); assert.ok(!hunt.includes('Something rattles'));
 });
+
+test('a page waits for the flight to the screen to end', () => {
+  const css = readFileSync(new URL('../src/ui/screen.css', import.meta.url), 'utf8'), rule = css.split('\n').find((l) => l.includes(':is(#controls, #schlooper, #nav) { visibility: hidden; }'));
+  for (const s of ['off', 'go', 'lay']) assert.ok(rule?.includes(`[data-screen='${s}']`), `no page shows during ${s}`); assert.ok(!rule?.includes("[data-screen='on']"));
+});
