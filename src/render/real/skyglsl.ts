@@ -20,7 +20,7 @@ float sunThrough(vec3 p) { float up = smoothstep(0.10, 0.34, uKey.y); if (up < 0
 uniform vec4 uTown, uMist;
 // Haze lit by a town below it: a low dome, wide and faint from its streets, narrower and set on the horizon from far off.
 vec3 townHaze(vec3 d) { float on = uTown.w * uNight; if (on < 0.004) return vec3(0.0); vec2 v = uTown.xy - cameraPosition.xz; float L = length(v), far = L / uTown.z, s = dot(normalize(d.xz + 1e-5), v / max(L, 1.0)), h = max(d.y, 0.0);
-  float wide = mix(1.0, exp((s - 1.0) * (0.6 + 1.5 * far)), smoothstep(0.2, 1.2, far)); return vec3(0.058, 0.035, 0.019) * on * wide * (0.75 * exp(-h * (4.0 + 1.6 * far)) + 0.25 * exp(-h * 1.6)) / (1.0 + 0.10 * far * far) * (1.0 + 0.8 * uMurk); }
+  float wide = mix(1.0, exp((s - 1.0) * (0.6 + 1.5 * far)), smoothstep(0.2, 1.2, far)); return vec3(0.042, 0.026, 0.015) * on * wide * (0.75 * exp(-h * (4.0 + 1.6 * far)) + 0.25 * exp(-h * 1.6)) / (1.0 + 0.10 * far * far) * (1.0 + 0.8 * uMurk); }
 #endif
 vec3 skyBase(vec3 d) {
   float h = max(d.y, 0.0), s = dot(normalize(d.xz + 1e-5), normalize(uSun.xz + 1e-5)) * 0.5 + 0.5, m = max(dot(d, uSun), 0.0);
