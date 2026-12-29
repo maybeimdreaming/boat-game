@@ -6,23 +6,25 @@ import { pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 import type * as THREE from 'three';
 import type { City } from '../src/sim/city.ts';
+import type { Shore } from '../src/sim/shore.ts';
 
 const ROOT = process.env.GAME ? pathToFileURL(process.env.GAME + '/').href : new URL('..', import.meta.url).href, use = (p: string) => import(new URL(p, ROOT).href);
 /** What is on top at a spot. */
 const NONE = 0, TAR = 1, WALK = 2, MEDIAN = 3, LINE = 4, EDGE = 5, G = 0.5;
-export const FAULTS = ['pavement or grass in the road', 'a line painted through a junction', 'tarmac with no kerb', 'a splinter of pavement', 'a step in the road', 'something standing in the road'] as const;
+export const FAULTS = ['pavement or grass in the road', 'a line painted through a junction', 'tarmac with no kerb', 'a splinter of pavement', 'a step in the road', 'something standing in the road', 'a building in the road', 'wheels off the drawn road'] as const;
 export interface Spot { x: number; y: number; what: number; size: number }
 interface Seg { ax: number; ay: number; ux: number; uy: number; L: number; half: number; id: number; h0: number; h1: number; main: boolean; first: boolean; last: boolean }
 
 /** Everything drawn in a place, a square at a time. */
 export class Shapes {
-  readonly city: City; private cells = new Map<string, Seg[]>(); private meshes: { g: THREE.BufferGeometry; x0: number; y0: number; x1: number; y1: number }[]; private town: { lay(i: number, j: number): THREE.Mesh | null }; private posts: [number, number, number][] = []; readonly size: number;
+  readonly city: City; private cells = new Map<string, Seg[]>(); private meshes: { g: THREE.BufferGeometry; x0: number; y0: number; x1: number; y1: number }[]; private town: { lay(i: number, j: number): THREE.Mesh | null }; private posts: [number, number, number][] = []; readonly size: number; private shore: Shore;
   static async open(id: string): Promise<Shapes> {
     const g = globalThis as unknown as { document?: unknown }; g.document ??= { createElement: () => ({ style: {}, getContext: () => null }), createElementNS: () => ({ style: {}, getContext: () => null }) };
-    const [{ loadWorld }, { City, unpackStreets, PATCH }, { unpackCity }, { Town }, { streets }] = await Promise.all([use('test/load.ts'), use('src/sim/city.ts'), use('src/render/real/land.ts'), use('src/render/real/city.ts'), use('src/render/real/streets.ts')]);
-    const read = (f: string) => { const b = fs.readFileSync(new URL(`public/data/${f}`, ROOT)); return new Uint8Array(b[0] === 0x1f ? zlib.gunzipSync(b) : b); }, w = loadWorld(id), city = new City(w, unpackStreets(read(`${id}-streets.bin`)), unpackCity(read(`${id}-city.bin`))), town = Object.assign(Object.create(Town.prototype), { w, city, street: null, group: { add() {} }, square: null }); return new Shapes(city, town, streets(w, city), PATCH);
+    const [{ loadWorld }, { City, unpackStreets, PATCH }, { unpackCity }, { Town }, { streets }, { Shore }] = await Promise.all([use('test/load.ts'), use('src/sim/city.ts'), use('src/render/real/land.ts'), use('src/render/real/city.ts'), use('src/render/real/streets.ts'), use('src/sim/shore.ts')]);
+    const read = (f: string) => { const b = fs.readFileSync(new URL(`public/data/${f}`, ROOT)); return new Uint8Array(b[0] === 0x1f ? zlib.gunzipSync(b) : b); }, w = loadWorld(id), city = new City(w, unpackStreets(read(`${id}-streets.bin`)), unpackCity(read(`${id}-city.bin`))), town = Object.assign(Object.create(Town.prototype), { w, city, street: null, group: { add() {} }, square: null }); const shore = new Shore(w); shore.streets = (x: number, y: number) => city.paved(x, y); shore.bank = (x: number, y: number, g: number) => city.bank(x, y, g); return new Shapes(city, town, streets(w, city), PATCH, shore);
   }
-  private constructor(city: City, town: Shapes['town'], main: { meshes: THREE.Mesh[]; lamps: number[]; palms: number[] }, size: number) {
+  private constructor(city: City, town: Shapes['town'], main: { meshes: THREE.Mesh[]; lamps: number[]; palms: number[] }, size: number, shore: Shore) {
+    this.shore = shore;
     this.city = city; this.town = town; this.size = size; this.meshes = main.meshes.map((m) => { const b = m.geometry; b.computeBoundingBox(); const q = b.boundingBox!; return { g: b, x0: q.min.x, x1: q.max.x, y0: -q.max.z, y1: -q.min.z }; }); for (const l of [main.lamps, main.palms]) for (let i = 0; i < l.length; i += 3) this.posts.push([l[i], -l[i + 2], l[i + 1]]);
     const S = city.streets, put = (q: Seg) => { const n = Math.max(1, Math.ceil(q.L / 20)), seen = new Set<string>(); for (let k = 0; k <= n; k++) for (const u of [-25, 0, 25]) for (const v of [-25, 0, 25]) seen.add(`${Math.floor((q.ax + (q.ux * q.L * k) / n + u) / 40)},${Math.floor((q.ay + (q.uy * q.L * k) / n + v) / 40)}`); for (const k of seen) { const l = this.cells.get(k); if (l) l.push(q); else this.cells.set(k, [q]); } };
     // Small streets, less the last few metres of one that sticks out past the street it ends on.
@@ -44,7 +46,7 @@ export class Shapes {
     for (let j = 5; j < n - 5; j++) for (let i = 5; i < n - 5; i++) {
       const k = at(i, j), x = x0 + (i + 0.5) * G, y = y0 + (j + 0.5) * G, c = kind[k], land = w.height(x, y), z = c ? top[k] : land; if (land < -0.5 && !c) continue; const near = far(x, y, z); if (!near.length && !c) continue; let deep = 0, main = 9, deepest = 9; for (const q of near) { if (q.d < -0.6) deep++; if (q.d < deepest) deepest = q.d; if (q.main && q.d < main) main = q.d; }
       if (deep && (c === NONE || c === WALK || (c === MEDIAN && deep > 1))) bad[0][k] = 1; if ((c === EDGE || (c === LINE && near.every((q) => q.d > -1 || q.main || near.every((o) => !o.main)))) && near.filter((q) => q.d < -1).length > 1 && !this.straight(near, x, y)) bad[1][k] = 1;
-      const beside = [k - 1, k + 1, k - n, k + n]; if (c === TAR || c >= LINE) { if (beside.some((q) => kind[q] === NONE) && w.height(x, y) > 0.8 && Math.abs(z - land) < 1.2) bad[2][k] = 1; } if (c === WALK) { for (const [u, v] of [[1, 0], [0, 1], [1, 1], [1, -1]]) { const [l, a, b] = run(i, j, u, v); if (l * (u && v ? 1.41 : 1) <= 2 && a !== NONE && a !== WALK && b !== NONE && b !== WALK) bad[3][k] = 1; } } if (c) for (const q of beside) if (kind[q] && Math.abs(top[q] - top[k]) > 0.34 && Math.abs(top[q] - top[k]) < 2.5) bad[4][k] = 1;
+      const beside = [k - 1, k + 1, k - n, k + n]; if (c === TAR || c >= LINE) { if (beside.some((q) => kind[q] === NONE) && w.height(x, y) > 0.8 && Math.abs(z - land) < 1.2) bad[2][k] = 1; } if (c === WALK) { for (const [u, v] of [[1, 0], [0, 1], [1, 1], [1, -1]]) { const [l, a, b] = run(i, j, u, v); if (l * (u && v ? 1.41 : 1) <= 2 && a !== NONE && a !== WALK && b !== NONE && b !== WALK) bad[3][k] = 1; } } if (c !== NONE && c !== WALK && !(i % 2) && !(j % 2)) { if (C.housed(x, y)) bad[6][k] = bad[6][k + 1] = bad[6][k + n] = bad[6][k + n + 1] = 1; const g = this.shore.ground(x, y, z); if (Math.abs(g.z - z) > 0.3 || (!g.paved && deepest < -0.5)) bad[7][k] = bad[7][k + 1] = bad[7][k + n] = bad[7][k + n + 1] = 1; } if (c) for (const q of beside) if (kind[q] && Math.abs(top[q] - top[k]) > 0.34 && Math.abs(top[q] - top[k]) < 2.5) bad[4][k] = 1;
     }
     const stand = (x: number, y: number, r: number, z: number) => { const i = Math.floor((x - x0) / G), j = Math.floor((y - y0) / G); if (i < 6 || j < 6 || i >= n - 6 || j >= n - 6) return; const c = kind[at(i, j)]; if ((c === TAR || c >= LINE) && Math.abs(top[at(i, j)] - z) < 1.5 && far(x, y, z).some((q) => q.d < -r)) for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) bad[5][at(i + a, j + b)] = 1; };
     for (const t of C.things(pi, pj)) if (t.kind !== 'car') stand(t.x, t.y, 0.15, t.z); for (const [x, y, z] of this.posts) stand(x, y, 0.15, z);

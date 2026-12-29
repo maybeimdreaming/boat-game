@@ -80,8 +80,8 @@ export class Kerbs {
   private done = new Map<number, Run[]>();
   /** What there is at a distance along a leg. 0: other tarmac. 1: only its own tarmac. 2: its pavements are its own as well. */
   private state(leg: Leg, s: number): 0 | 1 | 2 {
-    const c = leg.c, [x, y, ux, uy] = this.at(leg, s); if (this.near(x + uy * c.half, y - ux * c.half).length === 1 && this.near(x - uy * c.half, y + ux * c.half).length === 1) return 2; let v: 1 | 2 = 2;
-    for (const o of [0, -c.half * 0.5, c.half * 0.5, -c.half, c.half]) { const H = this.near(x + uy * o, y - ux * o); let own = 0; for (const h of H) if (h.leg === leg) own = h.d; else if (h.d < 0.3) return 0; if (Math.abs(o) === c.half && (Math.abs(this.line(H) - own) > 0.02 || Math.abs(this.broad(H) - c.pave) > 0.05)) v = 1; }
+    const c = leg.c, [x, y, ux, uy] = this.at(leg, s); const alone = (o: number) => { const H = this.near(x + uy * o, y - ux * o); return H.length === 1 && H[0].d > -0.02; }; if (alone(c.half) && alone(-c.half)) return 2; let v: 1 | 2 = 2;
+    for (const o of [0, -c.half * 0.5, c.half * 0.5, -c.half, c.half]) { const H = this.near(x + uy * o, y - ux * o); for (const h of H) if (h.leg !== leg && h.d < 0.3) return 0; if (Math.abs(o) === c.half && (Math.abs(this.line(H)) > 0.02 || Math.abs(this.broad(H) - c.pave) > 0.05)) v = 1; }
     if (v === 2) for (const o of [-c.half - c.pave, c.half + c.pave]) { const H = this.near(x + uy * o, y - ux * o); if (Math.abs(this.line(H) - c.pave) > 0.03 || Math.abs(this.broad(H) - c.pave) > 0.05) return 1; } return v;
   }
   /** The same at one of the steps along it, worked out once. */
@@ -169,12 +169,12 @@ function straight(l: [number, number][], keep: (v: [number, number]) => boolean)
 
 /** Kerbs of a main road, the way `roadMaterial` paints it: how far out the tarmac goes, and the lanes on it. */
 export const kerbOf = (r: { half: number; lanes: number[] }): number => Math.max(r.half - (r.half >= 7.5 ? 2.6 : 0.85), Math.min(Math.max(0, ...r.lanes.map(Math.abs)) + 1.5, r.half - 0.3));
-interface Main { p: number[]; h?: number[]; half: number; lanes: number[]; e?: [number, number]; gate?: number; own?: boolean }
+interface Main { p: number[]; h?: number[]; half: number; lanes: number[]; e?: [number, number]; gate?: number; own?: boolean; /** Half the width of a small street that carries on from its start or its end, where no other main road does. */ tip?: [number, number] }
 /** What stands at either end of every main road: where several meet they are cut square in the middle of the junction, a bend is rounded off, and the end of a road is wide enough to turn round. */
 export function mainEnds(roads: readonly Main[]): [End, End][] {
   const at = new Map<number, { i: number; z: 0 | 1; dx: number; dy: number }[]>(); roads.forEach((r, i) => { if (!r.e) return; const n = r.p.length / 2; for (const z of [0, 1] as const) { const a = z ? n - 1 : 0, b = z ? n - 2 : 1, dx = r.p[2 * b] - r.p[2 * a], dy = r.p[2 * b + 1] - r.p[2 * a + 1], l = Math.hypot(dx, dy) || 1, q = { i, z, dx: dx / l, dy: dy / l }, k = at.get(r.e[z]); if (k) k.push(q); else at.set(r.e[z], [q]); } });
   const out = roads.map((r): [End, End] => { const o = kerbOf(r); return [{ disc: o, joined: false }, { disc: o, joined: false }]; }); for (const A of at.values()) {
-    const own = (q: { i: number }) => kerbOf(roads[q.i]); if (A.length === 1) { const r = roads[A[0].i]; if (r.gate === undefined && !r.own) out[A[0].i][A[0].z] = { disc: Math.max(own(A[0]) + 1.5, 9.5), joined: false }; continue; }
+    const own = (q: { i: number }) => kerbOf(roads[q.i]); if (A.length === 1) { const r = roads[A[0].i]; if (r.gate === undefined && !r.own) out[A[0].i][A[0].z] = r.tip?.[A[0].z] ? { disc: Math.min(own(A[0]), r.tip[A[0].z]), joined: true } : { disc: Math.max(own(A[0]) + 1.5, 9.5), joined: false }; continue; }
     // A gap of more than half the way round between two of them needs filling, or there is a notch on the outside of the bend.
     A.sort((a, b) => Math.atan2(a.dy, a.dx) - Math.atan2(b.dy, b.dx)); for (const q of A) out[q.i][q.z] = { disc: 0, joined: true }; A.forEach((q, k) => { const o = A[(k + 1) % A.length]; let t = Math.atan2(o.dy, o.dx) - Math.atan2(q.dy, q.dx); if (t <= 0) t += 2 * Math.PI; if (t > Math.PI + 0.01) { const d = Math.min(own(q), own(o)); for (const v of [q, o]) out[v.i][v.z].disc = Math.max(out[v.i][v.z].disc, d); } });
   } return out;

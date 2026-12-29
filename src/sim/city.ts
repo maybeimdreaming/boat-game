@@ -41,7 +41,7 @@ export interface House { p: number[]; x: number; y: number; r: number; h: number
 export const NAMES = ['The Odd Sock', 'Toe Jam Records', 'Argyle & Daughters', 'Knot a Bakery', 'Buoy Oh Buoy Diner', 'Darn It! Mending', 'Hull & Back Tires', 'The Left Shoe', 'Port of Call Phones', 'Schlooper Lounge', 'Barnacle Barbers', 'Wool You Marry Me', 'Fishful Thinking', 'Seas the Day Gym', 'Loan Shark & Co.', 'Pier Pressure Bar', 'Sole Mates', 'Ankle Deep Books', 'Heel, Dog! Pets', 'Laundry Day', 'Sea Biscuits', 'Lost Sock Office', 'Static Cling Radio', 'Shrimply the Best', 'Cotton On?', 'Dryer Lint Art', 'Anchor Management', 'Current Affairs', 'The Daily Tide', 'Knee High Tea', 'Oar Else Hardware', 'Fresh Pair Florist'] as const;
 
 /** Side of a patch, how much street is worked out at a time, and the step along it. */
-export const PATCH = 200; const RUN = 50, STEP = 10, KEEP = 160, ROAD = 100;
+export const PATCH = 200; const RUN = 50, STEP = 10, BANK = 5, KEEP = 160, ROAD = 100;
 /** Width of the pavement on either side of a street in town, and among gardens. */ export const PAVED = 2.7, EDGE = 1.5;
 export const chance = (a: number, b: number, c = 0) => { let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35) ^ Math.imul(c + 0x165667b1, 0x27d4eb2f); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 12), 0x297a2d39); return ((h ^ (h >>> 15)) >>> 0) / 4294967296; };
 /** Which side of a narrow street the cars park on: 1 for the right of the way it runs, -1 for the left. */
@@ -119,7 +119,7 @@ export class City {
   private walks = new Map<number, readonly [number, number]>();
   /** The part of a street where people can stay on its pavements: short of any street or road that it runs into. */
   walk(n: number): readonly [number, number] {
-    let w = this.walks.get(n); if (w) return w; const L = this.long(n), o = this.width(n) + 1.75, off = (s: number) => { const [x, y] = this.at(n, s), [ax, ay] = this.at(n, Math.max(0, s - 1)), [bx, by] = this.at(n, Math.min(L, s + 1)), l = Math.hypot(bx - ax, by - ay) || 1; return [1, -1].every((k) => { const X = x + ((by - ay) / l) * k * o, Y = y - ((bx - ax) / l) * k * o; for (const q of this.pieces(X, Y, 9)) if (q.lane !== n && q.kind !== 2 && near(q, X, Y) < q.half + 0.5) return false; for (const q of this.mains(X, Y, 2)) if (near(q, X, Y) < q.half + 0.5) return false; return true; }); };
+    let w = this.walks.get(n); if (w) return w; const L = this.long(n), o = this.width(n) + (this.streets.kind[n] === 1 ? 1.75 : 0.95), off = (s: number) => { const [x, y] = this.at(n, s), [ax, ay] = this.at(n, Math.max(0, s - 1)), [bx, by] = this.at(n, Math.min(L, s + 1)), l = Math.hypot(bx - ax, by - ay) || 1; return [1, -1].every((k) => this.kerbs.edge(x + ((by - ay) / l) * k * o, y - ((bx - ax) / l) * k * o) > 0.4); };
     let a = 0, b = L; while (a < Math.min(L, 40) && !off(a)) a++; while (b > Math.max(0, L - 40) && !off(b)) b--; this.walks.set(n, (w = [a, b])); return w;
   }
   /** The buildings that reach within `r` of a spot. */
@@ -128,8 +128,10 @@ export class City {
   housed(x: number, y: number, m = 0): boolean { for (const { p } of this.homes(x, y, m)) { let far = -1e9; for (let i = 0; i < p.length; i += 2) { const k = (i + 2) % p.length, dx = p[k] - p[i], dy = p[k + 1] - p[i + 1], l = Math.hypot(dx, dy) || 1; far = Math.max(far, ((x - p[i]) * dy - (y - p[i + 1]) * dx) / l); } if (far < m) return true; } return false; }
   /** Metres from a spot to the edge of the nearest carriageway, main roads and their pavements included, up to `r`. Below 0 on one. `but` leaves one of `chains` out. */
   kerb(x: number, y: number, r = 20, but = 0): number { let m = r; const own = but < 0 ? new Set(this.chains[-1 - but].parts.map((q) => -1 - q.road)) : null; for (const q of this.pieces(x, y, r + 8)) if (Math.abs(q.ax - x) < r + 20 && Math.abs(q.ay - y) < r + 20) m = Math.min(m, near(q, x, y) - q.half); for (const q of this.mains(x, y, r + 12)) if (!own?.has(q.lane)) m = Math.min(m, near(q, x, y) - q.half); return own ? m : Math.min(m, this.kerbs.edge(x, y)); }
-  /** On the tarmac of a small street or the floor of a place to find. */
-  paved(x: number, y: number): boolean { for (const q of this.pieces(x, y, 10)) if (near(q, x, y) < q.half) return true; return findsOf(this.world.meta.id).some((f) => Math.hypot(f.x - x, f.y - y) < ROOM[f.kind]); }
+  /** On the tarmac of a street or the floor of a place to find. */
+  paved(x: number, y: number): boolean { return this.kerbs.edge(x, y) < 0 || findsOf(this.world.meta.id).some((f) => Math.hypot(f.x - x, f.y - y) < ROOM[f.kind]); }
+  /** Height of the ground a street lies on, for ground that is `g` high. Beside a main road it comes up, or down, to that, plus `over`. */
+  bank(x: number, y: number, g: number, over = 0): number { let w = 0, h = 0; for (const q of this.kerbs.near(x, y)) if (q.leg.c.id < 0) { const o = q.d - q.leg.c.pave, k = o <= 0 ? 1 : o < BANK ? 1 - o / BANK : 0, u = k / (0.3 + Math.max(0, q.d)); w += u; h += u * (g + (q.h + over - g) * k); } return w ? h / w : g; }
   /** Room for something that reaches `r`: on dry land, off the road and out of every house. */
   free(x: number, y: number, r: number): boolean { return this.world.height(x, y) > 0.7 && this.kerb(x, y, r + 1) >= r && !this.housed(x, y, r); }
 
@@ -145,7 +147,11 @@ export class City {
   }
   private lines: Kerbs | null = null; private long_: Chain[] | null = null;
   /** The main roads, each as one line for as long as it carries on. A course in `kerbs` with a number below 0 is one of these: -1 less its place here. */
-  get chains(): Chain[] { return (this.long_ ??= chains(this.world.meta.roads ?? [])); }
+  get chains(): Chain[] {
+    if (this.long_) return this.long_; const all = (this.long_ = chains(this.world.meta.roads ?? [])), many = new Map<number, number>(), { from, x, y, n, half, kind } = this.streets; for (const c of all) if (c.e) for (const e of c.e) many.set(e, (many.get(e) ?? 0) + 1);
+    const tips = all.flatMap((c) => (c.e ? c.e.flatMap((e, z) => (many.get(e) === 1 ? [{ c, z, x: z ? c.x[c.x.length - 1] : c.x[0], y: z ? c.y[c.y.length - 1] : c.y[0] }] : [])) : [])); if (tips.length) for (let i = 0; i < n; i++) if (kind[i] !== 2) for (let k = from[i]; k + 1 < from[i + 1]; k++) for (const t of tips) { const m = Math.max(half[i], t.c.half) + 4; if (Math.min(x[k], x[k + 1]) - m > t.x || Math.max(x[k], x[k + 1]) + m < t.x || Math.min(y[k], y[k + 1]) - m > t.y || Math.max(y[k], y[k + 1]) + m < t.y || near({ ax: x[k], ay: y[k], bx: x[k + 1], by: y[k + 1] }, t.x, t.y) > m) continue; (t.c.tip ??= [0, 0])[t.z] = Math.max(t.c.tip[t.z], half[i]); }
+    return all;
+  }
   /** Where every kerb runs, junctions and all. */
   get kerbs(): Kerbs {
     if (this.lines) return this.lines; const { from, x, y, s, n, half, kind } = this.streets, w = this.world, roads = w.meta.roads ?? [], small: Track[] = [], mains: Track[] = [], out: Course[] = [], all = this.chains, ends = mainEnds(all);

@@ -153,8 +153,7 @@ export class Town {
   private ground(x: number, y: number): number { return drawnGround(this.w, x, y); }
   /** Height of the ground that a street lies on. Beside a main road it comes up, or down, to that. */
   private bed(near: boolean): (x: number, y: number) => number {
-    if (!near) return (x, y) => Math.max(0.3, this.ground(x, y)); const K = this.city.kerbs;
-    return (x, y) => { const g = Math.max(0.3, this.ground(x, y)); let w = 0, h = 0; for (const q of K.near(x, y)) if (q.leg.c.id < 0) { const o = q.d - q.leg.c.pave, k = o <= 0 ? 1 : o < 5 ? 1 - o / 5 : 0, u = k / (0.3 + Math.max(0, q.d)); w += u; h += u * (g + (q.h + OVER - g) * k); } return w ? h / w : g; };
+    return near ? (x, y) => this.city.bank(x, y, Math.max(0.3, this.ground(x, y)), OVER) : (x, y) => Math.max(0.3, this.ground(x, y));
   }
   private lay(i: number, j: number): THREE.Mesh | null {
     const S = this.city.strips(i, j), K = this.city.kerbs, x0 = i * PATCH, y0 = j * PATCH, main = (c: { id: number }) => c.id < 0, near = K.touches(x0, y0, x0 + PATCH, y0 + PATCH, main);
