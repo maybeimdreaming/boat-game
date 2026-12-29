@@ -1,8 +1,10 @@
 // The raised pavements of the square on Midtown Island (C-01 in docs/GRAPHICS-PLAN.md), with real kerbs that drop at the crossings,
-// and the paving of its open corner. The streets between them are `city.ts` with `wetstreet.ts`, and rain darkens both alike.
+// and the paving of its open corner. The streets between them are `city.ts` with `wetstreet.ts`, and where rain
+// wets those (`?look=next`) it wets these too.
 import * as THREE from 'three';
 import { air } from './atmosphere.ts';
 import { roadRain } from './wetstreet.ts';
+import { next } from '../look.ts';
 
 /** Heights over the ground: the tarmac of a street in town, the pavement, and how far kerbs drop at a crossing. */
 const TARMAC = 0.13, PAVEMENT = 0.27, DROP = 0.115;
@@ -12,7 +14,7 @@ export interface Rect { x0: number; y0: number; x1: number; y1: number }
 /** The pavements and yards of whole blocks. aP: metres in from the kerb, and 1 where the kerb drops. */
 export function paveMaterial(plaza: Rect): THREE.MeshStandardMaterial {
   const v = (n: number) => n.toFixed(2); return air(new THREE.MeshStandardMaterial({ roughness: 0.85 }), 'block-pave', (s) => {
-    s.uniforms.uRoadRain = roadRain; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aP; varying vec2 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = aP;');
+    s.uniforms.uRoadRain = next() ? roadRain : { value: 0 }; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aP; varying vec2 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = aP;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vP; uniform float uRoadRain; float gWet;\nfloat k1(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }').replace('#include <color_fragment>', `#include <color_fragment>
       vec2 P = vec2(vWp.x, -vWp.z); float e = max(max(fwidth(P.x), fwidth(P.y)), 1e-3), n = texture2D(uNoise, vWp.xz / 6.0).g, m = texture2D(uNoise, vWp.xz / 47.0).r, fine = texture2D(uNoise, vWp.xz * 1.9).g, near_ = smoothstep(0.06, 0.01, e); vec3 c; vec4 R = vec4(${v(plaza.x0)}, ${v(plaza.y0)}, ${v(plaza.x1)}, ${v(plaza.y1)}); bool open_ = P.x > R.x && P.y > R.y && P.x < R.z && P.y < R.w;
       #define SEAM(p, size, wide) ((1.0 - smoothstep(wide, wide + e, min((0.5 - abs(fract((p).x / (size).x) - 0.5)) * (size).x, (0.5 - abs(fract((p).y / (size).y) - 0.5)) * (size).y))) * smoothstep(0.35, 0.08, e))
