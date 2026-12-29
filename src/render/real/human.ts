@@ -57,9 +57,10 @@ function garment(cut: Cut, f: Frame): Field {
     return Math.max(d, hem + 0.012 * Math.cos(z * 9) - y);
   };
 }
-const trousers = (f: Frame): Field => { const t = trunk(f), l = leg(f), w = 0.55 + 0.45 * f.build; return (x, y, z) => {
+/** `gap` keeps the legs apart from each other below the crotch, by half a cube on either side. */
+const trousers = (f: Frame, gap: number): Field => { const t = trunk(f), l = leg(f), w = 0.55 + 0.45 * f.build; return (x, y, z) => {
   let d = blend(l(x, y, z) - 0.008, rod(x, y, z, 0.095, 0.60, 0, 0.101, 0.05, 0.010, 0.057 * w, 0.053 * w), 0.025); d = blend(d, t(x, y, z) - 0.007, 0.03);
-  d -= 0.0045 * crumple(x, y, z, y - KNEE, 0.07, 85, 2) + 0.0060 * crumple(x, y, z, y - 0.115, 0.055, 105, 5) + 0.0045 * crumple(x, y, z, y - 0.85, 0.055, 70, 3) * Math.max(0, Math.min(1, -z * 14)); return Math.max(d, 0.052 - y, y - 0.985);
+  d -= 0.0045 * crumple(x, y, z, y - KNEE, 0.07, 85, 2) + 0.0060 * crumple(x, y, z, y - 0.115, 0.055, 105, 5) + 0.0045 * crumple(x, y, z, y - 0.85, 0.055, 70, 3) * Math.max(0, Math.min(1, -z * 14)); return Math.max(d, 0.052 - y, y - 0.985, y < 0.80 ? gap - x : -1);
 }; };
 const shoe: Field = (x, y, z) => { const u = x - 0.099 - 0.10 * Math.max(0, -z - 0.02) * 0.5; let d = egg(u, y - 0.045, z + 0.082, 0.043, 0.046, 0.115); d = blend(d, egg(u, y - 0.056, z - 0.022, 0.036, 0.050, 0.058), 0.045); d = blend(d, rod(u, y, z, 0, 0.07, 0.012, 0, 0.105, 0.016, 0.038, 0.037), 0.03); return Math.max(d, 0.022 - y); };
 const sole: Field = (x, y, z) => { const u = x - 0.099 - 0.10 * Math.max(0, -z - 0.02) * 0.5, wide = 0.040 + 0.006 * Math.cos((z + 0.09) * 17); return Math.max(Math.hypot(u / wide, Math.max(0, Math.abs(z + 0.050) - 0.088) / 0.044) * 0.04 - 0.04, Math.abs(y - 0.015) - 0.015); };
@@ -94,7 +95,7 @@ const kept = new Map<string, Sculpt>();
 /** One piece of a person, at `step` metres between corners. Shapes are kept, since only colours differ between most people. */
 export function sculpt(piece: Piece, f: Frame, step: number, bare = 0.12): Sculpt {
   const q = { build: Math.round(f.build * 20) / 20, curve: Math.round(f.curve * 2) / 2 }, key = [piece, q.build, q.curve, step, piece === 'arms' ? bare : 0].join(); const had = kept.get(key); if (had) { kept.delete(key); kept.set(key, had); return had; }
-  const field: Field = piece === 'legs' ? trousers(q) : piece === 'shoe' ? shoe : piece === 'sole' ? sole : piece === 'neck' ? (x, y, z) => Math.max(blend(throat(x, y, z), trunk(q)(x, y, z) + 0.012, 0.03), y - 1.55, 1.36 - y, x - 0.09) : piece === 'arms' ? ((a) => (x, y, z) => Math.max(a(x, y, z), bare - armward(x, y), armward(x, y) - UPPER - FORE - 0.01))(arm(q)) : garment(piece, q);
+  const field: Field = piece === 'legs' ? trousers(q, step * 0.56) : piece === 'shoe' ? shoe : piece === 'sole' ? sole : piece === 'neck' ? (x, y, z) => Math.max(blend(throat(x, y, z), trunk(q)(x, y, z) + 0.012, 0.03), y - 1.55, 1.36 - y, x - 0.09) : piece === 'arms' ? ((a) => (x, y, z) => Math.max(a(x, y, z), bare - armward(x, y), armward(x, y) - UPPER - FORE - 0.01))(arm(q)) : garment(piece, q);
   const reach = SX + (UPPER + FORE) * sh + 0.08, box: [[number, number, number], [number, number, number]] = piece === 'legs' ? [[0, 0.03, -0.18], [0.24, 1.02, 0.19]] : piece === 'shoe' || piece === 'sole' ? [[0.03, -0.01, -0.22], [0.17, 0.14, 0.09]] : piece === 'neck' ? [[0, 1.33, -0.14], [0.13, 1.58, 0.13]] : piece === 'arms' ? [[SX, SHOULDER - (UPPER + FORE) * ch - 0.09, -0.08], [reach, SHOULDER + 0.03, 0.08]] : [[0, 0.82, -0.2], [piece === 'tee' ? 0.40 : reach, 1.53, 0.2]];
   const m = skinned(field, box[0], box[1], step, !(piece === 'shoe' || piece === 'sole' || piece === 'arms')), n = m.p.length / 3, p = new Float32Array(m.p), nn = new Float32Array(m.n), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), am = new Float32Array(n * 2), body = trunk(q), limb = arm(q), upperBody = piece !== 'legs' && piece !== 'shoe' && piece !== 'sole' && piece !== 'neck';
   for (let i = 0; i < n; i++) {

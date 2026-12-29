@@ -12,7 +12,7 @@ export function contacts(capacity: number, half: [number, number, number], matri
       ${SKY_GLSL}
       float block(vec2 p, vec2 h, float soft) { vec2 q = abs(p) - h + 0.12; float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.12; return smoothstep(soft, -soft, d); }
       void main() {
-        float under = 0.80 * block(vQ, uHalf.xy * vec2(0.92, 0.96), 0.16 * min(1.0, uHalf.y)) + 0.0, near = 0.30 * block(vQ, uHalf.xy, 0.40 * min(1.0, uHalf.y)), k = (1.0 - under) * (1.0 - near);
+        float big = step(0.5, uHalf.y), under = mix(0.42, 0.80, big) * block(vQ, uHalf.xy * vec2(0.92, 0.96), 0.16), near = 0.30 * block(vQ, uHalf.xy, mix(0.22, 0.40, big)), k = (1.0 - under) * (1.0 - near);
         ${sun ? `float up = max(uKey.y, 0.22), day = smoothstep(0.03, 0.12, uKey.y) * (1.0 - uNight); if (day > 0.0) { vec2 go = vec2(dot(-uKey, vSide), dot(-uKey, vAlong)) / up; float dark = 0.0; for (int i = 0; i < 5; i++) { float t = (float(i) + 0.5) / 5.0, tall = uHalf.z * t; vec2 s = uHalf.xy * (t > 0.55 ? vec2(0.70, 0.52) : vec2(1.0)); dark = max(dark, block(vQ - go * tall, s, 0.05 + 0.10 * t)); } k *= 1.0 - 0.58 * dark * day * sunThrough(vWp) * landSun(vWp, vec3(0.0, 1.0, 0.0), 1.0); }` : ''}
         k = mix(k, 1.0, smoothstep(140.0, 260.0, length(vWp - cameraPosition))); gl_FragColor = vec4(vec3(k), 1.0); }`,
   });

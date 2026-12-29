@@ -1,7 +1,7 @@
 // People out for a walk in the streets near the boat. They keep to the pavement, turn round where a street ends, and run for the wall when a
 // boat on wheels comes at them, so nobody is ever hit. Nothing here draws or touches the page, so tests can run it.
 import { chance } from '../sim/city.ts';
-import { next } from './look.ts';
+import { old } from './look.ts';
 import type { City } from '../sim/city.ts';
 
 interface Motion { remaining: number; duration: number; kind: number; visits: number }
@@ -10,7 +10,7 @@ export interface Walker { pose?: number; motion?: Motion; x: number; y: number; 
 export interface Danger { x: number; y: number; h: number; vx: number; vy: number; len: number; beam: number; on: boolean }
 const WALK = 1.75, WALL = 2.3;
 export class Walkers {
-  private readonly animate = next();
+  private readonly animate = !old();
   readonly list: Walker[] = []; private city: City; private most: number; private reach: number; private n = 0; private wait = 0;
   constructor(city: City, most: number, reach: number) { this.city = city; this.most = most; this.reach = reach; }
   private put(x: number, y: number, inner: number) {
@@ -80,56 +80,31 @@ function advance(p: Walker, dt: number, speed: number, lo: number, hi: number, s
   p.pose = m.kind ? -(m.kind + Math.min(0.999, 1 - m.remaining / m.duration)) : p.fright;
 }
 
-// Instance Y stores metres walked divided by the character's scale. The stance
-// foot travels back exactly one metre per metre travelled, then swings through.
-export const WALK_NORMAL = `
-  float limbId = aP.y, isArm = step(2.5, limbId), isLeg = step(0.5, limbId) - isArm;
-  float action = max(0.0, -aS.z), modeId = floor(action), progress = fract(action);
-  float rest = smoothstep(0.0, 0.16, progress) * (1.0 - smoothstep(0.82, 1.0, progress));
-  float phone = modeId == 3.0 ? rest : 0.0;
-  float speak = modeId == 2.0 ? rest : 0.0;
-  float run = max(aS.z, 0.0), sideSign = mod(limbId, 2.0);
-  float phase = fract(aS.y / 1.36 + 0.5 * sideSign);
-  float swingT = max(0.0, 2.0 * phase - 1.0);
-  float stepZ = 0.34 - 1.36 * phase + 1.36 * smoothstep(0.0, 1.0, swingT);
-  // Keep the planted foot in place when stopping. Bring only the raised one in.
-  stepZ *= 1.0 - rest * max(step(0.5, phase), isArm);
-  float arc = sin(3.14159265 * swingT);
-  float lift = arc * arc * (0.11 + run * 0.16) * (1.0 - rest);
-  float gesture = speak * (0.7 + 0.25 * sin(progress * 30.0 + limbId * 2.4));
-  float reach = limbId == 3.0 ? phone : 0.0;
-  float shoulder = mix(-stepZ * 0.94, -2.65 + 0.25 * sin(aS.y * 8.0 + limbId), run) - 0.51 * reach - 0.48 * gesture;
-  float bend = -2.12 * reach - 1.25 * gesture - 0.14 * (1.0 - rest);
-  float joint = isArm * (shoulder + (position.y < 1.15 ? bend : 0.0));
-  mat2 armRotation = mat2(cos(joint), sin(joint), -sin(joint), cos(joint));
-  objectNormal.yz = armRotation * objectNormal.yz;
-`;
-
-export const WALK_VERTEX = `
-  vec3 transformed = dressedPosition;
-  if (isLeg > 0.5) {
-    float ankle = clamp((0.84 - transformed.y) / 0.76, 0.0, 1.0);
-    transformed.z += ankle * stepZ;
-    transformed.y += ankle * lift;
-  } else {
-    if (isArm > 0.5) {
-      vec2 elbow = vec2(-0.23, 0.0);
-      vec2 offset = vec2(1.38, 0.0);
-      if (position.y < 1.15) {
-        transformed.yz -= elbow;
-        offset += mat2(cos(shoulder), sin(shoulder), -sin(shoulder), cos(shoulder)) * elbow;
-      }
-      transformed.yz = offset + armRotation * (transformed.yz - vec2(1.38, 0.0));
-      transformed.x -= reach * smoothstep(0.0, 0.27, 1.15 - position.y) * 0.13;
-    }
-    float sway = sin(aS.y * 4.619989) * (1.0 - rest);
-    float weight = smoothstep(0.80, 1.40, transformed.y);
-    transformed.x += weight * (0.026 * sway + 0.049 * rest * sin(4.0 * progress + aS.x * 6.28));
-    transformed.y += weight * (0.019 * sway * sway + 0.004 * rest * sin(progress * 13.0));
-    transformed.z += weight * (0.095 * run + 0.026 * phone + 0.018 * gesture);
-    float head = smoothstep(1.44, 1.54, dressedPosition.y);
-    transformed.z += head * (0.03 * phone + 0.009 * speak * sin(24.0 * progress));
-    transformed.y -= head * 0.014 * phone;
-    if (aP.x == 5.0 && phone < 0.05) transformed = vec3(0.0, 1.0, 0.0);
+/** Metres walked for one step with each foot, and how far a foot lands ahead of the hips. */
+export const STRIDE = 1.26, REACH = STRIDE / 4;
+/** Puts a body through its walk. aS.y is the metres walked divided by the person's scale, and aS.z above 0 how frightened they are, or below 0
+ *  something they do while standing: its number, and how far through it they are. A foot on the ground goes back exactly as fast as the body goes
+ *  forward, so it never slides, and the knees bend to whatever that asks of the leg. Bodies face +Z here. aP.y is how much a corner goes with
+ *  the arm, less than 0 for the one at -X. Leaves the answer in walkAt and walkN. */
+export const WALK_GLSL = `
+  vec2 swung(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(p.x * c + p.y * s, p.y * c - p.x * s); } // p is up and forward; more a is further forward for what hangs down
+  void walk(vec3 p, vec3 n, float part, float armShare, vec3 aS, out vec3 walkAt, out vec3 walkN) {
+    float mode = floor(max(0.0, -aS.z)), through = fract(max(0.0, -aS.z)), rest = mode > 0.0 ? smoothstep(0.0, 0.16, through) * (1.0 - smoothstep(0.82, 1.0, through)) : 0.0, run = max(aS.z, 0.0), side = p.x < 0.0 ? 0.0 : 1.0, sgn = p.x < 0.0 ? -1.0 : 1.0;
+    float cyc = aS.y / ${STRIDE}, phase = fract(cyc + 0.5 * side), u = max(0.0, 2.0 * phase - 1.0), z = ${REACH} - ${STRIDE} * phase + ${STRIDE} * smoothstep(0.0, 1.0, u), raised = step(0.5, phase); z *= 1.0 - rest * raised;
+    float arc = sin(3.14159265 * u), up = arc * arc * (0.075 + 0.14 * run) * (1.0 - rest), roll = (phase < 0.5 ? smoothstep(0.30, 0.5, phase) * 0.62 - 0.26 * (1.0 - smoothstep(0.0, 0.09, phase)) : mix(0.62, -0.26, smoothstep(0.05, 0.75, u))) * (1.0 - rest * raised);
+    float drop = mix(-0.031 - 0.027 * cos(12.5663706 * cyc), -0.003, rest), weight = 0.022 * sin(6.2831853 * cyc) * (1.0 - rest) + 0.030 * rest * (sin(4.0 * through + aS.x * 6.28)), twist = 0.10 * cos(6.2831853 * cyc) * (1.0 - rest);
+    vec2 hip = vec2(0.88 + drop, sgn * twist * -0.18), ankle = vec2(0.085 + up + 0.13 * sin(max(roll, 0.0)), z + 0.13 * (1.0 - cos(max(roll, 0.0)))), d = ankle - hip; float L1 = 0.41, L2 = 0.387, l = min(length(d), L1 + L2 - 0.002), aim = atan(d.y, -d.x), open_ = acos(clamp((L1 * L1 + l * l - L2 * L2) / (2.0 * L1 * l), -1.0, 1.0)), thigh = aim + open_; vec2 knee = hip + L1 * vec2(-cos(thigh), sin(thigh)); vec2 s2 = ankle - knee; float shin = atan(s2.y, -s2.x);
+    vec3 q = p, m = n;
+    if (part > 3.5 && part < 4.5) { q.yz = ankle + swung(p.yz - vec2(0.085, -0.012), -roll); m.yz = swung(n.yz, -roll); }
+    else if (part > 1.5 && part < 2.5) {
+      float low = 1.0 - smoothstep(0.40, 0.54, p.y), top = smoothstep(0.80, 0.95, p.y); vec2 a = hip + swung(p.yz - vec2(0.88, 0.0), thigh), b = knee + swung(p.yz - vec2(0.47, 0.0), shin), c = p.yz + vec2(drop, 0.0); q.yz = mix(mix(a, b, low), c, top); m.yz = swung(n.yz, mix(mix(thigh, shin, low), 0.0, top)); }
+    else {
+      float w = abs(armShare), hold = aS.x * 6.28; if (w > 0.0) {
+        float swing = -(${REACH} - ${STRIDE} * phase + ${STRIDE} * smoothstep(0.0, 1.0, u)) * 1.25 * (1.0 - rest) + 0.02, phone = mode == 3.0 && sgn > 0.0 ? rest : 0.0, speak = mode == 2.0 ? rest * (sgn > 0.0 ? 1.0 : 0.55) : 0.0, bend = 0.28 + 0.45 * max(0.0, swing) + 1.75 * phone + speak * (1.05 + 0.40 * sin(through * 26.0 + sgn + hold)), lift = swing + 0.42 * phone + speak * (0.28 + 0.16 * sin(through * 19.0 + sgn * 2.0));
+        lift = mix(lift, 2.55 + 0.25 * sin(aS.y * 8.0 + side * 2.0), run); bend = mix(bend, 0.5, run); float fore = 1.0 - smoothstep(1.07, 1.19, p.y); vec2 S = vec2(1.40, 0.0), E = S + swung(vec2(-0.27, 0.0), lift), a = S + swung(p.yz - S, lift), b = E + swung(p.yz - vec2(1.13, 0.0), lift + bend); vec2 r = mix(a, b, fore); q.yz = mix(p.yz, r, w); m.yz = swung(n.yz, w * (lift + bend * fore)); q.x -= sgn * w * fore * (0.10 * phone + 0.05 * speak); }
+      if (part == 5.0 && (mode != 3.0 || rest < 0.05)) q = vec3(0.0, 1.1, 0.0);
+      float high = smoothstep(0.88, 1.42, p.y), nod = mode == 3.0 ? 0.30 * rest : mode == 2.0 ? 0.07 * rest * sin(24.0 * through) : 0.0, turn = -twist * 0.9 * high; if (part > 5.5 || part == 3.0) { q.yz = vec2(1.49, 0.0) + swung(q.yz - vec2(1.49, 0.0), -nod); m.yz = swung(m.yz, -nod); turn = 0.25 * rest * sin(5.0 * through + hold) * step(mode, 2.5); }
+      float ct = cos(turn), st = sin(turn); q.xz = vec2(q.x * ct + q.z * st, q.z * ct - q.x * st); m.xz = vec2(m.x * ct + m.z * st, m.z * ct - m.x * st); q.z += high * (0.085 * run + 0.012); q.y += drop; }
+    q.x += weight * smoothstep(0.1, 0.95, p.y); walkAt = q; walkN = m;
   }
 `;
