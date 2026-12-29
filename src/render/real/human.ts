@@ -65,7 +65,7 @@ function garment(cut: Cut, f: Frame): Field {
 /** `gap` keeps the legs apart from each other below the crotch, by half a cube on either side. */
 const trousers = (f: Frame, gap: number): Field => { const t = trunk(f), l = leg(f), w = 0.55 + 0.45 * f.build; return (x, y, z) => {
   let d = blend(l(x, y, z) - 0.008, rod(x, y, z, 0.095, 0.60, 0, 0.101, 0.05, 0.010, 0.057 * w, 0.053 * w), 0.025); d = blend(d, t(x, y, z) - 0.007, 0.03);
-  d -= 0.0045 * crumple(x, y, z, y - KNEE, 0.07, 85, 2) + 0.0060 * crumple(x, y, z, y - 0.115, 0.055, 105, 5) + 0.0045 * crumple(x, y, z, y - 0.85, 0.055, 70, 3) * Math.max(0, Math.min(1, -z * 14)); return Math.max(d, 0.052 - y, y - 0.985, y < 0.80 ? gap - x : -1);
+  d -= 0.0045 * crumple(x, y, z, y - KNEE, 0.07, 85, 2) + 0.0060 * crumple(x, y, z, y - 0.115, 0.055, 105, 5) + 0.0045 * crumple(x, y, z, y - 0.85, 0.055, 70, 3) * Math.max(0, Math.min(1, -z * 14)); return Math.max(d, 0.052 - y, y - 0.985, y < 0.86 ? gap * (1 - ease((y - 0.765) / 0.075)) - x : -1);
 }; };
 const shoe: Field = (x, y, z) => { const u = x - 0.099 - 0.10 * Math.max(0, -z - 0.02) * 0.5; let d = egg(u, y - 0.045, z + 0.082, 0.043, 0.046, 0.115); d = blend(d, egg(u, y - 0.056, z - 0.022, 0.036, 0.050, 0.058), 0.045); d = blend(d, rod(u, y, z, 0, 0.07, 0.012, 0, 0.105, 0.016, 0.038, 0.037), 0.03); return Math.max(d, 0.022 - y); };
 const sole: Field = (x, y, z) => { const u = x - 0.099 - 0.10 * Math.max(0, -z - 0.02) * 0.5, wide = 0.040 + 0.006 * Math.cos((z + 0.09) * 17); return Math.max(Math.hypot(u / wide, Math.max(0, Math.abs(z + 0.050) - 0.088) / 0.044) * 0.04 - 0.04, Math.abs(y - 0.015) - 0.015); };
