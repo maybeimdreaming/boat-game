@@ -73,7 +73,7 @@ export class Shore {
 
   /** What a wheel at height `z` stands on: the ground, or a road, bridge or pier no more than a step above it. A bridge overhead is not underfoot. */
   ground(x: number, y: number, z: number): Ground {
-    const w = this.world, g: Ground = { z: w.height(x, y), paved: false }, up = (h: number) => { if (h >= g.z - 0.25 && h <= z + STEP) { g.z = Math.max(g.z, h); g.paved = true; } };
+    const w = this.world, g: Ground = { z: w.facet(x, y), paved: false }, up = (h: number) => { if (h >= g.z - 0.25 && h <= z + STEP) { g.z = Math.max(g.z, h); g.paved = true; } };
     let close = Infinity, road = NaN; // the nearest piece of road counts: the rounded end of the next one up a hill is no step
     for (const [n, i] of this.roads.get(key(Math.floor(x / CELL), Math.floor(y / CELL))) ?? []) {
       const r = w.meta.roads![n], ax = r.p[2 * i], ay = r.p[2 * i + 1], dx = r.p[2 * i + 2] - ax, dy = r.p[2 * i + 3] - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
