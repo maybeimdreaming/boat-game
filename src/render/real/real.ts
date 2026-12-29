@@ -37,7 +37,8 @@ import { groundMaterial } from './ground.ts';
 import { wallMaterial } from './shore.ts';
 import { rideOf, wheelAt } from '../../sim/shore.ts';
 import { roadRain } from './wetstreet.ts';
-import { carMaterial, roadMaterial } from './streets.ts';
+import { carMaterial, modelled, roadMaterial } from './streets.ts';
+import { coachwork } from './coachwork.ts';
 import { treeMaterial } from './trees.ts';
 import { facade } from './facade.ts';
 import { batch } from '../terrain.ts';
@@ -82,7 +83,7 @@ export class Prep {
     // One of everything that will be drawn, each in view of the camera.
     const wall = facade(uLand, low), cube = new THREE.BoxGeometry(1, 1, 1); cube.deleteAttribute('uv'); cube.setAttribute('aB', new THREE.InstancedBufferAttribute(new Float32Array(4), 4)); const one = new THREE.InstancedMesh(cube, wall, 1), many = batch([new THREE.BoxGeometry(1, 1, 1).deleteAttribute('uv').setAttribute('aB', new THREE.BufferAttribute(new Float32Array(96), 4))], wall);
     const box = new THREE.BoxGeometry(1, 1, 1); for (const [n, k] of [['aL', 2], ['aE', 2], ['aR', 3], ['aS', 4], ['aA', 3], ['aM', 4], ['color', 3]] as const) box.setAttribute(n, new THREE.BufferAttribute(new Float32Array(24 * k), k)); const solid = (m: THREE.Material) => new THREE.Mesh(box, m), tree = (m: THREE.Material) => { const t = new THREE.InstancedMesh(box, m, 1); t.setColorAt(0, new THREE.Color()); return t; }, pier = batch([box.clone()], pierMaterial()), dlMat = dockMaterial(glowSet()), dlStatic = solid(dlMat), dlBatch = batch([box.clone()], dlMat); pier.castShadow = one.castShadow = dlStatic.castShadow = dlBatch.castShadow = true;
-    this.samples.add(solid(wallMaterial()), solid(roadMaterial()), new THREE.InstancedMesh(box, carMaterial(), 1), new THREE.InstancedMesh(box, boulderMaterial(), 1), pier, batch([box.clone()], groundMaterial(uLand, low)), tree(treeMaterial(true, low)), tree(treeMaterial(false, low)), dlStatic, dlBatch);
+    this.samples.add(solid(wallMaterial()), solid(roadMaterial()), new THREE.InstancedMesh(box, modelled() ? coachwork() : carMaterial(), 1), new THREE.InstancedMesh(box, boulderMaterial(), 1), pier, batch([box.clone()], groundMaterial(uLand, low)), tree(treeMaterial(true, low)), tree(treeMaterial(false, low)), dlStatic, dlBatch);
     const a1 = this.aidOf('red', true), a2 = this.aidOf('white', false); this.sampleAids.push(a1, a2);
     this.samples.add(a1, a2, realVessel('sailboat', 11, 3.4, 1), one, many); this.scene.add(this.atmo.dome, s, s.target, this.atmo.hemi, this.yacht.group, this.samples); this.cam.layers.enable(FAR); this.cam.position.set(0, 9, 26); this.cam.lookAt(0, 0, 0); this.cam.updateMatrixWorld(); s.position.set(20, 40, 20);
     this.atmo.setHour(hour, true); this.atmo.update(0, 0, this.scene); this.post?.warm(r); if (this.wakes) void r.compileAsync(this.wakes['scene'], this.cam); void this.compile();

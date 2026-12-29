@@ -33,4 +33,4 @@ export class Fleet {
   get shown(): number { return this.batches.flat().reduce((n, b) => n + b.mesh.count, 0); }
 }
 /** Taxis are everywhere in the harbor city and rare in the rest. */
-export const taxiShare = (place: string | undefined, parked = false): number => (place === 'empire-harbor' ? (parked ? 0.12 : 0.62) : parked ? 0 : 0.08);
+export const taxiShare = (harbor: boolean, parked = false): number => (harbor ? (parked ? 0.36 : 0.68) : parked ? 0 : 0.08);

@@ -40,6 +40,7 @@ ${GLSL.slice(0, GLSL.indexOf('float edge'))}${paint}`;
 /** Things that are only worth drawing close by. */
 const NEAR = /* glsl */ `
 vec3 cabinLook(vec3 o, vec3 d, vec3 day) {
+  if (uKind == 2 && o.z < 0.0) return vec3(0.016) * day * (1.0 + 2.0 * step(o.y + d.y * 1.2, uShape.x + 0.12)); // a load space with a wall behind the seats
   // Two front seats, a bench behind and whoever drives, as boxes and eggs in the dark.
   vec3 i = 1.0 / (d + vec3(1e-5)); float base = uShape.x - 0.42, zs = uDoors.x - 0.02, t = 1e3, t1; vec3 c = vec3(0.0);
   t1 = min(hitBox(o, i, vec3(0.38, base + 0.32, zs - 0.08), vec3(0.23, 0.36, 0.07)), hitBox(o, i, vec3(-0.38, base + 0.32, zs - 0.08), vec3(0.23, 0.36, 0.07))); t1 = min(t1, min(hitBox(o, i, vec3(0.38, base + 0.79, zs - 0.10), vec3(0.12, 0.08, 0.045)), hitBox(o, i, vec3(-0.38, base + 0.79, zs - 0.10), vec3(0.12, 0.08, 0.045))));
