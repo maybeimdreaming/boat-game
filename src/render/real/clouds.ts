@@ -1,14 +1,15 @@
 // Clouds with real depth. A slab of sky is marched through a little at a time into a map of the whole sky, which the dome,
 // the water and the haze then share, so deep sunlit clouds cost no more to look at than a painted backdrop.
 import * as THREE from 'three';
+import { next } from '../look.ts';
+import { LUMPS, marcher } from './cloudscape.ts';
+import { COVER_GLSL } from './cover.ts';
 
-/** Where clouds stand over the place. Shared by the marcher and the shadows they throw. Needs uNoise and uT. uMurk closes the gaps between them. */
-export const COVER_GLSL = `uniform float uMurk; float cloudCover(vec2 x) { x += uT * vec2(5.5, 0.8); float n = textureLod(uNoise, x / 24000.0 + 0.13, 2.0).r * 0.56 + textureLod(uNoise, x / 7300.0, 2.6).r * 0.44; return smoothstep(0.44 - 0.36 * uMurk, 0.72 - 0.30 * uMurk, n); }\n`;
+export { COVER_GLSL } from './cover.ts';
 const TX = 8, TY = 4;
 
 /** How many cloud-map tiles to march in one frame: full sky only before the first frame is ready; jumps and high time-rates spread work smoothly across frames. */
-export function cloudTilesPerFrame(all: boolean, ready: boolean, jump: boolean, rate: number, low: boolean): number {
-  const n = TX * TY;
+export function cloudTilesPerFrame(all: boolean, ready: boolean, jump: boolean, rate: number, low: boolean, n = TX * TY): number {
   if (!ready) return n;
   if (all || jump) return low ? 2 : 4;
   if (rate > 2) return low ? 2 : 3;
@@ -17,15 +18,15 @@ export function cloudTilesPerFrame(all: boolean, ready: boolean, jump: boolean, 
 
 const VS3 = 'out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 export class Clouds {
-  private maps: THREE.WebGLRenderTarget[] = []; private job = 0; private mat: THREE.ShaderMaterial; private scene = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private at = new THREE.Vector2(1e9, 0); private U: Record<string, THREE.IUniform>; private w: number; private h: number; private sunWas = new THREE.Vector3(); private low: boolean; private ready = false; private vol: THREE.WebGL3DRenderTarget; private quad = new THREE.Mesh<THREE.PlaneGeometry, THREE.Material>(new THREE.PlaneGeometry(2, 2));
+  private maps: THREE.WebGLRenderTarget[] = []; private job = 0; private mat: THREE.ShaderMaterial; private scene = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private at = new THREE.Vector2(1e9, 0); private U: Record<string, THREE.IUniform>; private w: number; private h: number; private sunWas = new THREE.Vector3(); private low: boolean; private fine = next(); private rows = TY; private ready = false; private vol: THREE.WebGL3DRenderTarget; private quad = new THREE.Mesh<THREE.PlaneGeometry, THREE.Material>(new THREE.PlaneGeometry(2, 2));
 
   constructor(r: THREE.WebGLRenderer, U: Record<string, THREE.IUniform>, low: boolean) {
-    this.U = U; this.low = low; this.w = low ? 2048 : 3072; this.h = low ? 512 : 768;
+    this.U = U; this.low = low; this.w = low ? 2048 : this.fine ? 4096 : 3072; this.h = low ? 512 : this.fine ? 1024 : 768; if (this.fine && !low) this.rows = 16; /* a finer map, in many more and smaller pieces, so that no picture has more to do than before */
     for (let i = 0; i < 3; i++) { const m = new THREE.WebGLRenderTarget(this.w, this.h, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, depthBuffer: false }); m.texture.mipmapsAutoUpdate = false; this.maps.push(m); }
-    this.vol = new THREE.WebGL3DRenderTarget(low ? 48 : 64, low ? 48 : 64, low ? 48 : 64, { depthBuffer: false, type: THREE.UnsignedByteType }); const vol = this.vol; vol.texture.wrapS = vol.texture.wrapT = vol.texture.wrapR = THREE.RepeatWrapping; vol.texture.minFilter = vol.texture.magFilter = THREE.LinearFilter; this.quad.frustumCulled = false; this.scene.add(this.quad); this.billow(r);
+    const N = low ? 48 : this.fine ? 96 : 64; this.vol = new THREE.WebGL3DRenderTarget(N, N, N, { depthBuffer: false, type: THREE.UnsignedByteType }); const vol = this.vol; vol.texture.wrapS = vol.texture.wrapT = vol.texture.wrapR = THREE.RepeatWrapping; vol.texture.minFilter = vol.texture.magFilter = THREE.LinearFilter; this.quad.frustumCulled = false; this.scene.add(this.quad); this.billow(r);
     const vs = VS3;
     // Map layout: x runs round the compass, y is the square root of the upward part of the direction, which favours the horizon.
-    this.mat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { uNoise: U.uNoise, uT: U.uT, uMurk: U.uMurk, uKey: U.uKey, uVol: { value: vol.texture }, uAt: { value: this.at } }, vertexShader: vs, fragmentShader: `precision highp float; precision highp sampler3D; in vec2 vUv; out vec4 o; uniform sampler2D uNoise; uniform sampler3D uVol; uniform float uT; uniform vec3 uKey; uniform vec2 uAt; ${COVER_GLSL}
+    this.mat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { uNoise: U.uNoise, uT: U.uT, uMurk: U.uMurk, uKey: U.uKey, uVol: { value: vol.texture }, uAt: { value: this.at } }, vertexShader: vs, fragmentShader: this.fine ? marcher(low) : `precision highp float; precision highp sampler3D; in vec2 vUv; out vec4 o; uniform sampler2D uNoise; uniform sampler3D uVol; uniform float uT; uniform vec3 uKey; uniform vec2 uAt; ${COVER_GLSL}
       const float B = 950.0, H = 1500.0;
       float dens(vec3 p, bool fine) { float h = (p.y - B) / H; if (h < 0.0 || h > 1.0) return 0.0; float c = cloudCover(p.xz); if (c < 0.02) return 0.0; vec3 q = p + vec3(uT * 7.0, 0.0, uT * 1.2); float big = textureLod(uVol, q / vec3(4100.0, 3300.0, 4100.0) + 0.2, 0.0).b, top = 0.12 + 0.88 * c * smoothstep(0.25, 0.75, big), pr = smoothstep(0.0, 0.05 + 0.05 * big, h) * smoothstep(top, top * 0.25, h);
         float d = c * pr * 1.12 - (1.0 - textureLod(uVol, q / 1900.0, 0.0).r) * 0.80; if (d <= 0.0) return 0.0; if (fine) d -= (1.0 - textureLod(uVol, q / 620.0, 0.0).g) * 0.34 * (1.0 - d); return max(d, 0.0); }
@@ -42,7 +43,7 @@ export class Clouds {
   }
   /** Billowy noise in three dimensions: R soft lumps, G finer curls. It is drawn once and then lives only on the graphics card. */
   private billow(r: THREE.WebGLRenderer) {
-    const N = this.vol.width, was = this.quad.material, gen = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { uZ: { value: 0 } }, vertexShader: VS3, fragmentShader: `precision highp float; in vec2 vUv; out vec4 o; uniform float uZ;
+    const N = this.vol.width, was = this.quad.material, gen = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { uZ: { value: 0 } }, vertexShader: VS3, fragmentShader: this.fine ? LUMPS : `precision highp float; in vec2 vUv; out vec4 o; uniform float uZ;
       vec3 rnd(ivec3 p, int m) { p = ((p % m) + m) % m; uvec3 q = uvec3(p) * uvec3(1597334673u, 3812015801u, 2798796415u); uint n = (q.x ^ q.y ^ q.z) * 1597334673u; return vec3(uvec3(n, n * 16807u, n * 48271u) >> 8u) / 16777216.0; }
       float worley(vec3 p, int m) { p *= float(m); ivec3 b = ivec3(floor(p)); vec3 f = fract(p); float d = 1.0; for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) { ivec3 g = ivec3(x, y, z); vec3 v = vec3(g) + rnd(b + g, m) - f; d = min(d, dot(v, v)); } return 1.0 - sqrt(d); }
       float val(vec3 p, int m) { p *= float(m); ivec3 b = ivec3(floor(p)); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f); float s = 0.0; for (int i = 0; i < 8; i++) { ivec3 g = ivec3(i & 1, (i >> 1) & 1, i >> 2); vec3 w = mix(1.0 - f, f, vec3(g)); s += w.x * w.y * w.z * rnd(b + g + 31, m).x; } return s; }
@@ -54,15 +55,15 @@ export class Clouds {
   /** Draws the next piece, spreading catch-up smoothly across frames during high time-rates or jumps so the GPU never stalls on a full 32-tile rebuild mid-play. */
   update(r: THREE.WebGLRenderer, x: number, z: number, all: boolean, rate = 1) {
     if (rate <= 0 && this.ready && !all) return;
-    const n = TX * TY, U = this.U, k = U.uKey.value as THREE.Vector3;
+    const n = TX * this.rows, U = this.U, k = U.uKey.value as THREE.Vector3;
     const dist = Math.hypot(x - this.at.x, z - this.at.y), sunDot = k.dot(this.sunWas);
     const jump = dist > 1500 || sunDot < 0.93;
     const first = !this.ready;
     if (this.job === 0) { this.at.set(x, z); this.sunWas.copy(k); }
     else if (first || (all && sunDot < 0.8 && this.job < n / 2)) { this.job = 0; this.at.set(x, z); this.sunWas.copy(k); }
     // One map fades into the next while the third is being drawn.
-    const m = this.maps[2], tw = this.w / TX, th = this.h / TY, prev = r.getRenderTarget();
-    const tiles = Math.min(cloudTilesPerFrame(all, this.ready, jump, rate, this.low), n - this.job);
+    const m = this.maps[2], tw = this.w / TX, th = this.h / this.rows, prev = r.getRenderTarget();
+    const tiles = Math.min(cloudTilesPerFrame(all, this.ready, jump, rate, this.low, n), n - this.job);
     for (let c = tiles; c > 0; c--) { const j = this.job++; m.scissorTest = true; m.scissor.set((j % TX) * tw, Math.floor(j / TX) * th, tw, th); m.texture.mipmapsAutoUpdate = j === n - 1; r.setRenderTarget(m); r.render(this.scene, this.cam); }
     r.setRenderTarget(prev);
     if (this.job >= n) {
