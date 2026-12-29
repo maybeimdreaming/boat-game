@@ -105,6 +105,11 @@ export class Kerbs {
   }
   /** How far a spot beside a course is from where its ribbon starts: above 0 where there is none, up to 12 m. */
   gap(h: Hit): number { const { leg, s } = h, i = (s - leg.s[0]) / leg.step, a = Math.floor(i), free = this.laid(leg, a, 2) && this.laid(leg, a + 1, 2); for (let k = 1; k < 9; k++) for (const u of [a + 1 - k, a + k]) if (this.laid(leg, u, 2) !== free) { const d = Math.max(0.01, (Math.abs(u - i) - 0.5) * leg.step); return free ? -d : d; } return free ? -12 : 12; }
+  /** How far into a street from `s`, going up (1) or down (-1), a kerb stands on both sides for `room` metres on end, clear of the tarmac of any main road. Where streets meet at a slant one side has it long before the other. Infinity if that never comes within `most` metres. */
+  mouth(c: Course, s: number, way: 1 | -1, most: number, room = 0): number {
+    const l = this.rows(c, way > 0 ? s : s - most, way > 0 ? s + most : s, Array.from({ length: Math.floor(most / 0.5) }, (_, i) => s + way * i * 0.5)); if (way < 0) l.reverse(); const o = c.half + 0.25, main = (k: Course) => k.id < 0; let since = NaN;
+    for (const q of l) { const at = Math.abs(q.s - s), side = (k: number, only?: (k: Course) => boolean) => this.edge(q.x + q.nx * k, q.y + q.ny * k, only); if (side(o) > 0.12 && side(-o) > 0.12 && (c.id < 0 || [-0.8, 0, 0.8].every((k) => side(k * c.half, main) > 0.3))) { if (Number.isNaN(since)) since = at; if (at - since >= room - 0.01) return since; } else since = NaN; } return Infinity;
+  }
   /** The points of a course between two distances along it, with the way square to its right, mitred at bends. */
   rows(c: Course, from: number, to: number, stops: number[] = []): { x: number; y: number; nx: number; ny: number; s: number; h: number }[] {
     const legs = this.of.get(c.id)!, leg = legs.find((l) => l.s[0] <= (from + to) / 2 && l.s[l.n - 1] >= (from + to) / 2) ?? legs[0], S = [from, to, ...stops.filter((s) => s > from + 0.05 && s < to - 0.05)]; for (let i = 1; i + 1 < leg.n; i++) if (leg.s[i] > from + 0.05 && leg.s[i] < to - 0.05) S.push(leg.s[i]); S.sort((a, b) => a - b);
