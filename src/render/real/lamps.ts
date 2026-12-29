@@ -24,8 +24,8 @@ const hash = (a: number, b: number) => { const n = Math.sin(a * 127.1 + b * 311.
 export function hueOf(x: number, y: number, look = 0.5): 0 | 1 | 2 { const d = hash(Math.floor(x / 520), Math.floor(y / 520)), k = look < 0.07 ? (look * 97) % 1 : d; return k < 0.70 ? 0 : k < 0.88 ? 1 : 2; }
 
 /** How bright each sort is, and where a street lamp's head hangs: out over the road and up. */
-export const ARM = 1.35, HEAD = 5.6, POWER = { street: 150, road: 300, globe: 80, pier: 34, window: 24 };
-const SIDE = 64, CELL = 8, SLOTS = 12, MOST = 256, WIDE = MOST;
+export const ARM = 1.35, HEAD = 5.6, POWER = { street: 150, road: 230, globe: 80, pier: 34, window: 24 };
+const SIDE = 64, CELL = 8, SLOTS = 12, MOST = 400, WIDE = MOST;
 /** Up to where single lamps are worked out, in metres. */ export const REACH = SIDE * CELL / 2 - 12;
 
 const blank = () => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); t.needsUpdate = true; return t as THREE.Texture; };
