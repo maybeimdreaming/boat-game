@@ -478,7 +478,7 @@ export class Person {
       if (this.hold > 0.01 && this.stance !== 'wave') {
         const grip = this.stance === 'steer' && this.grips ? this.grips[s > 0 ? 1 : 0] : null, h = this.look.height;
         if (grip) { to.copy(grip).sub(this.mesh.position).applyAxisAngle(UPY, -this.mesh.rotation.y).divideScalar(h); this.reach(s, chestwards(to, b[B.chest], b[B.hips]), 0.25, this.hold); }
-        else if (this.stance === 'sit') { to.set(s * 0.085, 1.015 + (s > 0 ? 0.012 : 0), -0.26 + s * 0.02); this.reach(s, chestwards(to, b[B.chest], b[B.hips]), 1.25, this.hold); }
+        else if (this.stance === 'sit') { if (modelled(this.look)) to.set(s * 0.108, 0.992, -0.285 + s * 0.02); else to.set(s * 0.085, 1.015 + (s > 0 ? 0.012 : 0), -0.26 + s * 0.02); this.reach(s, chestwards(to, b[B.chest], b[B.hips]), 1.25, this.hold); }
       }
       // Smoothly blend between grounded walk cycle and alternating lead/trail boarding step (no 1-frame leg snaps).
       const swingFoot = Math.max(0, Math.cos(phase - 0.35));
