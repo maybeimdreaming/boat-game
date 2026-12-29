@@ -516,6 +516,7 @@ export class RealView implements View {
       if (o === this.land.group) { if (this.land.dirty) { o.updateMatrixWorld(); this.land.dirty = false; } }
       else o.updateMatrixWorld();
     }
+    this.land.shine(r);
     if (this.sunMaps) { // the wide layer makes do with the plain trees the water shows
       const still = (crowns = true) => [...this.land.casters(crowns), this.marinas.group, ...this.spans.flatMap((s) => (s.m ? [s.m.group] : []))], q = U.uKey.value; let plain = false;
       this.sunMaps.update(r, this.cam, q, () => [...still(false), ...this.land.leafy(), ...this.land.furnishings(), ...this.vessels.values()], () => { plain = true; this.land.mirror(true, false); return still(); }, this.first); if (plain) this.land.mirror(false, false);

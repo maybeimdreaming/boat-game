@@ -10,24 +10,26 @@ export const mirrors = (): boolean => next() && drawing.level === 'full';
 const none = new THREE.DataTexture(new Uint8Array(4), 1, 1); none.needsUpdate = true;
 export const uMirror = { uMirT: { value: none as THREE.Texture }, uMirM: { value: new THREE.Matrix4() }, /** One when there is a copy to look in. */ uMirOn: { value: 0 } };
 
-const STEPS = 18;
+const STEPS = 26;
 /** For the head of a shader. `mirrored()` gives what the ray from `p` along `r` meets, and in w how sure that is. `blur` is the spread of the mirrored light, as a slope. */
 export const MIRROR_GLSL = /* glsl */ `uniform sampler2D uMirT; uniform mat4 uMirM; uniform float uMirOn;
 vec4 mirrored(vec3 p, vec3 r, float blur) {
   if (uMirOn < 0.5) return vec4(0.0);
-  vec2 size = vec2(textureSize(uMirT, 0)); float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), t0 = 0.0, t = 0.25 + 0.25 * j; vec3 u = vec3(0.0); bool met = false;
+  vec2 size = vec2(textureSize(uMirT, 0)); float t0 = 0.0, t = 0.3; vec3 u = vec3(0.0); bool met = false;
   for (int i = 0; i < ${STEPS}; i++) {
     vec4 c = uMirM * vec4(p + r * t, 1.0); if (c.w <= 0.2) break; u = vec3(c.xy / c.w * 0.5 + 0.5, c.w); if (u.x < 0.0 || u.x > 1.0 || u.y < 0.0 || u.y > 1.0) break;
     float far_ = texelFetch(uMirT, ivec2(u.xy * size), 0).a, over = u.z - far_; if (over > 0.0 && over < 0.7 + 1.6 * (t - t0)) { met = true; break; }
-    t0 = t; t *= 1.33; if (t > 150.0) break;
+    t0 = t; t *= 1.26; if (t > 150.0) break;
   }
   if (!met) return vec4(0.0);
   float a = t0, b = t; for (int i = 0; i < 5; i++) { float m = 0.5 * (a + b); vec4 c = uMirM * vec4(p + r * m, 1.0); vec2 q = c.xy / c.w * 0.5 + 0.5; if (c.w > texelFetch(uMirT, ivec2(q * size), 0).a) { b = m; u = vec3(q, c.w); } else a = m; }
   // The blur is an angle: it grows with the way the light has come, and is far longer up and down than sideways.
   float wide = blur * b * size.y / max(u.z, 0.5), lod = clamp(log2(1.0 + wide * 0.55), 0.0, 5.0); vec3 sum = vec3(0.0); float w = 0.0;
   for (int i = -2; i <= 2; i++) { float k = exp(-0.35 * float(i * i)); vec2 q = u.xy + vec2(0.0, float(i) * wide * 1.1 / size.y); if (q.y < 0.0 || q.y > 1.0) continue; sum += k * textureLod(uMirT, q, lod).rgb; w += k; }
+  // Something that isn't really where the ray ended counts for little.
+  float gap_ = u.z - texelFetch(uMirT, ivec2(u.xy * size), 0).a; w = max(w, 1e-3); float sure = 1.0 - smoothstep(0.15 + 0.02 * b, 0.5 + 0.10 * b, gap_);
   vec2 e = smoothstep(vec2(0.0), vec2(0.07, 0.05), u.xy) * smoothstep(vec2(1.0), vec2(0.93, 0.96), u.xy);
-  return vec4(sum / max(w, 1e-3), e.x * e.y * (1.0 - smoothstep(70.0, 140.0, b)));
+  return vec4(sum / w, sure * e.x * e.y * (1.0 - smoothstep(70.0, 140.0, b)));
 }
 `;
 
