@@ -40,7 +40,7 @@ test('a marina is at most 4 draws on Balanced, on Light and in the old look, and
   const world = loadWorld('foghorn');
   for (const search of ['', '?look=old']) for (const level of LEVELS) {
     drawing.level = level; Object.assign(globalThis, { location: { search } });
-    const ms = new MarinaStructures(world, 'yacht', 'real'), most = level === 'full' && !search ? 9 : 4;
+    const ms = new MarinaStructures(world, 'yacht', 'real'), most = level === 'full' && !search ? 7 : 4;
     for (const m of ms.marinas) {
       let canopyMeshes = 0;
       m.canopyGroup.traverse((o) => { if (o instanceof THREE.Mesh) canopyMeshes++; });
