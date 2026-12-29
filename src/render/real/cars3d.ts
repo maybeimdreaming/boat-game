@@ -132,7 +132,7 @@ export function carBody(kind: number, detail: 0 | 1 | 2 = 2): THREE.BufferGeomet
     }
   }
   const root = z1 - 0.44 - (kind === 2 ? 0.1 : 0); for (const s of detail ? [-1, 1] : []) {
-    const g = detail === 2 ? new THREE.SphereGeometry(1, 10, 7) : new THREE.SphereGeometry(1, 6, 4), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)], b = (v: number) => Math.sign(v) * Math.abs(v) ** 0.6; p.setXYZ(i, b(x) * 0.105, b(y) * (kind === 2 ? 0.13 : 0.068), z < 0 ? Math.max(-0.35, z) * 0.10 : z * 0.085); } g.computeVertexNormals();
+    const g = detail === 2 ? new THREE.SphereGeometry(1, 10, 7) : new THREE.SphereGeometry(1, 6, 4), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)], b = (v: number) => Math.sign(v) * Math.abs(v) ** 0.6; p.setXYZ(i, b(x) * (kind === 2 ? 0.070 : kind === 3 ? 0.083 : 0.105), b(y) * (kind === 2 ? 0.13 : 0.068), z < 0 ? Math.max(-0.35, z) * 0.10 : z * 0.085); } g.computeVertexNormals();
     put(PART.mirror, g.translate(s * (half + 0.045), shoulder(root) + (kind === 2 ? 0.18 : 0.085), root)); put(PART.under, new THREE.BoxGeometry(0.12, 0.028, 0.055).translate(s * (half - 0.055), shoulder(root) + 0.022, root));
   }
   // A lit sign for the roof, which only a taxi keeps.

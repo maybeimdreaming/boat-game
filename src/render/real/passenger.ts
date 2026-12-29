@@ -129,9 +129,9 @@ export function handShape(s: number): THREE.BufferGeometry[] {
 }
 
 /** Corners this far apart, in metres: tops and trousers, then skin and shoes. */
-const FINE = { full: [0.0150, 0.0105], balanced: [0.026, 0.017], light: [0.045, 0.030] };
+const FINE = { full: [0.0175, 0.0125], balanced: [0.026, 0.017], light: [0.045, 0.030] };
 /** The same for a hood, which is thin. */
-const FOLD = { full: 0.0072, balanced: 0.011, light: 0.014 };
+const FOLD = { full: 0.0092, balanced: 0.011, light: 0.014 };
 /** What strangers wear, from their number: a tee, a long sleeve or a jacket over one. */
 const cutOf = (o: Look): Cut => (hash(o, 3) < 0.42 ? 'tee' : hash(o, 3) < 0.72 ? 'long' : hash(o, 4) < 0.6 ? 'open' : 'jacket');
 /** Builds the whole person. `extra` is a hat or a hoodie made with the ordinary kit. */

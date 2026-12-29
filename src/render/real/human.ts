@@ -70,11 +70,11 @@ const trousers = (f: Frame, gap: number): Field => { const t = trunk(f), l = leg
 const shoe: Field = (x, y, z) => { const u = x - 0.099 - 0.10 * Math.max(0, -z - 0.02) * 0.5; let d = egg(u, y - 0.045, z + 0.082, 0.043, 0.046, 0.115); d = blend(d, egg(u, y - 0.056, z - 0.022, 0.036, 0.050, 0.058), 0.045); d = blend(d, rod(u, y, z, 0, 0.07, 0.012, 0, 0.105, 0.016, 0.038, 0.037), 0.03); return Math.max(d, 0.022 - y); };
 const sole: Field = (x, y, z) => { const u = x - 0.099 - 0.10 * Math.max(0, -z - 0.02) * 0.5, wide = 0.040 + 0.006 * Math.cos((z + 0.09) * 17); return Math.max(Math.hypot(u / wide, Math.max(0, Math.abs(z + 0.050) - 0.088) / 0.044) * 0.04 - 0.04, Math.abs(y - 0.015) - 0.015); };
 
-/** A hood pulled up: a thick shell round the head, open at the face, that comes down on the shoulders. */
-const hood: Field = (x, y, z) => {
+/** A hood pulled up: a shell `thick` metres deep round the head, open at the face, that comes down on the shoulders. */
+const hood = (thick: number): Field => (x, y, z) => {
   const Y = y - HEAD_Y; let d = blend(egg(x, Y - 0.010, z - 0.020, 0.101, 0.136, 0.122), egg(x, Y - 0.050, z - 0.082, 0.062, 0.066, 0.058), 0.06); d = blend(d, rod(x, y, z, 0, 1.485, 0.020, 0.045, 1.425, 0.022, 0.082, 0.088), 0.07);
   d -= 0.0040 * Math.sin(Y * 46 + 2.2 * Math.sin(z * 26) + x * 20) * Math.max(0, Math.min(1, (z + 0.02) * 12)) + 0.0045 * crumple(x, y, z, y - 1.475, 0.035, 120, 3); const face = egg(x, Y + 0.006, z + 0.110, 0.0765 - 0.10 * Math.max(0, -Y - 0.05), 0.120, 0.082); d -= 0.0045 * Math.exp(-((face / 0.007) ** 2));
-  return carve(Math.max(d, -(d + 0.013), 1.425 + 0.05 * Math.max(0, x - 0.04) + (z < 0 ? 0.02 : 0) - y), face, 0.006);
+  d -= (thick - 0.013) * 0.45; return carve(Math.max(d, -(d + thick), 1.425 + 0.05 * Math.max(0, x - 0.04) + (z < 0 ? 0.02 : 0) - y), face, 0.011);
 };
 /** How far forward the cloth is, straight ahead of a point. */
 export function front(cut: Cut, f: Frame): (x: number, y: number) => number { const d = garment(cut, tidy(f)); return (x, y) => { let z = -0.25; while (z < 0 && d(Math.abs(x), y, z) > 0) z += 0.001; return z; }; }
@@ -105,7 +105,9 @@ function* skinned(field: Field, lo: [number, number, number], hi: [number, numbe
 /** Where a corner lies on the body, for whoever moves it: which side, and how much it goes with the arm and the forearm. */
 export interface Sculpt { p: Float32Array; n: Float32Array; ix: Uint16Array; /** Four joints and their shares for each corner. */ si: Uint16Array; sw: Float32Array; /** How much it goes with the arm, less than 0 on the left, and metres along it from the shoulder. */ arm: Float32Array }
 export type Piece = Cut | 'legs' | 'arms' | 'neck' | 'shoe' | 'sole' | 'hood';
-const kept = new Map<string, Sculpt>();
+const kept = new Map<string, Sculpt>(); let made = 0;
+/** How many pieces have been made since the start, for tests. */
+export const sculpted = () => made;
 /** The few builds that bodies come in, so that nearly everybody can be put together from shapes made before. */
 const BUILDS = [0.97, 1.08], tidy = (f: Frame): Frame => ({ build: f.build < 1.025 ? BUILDS[0] : BUILDS[1], curve: Math.round(f.curve * 2) / 2 }), name = (piece: Piece, q: Frame, step: number, bare: number) => [piece, piece === 'shoe' || piece === 'sole' ? 0 : q.build, piece === 'shoe' || piece === 'sole' ? 0 : q.curve, step, piece === 'arms' ? bare : 0].join();
 /** One piece of a person, at `step` metres between corners. Shapes are kept, since only colours differ between most people. */
@@ -114,7 +116,7 @@ export function sculpt(piece: Piece, f: Frame, step: number, bare = 0.12): Sculp
 export function* everyBody(big: number, small: number, bare: number, fine: number, him: Frame): Generator<void, void> { for (const [p, step] of [['hoodie', big], ['hood', fine]] as const) if (!kept.has(name(p, tidy(him), step, bare))) yield* sculpting(p, him, step, bare);  for (const curve of [0, 1, 0.5]) for (const build of BUILDS) for (const [p, step] of [['legs', big], ['tee', big], ['long', big], ['jacket', big], ['open', big], ['neck', small], ['arms', small], ['shoe', small], ['sole', small]] as const) if (!kept.has(name(p, { build, curve }, step, bare))) yield* sculpting(p, { build, curve }, step, bare); }
 function* sculpting(piece: Piece, f: Frame, step: number, bare: number): Generator<void, Sculpt> {
   const q = tidy(f), key = name(piece, q, step, bare);
-  const field: Field = piece === 'legs' ? trousers(q, step * 0.56) : piece === 'shoe' ? shoe : piece === 'sole' ? sole : piece === 'hood' ? hood : piece === 'neck' ? (x, y, z) => Math.max(blend(throat(x, y, z), trunk(q)(x, y, z) + 0.012, 0.03), y - 1.55, 1.36 - y, x - 0.09) : piece === 'arms' ? ((a) => (x, y, z) => Math.max(a(x, y, z), bare - armward(x, y), armward(x, y) - UPPER - FORE - 0.01))(arm(q)) : garment(piece, q);
+  const field: Field = piece === 'legs' ? trousers(q, step * 0.56) : piece === 'shoe' ? shoe : piece === 'sole' ? sole : piece === 'hood' ? hood(Math.max(0.013, step * 1.95)) : piece === 'neck' ? (x, y, z) => Math.max(blend(throat(x, y, z), trunk(q)(x, y, z) + 0.012, 0.03), y - 1.55, 1.36 - y, x - 0.09) : piece === 'arms' ? ((a) => (x, y, z) => Math.max(a(x, y, z), bare - armward(x, y), armward(x, y) - UPPER - FORE - 0.01))(arm(q)) : garment(piece, q);
   const reach = SX + (UPPER + FORE) * sh + 0.08, box: [[number, number, number], [number, number, number]] = piece === 'legs' ? [[0, 0.03, -0.18], [0.24, 1.02, 0.19]] : piece === 'shoe' || piece === 'sole' ? [[0.03, -0.01, -0.22], [0.17, 0.14, 0.09]] : piece === 'neck' ? [[0, 1.33, -0.14], [0.13, 1.58, 0.13]] : piece === 'hood' ? [[0, 1.40, -0.16], [0.16, 1.79, 0.18]] : piece === 'arms' ? [[SX, SHOULDER - (UPPER + FORE) * ch - 0.09, -0.08], [reach, SHOULDER + 0.03, 0.08]] : [[0, 0.82, -0.2], [piece === 'tee' ? 0.40 : reach, 1.53, 0.2]];
   const m = yield* skinned(field, box[0], box[1], step, !(piece === 'shoe' || piece === 'sole' || piece === 'arms')), n = m.p.length / 3, p = new Float32Array(m.p), nn = new Float32Array(m.n), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), am = new Float32Array(n * 2), body = trunk(q), limb = arm(q), upperBody = piece !== 'legs' && piece !== 'shoe' && piece !== 'sole' && piece !== 'neck' && piece !== 'hood';
   for (let i = 0; i < n; i++) {
@@ -129,7 +131,7 @@ function* sculpting(piece: Piece, f: Frame, step: number, bare: number): Generat
     else put.push([s > 0 ? B.shinR : B.shinL, 1]);
     let sum = 0; for (const [, k] of put) sum += k; put.forEach(([bone, k], j) => { si[4 * i + j] = bone; sw[4 * i + j] = k / (sum || 1); });
   }
-  const out: Sculpt = { p, n: nn, ix: new Uint16Array(m.ix), si, sw, arm: am }; kept.set(key, out); if (kept.size > 64) kept.delete(kept.keys().next().value!); return out;
+  const out: Sculpt = { p, n: nn, ix: new Uint16Array(m.ix), si, sw, arm: am }; kept.set(key, out); made++; if (kept.size > 64) kept.delete(kept.keys().next().value!); return out;
 }
 /** A piece as a geometry of its own, for the shared kit to colour and join. */
 export function piece(s: Sculpt): THREE.BufferGeometry { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(s.p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(s.n, 3)); g.setIndex(new THREE.BufferAttribute(s.ix, 1)); return g; }

@@ -25,17 +25,17 @@ function person(search: string) {
   }
 }
 
-test('preview gait measures actual smoothed travel, default motion stays unchanged', () => {
+test('gait measures actual smoothed travel, and the old look keeps the old motion', () => {
   for (const query of ['', '?look=old', '?look=next']) {
     const w = person(query), p = w.list[0];
     w.step(0.05, 5, 40, safe);
-    if (query === '?look=next') assert.ok(Math.abs(p.gait - 1 - (p.y - 40)) < 1e-8);
+    if (query !== '?look=old') assert.ok(Math.abs(p.gait - 1 - (p.y - 40)) < 1e-8);
     else { assert.equal(p.gait, 1.075); assert.equal(p.pose, undefined); }
   }
 });
 
-test('preview turns on the pavement before walking back', () => {
-  const w = person('?look=next'), p = w.list[0];
+test('they turn on the pavement before walking back', () => {
+  const w = person(''), p = w.list[0];
   p.s = p.y = 105;
   for (let i = 0; i < 13; i++) {
     const a = p.a;
@@ -50,7 +50,7 @@ test('preview turns on the pavement before walking back', () => {
 });
 
 test('idle gestures hold still and yield immediately to an approaching boat', () => {
-  const w = person('?look=next'), p = w.list[0];
+  const w = person(''), p = w.list[0];
   const kinds = new Set<number>();
   for (let i = 0; i < 3600; i++) {
     w.step(0.1, 5, 50, safe);
