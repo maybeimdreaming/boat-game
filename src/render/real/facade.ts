@@ -158,7 +158,7 @@ export function facade(uLand: Record<string, THREE.IUniform>, low: boolean): THR
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.85, 0.10 + 0.06 * fract(id * 5.0), pane * (1.0 - roof)); if (tall > 0.5 && roof < 0.5) roughnessFactor = mix(0.45, 0.07, pane);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = 0.72 * mirror;').replace('#include <emissivemap_fragment>', `
       totalEmissiveRadiance += glow * lit * pane * uNight * mix(1.05, 1.5, tall) * (1.0 - roof);
       if (uLook > 0.5 && H < 24.0 && H > 7.5) { float nk = fract(id * 47.0), on = step(0.62, fract(id * 71.0)) * exp(-pd / 2600.0); vec3 nc = nk < 0.3 ? vec3(1.0, 0.12, 0.45) : nk < 0.55 ? vec3(0.10, 0.75, 1.0) : nk < 0.75 ? vec3(0.55, 0.20, 1.0) : nk < 0.9 ? vec3(1.0, 0.45, 0.10) : vec3(0.15, 1.0, 0.55); float q = min(abs(H - vB.y - 0.6), abs(H - vB.y - 3.9)); totalEmissiveRadiance += (1.0 - roof) * uNight * on * nc * (1.9 * smoothstep(0.16 + fwidth(vB.y), 0.10, q) + 0.10 * exp(-q * 0.8)); } // neon along the parapets
-      totalEmissiveRadiance += (1.0 - roof) * uNight * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-vB.y * 0.20) * 0.38;
+      totalEmissiveRadiance += (1.0 - roof) * STREETLIT * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-vB.y * 0.20) * 0.38;
       if (tall > 0.9 && roof < 0.5) totalEmissiveRadiance += smoothstep(3.5, 0.0, abs(H - vB.y - 3.0)) * uNight * step(0.80, fract(id * 41.0)) * mix(vec3(0.55, 0.75, 1.0), vec3(1.0, 0.72, 0.42), step(0.5, fract(id * 83.0))) * 1.2;`);
   });
 }

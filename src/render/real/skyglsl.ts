@@ -13,6 +13,10 @@ export const SKY_GLSL = /* glsl */ `
 uniform vec3 uSun, uSunC, uZen, uHor, uHorS, uAmb, uCl, uCd, uKey, uMoon; uniform mat3 uTurn; uniform vec4 uBank; uniform float uLook, uFog, uHaze, uStars, uGlowK, uNight, uT, uDisc; uniform sampler2D uNoise, uSkyA, uSkyB; uniform float uSkyK, uCloudLod;
 ${COVER_GLSL}
 ${SHADE_GLSL}
+// Painted lamp light in a material's own pattern. air() turns it off where real lamps light things (lamps.ts).
+#ifndef STREETLIT
+#define STREETLIT uNight
+#endif
 // How much sun reaches a point between the clouds.
 float sunThrough(vec3 p) { float up = smoothstep(0.10, 0.34, uKey.y); if (up < 0.01) return 1.0; vec2 q = p.xz + uKey.xz * (1400.0 / uKey.y); return 1.0 - 0.62 * up * cloudCover(q) * (1.0 - uNight); }
 vec3 skyBase(vec3 d) {

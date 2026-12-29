@@ -16,7 +16,9 @@ import { Finds } from './finds.ts';
 import type { Square } from './square.ts';
 import { leafyMaterial } from './forest.ts';
 import { grow } from './treekit.ts';
-import { StreetFinish } from './wetstreet.ts';
+import { StreetFinish, signGlow } from './wetstreet.ts';
+import { hueOf, lamplit, shopLamp, streetLamp } from './lamps.ts';
+import type { Lamp } from './lamps.ts';
 import { next, old } from '../look.ts';
 import { palmTree, plainSpecies, species, treeMaterial } from './trees.ts';
 
@@ -72,7 +74,7 @@ function shopMaterial(names: THREE.Texture) {
       else if (vK < 2.5) diffuseColor.rgb = mix(vT, vec3(0.72, 0.70, 0.64), step(0.5, fract(vQ.x * max(2.0, floor(w * 0.9))))) * 0.9;
       else if (vK < 3.5) { vec2 u = vQ; float wide = w * 0.94 / 6.2; u.x = (u.x - 0.5) * max(1.0, wide) + 0.5; float ink = step(0.0, u.x) * step(u.x, 1.0) * texture2D(uNames, vec2((mod(vS.x, 2.0) + clamp(u.x, 0.01, 0.99)) * 0.5, 1.0 - (floor(vS.x * 0.5) + 1.0 - clamp(u.y, 0.04, 0.96)) / 16.0)).r; float dark = step(0.45, fract(vS.y * 29.0)); vec3 back = mix(vec3(0.70, 0.67, 0.60), vT * 0.55, dark), text = mix(vT * 0.4, vec3(0.85, 0.80, 0.68), dark); diffuseColor.rgb = mix(back, text, ink); lit = diffuseColor.rgb * (0.35 + 1.3 * ink * dark); }
       else { diffuseColor.rgb = mix(vT * 0.5, vec3(0.05, 0.06, 0.07), step(0.14, vQ.x) * step(vQ.x, 0.86) * step(0.3, vQ.y) * step(vQ.y, 0.92)); if (abs(vQ.x - 0.82) < 0.03 && abs(vQ.y - 0.45) < 0.03) diffuseColor.rgb = vec3(0.6, 0.45, 0.15); }`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * (lit * 1.1 + diffuseColor.rgb * vec3(1.0, 0.6, 0.3) * 0.16);'); });
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * lit * 1.1 + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.6, 0.3) * 0.16;'); });
 }
 
 /** Somebody out for a walk, facing +z. aP: 0 skin, 1 top, 2 trousers, 3 hair, 4 shoes. aL: which limb swings, 1 and 2 legs, 3 and 4 arms. */
@@ -88,7 +90,7 @@ export function personMaterial(dressed = false) {
       float lb = aP.y, arm = step(2.5, lb), sw = lb < 0.5 ? 0.0 : (mod(lb, 2.0) < 0.5 ? 1.0 : -1.0) * sin(aS.y * 4.2) * (0.42 + 0.35 * aS.z) * (1.0 - arm * 0.25), up = arm * aS.z; sw = mix(sw, -2.7 + 0.3 * sin(aS.y * 9.0 + lb), up); float cs = cos(sw), sn = sin(sw); mat3 turn = mat3(1.0, 0.0, 0.0, 0.0, cs, sn, 0.0, -sn, cs); objectNormal = turn * objectNormal;`)
       .replace('#include <begin_vertex>', dressed ? CLOTHES_VERTEX + WALK_VERTEX : `vec3 hip = vec3(0.0, arm > 0.5 ? 1.38 : 0.84, 0.0), transformed = turn * (position - hip) + hip; transformed.y += abs(cos(aS.y * 4.2)) * 0.035;
         float r = aS.x; vec3 skin = mix(vec3(0.60, 0.36, 0.24), vec3(0.095, 0.045, 0.026), pow(ch(r * 31.0), 1.3)); vC = aP.x < 0.5 ? skin : aP.x < 1.5 ? (ch(r * 7.0) < 0.5 ? gay(ch(r * 17.0)) : vec3(0.05 + 0.5 * ch(r * 23.0))) : aP.x < 2.5 ? mix(vec3(0.03, 0.05, 0.10), vec3(0.22, 0.17, 0.11), step(0.55, ch(r * 41.0))) : aP.x < 3.5 ? mix(vec3(0.02, 0.014, 0.01), vec3(0.30, 0.17, 0.06), pow(ch(r * 53.0), 2.0)) : vec3(0.05);`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vC;' + (dressed ? '\nvarying vec3 vTailor; flat varying vec3 vSkin;' : '')).replace('#include <color_fragment>', dressed ? CLOTHES_FRAGMENT : 'diffuseColor.rgb = vC;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * diffuseColor.rgb * vec3(1.0, 0.62, 0.32) * 0.22;'); });
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vC;' + (dressed ? '\nvarying vec3 vTailor; flat varying vec3 vSkin;' : '')).replace('#include <color_fragment>', dressed ? CLOTHES_FRAGMENT : 'diffuseColor.rgb = vC;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += STREETLIT * diffuseColor.rgb * vec3(1.0, 0.62, 0.32) * 0.22;'); });
 }
 
 /** Tarmac and pavement. aR: metres right of the middle, metres along, half the width, metres to the next crossing. aT: 0 gardens, 1 town, 2 a path; 10 more for the pavement. */
@@ -109,7 +111,7 @@ export function streetMaterial(finish: StreetFinish | null) {
         c = mix(c, yellow, BAR(0.17, 0.06) * wide * town * clear_ * 0.9); c = mix(c, white, BAR(0.0, 0.06) * (1.0 - wide) * step(4.9, half_) * step(0.55, fract(vR.y / 9.0)) * clear_ * 0.8); c = mix(c, white, BAR(half_ - 2.35, 0.05) * wide * town * step(9.0, j) * 0.55);
         float zebra = town * smoothstep(0.7 - 0.05, 0.7 + 0.05, j) * smoothstep(3.75, 3.65, j) * step(u, half_ - 0.35), st = abs(fract(vR.x / 1.1) - 0.5) * 1.1; c = mix(c, white * (0.8 + 0.3 * n), zebra * mix(0.5, clamp((st - 0.275) / fu + 0.5, 0.0, 1.0), smoothstep(1.1, 0.4, fu)) * 0.92);
         vec2 mh = vec2(vR.x - 1.4, (fract(vR.y / 41.0) - 0.5) * 41.0); float mr = length(mh); c = mix(c, vec3(0.045) * (0.7 + 0.6 * step(0.5, fract(mh.x * 9.0)) * step(0.5, fract(mh.y * 9.0))), step(mr, 0.36) * smoothstep(0.5, 0.2, fu) * step(6.0, j)); } diffuseColor.rgb = c;`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * vec3(1.0, 0.60, 0.28) * diffuseColor.rgb * (0.22 + (kind > 1.5 && kind < 2.5 ? 0.2 : 1.5) * pow(0.5 + 0.5 * cos((vR.y - 6.0) * 6.28318 / (town > 0.5 ? 32.0 : 48.0)), 3.0));');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += STREETLIT * vec3(1.0, 0.60, 0.28) * diffuseColor.rgb * (0.22 + (kind > 1.5 && kind < 2.5 ? 0.2 : 1.5) * pow(0.5 + 0.5 * cos((vR.y - 6.0) * 6.28318 / (town > 0.5 ? 32.0 : 48.0)), 3.0));');
     finish?.patch(s);
   });
 }
@@ -122,6 +124,7 @@ export function drawnGround(w: World, x: number, y: number): number {
 /** Something the boat has knocked flying: where it is, how it moves, and how it lies. */
 interface Loose { x: number; y: number; z: number; vx: number; vy: number; vz: number; lean: number; spin: number; way: number; rest: boolean }
 export class Town {
+  /** The lamps and lit shops about, for `lamps.ts`, and a number that goes up whenever they change. */ readonly lights: Lamp[] = []; lightsAt = 0;
   readonly group = new THREE.Group(); readonly city: City; readonly walkers: Walkers; /** Things knocked over so far. */ hits = 0; /** All ten pins down, until somebody has been told. */ strike = false; private pins = 0; readonly finds: Finds;
   private square: Square | null; private w: World; private far: number; private patches = new Map<string, THREE.Mesh | null>(); private finish = next() ? new StreetFinish() : null; private street: THREE.MeshStandardMaterial; private pools: Record<ThingKind, Pool>; private shops: Pool; private people: Pool; private sx = NaN; private sy = NaN; private stale = false; private slot = new Map<Thing, [Pool, number]>(); private loose = new Map<Thing, Loose>(); private m = new THREE.Matrix4(); private tint: Float32Array;
   private wardrobe: Wardrobe | null = null;
@@ -165,16 +168,23 @@ export class Town {
     for (let i = Math.floor((x - R) / PATCH); i <= Math.floor((x + R) / PATCH); i++) for (let j = Math.floor((y - R) / PATCH); j <= Math.floor((y + R) / PATCH); j++) { if (!this.patches.has(`${i},${j}`)) continue; for (const t of this.city.things(i, j)) { const q = P[t.kind], d = Math.hypot(t.x - x, t.y - y); if (d < q.reach) all.push({ q, t, d }); } for (const s of this.city.shops(i, j)) { const d = Math.hypot(s.x - x, s.y - y); if (d < this.shops.reach && !this.square?.owns(s.x, s.y)) fronts.push({ s, d }); } }
     all.sort((a, b) => a.d - b.d); fronts.sort((a, b) => a.d - b.d); // when there is no room for everything, the nearest go first
     for (const { q, t } of all) { if (q.n >= q.mesh.instanceMatrix.count) continue; const i = q.n++; this.slot.set(t, [q, i]); const k = this.tall(t); this.put(q, i, t.x, t.y, t.z + LIFT, t.kind === 'tree' ? t.look * 40 : t.a, k * (t.kind === 'tree' ? 0.95 : 1), k, k * (t.kind === 'tree' ? 0.95 : 1)); if (t.kind === 'tree') (q.look.array as Float32Array).set(this.tint.subarray(Math.floor(t.look * 15.9) * 3, Math.floor(t.look * 15.9) * 3 + 3), i * 3); else (q.look.array as Float32Array)[i] = t.look; const l = this.loose.get(t); if (l) this.lie(t, l); else if (t.kind === 'car') this.slope(q, i, t.x, t.y, t.a); }
+    if (lamplit()) this.kindle(all, fronts);
     this.finish?.update(this.square ? [...fronts, ...this.square.fronts.map((s) => ({ s, d: Math.hypot(s.x - x, s.y - y) }))].sort((a, b) => a.d - b.d) : fronts);
     for (const { s } of fronts) { const q = this.shops; if (q.n >= q.mesh.instanceMatrix.count) break; const i = q.n++; this.put(q, i, s.x, s.y, s.z + LIFT, s.a, s.w); (q.look.array as Float32Array).set([s.name, s.look, s.w], i * 3); }
     for (const q of [...Object.values(P), this.shops]) { q.mesh.count = q.n; q.mesh.visible = q.n > 0; q.mesh.instanceMatrix.needsUpdate = q.look.needsUpdate = true; } for (const t of this.loose.keys()) if (Math.hypot(t.x - x, t.y - y) > this.far * 1.5) this.loose.delete(t);
+  }
+  /** Lists what gives light at night. */
+  private kindle(all: { t: Thing }[], fronts: { s: Shop }[]) {
+    const L = this.lights, P = this.pools.lamp; L.length = 0; this.lightsAt++;
+    for (const { t } of all) if (t.kind === 'lamp') { const at = this.slot.get(t); if (at) (P.look.array as Float32Array)[at[1]] = hueOf(t.x, t.y, t.look); if (!this.loose.has(t)) L.push(streetLamp(t.x, t.y, t.z + LIFT + this.rise(t.x, t.y), t.a, t.look)); else if (at) (P.look.array as Float32Array)[at[1]] = 9; }
+    for (const { s } of fronts) L.push(shopLamp(s, signGlow(s.look))); for (const s of this.square?.fronts ?? []) L.push(shopLamp(s, s.glow!));
   }
   /** How tall a tree is. Everything else is made at its own size. */
   private tall(t: Thing) { return t.kind !== 'tree' ? 1 : this.w.meta.look === 'tropic' ? 7 + 4 * t.look : 5 + 3 * t.look; }
   private lie(t: Thing, l: Loose) { const s = this.slot.get(t); if (!s) return; const [q, i] = s, k = t.kind === 'car' ? 0 : 1; const h = this.tall(t), wide = t.kind === 'tree' ? h * 0.95 : 1; this.put(q, i, l.x, l.y, l.z + LIFT, t.kind === 'tree' ? t.look * 40 : t.a + (k ? 0 : l.spin), wide, h, wide); if (!k) this.slope(q, i, l.x, l.y, t.a + l.spin); else { const m = this.m.fromArray(q.mesh.instanceMatrix.array, i * 16), at = new THREE.Vector3().setFromMatrixPosition(m); m.setPosition(0, 0, 0).premultiply(new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(Math.cos(l.way), 0, Math.sin(l.way)), -l.lean)).setPosition(at.x, at.y + Math.sin(l.lean) * Math.min(0.3, t.r), at.z); m.toArray(q.mesh.instanceMatrix.array, i * 16); } q.mesh.instanceMatrix.needsUpdate = true; }
   /** What she runs into gives way: small things fly, cars are shoved aside, trees go over where they stand. */
   private knock(b: Danger, dt: number) {
-    if (b.on) { const s = Math.sin(b.h), c = Math.cos(b.h), sp = Math.hypot(b.vx, b.vy); for (const t of this.city.around(b.x, b.y, b.len / 2 + 3)) { const tree = t.kind === 'tree', l = this.loose.get(t); if ((l && tree) || (l && !l.rest && t.kind !== 'car')) continue; const X = l?.x ?? t.x, Y = l?.y ?? t.y, dx = X - b.x, dy = Y - b.y, f = dx * s + dy * c, r = dx * c - dy * s, pad = t.kind === 'car' ? 1.1 : t.r * 0.6; if (Math.abs(f) > b.len / 2 + pad || Math.abs(r) > b.beam / 2 + pad || sp < 0.2) continue; const side = r < 0 ? -1 : 1, k = t.kind === 'car' ? 0.75 : 1.15, u = tree ? 0 : 1; if (!l) this.hits++; this.loose.set(t, { x: X, y: Y, z: l?.z ?? t.z, vx: u * (b.vx * k + c * side * (1 + sp * 0.35)), vy: u * (b.vy * k - s * side * (1 + sp * 0.35)), vz: t.kind === 'car' || tree ? 0 : l ? 0.4 : Math.min(5, 1 + sp * 0.35), lean: l?.lean ?? 0, spin: l?.spin ?? 0, way: Math.atan2(b.vx, b.vy), rest: false }); } }
+    if (b.on) { const s = Math.sin(b.h), c = Math.cos(b.h), sp = Math.hypot(b.vx, b.vy); for (const t of this.city.around(b.x, b.y, b.len / 2 + 3)) { const tree = t.kind === 'tree', l = this.loose.get(t); if ((l && tree) || (l && !l.rest && t.kind !== 'car')) continue; const X = l?.x ?? t.x, Y = l?.y ?? t.y, dx = X - b.x, dy = Y - b.y, f = dx * s + dy * c, r = dx * c - dy * s, pad = t.kind === 'car' ? 1.1 : t.r * 0.6; if (Math.abs(f) > b.len / 2 + pad || Math.abs(r) > b.beam / 2 + pad || sp < 0.2) continue; const side = r < 0 ? -1 : 1, k = t.kind === 'car' ? 0.75 : 1.15, u = tree ? 0 : 1; if (!l) this.hits++; if (!l && t.kind === 'lamp') this.stale = true; this.loose.set(t, { x: X, y: Y, z: l?.z ?? t.z, vx: u * (b.vx * k + c * side * (1 + sp * 0.35)), vy: u * (b.vy * k - s * side * (1 + sp * 0.35)), vz: t.kind === 'car' || tree ? 0 : l ? 0.4 : Math.min(5, 1 + sp * 0.35), lean: l?.lean ?? 0, spin: l?.spin ?? 0, way: Math.atan2(b.vx, b.vy), rest: false }); } }
     // A pin that is hit takes others with it.
     for (const [t, l] of [...this.loose]) { if (t.kind !== 'pin' || l.rest || Math.hypot(l.vx, l.vy) < 1) continue; for (const o of this.city.around(l.x, l.y, 1.3)) if (o.kind === 'pin' && !this.loose.has(o)) { const dx = o.x - l.x, dy = o.y - l.y, d = Math.hypot(dx, dy) || 1, v = Math.hypot(l.vx, l.vy) * 0.7; this.loose.set(o, { x: o.x, y: o.y, z: o.z, vx: (l.vx * 0.4 + (dx / d) * v * 0.7), vy: (l.vy * 0.4 + (dy / d) * v * 0.7), vz: 1, lean: 0, spin: 0, way: Math.atan2(dx, dy), rest: false }); } }
     let down = 0; for (const t of this.loose.keys()) if (t.kind === 'pin') down++; if (down === 10 && this.pins < 10) this.strike = true; this.pins = down;
