@@ -1,6 +1,10 @@
 /* What stays on the driving view, besides the speed and the notices in screen.css: a live picture of what the self-driving sees (or the
    map), battery and money, time, and the few controls you reach for while under way. Everything else is on the boat's screen. */
 #thumb { position: relative; } #vis { position: absolute; inset: 0; width: 100%; height: 100%; display: none; } [data-see='view'] #vis { display: block; } [data-see='view'] #mini { display: none; }
+/* The side camera, over whatever else the corner shows, while she moves over to that side. The edge says how close anyone there is. */
+#blind { position: absolute; inset: 0; z-index: 1; overflow: hidden; border-radius: inherit; background: #000; } #blind[hidden] { display: none; } #blind canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
+#blind b { position: absolute; left: 0; right: 0; top: 0; padding: 5px 8px 12px; font-size: 13px; font-weight: 600; text-align: left; color: #fff; background: linear-gradient(rgba(0, 0, 0, .62), transparent); } #blind::after { content: ''; position: absolute; inset: 0; border-radius: inherit; border: 3px solid transparent; pointer-events: none; }
+#blind[data-tone='amber']::after { border-color: #ffa52e; } #blind[data-tone='red']::after { border-color: #ff453a; } #thumb:has(#blind:not([hidden])) #deep { z-index: 2; }
 #flip, #deep { display: none; }
 #quick { display: none; } :is([data-screen='off'], [data-screen='go']) #quick { display: flex; position: absolute; right: calc(136px + var(--sr)); bottom: calc(14px + var(--sb)); gap: 4px; animation: fade .3s; }
 #quick button { width: 50px; height: 52px; border-radius: 12px; background: var(--card); display: grid; place-items: center; text-shadow: none; } #quick svg { width: 24px; height: 24px; } #quick .on { color: var(--blue); } [data-screen='go'] #quick { opacity: var(--fade); pointer-events: none; }

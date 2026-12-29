@@ -59,12 +59,13 @@ At least four big places, each based on a real one but not a copy: far more deta
 - [x] **AI-03.** All four hulls line up between covered marina posts. Controlled departures and returns cover Empire Harbor and Foghorn Bay, with Twinfin checks on Flamingo Coast and The Great Leaks.
 - [x] **Patrol Radar and Stealth.** Both tiers affect sight range and escape time. Mk II also steers clear of stations on open stretches and slows near other boats.
 
-- [x] **Cameras.** Seven, fitted where you can see them on the boat. Other vessels exist for the self-driving only while a camera can make them out: what is behind land or a ship, too far off, or unlit at night, she does not know about.
+- [x] **Cameras.** Fitted where you can see them on the boat. Other vessels exist for the self-driving only while a camera can make them out: what is behind land or a ship, too far off, or unlit at night, she does not know about.
 - [x] **Cameras that take pictures.** Each of the seven takes a small picture four times a second, and other vessels are found in the pixels: where a hull meets the water gives how far off it is, and following it gives its course and speed. The Cameras page shows the pictures with a box round what she has found. Anyone can look at them. She steers by them on a computer; on a phone, where it costs more, that is a switch and starts off.
 - [x] **Cameras, further.** Camera pictures now render nearby piers, sea walls, bridge pylons, and shut drawbridges, extract per-column visual shore/pier clearance (`Eyes.shoreDist`, `Eyes.shoreAhead`), and distinguish more vessel types (`sailboat`, `powerboat`, `jetski`, `kayak`, `swimmer`, `patrol`, `barge`, `log`, `container`, `whale`, `mark`) by silhouette and motion.
 - [x] **Speed limits as people treat them.** The slower profiles mostly keep to the limit, Standard goes a little over, and Hurry goes as fast as it safely can where it is.
 - [x] **More intense model learning,** trained the way FSD is trained (v3 residual scoring, disengagement clips, shadow mode, multi-map/multi-boat/weather fleet rotation, hard-case replay, and resumable endurance training).
 - [x] **Eyes that check the chart:** the cameras no longer take piers and shoreline for boats, so she brakes far less when she steers by them, and road tests cover every place, boat, weather and light.
+- [x] **Fisheye cameras and blind spot views.** Nine cameras, four of them fisheyes that see right down to the water beside her, and a side camera that comes up in the corner while she moves over or comes alongside.
 
 ## 6. Marinas, Upgrades & Progression (Approved Complete-Game Expansion)
 

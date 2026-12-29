@@ -95,10 +95,12 @@ export function buildLaunch(h: Shell, k: Fused, P: Palette, uber: THREE.Material
   const radar = makeRadar(P, uber, [0, mastTop + 0.24, mastZ], 0.68);
   addCamPod(k, P, 0.38, roofY + 0.12, -3.48, 0);
   addCamPod(k, P, -0.38, roofY + 0.12, -3.48, 0);
-  addCamPod(k, P, -1.58, roofY + 0.02, -2.20, Math.PI / 3);
-  addCamPod(k, P, 1.58, roofY + 0.02, -2.20, -Math.PI / 3);
-  addCamPod(k, P, -1.56, roofY + 0.02, 0.95, 2.25);
-  addCamPod(k, P, 1.56, roofY + 0.02, 0.95, -2.25);
+  addCamPod(k, P, -1.58, roofY + 0.02, -2.20, -Math.PI / 3);
+  addCamPod(k, P, 1.58, roofY + 0.02, -2.20, Math.PI / 3);
+  addCamPod(k, P, -1.56, roofY + 0.02, 0.95, -2.25);
+  addCamPod(k, P, 1.56, roofY + 0.02, 0.95, 2.25);
+  addCamPod(k, P, -1.57, roofY + 0.02, -0.62, -Math.PI / 2);
+  addCamPod(k, P, 1.57, roofY + 0.02, -0.62, Math.PI / 2);
   addCamPod(k, P, 0, roofY + 0.12, 1.24, Math.PI);
 
   // Pilothouse helm dash, screens, wheel, artifact, twin suspension seats

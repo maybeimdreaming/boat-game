@@ -150,8 +150,8 @@ export function addCleats(k: Fused, P: Palette, H: ReturnType<typeof lines>, us:
 }
 
 export function addCamPod(k: Fused, P: Palette, x: number, y: number, z: number, a: number) {
-  const s = Math.sin(a), f = Math.cos(a);
+  const s = Math.sin(a), f = Math.cos(a), low = drawing.level !== 'full';
   k.add(P.dark, at(box(0.12, 0.10, 0.19, 0.042), x, y, z, 0, -a));
-  k.add(P.steel, at(cyl(0.041, 0.041, 0.02, 14), x + s * 0.095, y, z - f * 0.095, Math.PI / 2, 0, a));
-  k.add(P.glass, at(new THREE.SphereGeometry(0.032, 12, 8), x + s * 0.10, y, z - f * 0.10));
+  k.add(P.steel, at(cyl(0.041, 0.041, 0.02, low ? 7 : 10), x + s * 0.095, y, z - f * 0.095, Math.PI / 2, 0, a));
+  k.add(P.glass, at(new THREE.SphereGeometry(0.032, low ? 6 : 9, low ? 2 : 3, 0, 6.2832, 0, 1.571), x + s * 0.10, y, z - f * 0.10, -Math.PI / 2, 0, -a)); // only the half that shows
 }

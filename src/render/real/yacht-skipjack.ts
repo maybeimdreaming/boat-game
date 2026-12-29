@@ -82,8 +82,10 @@ export function buildRunabout(h: Shell, k: Fused, P: Palette, uber: THREE.Materi
   const radar = makeRadar(P, uber, [0, archY + 0.22, archZ], 0.46);
   addCamPod(k, P, 0.24, D(0.55) + 0.89, -0.58, 0);
   addCamPod(k, P, -0.24, D(0.55) + 0.89, -0.58, 0);
-  addCamPod(k, P, -1.02, 2.24, 2.08, Math.PI / 3);
-  addCamPod(k, P, 1.02, 2.24, 2.08, -Math.PI / 3);
+  addCamPod(k, P, -1.02, 2.24, 2.08, -Math.PI / 3);
+  addCamPod(k, P, 1.02, 2.24, 2.08, Math.PI / 3);
+  addCamPod(k, P, -1.30, 1.84, 1.92, -Math.PI / 2);
+  addCamPod(k, P, 1.30, 1.84, 1.92, Math.PI / 2);
   addCamPod(k, P, 0, archY + 0.12, archZ + 0.18, Math.PI);
 
   // Helm dash, twin screens, wheel, artifact, twin bucket seats
