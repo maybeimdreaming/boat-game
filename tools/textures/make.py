@@ -249,7 +249,7 @@ def tarmac():
     return surface(tone(flatten(c, 60, 0.9, 0.2), (0.082, 0.080, 0.078)), h, 0.40, 0.88, 0.07, 0.3)
 
 def paving():
-    c = photo(W + 'street2.png'); return surface(tone(flatten(c, 150, 0.7, 0.3), 0.27, 0.8), relief(c, ((1.2, 0.6), (5, 0.35), (16, 0.7))), 0.24, 0.88, 0.05, 0.3)
+    c = photo(W + 'street2.png'); return surface(tone(flatten(c, 45, 0.85, 0.3), 0.27, 0.8), relief(c, ((1.2, 0.6), (5, 0.35), (16, 0.7))), 0.24, 0.88, 0.05, 0.3)
 
 def aggregate():
     c = photo(Z + 'T_pebble_pavement01/T_pebble_pavement01_albedo.jpg'); return surface(tone(flatten(c, 80, 0.8, 0.4), 0.21, 0.85), relief(c, ((1.2, 0.7), (4, 1.2))), 0.42, 0.80, 0.10, 0.35)

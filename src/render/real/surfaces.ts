@@ -97,7 +97,9 @@ export function dress<T extends THREE.Material>(m: T, name: SurfaceName, o: Wear
   ${body}
   sfC.a = clamp((sfC.a - 0.25) / 0.75, 0.0, 1.0); vec3 own = diffuseColor.rgb; float k = ${o.over === undefined ? '1.0' : `sfC.a * ${f(o.over)}`};
   diffuseColor.rgb = mix(own, ${tint ? `mix(sfC.rgb, ${s.own ? `max(sfC.rgb / ${mean}, 0.8)` : `sfC.rgb / ${mean}`} * own, ${f(tint)}${s.own ? ' * sfC.a' : ''})` : 'sfC.rgb'}, k); roughnessFactor = mix(roughnessFactor, sfR, k);
-  normal = normalize(mix(normal, normalize((viewMatrix * vec4(sfN, 0.0)).xyz), k)); } }`);
+  normal = normalize(mix(normal, normalize((viewMatrix * vec4(sfN, 0.0)).xyz), k)); } }`)
+      // Seen along the ground, a smooth sheet mirrors the sky. Grain, blades and pebbles hide each other instead, so the rougher a surface, the less of that.
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularF90 = mix(1.0, 0.12, uSfK * smoothstep(0.45, 0.85, roughnessFactor) * (1.0 - metalnessFactor));');
   };
   m.customProgramCacheKey = () => `${key}|${name}${JSON.stringify(o)}`; m.needsUpdate = true; return m;
 }
