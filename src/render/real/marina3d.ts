@@ -17,6 +17,7 @@ import type { Finish, Lamp } from './finish.ts';
 import { at, box, cyl } from './shapes.ts';
 import { old } from '../look.ts';
 import { light } from '../level.ts';
+import type { OtherBoat, OtherBoats } from './otherboats.ts';
 import { SKIN, skinned } from './steelwork.ts';
 import { Yard, corrugated, fittings, furnish, yardSet } from './yardwork.ts';
 import type { Fitting, YardFinish, YardSet } from './yardwork.ts';
@@ -32,6 +33,7 @@ export type MarinaStyle = 'real' | 'simple';
 export interface DockedFleetBoat {
   spec: BoatSpec;
   group: THREE.Group;
+  /** Her new look, once there is one. */ fine?: OtherBoat | null;
   slotIndex: number;
   x: number;
   y: number;
@@ -469,13 +471,16 @@ export class MarinaStructures {
   private ownedTexs: THREE.Texture[] = [];
   private signMats: THREE.MeshStandardMaterial[] = [];
   private disposed = false;
+  private others: OtherBoats | null;
 
   /** Lets you see the boat under a roof, for a small picture from above. Only in the simple style. */
   seeThrough(on: boolean) {
     if (this.style === 'real') return;
     this.canopyMat.opacity = on ? 0.16 : 1; this.canopyMat.depthWrite = !on; this.skylightMat.opacity = on ? 0.05 : 0.55; for (const s of this.signs) s.visible = !on;
   }
-  constructor(world: World, activeBoatId: BoatId = 'yacht', style: MarinaStyle = 'real') {
+  /** `others`: the finer boats, if there are any to come. The plain ones lie there until then. */
+  constructor(world: World, activeBoatId: BoatId = 'yacht', style: MarinaStyle = 'real', others: OtherBoats | null = null) {
+    this.others = others;
     this._activeBoatId = boatById(activeBoatId).id;
     this.style = style;
 
@@ -713,6 +718,16 @@ export class MarinaStructures {
     }
   }
 
+  /** Puts the finer boat, seen from `d` metres away, in the place of the plain one. */
+  private refine(b: DockedFleetBoat, slot: FleetSlot, d: number) {
+    const side = -slot.ox * Math.cos(slot.h) + slot.oy * Math.sin(slot.h) > 0 ? 1 : -1; // the pier's
+    if (!b.fine) {
+      b.fine = this.others!.make(b.spec.id, b.spec.hullColor, { side }); if (!b.fine) return;
+      b.group.clear(); b.group.add(b.fine.group);
+    }
+    b.fine.moor(side); b.fine.show(d);
+  }
+
   /** Returns the currently visible docked fleet boat IDs at the named marina. */
   visibleBoatsAt(stationName: string): BoatId[] {
     const m = this.marinas.find((e) => e.station.name === stationName);
@@ -760,6 +775,7 @@ export class MarinaStructures {
       m.group.visible = vis;
       if (!vis) continue;
       anyVisible = true;
+      if (this.others?.ready) for (const b of m.boats.values()) if (b.group.visible && b.slotIndex >= 0) this.refine(b, m.slots[b.slotIndex], Math.hypot(b.x - px, b.y - py));
 
       // Gently animate docked fleet boats bobbing & rolling only when player is within 600 m
       if (dSq <= FLEET_BOB_DIST * FLEET_BOB_DIST) {

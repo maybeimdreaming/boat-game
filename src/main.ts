@@ -1439,7 +1439,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (!document.body.classList.contains('titled')) { meetRoom(); insure(dt); pester(dt); }
     glance(paused ? 0 : dt, now);
     if (fleetViews) {
-      if (real) fleetViews.update(real.scene, fleet?.players ?? [], pose.x, pose.y);
+      if (real) fleetViews.update(real.scene, fleet?.players ?? [], pose.x, pose.y, real.others);
       if (simple) fleetViews.update(simple.scene, fleet?.players ?? [], pose.x, pose.y);
       if (!fleet) fleetViews = undefined;
     }

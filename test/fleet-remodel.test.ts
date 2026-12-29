@@ -1,4 +1,4 @@
-// The remodelled Solstice 41, Twinfin 44 and Ironclad 38 (B-02a to c), which replaced the old ones (still there with ?look=old): each must fit where the old one did, on every graphics level.
+// The remodelled Solstice 41, Twinfin 44 and Ironclad 38 (B-02a to c), which replaced the old ones (still there with ?look=old), and the Skipjack 30 after them (B-02d, still ?look=next): each must fit where the old one did, on every graphics level.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
@@ -20,10 +20,10 @@ const bounds = (y: Yacht) => { const b = new THREE.Box3(), v = new THREE.Vector3
 const clear = (y: Yacht) => { const g = ACCESS[y.spec.id], v = new THREE.Vector3(); let d = 9; for (const m of plates(y)) if (m !== y.skipper.mesh) { const p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); const x = Math.abs(v.x); if (x > 0.6 && x < g.edge + 0.3 && v.y > (x < g.rail ? g.deck + 0.14 : g.step + 0.1) && v.y < g.deck + 1.6) d = Math.min(d, Math.abs(v.z - g.z)); } } return d; };
 const near = (a: readonly number[], b: readonly number[], d: number, why: string) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) <= d, `${why}: ${a} for ${b}`));
 
-for (const id of ['yacht', 'catamaran', 'launch'] as const) test(`the new ${id} fits the old one's size, seats and fittings, within a budget for each level`, () => {
+for (const id of ['yacht', 'runabout', 'catamaran', 'launch'] as const) test(`the new ${id} fits the old one's size, seats and fittings, within a budget for each level`, () => {
   let last = 0;
   for (const level of LEVELS) {
-    let old!: Yacht, now!: Yacht; inLook('?look=old', level, () => { old = new Yacht(id); }); inLook('', level, () => { now = new Yacht(id, { hullColor: 0x2f988c, name: 'Knit Happens', port: '', accentColor: null, ensign: 'sock' }); });
+    let old!: Yacht, now!: Yacht; inLook(id === 'runabout' ? '' : '?look=old', level, () => { old = new Yacht(id); }); inLook(id === 'runabout' ? '?look=next' : '', level, () => { now = new Yacht(id, { hullColor: 0x2f988c, name: 'Knit Happens', port: '', accentColor: null, ensign: 'sock' }); });
     assert.deepEqual([now.seats, now.helmEye, now.platform, now.socket], [old.seats, old.helmEye, old.platform, old.socket], `${level} seats, helm, step and charging socket`);
     assert.equal(now.cleats.length, old.cleats.length); now.cleats.forEach((c, i) => near(c, old.cleats[i], 0.12, `${level} cleat ${i}`));
     const a = bounds(old), b = bounds(now); near(b.min.toArray(), a.min.toArray(), 0.16, `${level} size`); near([b.max.x, b.max.z], [a.max.x, a.max.z], 0.16, `${level} size`); assert.ok(b.max.y < a.max.y + 0.6, `${level} height ${b.max.y} for ${a.max.y}`);
@@ -36,7 +36,7 @@ for (const id of ['yacht', 'catamaran', 'launch'] as const) test(`the new ${id} 
         if (Math.abs(c.getX(i) - hull.r) + Math.abs(c.getY(i) - hull.g) + Math.abs(c.getZ(i) - hull.b) < 1e-4) painted++;
       }
     }
-    assert.ok(painted > 100, 'takes the hull colour'); assert.equal(list.length, 6, 'as many draws as before'); assert.ok(tris > last && tris <= { light: 21_100, balanced: 61_000, full: 80_000 }[level], `${level} ${tris}`); last = tris;
+    assert.ok(painted > 100, 'takes the hull colour'); assert.equal(list.length, id === 'runabout' ? 8 : 6, 'as many draws as before'); assert.ok(tris > last && tris <= { light: 21_100, balanced: 61_000, full: 80_000 }[level], `${level} ${tris}`); last = tris;
     for (let i = 0; i < 20; i++) now.update(i, 0.05, 0, new THREE.Color(), 1, 0.5);
     old.dispose(); now.dispose();
   }

@@ -23,10 +23,11 @@ import { buildRunabout } from './yacht-skipjack.ts';
 import { buildCatamaran } from './yacht-twinfin.ts';
 import { buildLaunch } from './yacht-ironclad.ts';
 import { addCamPod, addCleats, addHelmSeat, makeRadar, makeScreens, makeThrottles, makeWheel } from './yacht-kit.ts';
-import { old } from '../look.ts';
+import { next, old } from '../look.ts';
 import { buildSkipjack, wetHull } from './skipjack.ts';
 import type { Skipjack } from './skipjack.ts';
 import { Grounded, boatFinish } from './boatfinish.ts';
+import { buildSkipjack30 } from './centreconsole.ts';
 import { buildIronclad } from './ironclad.ts';
 import { buildSolstice } from './solstice.ts';
 import { buildTwinfin } from './twinfin.ts';
@@ -72,8 +73,10 @@ export const BOAT_SEATS: Record<BoatId, [number, number, number, number][]> = {
   ],
 };
 
-/** The remodels still waiting for the owner's yes (B-02). */
+/** The remodels (B-02a to c). The boats before them are there with `?look=old`. */
 const NEW: Partial<Record<BoatId, (h: Shell, k: Fused, P: Palette, uber: THREE.Material) => Remodel>> = { yacht: buildSolstice, catamaran: buildTwinfin, launch: buildIronclad };
+/** Still waiting for the owner's yes (B-02d). To approve her, move her into the table above. */
+const WAITING: typeof NEW = { runabout: buildSkipjack30 };
 
 export class Yacht {
   readonly spec: BoatSpec;
@@ -97,7 +100,7 @@ export class Yacht {
     this.accent = new THREE.Color(cosmetics?.accentColor ?? this.spec.accentColor);
 
     const teakT = this.teakTex = teakTexture(drawing.level);
-    const fresh = !old() && NEW[this.spec.id], uber = this.uber = fresh ? boatFinish(this.glow, teakT) : yachtFinish(this.glow, teakT);
+    const fresh = (!old() && NEW[this.spec.id]) || (next() && WAITING[this.spec.id]), uber = this.uber = fresh ? boatFinish(this.glow, teakT) : yachtFinish(this.glow, teakT);
     const k = fresh ? new Grounded() : new Fused();
     const P: Palette = {
       gel: { c: this.hullColor, r: 0.30, m: 0.55, k: 1, s: S.gel },

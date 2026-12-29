@@ -4,7 +4,6 @@ import * as THREE from 'three';
 import type { World } from '../../sim/world.ts';
 import type { Station } from '../../sim/stations.ts';
 import { drawing } from '../level.ts';
-import { air } from './atmosphere.ts';
 import { Fused } from './finish.ts';
 import type { Finish } from './finish.ts';
 import { Kit, at, box, cyl, tube } from './shapes.ts';
@@ -14,10 +13,9 @@ import { standing, timber } from './timber.ts';
 /** A finish that says which of the real materials it stands for. Without one it stays plain colour. */
 export type YardFinish = Finish & { w?: 'steel' | 'cast' | 'wood' | 'boards' };
 /** The materials, shared by every marina of a place. */
-export interface YardSet { steel: THREE.Material; cast: THREE.Material; wood: THREE.Material; boards: THREE.Material; plain: THREE.Material; glass: THREE.Material; hose: THREE.Material }
+export interface YardSet { steel: THREE.Material; cast: THREE.Material; wood: THREE.Material; boards: THREE.Material; plain: THREE.Material }
 export function yardSet(plain: THREE.Material): YardSet {
-  return { plain, steel: steel(0xffffff, { age: 0.26, key: 'yard', tints: true, both: true, rough: 0.5 }), cast: measured(standing('castwall', { by: 'uv', metres: [1, 1] }, { color: 0x8b929a }, 'diffuseColor.rgb *= 0.75 + 0.5 * texture2D(uNoise, vec2((vWp.x + vWp.z) / 4.0, vWp.y / 21.0)).g;', 'worn')), wood: timber(0.25), boards: timber(1),
-    glass: air(new THREE.MeshStandardMaterial({ color: 0x0f1820, roughness: 0.08, metalness: 0.4 }), 'plain'), hose: air(new THREE.MeshStandardMaterial({ color: 0x17191b, roughness: 0.6 }), 'plain') };
+  return { plain, steel: steel(0xffffff, { age: 0.26, key: 'yard', tints: true, both: true, rough: 0.5 }), cast: measured(standing('castwall', { by: 'uv', metres: [1, 1] }, { color: 0x8b929a }, 'diffuseColor.rgb *= 0.75 + 0.5 * texture2D(uNoise, vec2((vWp.x + vWp.z) / 4.0, vWp.y / 21.0)).g;', 'worn')), wood: timber(0.25), boards: timber(1) };
 }
 
 /** Takes parts like `Fused` does and sorts them by material. */
@@ -27,8 +25,8 @@ export class Yard {
   add(f: YardFinish, ...g: (THREE.BufferGeometry | THREE.BufferGeometry[])[]) {
     for (const q of g.flat()) { if (!f.w || (f.w !== 'steel' && drawing.level !== 'full')) { /* fewer draws on Balanced */ this.rest.add(f, q); this.any = true; continue; } if (f.w === 'steel') { const c = new THREE.Color(f.c), n = q.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3); q.setAttribute('color', new THREE.BufferAttribute(a, 3)); } this.kit.add(this.set[f.w], q); } return this;
   }
-  /** Something in a material of its own. */
-  put(m: 'glass' | 'hose', ...g: THREE.BufferGeometry[]) { if (drawing.level !== 'full') return this.add({ c: m === 'glass' ? 0x0f1820 : 0x17191b, r: m === 'glass' ? 0.12 : 0.6 }, ...g); this.kit.add(this.set[m], ...g); return this; }
+  /** Window glass or rubber hose, along with the rest: neither is worth a draw of its own. */
+  put(m: 'glass' | 'hose', ...g: THREE.BufferGeometry[]) { return this.add(m === 'glass' ? { c: 0x0f1820, r: 0.08, m: 0.4 } : { c: 0x17191b, r: 0.6 }, ...g); }
   meshes(): THREE.Mesh[] { const l = this.kit.build().children as THREE.Mesh[]; if (this.any) { const m = new THREE.Mesh(this.rest.geometry(), this.set.plain); m.castShadow = m.receiveShadow = true; l.push(m); } return [...l]; }
 }
 

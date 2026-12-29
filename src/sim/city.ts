@@ -131,7 +131,7 @@ export class City {
   /** On the tarmac of a street or the floor of a place to find. */
   paved(x: number, y: number): boolean { return this.kerbs.edge(x, y) < 0 || findsOf(this.world.meta.id).some((f) => Math.hypot(f.x - x, f.y - y) < ROOM[f.kind]); }
   /** Height of the ground a street lies on, for ground that is `g` high. Beside a main road it comes up, or down, to that, plus `over`. */
-  bank(x: number, y: number, g: number, over = 0): number { let w = 0, h = 0; for (const q of this.kerbs.near(x, y)) if (q.leg.c.id < 0) { const o = q.d - q.leg.c.pave, k = o <= 0 ? 1 : o < BANK ? 1 - o / BANK : 0, u = k / (0.3 + Math.max(0, q.d)); w += u; h += u * (g + (q.h + over - g) * k); } return w ? h / w : g; }
+  bank(x: number, y: number, g: number, over = 0): number { let w = 0, h = 0; for (const q of this.kerbs.near(x, y)) if (q.leg.c.id < 0) { const o = q.d - q.leg.c.pave, k = o <= 0 ? 1 : o < BANK ? 1 - o / BANK : 0, u = k / ((0.3 + Math.max(0, q.d)) * (0.3 + Math.max(0, o)) ** 2); w += u; h += u * (g + (q.h + over - g) * k); } return w ? h / w : g; }
   /** Room for something that reaches `r`: on dry land, off the road and out of every house. */
   free(x: number, y: number, r: number): boolean { return this.world.height(x, y) > 0.7 && this.kerb(x, y, r + 1) >= r && !this.housed(x, y, r); }
 
@@ -180,9 +180,9 @@ export class City {
       const n = runs[q], kind = this.streets.kind[n], half = this.streets.half[n], L = this.long(n), a = runs[q + 1] * RUN, b = Math.min(L, a + RUN), from = a > 0 ? a : -1e9, to = b >= L ? 1e9 : b; if (kind === 2) { this.path(n, a, b, out); continue; }
       for (const r of this.kerbs.runs(n)) {
         const pave = r.c.pave, part = ([u, v]: Span): Span | null => { const s = Math.max(u, from), e = Math.min(v, to); return e - s > 0.05 ? [s, e] : null; }, S = r.side && part(r.side), T = part(r.lane); if (S) out.push({ half, pave, kind, walk: true, stop: 0, rows: this.kerbs.rows(r.c, ...S, [(r.lane[0] + r.lane[1]) / 2, r.lane[0] + 40, r.lane[1] - 40]).map((v) => ({ ...v, j: Math.min(40, v.s - r.lane[0], r.lane[1] - v.s) })) }); if (!T) continue;
-        // The paint counts from where the street is its own again. Halfway along it starts to count from the other end.
-        const [u, v] = r.lane, near_ = (s: number) => Math.min(40, r.meet[0] ? s - u : 40, r.meet[1] ? v - s : 40), mid = r.meet[0] && r.meet[1] ? (u + v) / 2 : r.meet[0] ? Math.min(v, u + 41) : r.meet[1] ? Math.max(u, v - 41) : u;
-        for (const [z, half_] of [[-1, [T[0], Math.min(T[1], mid)]], [1, [Math.max(T[0], mid), T[1]]]] as const) if (half_[1] - half_[0] > 0.02) { const own = z < 0 ? 0 : 1, stops = own ? [v - 40] : [u + 40]; out.push({ half, pave, kind, walk: false, stop: r.meet[own] && r.main[own] ? z : 0, rows: this.kerbs.rows(r.c, half_[0], half_[1], stops).map((q) => ({ ...q, j: near_(q.s) })) }); }
+        // The paint counts from where the street has a kerb on both sides again, and at a main road past the shape of the junction, which can lie a little higher there. Halfway along it starts to count from the other end.
+        const [u0, v0] = r.lane, most = Math.max(0, Math.min(16, (v0 - u0) / 2 - 1)), room = kind === 1 ? 3 : 0, bare = !r.side && v0 - u0 < 40 /* a short piece of a wider mouth: no paint at all */, u = r.meet[0] && !bare && T[0] < u0 + 41 ? Math.max(u0 + this.kerbs.mouth(r.c, u0, 1, most, room), (r.main[0] && r.side?.[0]) || u0) : u0, v = r.meet[1] && !bare && T[1] > v0 - 41 ? Math.min(v0 - this.kerbs.mouth(r.c, v0, -1, most, room), (r.main[1] && r.side?.[1]) || v0) : v0, near_ = (s: number) => bare ? 0 : Math.max(0, Math.min(40, r.meet[0] ? s - u : 40, r.meet[1] ? v - s : 40)), mid = r.meet[0] && r.meet[1] ? (Number.isFinite(u + v) ? (u + v) / 2 : (u0 + v0) / 2) : r.meet[0] ? Math.min(v0, Math.min(u, u0) + 53) : r.meet[1] ? Math.max(u0, Math.max(v, v0) - 53) : u0;
+        for (const [z, half_] of [[-1, [T[0], Math.min(T[1], mid)]], [1, [Math.max(T[0], mid), T[1]]]] as const) if (half_[1] - half_[0] > 0.02) { const own = z < 0 ? 0 : 1, stops = own ? [v - 40, v] : [u, u + 40]; out.push({ half, pave, kind, walk: false, stop: kind === 1 && r.meet[own] && r.main[own] ? z : 0 /* a street with no other paint has none here either */, rows: this.kerbs.rows(r.c, half_[0], half_[1], stops).map((q) => ({ ...q, j: near_(q.s) })) }); }
       }
     } return (p.strips = out);
   }

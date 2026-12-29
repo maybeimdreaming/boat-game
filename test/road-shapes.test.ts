@@ -28,4 +28,11 @@ const MOST: Record<(typeof FAULTS)[number], number> = { 'pavement or grass in th
 for (const { id } of PLACES.filter((p) => p.ready)) test(`${id}: no malformed roads in the streets as they are drawn`, async () => {
   const S = await Shapes.open(id), all = S.squares(), every = Math.ceil(all.length / 60), some = all.filter((_, i) => i % every === 3 % every), spots = some.flatMap(([i, j]) => S.look(i, j)); FAULTS.forEach((f, k) => { const l = spots.filter((s) => s.what === k), big = l.filter((s) => s.size > (k === 7 ? 30 : k ? 4 : 1.5)); assert.equal(big.length, 0, `${f}: ${big.map((s) => `${s.x}, ${s.y} (${s.size} m2)`).join('; ')}`); assert.ok(l.length <= Math.ceil(MOST[f] * some.length), `${f} in ${l.length} places of ${some.length} squares: ${l.slice(0, 6).map((s) => `${s.x}, ${s.y}`).join('; ')}`); });
 });
+for (const { id } of PLACES.filter((p) => p.ready)) test(`${id}: crossings and stop lines reach from kerb to kerb, and streets with no other paint have none`, async () => {
+  const S = await Shapes.open(id), c = S.city, all = S.squares(); let seen = 0;
+  for (const [i, j] of all.filter((_, n) => n % 7 === 2)) for (const q of c.strips(i, j)) {
+    if (q.walk || q.kind === 2) continue; if (q.kind !== 1) { assert.equal(q.stop, 0); continue; }
+    for (const at of [0.7, 2.9]) for (let n = 1; n < q.rows.length; n++) { const a = q.rows[n - 1], b = q.rows[n]; if (a.j === b.j || (a.j - at) * (b.j - at) > 0) continue; const t = (at - a.j) / (b.j - a.j), x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t; seen++; for (const o of [-1, 1]) assert.ok(c.kerbs.edge(x + a.nx * o * (q.half + 0.4), y + a.ny * o * (q.half + 0.4)) > 0, `a crossing at ${Math.round(x)}, ${Math.round(y)} ends in the road`); }
+  } assert.ok(seen > 200, `${seen}`);
+});
 test('the junction on the Turnpike that started this is whole', async () => { const S = await Shapes.open('flamingo'), spots = [[-58, -26], [-57, -26], [-58, -27], [-57, -27]].flatMap(([i, j]) => S.look(i, j)); assert.deepEqual(spots.filter((s) => s.what < 7 && s.size > 1.5), []); });
