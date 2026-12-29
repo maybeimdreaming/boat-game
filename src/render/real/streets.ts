@@ -9,6 +9,8 @@ import { Bed, PAINT } from './roadbed.ts';
 import { Cars } from '../cars.ts';
 import { old } from '../look.ts';
 import { Fleet } from './fleet.ts';
+import * as beams from './beams.ts';
+import { lamplit } from './lamps.ts';
 import type { Block, Car, Loose } from '../cars.ts';
 import { drawing, light } from '../level.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -67,6 +69,11 @@ export class Traffic {
   }
   /** Every car there is just now, those shoved aside as well. */ get all() { return this.cars.loose.length ? [...this.cars.list, ...this.cars.loose] : this.cars.list; }
   aside(c: object, to: [number, number] | null) { this.cars.aside(c, to); }
+  private shining = lamplit();
+  /** How far off the next car is in the light of this one, bumper to bumper. */
+  private room(c: Car | Loose, list: readonly (Car | Loose)[]): number {
+    let near = 1e9; for (const o of list) { const x = o.x - c.x, y = o.y - c.y; if (o === c || Math.abs(x) > 48 || Math.abs(y) > 48) continue; const on = x * c.dx + y * c.dy; if (on > 1 && on < near && Math.abs(x * c.dy - y * c.dx) < 1.5) near = on; } return near - 4.7;
+  }
   /** `down` tells whether an opening span is shut, by its place on the map's list, and `block` is anything big out on the road. Returns how hard that hit a car, in m/s. */
   update(dt: number, x: number, y: number, down: (gate: number) => boolean, block: Block | null = null): number {
     if (!this.cars.lanes.length) return 0; this.cars.block = block; const hard = this.cars.step(dt, x, y, down), list = this.all, n = Math.min(list.length, this.most); this.fleet?.start(x, y);
@@ -74,7 +81,7 @@ export class Traffic {
       const c = list[i], m = this.plain ? this.plain.instanceMatrix.array : this.at, a = this.plain ? i * 16 : 0, f = Math.hypot(c.dx, c.dy) || 1; m[a] = -c.dy / f; m[a + 1] = 0; m[a + 2] = -c.dx / f; m[a + 3] = 0; m[a + 4] = -c.dh * c.dx / f; m[a + 5] = f; m[a + 6] = c.dh * c.dy / f; m[a + 7] = 0; m[a + 8] = c.dx; m[a + 9] = c.dh; m[a + 10] = -c.dy; m[a + 11] = 0; m[a + 12] = c.x; m[a + 13] = c.h + 0.14; m[a + 14] = -c.y; m[a + 15] = 1;
       if (this.look) { this.look.setX(i, c.look); continue; }
       // Wheels turn with the road, and the brake lamps come on as it slows.
-      const speed = 'v' in c ? c.v : c.vx * c.dx + c.vy * c.dy; let s = this.motion.get(c); if (!s) this.motion.set(c, (s = { spin: 0, speed, brake: 0 })); s.spin = (s.spin + (dt * speed) / 0.345) % (Math.PI * 2); s.brake = speed < 0.35 || speed < s.speed - dt * 0.8 ? 1 : Math.max(0, s.brake - dt * 4); s.speed = speed; this.fleet!.add(m, 0, c.look, s.spin, s.brake, Math.max(0, speed));
+      const speed = 'v' in c ? c.v : c.vx * c.dx + c.vy * c.dy; let s = this.motion.get(c); if (!s) this.motion.set(c, (s = { spin: 0, speed, brake: 0 })); s.spin = (s.spin + (dt * speed) / 0.345) % (Math.PI * 2); s.brake = speed < 0.35 || speed < s.speed - dt * 0.8 ? 1 : Math.max(0, s.brake - dt * 4); s.speed = speed; if (this.shining && beams.near(c.x, c.y)) beams.car(c, s.brake, this.room(c, list)); this.fleet!.add(m, 0, c.look, s.spin, s.brake, Math.max(0, speed));
     }
     this.fleet?.finish(); if (this.plain) { this.plain.count = n; this.plain.instanceMatrix.needsUpdate = this.look!.needsUpdate = true; } return hard;
   }

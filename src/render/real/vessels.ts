@@ -40,7 +40,7 @@ export function realVessel(kind: Kind, len: number, beam: number, id: number): T
   const body = k.build(vesselFinish(), false);
   body.position.y = kind === 'powerboat' || kind === 'sailboat' || kind === 'moored' ? -0.12 : 0;
   out.add(body);
-  if (L.length) out.add(halos(L));
+  if (L.length) { out.add(halos(L)); out.userData.lamps = L; }
   if (kind === 'patrol') {
     const lamp = (x: number) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.19, 0.28), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.22, 0.75, 10) }));
