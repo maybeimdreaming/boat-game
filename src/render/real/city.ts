@@ -13,6 +13,7 @@ import type { Level } from '../level.ts';
 import { air } from './atmosphere.ts';
 import { BLACK, GLASS, GREY, IRON, ONE, PALE, RED, WOOD, box, kitMaterial, part, rod, tints } from './townkit.ts';
 import { Finds } from './finds.ts';
+import type { Square } from './square.ts';
 import { leafyMaterial } from './forest.ts';
 import { grow } from './treekit.ts';
 import { StreetFinish } from './wetstreet.ts';
@@ -53,7 +54,7 @@ function shopGeometry() {
   const a = k(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 3.1, 0.1, 0.5, 2.55, 1.25, 0.5, 3.1, 0.1, -0.5, 3.1, 0.1, -0.5, 2.55, 1.25, 0.5, 2.55, 1.25, -0.5, 2.55, 1.25, -0.5, 2.33, 1.25, 0.5, 2.55, 1.25, 0.5, 2.55, 1.25, -0.5, 2.33, 1.25, 0.5, 2.33, 1.25], 3)), 2, [0, 1, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0]); a.computeVertexNormals();
   return mergeGeometries([k(box(1, 5.75, 0.12, 0, 1.07, 0.02), 0) /* down into the ground, for hills */, k(new THREE.PlaneGeometry(0.62, 2.1).translate(-0.15, 1.5, 0.09), 1), k(new THREE.PlaneGeometry(0.2, 2.35).translate(0.33, 1.18, 0.09), 4), k(new THREE.PlaneGeometry(0.94, 0.66).translate(0, 3.55, 0.1), 3), a])!;
 }
-function signs(): THREE.Texture {
+export function signs(): THREE.Texture {
   const W = light() ? 256 : 512, H = 56 * (W / 512), c = document.createElement('canvas'); c.width = W * 2; c.height = 1024 * (W / 512); const g = c.getContext('2d'); const t = new THREE.CanvasTexture(c); if (!g) return t;
   g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; const faces = ['600 % Georgia, serif', '800 % system-ui, sans-serif', 'italic 700 % Georgia, serif', '700 % ui-rounded, system-ui, sans-serif'];
   NAMES.forEach((n, i) => { let px = H * 0.74; do g.font = faces[i % faces.length].replace('%', `${px}px`); while (g.measureText(n).width > W * 0.94 && (px *= 0.94) > 8); g.fillText(n, (i % 2) * W + W / 2, (Math.floor(i / 2) + 0.5) * (c.height / 16)); }); t.anisotropy = 4; return t;
@@ -114,18 +115,22 @@ export function streetMaterial(finish: StreetFinish | null, names: THREE.Texture
 }
 
 interface Pool { mesh: THREE.InstancedMesh; look: THREE.InstancedBufferAttribute; n: number; reach: number }
+/** Height of the ground as it is drawn: flat triangles between the points of the map. */
+export function drawnGround(w: World, x: number, y: number): number {
+  const n = light() ? 2 : 1, fx = Math.max(0, Math.min(w.w - 1 - n, ((x + w.halfX) / w.dx - 0.5))) / n, fy = Math.max(0, Math.min(w.h - 1 - n, ((w.halfY - y) / w.dy - 0.5))) / n, c = Math.floor(fx) * n, r = Math.floor(fy) * n, u = fx - Math.floor(fx), v = fy - Math.floor(fy), i = r * w.w + c, z = w.z, b = z[i + n], d = z[i + n * w.w]; return (u + v < 1 ? z[i] + u * (b - z[i]) + v * (d - z[i]) : z[i + n * w.w + n] + (1 - u) * (d - z[i + n * w.w + n]) + (1 - v) * (b - z[i + n * w.w + n])) / 10;
+}
 /** Something the boat has knocked flying: where it is, how it moves, and how it lies. */
 interface Loose { x: number; y: number; z: number; vx: number; vy: number; vz: number; lean: number; spin: number; way: number; rest: boolean }
 export class Town {
   readonly group = new THREE.Group(); readonly city: City; readonly walkers: Walkers; /** Things knocked over so far. */ hits = 0; /** All ten pins down, until somebody has been told. */ strike = false; private pins = 0; readonly finds: Finds;
-  private w: World; private far: number; private step: number; private patches = new Map<string, THREE.Mesh | null>(); private finish = next() ? new StreetFinish() : null; private names = signs(); private street = streetMaterial(this.finish, this.names); private pools: Record<ThingKind, Pool>; private shops: Pool; private people: Pool; private sx = NaN; private sy = NaN; private stale = false; private slot = new Map<Thing, [Pool, number]>(); private loose = new Map<Thing, Loose>(); private m = new THREE.Matrix4(); private tint: Float32Array;
+  private square: Square | null; private w: World; private far: number; private patches = new Map<string, THREE.Mesh | null>(); private finish = next() ? new StreetFinish() : null; private street: THREE.MeshStandardMaterial; private pools: Record<ThingKind, Pool>; private shops: Pool; private people: Pool; private sx = NaN; private sy = NaN; private stale = false; private slot = new Map<Thing, [Pool, number]>(); private loose = new Map<Thing, Loose>(); private m = new THREE.Matrix4(); private tint: Float32Array;
   private wardrobe: Wardrobe | null = null;
-  constructor(w: World, city: City, low: boolean) {
-    this.w = w; this.city = city; const T = TOWN[drawing.level]; this.far = T.far; this.step = light() ? 2 : 1; const warm = w.meta.look === 'tropic', kit = kitMaterial(), S = shapes(), near = T.small / 200;
+  constructor(w: World, city: City, low: boolean, square: Square | null = null, names = signs()) {
+    this.square = square; this.street = streetMaterial(this.finish, names); this.w = w; this.city = city; const T = TOWN[drawing.level]; this.far = T.far; const warm = w.meta.look === 'tropic', kit = kitMaterial(), S = shapes(), near = T.small / 200;
     const pool = (g: THREE.BufferGeometry, m: THREE.Material, most: number, reach: number, k = 1, name = 'aS', tinted = false): Pool => { const look = new THREE.InstancedBufferAttribute(new Float32Array(most * k), k); look.setUsage(THREE.DynamicDrawUsage); if (!tinted) g.setAttribute(name, look); const mesh = new THREE.InstancedMesh(g, m, most); if (tinted) mesh.instanceColor = look; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.count = 0; mesh.frustumCulled = false; mesh.receiveShadow = !light(); this.group.add(mesh); return { mesh, look, n: 0, reach }; };
     const small = (k: Exclude<ThingKind, 'car' | 'tree'>, most: number) => pool(S[k], kit, Math.ceil(most * Math.max(0.4, near)), T.small);
     this.pools = { lamp: pool(S.lamp, kit, light() ? 90 : 420, T.far * 0.8), bench: small('bench', 90), bin: small('bin', 110), hydrant: small('hydrant', 110), post: small('post', 90), stand: small('stand', 40), cart: small('cart', 40), shelter: small('shelter', 24), pin: small('pin', 25), gnome: small('gnome', 35), pink: small('pink', 50), bucket: small('bucket', 13), car: pool(S.car, kit, T.cars, T.small * 1.4), tree: pool(next() ? grow(warm, light() ? 0 : 1)[warm ? 0 : 2] : warm ? palmTree() : light() ? plainSpecies(false)[2] : species(low)[2], next() ? leafyMaterial() : treeMaterial(false, low), light() ? 60 : low ? 150 : 420, T.far * 0.75, 3, '', true) };
-    this.shops = pool(shopGeometry(), shopMaterial(this.names), light() ? 80 : low ? 160 : 420, T.far * 0.75, 3);
+    this.shops = pool(shopGeometry(), shopMaterial(names), light() ? 80 : low ? 160 : 420, T.far * 0.75, 3);
     const dressed = next() && T.people > 0;
     this.people = pool(personGeometry(dressed), personMaterial(dressed), Math.max(1, T.people), 0, 3);
     if (dressed) {
@@ -137,10 +142,7 @@ export class Town {
     this.finds = new Finds(w, city, kit, this.street, (x, y) => this.ground(x, y)); this.group.add(this.finds.group);
     const g = new THREE.BufferGeometry(); for (const [n, k] of [['position', 3], ['normal', 3], ['aR', 4], ['aT', 1]] as const) g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(3 * k), k)); const one = new THREE.Mesh(g, this.street); one.visible = false; this.group.add(one); // so that its shader is ready before the first street is
   }
-  /** Height of the ground as it is drawn: flat triangles between the points of the map. */
-  private ground(x: number, y: number): number {
-    const w = this.w, n = this.step, fx = Math.max(0, Math.min(w.w - 1 - n, ((x + w.halfX) / w.dx - 0.5))) / n, fy = Math.max(0, Math.min(w.h - 1 - n, ((w.halfY - y) / w.dy - 0.5))) / n, c = Math.floor(fx) * n, r = Math.floor(fy) * n, u = fx - Math.floor(fx), v = fy - Math.floor(fy), i = r * w.w + c, z = w.z, b = z[i + n], d = z[i + n * w.w]; return (u + v < 1 ? z[i] + u * (b - z[i]) + v * (d - z[i]) : z[i + n * w.w + n] + (1 - u) * (d - z[i + n * w.w + n]) + (1 - v) * (b - z[i + n * w.w + n])) / 10;
-  }
+  private ground(x: number, y: number): number { return drawnGround(this.w, x, y); }
   private lay(i: number, j: number): THREE.Mesh | null {
     const S = this.city.strips(i, j); if (!S.length) return null; const p: number[] = [], a: number[] = [], t: number[] = [], ix: number[] = [];
     const ribbon = (rows: (typeof S)[number]['rows'], half: number, kind: number, at: number[], lift: number, mark: number, up: Float32Array) => { const base = p.length / 3, n = at.length; for (let r = 0; r < rows.length; r++) for (const o of at) { const q = rows[r]; const x = q.x + q.nx * o, y = q.y + q.ny * o; p.push(x, Math.max(0.3, this.ground(x, y)) + lift + up[r], -y); a.push(o, q.s, half, q.j); t.push(kind + mark); } for (let r = 0; r + 1 < rows.length; r++) for (let k = 0; k + 1 < n; k++) { const b = base + r * n + k; ix.push(b, b + 1, b + n, b + 1, b + n + 1, b + n); } };
@@ -151,15 +153,15 @@ export class Town {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('aR', new THREE.Float32BufferAttribute(a, 4)); g.setAttribute('aT', new THREE.Float32BufferAttribute(t, 1)); const n = new Float32Array(p.length); for (let k = 1; k < n.length; k += 3) n[k] = 1; g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); g.setIndex(ix); g.computeBoundingSphere(); const m = new THREE.Mesh(g, this.street); m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); return m;
   }
   /** Puts one instance down. `a` is the way it faces; `lean` tips it over towards `way`. */
-  private put(q: Pool, i: number, x: number, y: number, z: number, a: number, sx = 1, sy = 1, sz = 1) { const s = Math.sin(a), c = Math.cos(a), m = q.mesh.instanceMatrix.array as Float32Array, o = i * 16; m[o] = -c * sx; m[o + 1] = 0; m[o + 2] = -s * sx; m[o + 3] = 0; m[o + 4] = 0; m[o + 5] = sy; m[o + 6] = 0; m[o + 7] = 0; m[o + 8] = s * sz; m[o + 9] = 0; m[o + 10] = -c * sz; m[o + 11] = 0; m[o + 12] = x; m[o + 13] = z; m[o + 14] = -y; m[o + 15] = 1; }
+  private put(q: Pool, i: number, x: number, y: number, z: number, a: number, sx = 1, sy = 1, sz = 1) { if (this.square && q !== this.pools.car) z += this.square.rise(x, y); const s = Math.sin(a), c = Math.cos(a), m = q.mesh.instanceMatrix.array as Float32Array, o = i * 16; m[o] = -c * sx; m[o + 1] = 0; m[o + 2] = -s * sx; m[o + 3] = 0; m[o + 4] = 0; m[o + 5] = sy; m[o + 6] = 0; m[o + 7] = 0; m[o + 8] = s * sz; m[o + 9] = 0; m[o + 10] = -c * sz; m[o + 11] = 0; m[o + 12] = x; m[o + 13] = z; m[o + 14] = -y; m[o + 15] = 1; }
   /** Sets a car down on a hill. */
   private slope(q: Pool, i: number, x: number, y: number, a: number) { const s = Math.sin(a) * 1.4, c = Math.cos(a) * 1.4, f = this.ground(x + s, y + c), b = this.ground(x - s, y - c), d = (f - b) / 2.8, k = 1 / Math.hypot(1, d), m = q.mesh.instanceMatrix.array as Float32Array, o = i * 16; m[o + 4] = -Math.sin(a) * d * k; m[o + 5] = k; m[o + 6] = Math.cos(a) * d * k; m[o + 8] *= k; m[o + 9] = d * k; m[o + 10] *= k; m[o + 13] = (f + b) / 2 + TOP; }
   private fill(x: number, y: number) {
     this.slot.clear(); const P = this.pools, all: { q: Pool; t: Thing; d: number }[] = [], fronts: { s: Shop; d: number }[] = []; for (const k in P) P[k as ThingKind].n = 0; this.shops.n = 0; const R = this.far + 60;
-    for (let i = Math.floor((x - R) / PATCH); i <= Math.floor((x + R) / PATCH); i++) for (let j = Math.floor((y - R) / PATCH); j <= Math.floor((y + R) / PATCH); j++) { if (!this.patches.has(`${i},${j}`)) continue; for (const t of this.city.things(i, j)) { const q = P[t.kind], d = Math.hypot(t.x - x, t.y - y); if (d < q.reach) all.push({ q, t, d }); } for (const s of this.city.shops(i, j)) { const d = Math.hypot(s.x - x, s.y - y); if (d < this.shops.reach) fronts.push({ s, d }); } }
+    for (let i = Math.floor((x - R) / PATCH); i <= Math.floor((x + R) / PATCH); i++) for (let j = Math.floor((y - R) / PATCH); j <= Math.floor((y + R) / PATCH); j++) { if (!this.patches.has(`${i},${j}`)) continue; for (const t of this.city.things(i, j)) { const q = P[t.kind], d = Math.hypot(t.x - x, t.y - y); if (d < q.reach) all.push({ q, t, d }); } for (const s of this.city.shops(i, j)) { const d = Math.hypot(s.x - x, s.y - y); if (d < this.shops.reach && !this.square?.owns(s.x, s.y)) fronts.push({ s, d }); } }
     all.sort((a, b) => a.d - b.d); fronts.sort((a, b) => a.d - b.d); // when there is no room for everything, the nearest go first
     for (const { q, t } of all) { if (q.n >= q.mesh.instanceMatrix.count) continue; const i = q.n++; this.slot.set(t, [q, i]); const k = this.tall(t); this.put(q, i, t.x, t.y, t.z + LIFT, t.kind === 'tree' ? t.look * 40 : t.a, k * (t.kind === 'tree' ? 0.95 : 1), k, k * (t.kind === 'tree' ? 0.95 : 1)); if (t.kind === 'tree') (q.look.array as Float32Array).set(this.tint.subarray(Math.floor(t.look * 15.9) * 3, Math.floor(t.look * 15.9) * 3 + 3), i * 3); else (q.look.array as Float32Array)[i] = t.look; const l = this.loose.get(t); if (l) this.lie(t, l); else if (t.kind === 'car') this.slope(q, i, t.x, t.y, t.a); }
-    this.finish?.update(fronts);
+    this.finish?.update(this.square ? [...fronts, ...this.square.fronts.map((s) => ({ s, d: Math.hypot(s.x - x, s.y - y) }))].sort((a, b) => a.d - b.d) : fronts);
     for (const { s } of fronts) { const q = this.shops; if (q.n >= q.mesh.instanceMatrix.count) break; const i = q.n++; this.put(q, i, s.x, s.y, s.z + LIFT, s.a, s.w); (q.look.array as Float32Array).set([s.name, s.look, s.w], i * 3); }
     for (const q of [...Object.values(P), this.shops]) { q.mesh.count = q.n; q.mesh.visible = q.n > 0; q.mesh.instanceMatrix.needsUpdate = q.look.needsUpdate = true; } for (const t of this.loose.keys()) if (Math.hypot(t.x - x, t.y - y) > this.far * 1.5) this.loose.delete(t);
   }
@@ -178,7 +180,7 @@ export class Town {
   }
   /** `x`, `y` is where the camera is. `now` builds everything in reach at once, for the first picture. */
   update(dt: number, x: number, y: number, boat: Danger, now = false) {
-    const R = this.far; let made = 0; for (let i = Math.floor((x - R) / PATCH); i <= Math.floor((x + R) / PATCH); i++) for (let j = Math.floor((y - R) / PATCH); j <= Math.floor((y + R) / PATCH); j++) { const k = `${i},${j}`; if ((made && !now) || this.patches.has(k)) continue; const m = this.lay(i, j); this.patches.set(k, m); if (m) { made++; this.stale = true; } }
+    this.square?.update(x, y); const R = this.far; let made = 0; for (let i = Math.floor((x - R) / PATCH); i <= Math.floor((x + R) / PATCH); i++) for (let j = Math.floor((y - R) / PATCH); j <= Math.floor((y + R) / PATCH); j++) { const k = `${i},${j}`; if ((made && !now) || this.patches.has(k)) continue; const m = this.lay(i, j); this.patches.set(k, m); if (m) { made++; this.stale = true; } }
     if (Math.hypot(x - this.sx, y - this.sy) > 18 || Number.isNaN(this.sx) || (this.stale && !made)) {
       this.sx = x; this.sy = y; this.stale = false; for (const [k, m] of this.patches) { const [i, j] = k.split(',').map(Number); if (Math.hypot((i + 0.5) * PATCH - x, (j + 0.5) * PATCH - y) < R * 1.25 + PATCH) continue; if (m) { this.group.remove(m); m.geometry.dispose(); } this.patches.delete(k); } this.fill(x, y); }
     this.finds.update(Math.min(dt, 0.1), x, y, boat); if (dt > 0) this.knock(boat, Math.min(dt, 0.1)); if (dt > 0 && TOWN[drawing.level].people) { this.walkers.step(Math.min(dt, 0.1), x, y, boat); const q = this.people, l = this.walkers.list, a = q.look.array as Float32Array; this.wardrobe?.update(l); for (let i = 0; i < l.length; i++) { const p = l[i], k = 0.92 + 0.14 * chance(Math.floor(p.look * 1e6), 1); this.put(q, i, p.x, p.y, p.z + LIFT, p.a, k, k, k); a[3 * i] = p.look; a[3 * i + 1] = this.wardrobe ? p.gait / k : p.gait; a[3 * i + 2] = this.wardrobe ? (p.pose ?? p.fright) : p.fright; } q.mesh.count = l.length; q.mesh.visible = l.length > 0; q.mesh.instanceMatrix.needsUpdate = q.look.needsUpdate = true; }

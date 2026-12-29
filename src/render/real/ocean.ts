@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { World } from '../../sim/world.ts';
 import type { BoatSpec } from '../../sim/boats.ts';
 import { CREST, WAVES } from '../../sim/physics.ts';
+import { sunMaps } from './sunmaps.ts';
 import { SKY_GLSL, U } from './atmosphere.ts';
 import { Ripples, TILES, TURN } from './ripples.ts';
 import { CHOP_GLSL, Chop, PINCH, RISE, spindrift } from './chop.ts';
@@ -102,7 +103,7 @@ export class Ocean {
     if (fresh) this.chop = new Chop(this.rip.w, o.full ? 44 : 36, o.full ? 512 : 256, o.full ? 8 : 4, this.rip.phases);
     const g = fresh ? seaGeometry(Math.round(o.rings * 1.6), Math.round(o.seg * 1.25), true) : seaGeometry(o.rings, o.seg); const sum = 2.7 * Math.sqrt(WAVES.reduce((s, v) => s + (v[2] * v[2]) / 2, 0)); // about as high as crests get
     this.mat = new THREE.ShaderMaterial({
-      defines: { ...(o.reflect ? { REFLECT: o.reflect } : {}), ...(o.full ? { FINE_SEA: 1 } : {}), ...(fresh ? { NEXT: 1 } : {}) },
+      defines: { ...(o.reflect ? { REFLECT: o.reflect } : {}), ...(o.full ? { FINE_SEA: 1 } : {}), ...(fresh ? { NEXT: 1 } : {}), ...(sunMaps() ? { SUNMAPS: 1 } : {}) },
       uniforms: { ...U, ...uWave4, uSimT: { value: 0 }, uRain: { value: 0 }, uGustOff: { value: new THREE.Vector4() }, uO: { value: new THREE.Vector2() }, uZ: { value: tex }, uRefl: { value: this.refl?.texture ?? null }, uRM: { value: new THREE.Matrix4() }, uR0: { value: this.rip.rt.textures[0] }, uR1: { value: this.rip.rt.textures[1] }, uR2: { value: this.rip.rt.textures[2] }, uOff: { value: TURN.map(() => new THREE.Vector2()) }, uFoamT: { value: foamT }, uRip: { value: null }, uRipO: { value: new THREE.Vector2() }, uRipS: { value: 400 }, uRipN: { value: 512 }, uShip: { value: new THREE.Vector4() }, uAcc: { value: new THREE.Vector3() }, uAtt: { value: new THREE.Vector3() }, uHullScale: { value: new THREE.Vector2(1, 1) }, uHullMode: { value: 0 }, ...(this.chop ? { uC1: { value: this.chop.rt.textures[0] }, uC2: { value: this.chop.rt.textures[1] }, uSpent: this.spent, uCo: { value: [new THREE.Vector2(), new THREE.Vector2()] } } : {}) },
       vertexShader: `${WAVE_HEAD} uniform vec2 uO, uRipO; uniform float uRipS; uniform sampler2D uRip; uniform vec4 uShip; varying vec2 vQ; varying float vD; varying float vH; varying float vW; varying vec3 vP; ${BOW_GLSL}
         #ifdef NEXT
