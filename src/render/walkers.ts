@@ -14,8 +14,8 @@ export class Walkers {
   readonly list: Walker[] = []; private city: City; private most: number; private reach: number; private n = 0; private wait = 0;
   constructor(city: City, most: number, reach: number) { this.city = city; this.most = most; this.reach = reach; }
   private put(x: number, y: number, inner: number) {
-    let pick = null as { lane: number; s: number } | null, seen = 0; for (const q of this.city.pieces(x, y, this.reach)) { const d = Math.hypot(q.ax - x, q.ay - y); if (q.lane < 0 || d < inner || d > this.reach || (q.kind === 0 && chance(q.lane, q.s) > 0.12)) continue; seen++; if (chance(this.n, seen, 3) < 1 / seen) pick = q; }
-    if (!pick) return; const [lo, hi] = this.city.walk(pick.lane); if (hi - lo < 8) return; const k = this.n++, c = (i: number) => chance(k, i, 7); this.list.push({ x: 0, y: 0, z: 0, a: 0, look: c(1), gait: c(2) * 9, fright: 0, lane: pick.lane, s: Math.max(lo, Math.min(hi, pick.s + c(3) * 10)), dir: c(4) < 0.5 ? 1 : -1, side: c(5) < 0.5 ? 1 : -1, out: WALK + (c(6) - 0.5) * 0.7, v: 1.1 + c(7) * 0.6 });
+    let pick = null as { lane: number; s: number; kind: number } | null, seen = 0; for (const q of this.city.pieces(x, y, this.reach)) { const d = Math.hypot(q.ax - x, q.ay - y); if (q.lane < 0 || d < inner || d > this.reach || (q.kind === 0 && chance(q.lane, q.s) > 0.12)) continue; seen++; if (chance(this.n, seen, 3) < 1 / seen) pick = q; }
+    if (!pick) return; const [lo, hi] = this.city.walk(pick.lane); if (hi - lo < 8) return; const k = this.n++, c = (i: number) => chance(k, i, 7); this.list.push({ x: 0, y: 0, z: 0, a: 0, look: c(1), gait: c(2) * 9, fright: 0, lane: pick.lane, s: Math.max(lo, Math.min(hi, pick.s + c(3) * 10)), dir: c(4) < 0.5 ? 1 : -1, side: c(5) < 0.5 ? 1 : -1, out: pick.kind === 1 ? WALK + (c(6) - 0.5) * 0.7 : 0.95 + (c(6) - 0.5) * 0.6, /* the pavement is narrower among gardens */ v: 1.1 + c(7) * 0.6 });
   }
   step(dt: number, x: number, y: number, boat: Danger) {
     for (let i = this.list.length - 1; i >= 0; i--) if (Math.hypot(this.list[i].x - x, this.list[i].y - y) > this.reach + 40 && this.list[i].x) this.list.splice(i, 1);

@@ -2,6 +2,8 @@
 // It is worked out a patch at a time, from the streets file and the buildings, and is the same on every visit. Nothing here draws or touches
 // the page. Metres, x east and y north. A facing `a` is a compass bearing in radians: 0 looks north.
 import { joinsDeck, TOUCH } from './streetnet.ts';
+import { Kerbs, chains, mainCourse, mainEnds, streetEnds } from './kerbs.ts';
+import type { Chain, Course, Span, Track } from './kerbs.ts';
 import { ROOM, findsOf } from './finds.ts';
 import type { FindKind } from './finds.ts';
 import type { World } from './world.ts';
@@ -26,11 +28,12 @@ export interface Thing { kind: ThingKind; x: number; y: number; /** The ground i
 export const SIZE: Record<ThingKind, readonly [r: number, h: number]> = { lamp: [0.2, 6], tree: [0.4, 6], bench: [0.9, 0.9], bin: [0.4, 1.1], hydrant: [0.3, 0.8], post: [0.4, 1.3], stand: [1.4, 2.6], cart: [1.2, 2.4], shelter: [1.8, 2.6], car: [2.3, 1.5], pin: [0.75, 2.4], gnome: [0.35, 1.1], pink: [0.4, 1.7], bucket: [0.35, 0.7] };
 /** One shop front: the middle of its foot on the wall, the way it looks out, how wide it is and which name is over the door. */
 export interface Shop { x: number; y: number; z: number; a: number; w: number; name: number; look: number }
-/** One step across a street: the middle, square to the right of the way it runs, how far along it is, and metres to the nearest crossing's edge, below 0 inside it. */
+/** One step across a street: the middle, square to the right of the way it runs, how far along it is, and metres to the nearest crossing's edge. */
 export interface Row { x: number; y: number; nx: number; ny: number; s: number; j: number }
-export interface Strip { half: number; kind: number; rows: Row[] }
+/** A stretch of a street with nothing else in it: only the tarmac, or only the pavements on both sides. `stop` says that whoever drives towards its end (1) or its start (-1) gives way there. */
+export interface Strip { half: number; pave: number; kind: number; walk: boolean; stop: -1 | 0 | 1; rows: Row[] }
 /** Where a small street comes out on a main road: the spot on the middle of the road, the way the road runs (`ux`, `uy`), square to that towards the street (`nx`, `ny`), and how far along the road it slides for each metre out, for a street that comes in at a slant. */
-export interface Mouth { x: number; y: number; ux: number; uy: number; nx: number; ny: number; slant: number; /** Half the width of the street, and of the road. */ w: number; half: number; /** How far out the outermost lane of the road runs. */ out: number; /** How high the road is there, and how much it climbs for each metre along. */ h: number; climb: number }
+export interface Mouth { /** Which main road, and how far along it. */ road: number; s: number; x: number; y: number; ux: number; uy: number; nx: number; ny: number; slant: number; /** Half the width of the street, and of the road. */ w: number; half: number; /** How far out the outermost lane of the road runs. */ out: number; /** How high the road is there, and how much it climbs for each metre along. */ h: number; climb: number }
 interface Piece { ax: number; ay: number; bx: number; by: number; half: number; kind: number; lane: number; s: number }
 export interface House { p: number[]; x: number; y: number; r: number; h: number; id: number }
 
@@ -38,8 +41,8 @@ export interface House { p: number[]; x: number; y: number; r: number; h: number
 export const NAMES = ['The Odd Sock', 'Toe Jam Records', 'Argyle & Daughters', 'Knot a Bakery', 'Buoy Oh Buoy Diner', 'Darn It! Mending', 'Hull & Back Tires', 'The Left Shoe', 'Port of Call Phones', 'Schlooper Lounge', 'Barnacle Barbers', 'Wool You Marry Me', 'Fishful Thinking', 'Seas the Day Gym', 'Loan Shark & Co.', 'Pier Pressure Bar', 'Sole Mates', 'Ankle Deep Books', 'Heel, Dog! Pets', 'Laundry Day', 'Sea Biscuits', 'Lost Sock Office', 'Static Cling Radio', 'Shrimply the Best', 'Cotton On?', 'Dryer Lint Art', 'Anchor Management', 'Current Affairs', 'The Daily Tide', 'Knee High Tea', 'Oar Else Hardware', 'Fresh Pair Florist'] as const;
 
 /** Side of a patch, how much street is worked out at a time, and the step along it. */
-export const PATCH = 200; const RUN = 50, STEP = 10, KEEP = 160, ROAD = 100;
-/** Width of the pavement on either side of a street. */ export const PAVED = 2.7;
+export const PATCH = 200; const RUN = 50, STEP = 10, BANK = 5, KEEP = 160, ROAD = 100;
+/** Width of the pavement on either side of a street in town, and among gardens. */ export const PAVED = 2.7, EDGE = 1.5;
 export const chance = (a: number, b: number, c = 0) => { let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35) ^ Math.imul(c + 0x165667b1, 0x27d4eb2f); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 12), 0x297a2d39); return ((h ^ (h >>> 15)) >>> 0) / 4294967296; };
 /** Which side of a narrow street the cars park on: 1 for the right of the way it runs, -1 for the left. */
 export const kerbside = (n: number): 1 | -1 => (chance(n, 77) < 0.5 ? 1 : -1);
@@ -107,7 +110,8 @@ export class City {
       const l = Math.hypot(best.bx - best.ax, best.by - best.ay) || 1, ux = (best.bx - best.ax) / l, uy = (best.by - best.ay) / l, off = (bx - best.ax) * uy - (by - best.ay) * ux, s = off < 0 ? -1 : 1, nx = uy * s, ny = -ux * s, tx = bx - x, ty = by - y, rise = tx * nx + ty * ny, slant = Math.max(-1.5, Math.min(1.5, (tx * ux + ty * uy) / (rise > 0.5 ? rise : 0.5))), u = (x - best.ax) * nx + (y - best.ay) * ny, a = Math.max(0, Math.min(l, (x - best.ax) * ux + (y - best.ay) * uy - u * slant)), h0 = r.h?.[best.s] ?? 2, climb = ((r.h?.[best.s + 1] ?? 2) - h0) / l, h = h0 + climb * Math.max(0, Math.min(l, a)), X = best.ax + ux * a, Y = best.ay + uy * a;
       if (Math.abs(h - this.world.height(X, Y)) >= 1.6) continue;
       d = e;
-      out = { x: X, y: Y, ux, uy, nx, ny, slant, w: this.streets.half[n], half: r.half, out: Math.max(0, ...r.lanes.map(Math.abs)), h, climb };
+      let along = a; for (let k = 0; k < best.s; k++) along += Math.hypot(r.p[2 * k + 2] - r.p[2 * k], r.p[2 * k + 3] - r.p[2 * k + 1]);
+      out = { road: -1 - best.lane, s: along, x: X, y: Y, ux, uy, nx, ny, slant, w: this.streets.half[n], half: r.half, out: Math.max(0, ...r.lanes.map(Math.abs)), h, climb };
     } this.doors.set(k, out); return out;
   }
   /** Those of the streets that start or end in one patch. */
@@ -115,17 +119,19 @@ export class City {
   private walks = new Map<number, readonly [number, number]>();
   /** The part of a street where people can stay on its pavements: short of any street or road that it runs into. */
   walk(n: number): readonly [number, number] {
-    let w = this.walks.get(n); if (w) return w; const L = this.long(n), o = this.width(n) + 1.75, off = (s: number) => { const [x, y] = this.at(n, s), [ax, ay] = this.at(n, Math.max(0, s - 1)), [bx, by] = this.at(n, Math.min(L, s + 1)), l = Math.hypot(bx - ax, by - ay) || 1; return [1, -1].every((k) => { const X = x + ((by - ay) / l) * k * o, Y = y - ((bx - ax) / l) * k * o; for (const q of this.pieces(X, Y, 9)) if (q.lane !== n && q.kind !== 2 && near(q, X, Y) < q.half + 0.5) return false; for (const q of this.mains(X, Y, 2)) if (near(q, X, Y) < q.half + 0.5) return false; return true; }); };
+    let w = this.walks.get(n); if (w) return w; const L = this.long(n), o = this.width(n) + (this.streets.kind[n] === 1 ? 1.75 : 0.95), off = (s: number) => { const [x, y] = this.at(n, s), [ax, ay] = this.at(n, Math.max(0, s - 1)), [bx, by] = this.at(n, Math.min(L, s + 1)), l = Math.hypot(bx - ax, by - ay) || 1; return [1, -1].every((k) => this.kerbs.edge(x + ((by - ay) / l) * k * o, y - ((bx - ax) / l) * k * o) > 0.4); };
     let a = 0, b = L; while (a < Math.min(L, 40) && !off(a)) a++; while (b > Math.max(0, L - 40) && !off(b)) b--; this.walks.set(n, (w = [a, b])); return w;
   }
   /** The buildings that reach within `r` of a spot. */
   *homes(x: number, y: number, r: number): Generator<House> { const m = r + this.big; for (let i = Math.floor((x - m) / PATCH); i <= Math.floor((x + m) / PATCH); i++) for (let j = Math.floor((y - m) / PATCH); j <= Math.floor((y + m) / PATCH); j++) for (const h of this.houses.get(cellOf(i, j)) ?? []) if (Math.abs(h.x - x) < h.r + r && Math.abs(h.y - y) < h.r + r) yield h; }
   /** In a building, or within `m` of one. */
   housed(x: number, y: number, m = 0): boolean { for (const { p } of this.homes(x, y, m)) { let far = -1e9; for (let i = 0; i < p.length; i += 2) { const k = (i + 2) % p.length, dx = p[k] - p[i], dy = p[k + 1] - p[i + 1], l = Math.hypot(dx, dy) || 1; far = Math.max(far, ((x - p[i]) * dy - (y - p[i + 1]) * dx) / l); } if (far < m) return true; } return false; }
-  /** Metres from a spot to the edge of the nearest carriageway, main roads included, up to `r`. Below 0 on one. */
-  kerb(x: number, y: number, r = 20): number { let m = r; for (const q of this.pieces(x, y, r + 8)) if (Math.abs(q.ax - x) < r + 20 && Math.abs(q.ay - y) < r + 20) m = Math.min(m, near(q, x, y) - q.half); for (const q of this.mains(x, y, r + 12)) m = Math.min(m, near(q, x, y) - q.half); return m; }
-  /** On the tarmac of a small street or the floor of a place to find. */
-  paved(x: number, y: number): boolean { for (const q of this.pieces(x, y, 10)) if (near(q, x, y) < q.half) return true; return findsOf(this.world.meta.id).some((f) => Math.hypot(f.x - x, f.y - y) < ROOM[f.kind]); }
+  /** Metres from a spot to the edge of the nearest carriageway, main roads and their pavements included, up to `r`. Below 0 on one. `but` leaves one of `chains` out. */
+  kerb(x: number, y: number, r = 20, but = 0): number { let m = r; const own = but < 0 ? new Set(this.chains[-1 - but].parts.map((q) => -1 - q.road)) : null; for (const q of this.pieces(x, y, r + 8)) if (Math.abs(q.ax - x) < r + 20 && Math.abs(q.ay - y) < r + 20) m = Math.min(m, near(q, x, y) - q.half); for (const q of this.mains(x, y, r + 12)) if (!own?.has(q.lane)) m = Math.min(m, near(q, x, y) - q.half); return own ? m : Math.min(m, this.kerbs.edge(x, y)); }
+  /** On the tarmac of a street or the floor of a place to find. */
+  paved(x: number, y: number): boolean { return this.kerbs.edge(x, y) < 0 || findsOf(this.world.meta.id).some((f) => Math.hypot(f.x - x, f.y - y) < ROOM[f.kind]); }
+  /** Height of the ground a street lies on, for ground that is `g` high. Beside a main road it comes up, or down, to that, plus `over`. */
+  bank(x: number, y: number, g: number, over = 0): number { let w = 0, h = 0; for (const q of this.kerbs.near(x, y)) if (q.leg.c.id < 0) { const o = q.d - q.leg.c.pave, k = o <= 0 ? 1 : o < BANK ? 1 - o / BANK : 0, u = k / (0.3 + Math.max(0, q.d)); w += u; h += u * (g + (q.h + over - g) * k); } return w ? h / w : g; }
   /** Room for something that reaches `r`: on dry land, off the road and out of every house. */
   free(x: number, y: number, r: number): boolean { return this.world.height(x, y) > 0.7 && this.kerb(x, y, r + 1) >= r && !this.housed(x, y, r); }
 
@@ -139,14 +145,51 @@ export class City {
       for (const o of lines) { const ex = o.bx - o.ax, ey = o.by - o.ay, D = ex * dy - ey * dx, el = Math.hypot(ex, ey), dl = Math.hypot(dx, dy), sin = Math.abs(D) / (el * dl || 1); if (sin < 0.3) continue; const t = ((q.ax - o.ax) * dy - (q.ay - o.ay) * dx) / D, u = ((q.ax - o.ax) * ey - (q.ay - o.ay) * ex) / D; if (t < 0 || t > 1 || u < -0.05 - 8 / dl || u > 1.05 + 8 / dl) continue; const s = o.s + t * o.l; if (!out.some(([v]) => Math.abs(v - s) < 5)) out.push([s, q.half / sin + 0.5]); } };
     for (const q of this.pieces(mid.ax, mid.ay, 65)) if (q.lane !== n && q.kind < 2) hit(q); for (const q of this.mains(mid.ax, mid.ay, 65)) hit(q); return out;
   }
-  /** The streets of one patch, ready to be drawn. */
+  private lines: Kerbs | null = null; private long_: Chain[] | null = null;
+  /** The main roads, each as one line for as long as it carries on. A course in `kerbs` with a number below 0 is one of these: -1 less its place here. */
+  get chains(): Chain[] {
+    if (this.long_) return this.long_; const all = (this.long_ = chains(this.world.meta.roads ?? [])), many = new Map<number, number>(), { from, x, y, n, half, kind } = this.streets; for (const c of all) if (c.e) for (const e of c.e) many.set(e, (many.get(e) ?? 0) + 1);
+    const tips = all.flatMap((c) => (c.e ? c.e.flatMap((e, z) => (many.get(e) === 1 ? [{ c, z, x: z ? c.x[c.x.length - 1] : c.x[0], y: z ? c.y[c.y.length - 1] : c.y[0] }] : [])) : [])); if (tips.length) for (let i = 0; i < n; i++) if (kind[i] !== 2) for (let k = from[i]; k + 1 < from[i + 1]; k++) for (const t of tips) { const m = Math.max(half[i], t.c.half) + 4; if (Math.min(x[k], x[k + 1]) - m > t.x || Math.max(x[k], x[k + 1]) + m < t.x || Math.min(y[k], y[k + 1]) - m > t.y || Math.max(y[k], y[k + 1]) + m < t.y || near({ ax: x[k], ay: y[k], bx: x[k + 1], by: y[k + 1] }, t.x, t.y) > m) continue; (t.c.tip ??= [0, 0])[t.z] = Math.max(t.c.tip[t.z], half[i]); }
+    return all;
+  }
+  /** Where every kerb runs, junctions and all. */
+  get kerbs(): Kerbs {
+    if (this.lines) return this.lines; const { from, x, y, s, n, half, kind } = this.streets, w = this.world, roads = w.meta.roads ?? [], small: Track[] = [], mains: Track[] = [], out: Course[] = [], all = this.chains, ends = mainEnds(all);
+    for (let i = 0; i < n; i++) { if (kind[i] === 2 || from[i + 1] - from[i] < 2) continue; const p: number[] = []; for (let k = from[i]; k < from[i + 1]; k++) p.push(x[k], y[k]); small.push({ id: i, half: half[i], p, s: [...s.subarray(from[i], from[i + 1])] }); }
+    // Main roads count where they lie on the ground. A bridge or a ramp up to one is not in anybody's way.
+    const flat = (c: Chain, k: number) => [0, 0.5, 1].every((t) => Math.abs(c.h![k] + (c.h![k + 1] - c.h![k]) * t - w.height(c.x[k] + (c.x[k + 1] - c.x[k]) * t, c.y[k] + (c.y[k + 1] - c.y[k]) * t)) < 1.7);
+    all.forEach((c, i) => { const m = c.x.length; for (let k = 0; k + 1 < m; k++) { if (!flat(c, k)) continue; let e = k + 1; while (e + 1 < m && flat(c, e)) e++; const q = mainCourse(c, i, ends[i], k, e); out.push(q); k = e - 1; } });
+    roads.forEach((r, i) => { if (r.own || r.gate !== undefined || !r.h) return; const S = [0]; for (let k = 2; k < r.p.length; k += 2) S.push(S[S.length - 1] + Math.hypot(r.p[k] - r.p[k - 2], r.p[k + 1] - r.p[k - 1])); mains.push({ id: -1 - i, half: r.half, p: r.p, s: S }); });
+    const level = (road: number, at: number, X: number, Y: number) => { const r = roads[road]; let k = 0, a = 0, l = 0; for (; k + 2 < r.h!.length; k++) { l = Math.hypot(r.p[2 * k + 2] - r.p[2 * k], r.p[2 * k + 3] - r.p[2 * k + 1]); if (a + l >= at) break; a += l; } l = Math.hypot(r.p[2 * k + 2] - r.p[2 * k], r.p[2 * k + 3] - r.p[2 * k + 1]); const t = Math.max(0, Math.min(1, (at - a) / (l || 1))); return joinsDeck(r, k, t, w.height(X, Y), w.height(r.p[2 * k] + (r.p[2 * k + 2] - r.p[2 * k]) * t, r.p[2 * k + 1] + (r.p[2 * k + 3] - r.p[2 * k + 1]) * t)); };
+    streetEnds(small, mains, level).forEach(({ p, s0, ends: e }, q) => { const i = small[q].id; out.push({ id: i, half: half[i], pave: kind[i] === 1 ? PAVED : EDGE, round: kind[i] === 1 ? 4 : 3, x: p.filter((_, k) => !(k & 1)), y: p.filter((_, k) => k & 1), s0, ends: e }); });
+    return (this.lines = new Kerbs(out));
+  }
+  private gaps_: { all: Span[]; median: Span[] }[] | null = null;
+  /** For each of `chains`: where small streets come out on it, and where that opens its planted middle. */
+  get openings(): { all: Span[]; median: Span[] }[] {
+    if (this.gaps_) return this.gaps_; const all = this.chains, where = new Map<number, { c: number; s: number; back: boolean }>(), out = all.map((): { all: Span[]; median: Span[] } => ({ all: [], median: [] })), roads = this.world.meta.roads ?? []; all.forEach((c, i) => c.parts.forEach((q) => where.set(q.road, { c: i, s: q.s, back: q.back })));
+    for (let n = 0; n < this.streets.n; n++) for (const e of [0, 1] as const) { const m = this.mouth(n, e); if (!m) continue; const q = where.get(m.road)!, at = q.back ? q.s + this.length(roads[m.road].p) - m.s : q.s + m.s, w = m.w * Math.hypot(1, m.slant); out[q.c].all.push([at - w - 6, at + w + 6]); if (m.out > 7.3) out[q.c].median.push([at - w - 2.5, at + w + 2.5]); }
+    // Two openings with hardly any grass between them are one.
+    const merge = (l: Span[], least: number) => { l.sort((a, b) => a[0] - b[0]); const o: Span[] = []; for (const q of l) { const z = o[o.length - 1]; if (z && q[0] - z[1] < least) z[1] = Math.max(z[1], q[1]); else o.push([...q]); } return o; }; for (const q of out) { q.all = merge(q.all, 16); q.median = merge(q.median, 13); } return (this.gaps_ = out);
+  }
+  private length(p: readonly number[]) { let l = 0; for (let i = 2; i < p.length; i += 2) l += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); return l; }
+  /** The streets of one patch that can be laid as plain ribbons. What lies between them is in `kerbs`. */
   strips(i: number, j: number): Strip[] {
     const p = this.patch(i, j); if (!p) return []; if (p.strips) return p.strips; const out: Strip[] = [], runs = this.runs.get(cellOf(i, j)) ?? [];
     for (let q = 0; q < runs.length; q += 2) {
-      const n = runs[q], s0 = runs[q + 1] * RUN, L = this.long(n), end = Math.min(L, s0 + RUN), X = this.streets.kind[n] === 2 ? [] : this.crossings(n, s0, end), rows: Row[] = [];
-      for (let s = s0; ; s = Math.min(end, s + STEP)) { const [x, y] = this.at(n, s), [ax, ay] = this.at(n, Math.max(0, s - STEP)), [bx, by] = this.at(n, Math.min(L, s + STEP)), l = Math.hypot(bx - ax, by - ay) || 1; rows.push({ x, y, nx: (by - ay) / l, ny: -(bx - ax) / l, s, j: X.reduce((m, [c, w]) => Math.min(m, Math.abs(s - c) - w), 40) }); if (s >= end) break; }
-      out.push({ half: this.streets.half[n], kind: this.streets.kind[n], rows });
+      const n = runs[q], kind = this.streets.kind[n], half = this.streets.half[n], L = this.long(n), a = runs[q + 1] * RUN, b = Math.min(L, a + RUN), from = a > 0 ? a : -1e9, to = b >= L ? 1e9 : b; if (kind === 2) { this.path(n, a, b, out); continue; }
+      for (const r of this.kerbs.runs(n)) {
+        const pave = r.c.pave, part = ([u, v]: Span): Span | null => { const s = Math.max(u, from), e = Math.min(v, to); return e - s > 0.05 ? [s, e] : null; }, S = r.side && part(r.side), T = part(r.lane); if (S) out.push({ half, pave, kind, walk: true, stop: 0, rows: this.kerbs.rows(r.c, ...S, [(r.lane[0] + r.lane[1]) / 2, r.lane[0] + 40, r.lane[1] - 40]).map((v) => ({ ...v, j: Math.min(40, v.s - r.lane[0], r.lane[1] - v.s) })) }); if (!T) continue;
+        // The paint counts from where the street is its own again. Halfway along it starts to count from the other end.
+        const [u, v] = r.lane, near_ = (s: number) => Math.min(40, r.meet[0] ? s - u : 40, r.meet[1] ? v - s : 40), mid = r.meet[0] && r.meet[1] ? (u + v) / 2 : r.meet[0] ? Math.min(v, u + 41) : r.meet[1] ? Math.max(u, v - 41) : u;
+        for (const [z, half_] of [[-1, [T[0], Math.min(T[1], mid)]], [1, [Math.max(T[0], mid), T[1]]]] as const) if (half_[1] - half_[0] > 0.02) { const own = z < 0 ? 0 : 1, stops = own ? [v - 40] : [u + 40]; out.push({ half, pave, kind, walk: false, stop: r.meet[own] && r.main[own] ? z : 0, rows: this.kerbs.rows(r.c, half_[0], half_[1], stops).map((q) => ({ ...q, j: near_(q.s) })) }); }
+      }
     } return (p.strips = out);
+  }
+  /** A footpath, as far as the pavement of any street it comes to. */
+  private path(n: number, a: number, b: number, out: Strip[]) {
+    const half = this.streets.half[n], L = this.long(n), off = (s: number) => { const [x, y] = this.at(n, s), H = this.kerbs.near(x, y).length; return !H || this.kerbs.edge(x, y) > this.kerbs.wide(x, y) - 0.4; }, row = (s: number): Row => { const [x, y] = this.at(n, s), [ax, ay] = this.at(n, Math.max(0, s - STEP)), [bx, by] = this.at(n, Math.min(L, s + STEP)), l = Math.hypot(bx - ax, by - ay) || 1; return { x, y, nx: (by - ay) / l, ny: -(bx - ax) / l, s, j: 40 }; };
+    let rows: Row[] = [], was = false; const end = () => { if (rows.length > 1) out.push({ half, pave: 0, kind: 2, walk: false, stop: 0, rows }); rows = []; }, m = Math.ceil((b - a) / 2); for (let i = 0; i <= m; i++) { const s = a + ((b - a) * i) / m, ok = off(s); if (ok && (!was || i % 5 === 0 || i === m)) rows.push(row(s)); if (!ok && was) { rows.push(row(s)); end(); } was = ok; } end();
   }
   /** What stands in the streets of one patch. */
   things(i: number, j: number): Thing[] {
