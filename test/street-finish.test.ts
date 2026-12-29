@@ -5,17 +5,19 @@ import { LEVELS, drawing } from '../src/render/level.ts';
 import { streetMaterial } from '../src/render/real/city.ts';
 import { StreetFinish, roadRain, signGlow } from '../src/render/real/wetstreet.ts';
 
-test('town streets retain the original lighting and only mirror shops on the two higher tiers', t => {
+test('town streets get wet and mirror shops on the two higher tiers, and ?look=old keeps their painted light', t => {
   const original = drawing.level, eye = new T.Vector3(1, 5, 10), way = new T.Vector3(0, 0, -1);
-  t.after(() => { drawing.level = original; });
+  t.after(() => { drawing.level = original; Reflect.deleteProperty(globalThis, 'location'); });
   for (const level of LEVELS) for (const enabled of [false, true]) {
     drawing.level = level;
+    Object.assign(globalThis, { location: { search: enabled ? '' : '?look=old' } });
     const finish = enabled ? new StreetFinish() : null;
     const mat = streetMaterial(finish);
     const shader = { ...T.ShaderLib.standard, uniforms: {} as Record<string, T.IUniform> };
     mat.onBeforeCompile(shader as never, {} as T.WebGLRenderer);
     const src = shader.fragmentShader;
-    assert.ok(src.includes('totalEmissiveRadiance += STREETLIT') && src.includes('#define STREETLIT uNight') && !src.includes('#define STREETLIT 0.0'), 'without the switch the painted light stays');
+    assert.ok(src.includes('totalEmissiveRadiance += STREETLIT'));
+    assert.equal(src.includes('#define STREETLIT 0.0'), enabled && level !== 'light', 'the painted light goes out only where real lamps shine');
     assert.equal(src.includes('float wetRoad'), enabled);
     assert.equal(src.includes('uniform vec4 uFront'), enabled && level !== 'light');
     if (enabled) {

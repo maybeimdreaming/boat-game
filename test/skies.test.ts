@@ -43,4 +43,8 @@ test('every town glows from where it stands', () => {
   }
   assert.deepEqual(townGlow({ n: 0, polys: new Int16Array(0) } as never).k, 0);
 });
-test('nothing of it is in the shaders without the switch', async () => { const { SKY_GLSL } = await import('../src/render/real/skyglsl.ts'); assert.doesNotMatch(SKY_GLSL, /#define NEXTSKY/); assert.equal(drawing.level, 'full'); });
+test('the new sky is in the shaders, and ?look=old leaves it out', async () => {
+  const { SKY_GLSL } = await import('../src/render/real/skyglsl.ts'); assert.match(SKY_GLSL, /#define NEXTSKY/);
+  // Asked once, when the file is read, so read it again under another address.
+  const was = g.location; g.location = { search: '?look=old' }; try { const again = '../src/render/real/skyglsl.ts?old'; const former = (await import(again)) as { SKY_GLSL: string }; assert.doesNotMatch(former.SKY_GLSL, /#define NEXTSKY/); } finally { g.location = was; }
+});
