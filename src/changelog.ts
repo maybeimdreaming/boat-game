@@ -4,6 +4,12 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.22.0', date: '2026-12-28', name: 'Eyes all round', changes: [
+    'Four fisheye cameras join the self-driving. Each sees more than half way round, right down to the water beside her, so she notices a swimmer or a kayak alongside',
+    'A side camera comes up in the corner while she moves over or comes alongside, with an amber or red edge when someone is close. Turn it off in Controls, Cameras',
+    'Self-driving keeps a steadier line, with far less swinging from side to side when other boats are about',
+    'Other boats ease into their turns',
+  ] },
   { v: '0.21.0', date: '2026-12-27', name: 'A new Skipjack', changes: [
     'The Skipjack 30 has been remodeled from the waterline up, with a taller flared bow, a padded top, fishing rods, bow seats and two outboards that turn with the wheel',
     'Her paint is glossy, and darker where the sea has just washed over it',

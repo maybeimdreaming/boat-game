@@ -323,7 +323,7 @@ class SimpleDots {
   }
 }
 
-/** Subtle 7-camera perception envelope floating on the water around the own boat, matching `CAMERAS` FOVs. */
+/** Subtle perception envelope of all her cameras floating on the water around the own boat, matching `CAMERAS` FOVs. */
 class PerceptionFan {
   readonly mesh: THREE.Mesh;
   private mat: THREE.ShaderMaterial;
@@ -333,7 +333,7 @@ class PerceptionFan {
     const g = new THREE.PlaneGeometry(R * 2, R * 2, 24, 24).rotateX(-Math.PI / 2);
     // Visual envelope radius per camera: narrow forward telephoto extends furthest, wide bow next, side/stern balanced.
     const camGLSL = CAMERAS.map((c, i) => {
-      const reach = i === 0 ? 41.0 : i === 1 ? 26.0 : i === 6 ? 19.0 : 21.0;
+      const reach = i === 0 ? 41.0 : c.fisheye ? 13.0 : 24.0;
       const half = (c.fov * 0.5).toFixed(4);
       const az = c.a.toFixed(4);
       return `{ float da = abs(atan(sin(ang - ${az}), cos(ang - ${az}))); float w = smoothstep(${half} + 0.035, ${half} - 0.025, da); float rim = smoothstep(0.026, 0.0, abs(da - ${half})) * step(r, ${reach.toFixed(1)}); float rFall = smoothstep(${reach.toFixed(1)}, ${reach.toFixed(1)} * 0.22, r); lobe = max(lobe, w * rFall * ${i === 0 ? '0.90' : '0.58'}); edge = max(edge, rim * rFall); }`;

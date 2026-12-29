@@ -70,6 +70,8 @@ import { PhotoMode, drawLogbook } from './ui/logbook.ts';
 import { player } from './sim/look.ts';
 import { Lens, tellStory } from './ui/story.ts';
 import { CAMERAS } from './sim/cameras.ts';
+import { BlindSpot, SIDE_CAM } from './sim/blindspot.ts';
+import { Lens as Glass } from './sim/fisheye.ts';
 import { TALL, WIDE } from './sim/picture.ts';
 import { Police } from './sim/police.ts';
 import { WISHES, skyKn } from './sim/weather.ts';
@@ -345,6 +347,14 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     make: getSimple, renderer, hour: () => hour, able: () => !!real && drawing.level !== 'light' && viz === real && !real.tired && !sim.ashore, // it knows the water, not the streets
     up: () => mode === 'reality' && screen.stage === 'off' && !swapping && !posing && !sim.over && !document.body.classList.contains('titled') && $('load').classList.contains('done'),
   });
+  // ---- the side camera, in the same corner, while she moves over ----
+  const spot = new BlindSpot(), blind = $('blind'), pane = blind.firstElementChild as HTMLCanvasElement, paneG = pane.getContext('2d', { alpha: false })!, paneIm = new ImageData(pane.width, pane.height), glass = new Map<string, Glass>();
+  const glance = (dt: number, now: number) => {
+    const up = flag('blind') && mode === 'reality' && screen.stage === 'off' && !swapping && !posing && !sim.over && !document.body.classList.contains('titled') && $('load').classList.contains('done'), side = up ? spot.tick(sim, dt) : (spot.side = 0); if (blind.hidden !== !side) blind.hidden = !side; if (!side) return;
+    const i = side < 0 ? SIDE_CAM.port : SIDE_CAM.starboard, key = `${i} ${sim.spec.id}`; let lens = glass.get(key); if (!lens) glass.set(key, (lens = new Glass(CAMERAS[i], pane.width, pane.height, sim.spec))); const was = seen, p = sim.eyes.glance(i, world, sim.boat, sim.traffic.list, now, phone || lower() ? 10 : 20); seen = `${key} ${p.n}`;
+    const tone = spot.gap < 10 ? 'red' : spot.gap < 30 ? 'amber' : 'plain', say = `${side < 0 ? 'Port' : 'Starboard'} side${spot.gap < 30 ? `, ${Math.max(1, Math.round(spot.gap))} m` : ''}`, cap = blind.lastElementChild!; if (blind.dataset.tone !== tone) blind.dataset.tone = tone; if (cap.textContent !== say) cap.textContent = say;
+    if (seen !== was) { lens.draw(p, paneIm.data, sim.eyes.light); paneG.putImageData(paneIm, 0, 0); }
+  }; let seen = '';
   const flip = () => { see.want = see.shown === 'view' ? 'map' : 'view'; store.set('see', see.want); chime.tap(); fit(); hud(); };
   // ---- the boat's own screen ----
   let holding = false, letGo = false, split = false; const loose = () => !ap.engaged && !sim.moored && !sim.anchor && !sim.tying && !sim.over;
@@ -767,10 +777,15 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       const E = sim.eyes, seen = (i: number) => [...E.tracks.values()].filter((k) => k.looks > 1 && k.cam === i && !k.gone).sort((a, b) => a.d - b.d), say = (i: number) => { const k = seen(i), c = CAMERAS[i]; return `${c.name} (${Math.round((c.fov * 180) / Math.PI)}\u00b0): ${k.length ? `${k.length} in view, ${label(k[0].as)} at ${near(k[0].d)}` : 'clear'}`; };
       const shoreTxt = () => (E.pictures ? (Number.isFinite(E.shoreAhead) && E.shoreAhead < 300 ? `Shore / pier ${near(E.shoreAhead)}` : 'Open ahead') : 'Chart only');
       const shoreHead = p.head('What she can see', shoreTxt());
-      p.note('Seven cameras on the hardtop find every other vessel, plus nearby shorelines and piers, for the self-driving. If none of them can make something out, she does not know it is there. Ships, ferries and tugs in view also say by radio how long they are and where they are going, as real ones must.');
-      const views = CAMERAS.map(() => ({ ...p.screen(WIDE, TALL), n: -1 })), im = new ImageData(WIDE, TALL); im.data.fill(255); let from: unknown = null;
+      p.note('Nine cameras on the hardtop find every other vessel, plus nearby shorelines and piers, for the self-driving. Four are fisheyes that each see more than half way round, down to the water beside her. The other five see further. If none of them can make something out, she does not know it is there. Ships, ferries and tugs in view also say by radio how long they are and where they are going, as real ones must.');
+      const bent = CAMERAS.map((c) => (c.fisheye ? new Glass(c, 480, 300, sim.spec) : null)), views = CAMERAS.map((_, i) => ({ ...p.screen(bent[i]?.w ?? WIDE, bent[i]?.h ?? TALL), n: -1, im: new ImageData(bent[i]?.w ?? WIDE, bent[i]?.h ?? TALL) })); let from: unknown = null;
+      p.head('Blind spots'); p.toggle('Side camera in the corner', 'Shows the side she is moving over to, or coming alongside, and turns amber or red when someone is close there', () => flag('blind'), (v) => setFlag('blind', v));
       p.head('Steering'); p.toggle('Find boats by reading the pictures', 'She steers by what she finds in the pictures above. Off uses less battery, and works out what each camera could see instead', () => reading, (v) => { reading = v; setFlag('reading', v); });
-      live = () => { shoreHead(shoreTxt()); const all = E.pics.length ? E.pics : E.look(world, sim.boat, sim.traffic.list, performance.now(), phone ? 1 : 2), fresh = all !== from; from = all; all.forEach((q, i) => { const o = views[i], { g, say: tell } = o, d = im.data; if (o.n === q.n && !fresh) return; o.n = q.n; for (let a = 0, b = 0; b < q.px.length; a += 4, b += 3) { d[a] = q.px[b]; d[a + 1] = q.px[b + 1]; d[a + 2] = q.px[b + 2]; } g.putImageData(im, 0, 0); g.lineWidth = 2; for (const k of seen(i)) { const at = E.frame(k, sim.boat); if (!at) continue; const f = ap.focus?.id === k.as.id, [x0, y0, x1, y1] = at; g.strokeStyle = f ? '#ffa52e' : '#2ecc6f'; g.strokeRect(x0 - 3, Math.max(1, y0 - 3), x1 - x0 + 6, Math.min(TALL - 2, y1) - Math.max(1, y0 - 3) + 3); } tell(say(i)); }); }; live();
+      live = () => { shoreHead(shoreTxt()); const all = E.pics.length ? E.pics : E.look(world, sim.boat, sim.traffic.list, performance.now(), phone ? 1 : 2), fresh = all !== from; from = all; all.forEach((q, i) => {
+        const o = views[i], { g, say: tell, im } = o, lens = bent[i], d = im.data; if (o.n === q.n && !fresh) return; o.n = q.n;
+        if (lens) lens.draw(q, d, E.light); else for (let a = 0, b = 0; b < q.px.length; a += 4, b += 3) { d[a] = q.px[b]; d[a + 1] = q.px[b + 1]; d[a + 2] = q.px[b + 2]; d[a + 3] = 255; } g.putImageData(im, 0, 0); g.lineWidth = 2;
+        for (const k of seen(i)) { const at = E.frame(k, sim.boat); if (!at) continue; const [x0, y0, x1, y1] = at, box = [x0 - 3, Math.max(1, y0 - 3), x1 + 3, Math.min(TALL - 2, y1)] as const; g.strokeStyle = ap.focus?.id === k.as.id ? '#ffa52e' : '#2ecc6f'; if (!lens) { g.strokeRect(box[0], box[1], box[2] - box[0], box[3] - box[1]); continue; } g.beginPath(); for (const [x, y] of lens.outline(box)) g.lineTo(x, y); g.closePath(); g.stroke(); }
+        tell(say(i)); }); }; live();
     } },
     { icon: 'hull', name: 'Boat', draw: (p: Panel) => {
       p.head(sim.spec.name, `${sim.spec.seats} seats \u00b7 ${sim.spec.packKwh} kWh \u00b7 ${sim.spec.topKn} kn`); p.note(sim.spec.tagline);
@@ -1436,7 +1451,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         }
       }
       drawTow();
-      screen.tick(dt); if (!swapping && (screen.stage !== 'off' || !tooMuch(dt))) { syncVizSize(); see.draw(pose, (a - 1) * DT, dt, paused ? 0 : rate * sim.pace); viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate * sim.pace); screen.place(dt); placeRattle(); }
+      screen.tick(dt); if (!swapping && (screen.stage !== 'off' || !tooMuch(dt))) { syncVizSize(); glance(paused ? 0 : dt, now); if (blind.hidden) see.draw(pose, (a - 1) * DT, dt, paused ? 0 : rate * sim.pace); viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate * sim.pace); screen.place(dt); placeRattle(); }
       drawTags();
       if (thinking && ap.engaged && ap.phase === 'cruise' && ap.decision.learned) mind.draw(ap.decision, pose, viz.cam, paused ? 0 : dt);
       else mind.clear();

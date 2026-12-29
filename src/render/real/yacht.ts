@@ -393,7 +393,7 @@ export class Yacht {
 
     k.add(dark, at(box(1.7, 0.07, 0.17, 0.034), 0, topY + 0.115, -0.80, 0.12)); for (const x of [-0.76, -0.38, 0.38, 0.76]) k.add(steel, at(cyl(0.040, 0.040, 0.02, 14), x, topY + 0.115, -0.885, Math.PI / 2 + 0.12)), k.add(glass, at(new THREE.SphereGeometry(0.030, 12, 8), x, topY + 0.115, -0.890));
     k.add(dark, at(cyl(0.105, 0.15, 0.09, 28), 0, topY + 0.175, -0.74)); k.add(glass, at(cyl(0.10, 0.10, 0.085, 28), 0, topY + 0.265, -0.74)); k.add(led, at(cyl(0.103, 0.103, 0.010, 28), 0, topY + 0.226, -0.74)); k.add(pearl, at(cyl(0.085, 0.10, 0.025, 28), 0, topY + 0.32, -0.74));
-    for (const c of CAMERAS.slice(2)) this.addCamPod(k, P, c.x, c.name === 'Stern' ? topY + 0.56 : topY + 0.05, -c.y, c.a);
+    for (const c of CAMERAS.slice(2)) this.addCamPod(k, P, c.x, c.name.startsWith('Stern') ? topY + 0.56 : topY + 0.05, -c.y, c.a);
     const ay = topY + 0.52, az = 2.50; k.add(pearl, limb([[-0.98, topY + 0.02, az - 0.42], [-0.90, topY + 0.34, az - 0.12], [-0.70, ay, az], [0, ay + 0.045, az + 0.02], [0.70, ay, az], [0.90, topY + 0.34, az - 0.12], [0.98, topY + 0.02, az - 0.42]], [0.15, 0.13, 0.12, 0.13, 0.12, 0.13, 0.15], 0.36, 48, 14));
     for (const s of [1, -1]) k.add(pearl, at(cyl(0.15, 0.17, 0.10, 22), s * 0.60, ay + 0.095, az), at(new THREE.SphereGeometry(0.15, 22, 10, 0, 6.2832, 0, 1.571), s * 0.60, ay + 0.145, az)); k.add(dark, pair(at(cyl(0.171, 0.171, 0.012, 22), 0.60, ay + 0.052, az))); k.add(dark, at(cyl(0.075, 0.10, 0.13, 18), 0, ay + 0.12, az)); k.add(steel, at(cyl(0.007, 0.013, 1.7, 6), 0.84, topY + 1.15, az + 0.02, -0.16), at(cyl(0.007, 0.013, 1.3, 6), -0.84, topY + 0.95, az + 0.02, -0.16)); k.add(steel, at(cyl(0.013, 0.013, 0.36, 8), 0, ay + 0.32, az + 0.15)); k.add({ c: 0xffffff, r: 0.3, s: S.white }, at(new THREE.SphereGeometry(0.032, 10, 8), 0, ay + 0.51, az + 0.15), at(box(0.07, 0.04, 0.03, 0.012), 0, ay + 0.02, az - 0.13), at(box(0.10, 0.04, 0.03, 0.012), 0, D(0) - 0.055, H.z(0) + R + 0.012)); k.add(steel, pair(at(cyl(0.028, 0.055, 0.20, 14), 0.30, ay + 0.03, az - 0.20, Math.PI / 2)));
     const radar = this.makeRadar(P, uber, [0, ay + 0.235, az]);
@@ -521,8 +521,10 @@ export class Yacht {
     const radar = this.makeRadar(P, uber, [0, archY + 0.22, archZ], 0.46);
     this.addCamPod(k, P, 0.24, D(0.55) + 0.89, -0.58, 0);
     this.addCamPod(k, P, -0.24, D(0.55) + 0.89, -0.58, 0);
-    this.addCamPod(k, P, -1.02, 2.24, 2.08, Math.PI / 3);
-    this.addCamPod(k, P, 1.02, 2.24, 2.08, -Math.PI / 3);
+    this.addCamPod(k, P, -1.02, 2.24, 2.08, -Math.PI / 3);
+    this.addCamPod(k, P, 1.02, 2.24, 2.08, Math.PI / 3);
+    this.addCamPod(k, P, -1.30, 1.84, 1.92, -Math.PI / 2);
+    this.addCamPod(k, P, 1.30, 1.84, 1.92, Math.PI / 2);
     this.addCamPod(k, P, 0, archY + 0.12, archZ + 0.18, Math.PI);
 
     // Helm dash, twin screens, wheel, artifact, twin bucket seats
@@ -667,10 +669,12 @@ export class Yacht {
     const radar = this.makeRadar(P, uber, [0, topY + 0.31, -1.85], 0.66);
     this.addCamPod(k, P, 0.45, topY + 0.14, -3.02, 0);
     this.addCamPod(k, P, -0.45, topY + 0.14, -3.02, 0);
-    this.addCamPod(k, P, -2.20, topY + 0.02, -0.95, Math.PI / 3);
-    this.addCamPod(k, P, 2.20, topY + 0.02, -0.95, -Math.PI / 3);
-    this.addCamPod(k, P, -2.20, topY + 0.02, 3.65, 2.25);
-    this.addCamPod(k, P, 2.20, topY + 0.02, 3.65, -2.25);
+    this.addCamPod(k, P, -2.20, topY + 0.02, -0.95, -Math.PI / 3);
+    this.addCamPod(k, P, 2.20, topY + 0.02, -0.95, Math.PI / 3);
+    this.addCamPod(k, P, -2.20, topY + 0.02, 3.65, -2.25);
+    this.addCamPod(k, P, 2.20, topY + 0.02, 3.65, 2.25);
+    this.addCamPod(k, P, -2.20, topY + 0.02, 1.35, -Math.PI / 2);
+    this.addCamPod(k, P, 2.20, topY + 0.02, 1.35, Math.PI / 2);
     this.addCamPod(k, P, 0, topY + 0.12, 4.76, Math.PI);
 
     // Wide helm dash, twin screens, wheel, artifact, twin helm chairs
@@ -817,10 +821,12 @@ export class Yacht {
     const radar = this.makeRadar(P, uber, [0, mastTop + 0.24, mastZ], 0.68);
     this.addCamPod(k, P, 0.38, roofY + 0.12, -3.48, 0);
     this.addCamPod(k, P, -0.38, roofY + 0.12, -3.48, 0);
-    this.addCamPod(k, P, -1.58, roofY + 0.02, -2.20, Math.PI / 3);
-    this.addCamPod(k, P, 1.58, roofY + 0.02, -2.20, -Math.PI / 3);
-    this.addCamPod(k, P, -1.56, roofY + 0.02, 0.95, 2.25);
-    this.addCamPod(k, P, 1.56, roofY + 0.02, 0.95, -2.25);
+    this.addCamPod(k, P, -1.58, roofY + 0.02, -2.20, -Math.PI / 3);
+    this.addCamPod(k, P, 1.58, roofY + 0.02, -2.20, Math.PI / 3);
+    this.addCamPod(k, P, -1.56, roofY + 0.02, 0.95, -2.25);
+    this.addCamPod(k, P, 1.56, roofY + 0.02, 0.95, 2.25);
+    this.addCamPod(k, P, -1.57, roofY + 0.02, -0.62, -Math.PI / 2);
+    this.addCamPod(k, P, 1.57, roofY + 0.02, -0.62, Math.PI / 2);
     this.addCamPod(k, P, 0, roofY + 0.12, 1.24, Math.PI);
 
     // Pilothouse helm dash, screens, wheel, artifact, twin suspension seats
