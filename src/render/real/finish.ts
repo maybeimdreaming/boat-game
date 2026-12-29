@@ -13,7 +13,7 @@ export const S = { plain: 0, accent: 1, warm: 2, red: 3, green: 4, white: 5, spa
 export interface Finish { c: number; r: number; m?: number; k?: number; s?: number }
 
 export class Fused {
-  private parts: { f: Finish; g: THREE.BufferGeometry }[] = [];
+  protected parts: { f: Finish; g: THREE.BufferGeometry }[] = [];
   add(f: Finish, ...g: (THREE.BufferGeometry | THREE.BufferGeometry[])[]) { for (const q of g.flat()) this.parts.push({ f, g: q }); return this; }
   get empty() { return !this.parts.length; }
   geometry() {

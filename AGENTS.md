@@ -48,8 +48,8 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | C-02b | P0 | Open, wave 2 | Unclaimed (size S) | **The square's signs.** Hang them, let them colour the street. Files: `real/square.ts`. Needs: C-01, C-02a, L-04a. | Passes beside the reference. |
 | C-03 | P0 | Review | Codex (gfx/C-03) (stage 2, city, size M) | **Street surfaces.** Tarmac, kerbs, crossings, drains, patches, puddles and wet shine. Needs: G-03. | Rainy night street reflects its signs. |
 | N-01 | P0 | Done | Claude (`feat/first-playable`), approved by the owner | **Trees.** New redwood, pine, broadleaf and palm with bark, branches and leaf cards, and flat pictures of them far away. Needs: G-03. | No lumpy balls at any distance, same cost as today or less. |
-| N-02a | P0 | Open, wave 1 | Unclaimed (size M) | **Grass.** Near the camera, bending in wind and round the boat. Files: new `real/grass.ts`. Needs: A-04. | Even ground cover to 60 m, thinning smoothly, within 1 ms. |
-| N-02b | P0 | Open, wave 1 | Unclaimed (size S) | **Ferns and bushes.** By trunks, walls and fences. Files: new `real/undergrowth.ts`. Needs: A-04. | Same limits, shared with grass. |
+| N-02a | P0 | In progress | Claude (`feat/graphics-batch`, ground and shores) (size M) | **Grass.** Near the camera, bending in wind and round the boat. Files: new `real/grass.ts`. Needs: A-04. | Even ground cover to 60 m, thinning smoothly, within 1 ms. |
+| N-02b | P0 | In progress | Claude (`feat/graphics-batch`, ground and shores) (size S) | **Ferns and bushes.** By trunks, walls and fences. Files: new `real/undergrowth.ts`. Needs: A-04. | Same limits, shared with grass. |
 | N-03a | P0 | Open, wave 2 | Unclaimed (size M) | **The grove, on the map.** Road, cove, clearing. Files: `tools/places/foghorn.ts` before C-04c. Needs: N-01. | Roads and self-driving tests pass. |
 | N-03b | P0 | Open, wave 2 | Unclaimed (size S) | **The grove, dressed.** Ferns, fallen trunks, light. Files: new `real/grove.ts`. Needs: N-03a, N-02b, L-02b. | Passes beside the reference. |
 | B-01 | P0 | Done | Claude (`feat/first-playable`), approved by the owner | **Skipjack 30 remodel.** Same size, seats and handling; flared bow, glossy coat, wet line, real outboards, tower, rods, cleats and hatches. Needs: G-03. | Stands up at 3 m from the camera, and paint, name and flag choices still work. |
@@ -69,14 +69,14 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | C-06a | P0 | In progress | Claude, on top of Codex's (`feat/cars-and-people`) (size M) | **People: bodies.** Better proportions, hands and faces. Files: `real/people.ts`. Needs: None. | Passengers stand up at 2 m. |
 | C-06b | P0 | In progress | Claude, on top of Codex's (`feat/cars-and-people`) (size S) | **People: clothes and hair.** More kinds, less repeated. Files: new `real/clothes.ts`. Needs: C-06a. | No two alike among twelve on a pavement. |
 | C-06c | P0 | In progress | Claude, on top of Codex's (`feat/cars-and-people`) (size S) | **People: walking and waiting.** Weight, turns, leaning, phones, talking. Files: `render/walkers.ts`. Needs: C-06a. | No sliding feet. |
-| N-04a | P0 | Open, wave 1 | Unclaimed (size M) | **Ground close up.** Soil, grass and rock by slope and height, instead of the painted photo near the camera. Files: `real/ground.ts`. Needs: A-03. | No blur within 100 m, no seam where it hands over. |
-| N-04b | P0 | Open, wave 1 | Unclaimed (size S) | **Cliffs and rocks.** Real strata, boulders that sit in the ground. Files: `real/shore.ts`, new `real/rocks.ts`. Needs: A-03. | Foghorn's cliffs stand up at 30 m. |
+| N-04a | P0 | In progress | Claude (`feat/graphics-batch`, ground and shores) (size M) | **Ground close up.** Soil, grass and rock by slope and height, instead of the painted photo near the camera. Files: `real/ground.ts`. Needs: A-03. | No blur within 100 m, no seam where it hands over. |
+| N-04b | P0 | In progress | Claude (`feat/graphics-batch`, ground and shores) (size S) | **Cliffs and rocks.** Real strata, boulders that sit in the ground. Files: `real/shore.ts`, new `real/rocks.ts`. Needs: A-03. | Foghorn's cliffs stand up at 30 m. |
 | N-04c | P0 | Open, wave 2 | Unclaimed (size S) | **Beaches and dunes.** Ripples, weed, driftwood, shells. Files: new `real/beach.ts`. Needs: N-04a. | Flamingo shore view. |
 | N-04d | P0 | Open, wave 2 | Unclaimed (size S) | **Marsh and reeds.** Mangrove roots, reeds, mud. Files: new `real/marsh.ts`. Needs: N-04a. | From the water at 15 m. |
 | N-04e | P0 | Open, wave 2 | Unclaimed (size M) | **Planting for each climate.** Which trees, bushes and flowers grow where. Files: `real/land-trees.ts`. Needs: N-01, N-02b. | Each map known by its planting. |
-| B-02a | P0 | Open, wave 1 | Unclaimed (size L) | **Solstice 41.** To the Skipjack's standard. Files: `real/yacht-solstice.ts`. Needs: B-01, G-04a. | Stands up at 3 m; same size and seats. |
-| B-02b | P0 | Open, wave 1 | Unclaimed (size L) | **Twinfin 44.** Same. Files: `real/yacht-twinfin.ts`. Needs: B-01, G-04a. | As B-02a. |
-| B-02c | P0 | Open, wave 1 | Unclaimed (size L) | **Ironclad 38.** Same. Files: `real/yacht-ironclad.ts`. Needs: B-01, G-04a. | As B-02a. |
+| B-02a | P0 | Review | Claude (`feat/graphics-batch`, boats) (size L) | **Solstice 41.** To the Skipjack's standard. Files: `real/yacht-solstice.ts`. Needs: B-01, G-04a. | Stands up at 3 m; same size and seats. |
+| B-02b | P0 | Review | Claude (`feat/graphics-batch`, boats) (size L) | **Twinfin 44.** Same. Files: `real/yacht-twinfin.ts`. Needs: B-01, G-04a. | As B-02a. |
+| B-02c | P0 | Review | Claude (`feat/graphics-batch`, boats) (size L) | **Ironclad 38.** Same. Files: `real/yacht-ironclad.ts`. Needs: B-01, G-04a. | As B-02a. |
 | B-03a | P0 | Open, wave 1 | Unclaimed (size M) | **Sailing boats and small craft.** Sails with cloth shading, rigging, kayaks, jet skis. Files: new `real/vessel-small.ts`. Needs: G-04e. | Stand up at 15 m. |
 | B-03b | P0 | Open, wave 1 | Unclaimed (size M) | **Ferries and ships.** Decks, windows, containers, rust. Files: new `real/vessel-big.ts`. Needs: G-04e. | Stand up at 60 m. |
 | B-03c | P0 | Open, wave 1 | Unclaimed (size S) | **Patrols, tugs and work boats.** Same. Files: new `real/vessel-work.ts`. Needs: G-04e. | Stand up at 15 m. |
@@ -174,6 +174,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | LAND-05 | P1 | Done | Claude (`feat/first-playable`) | **Everything ashore solid or knocked over (owner's ask):** bridge railings, bridge towers and landmarks stop her; trees and lamp posts of every size go over like the cars. Baked Foghorn Bay again. | `test/land.test.ts`, `test/roadpilot.test.ts`, full suite and build green. |
 | SND-03 | P1 | Done | Claude (`feat/first-playable`) | **Sound settings that work, and finer ones (owner's ask):** `src/ui/sound.ts`, `soundscape.ts`, a new `src/ui/soundpage.ts`, and the sound parts of `main.ts` and `pause.ts`. | Every sound follows its own volume and no other, in `test/sound.test.ts`; kept on the device; full suite and build green. |
 | ROADS-02 | P1 | Review | Claude (`feat/first-playable`) | **Every road makes sense, and self-driving works on all of them (owner's ask):** no loops, scraps or roads that stop short; small streets join the network and self-driving uses them; self-driving with no destination, on the water and on roads; land speeds in mph. Takes `tools/kit`, `tools/places`, `public/data`, `src/sim/roadpilot.ts` and the self-driving controls in `src/main.ts`. | A check of every road and street on every map; trips over all of them with no hits; roaming for hours on water and land; full suite and build green. |
+| ROADS-03 | P0 | Review | Claude (`feat/graphics-batch`, asked for by the owner) | **Whole junctions.** Streets and main roads share one kerb line, worked out for all of them together: round corners, even pavements, proper ends, no pavement or paint through a junction, on all graphics levels and in both looks. Wheels, people, trees and lamps go by the same line. Files: new `src/sim/kerbs.ts`, `real/roadbed.ts`, `tools/road-shapes.ts`; `sim/city.ts`, `sim/shore.ts`, `real/city.ts`, `real/streets.ts`. Notes: [ROADS-03](docs/graphics-notes/ROADS-03.md). | The owner likes the junctions on a real screen, and speed is measured on a real graphics card. |
 | NET-06 | P2 | Done | Claude (`feat/first-playable`) | **A rough welcome for one username in a room (owner's ask):** new `src/sim/jinx.ts`, with small hooks in `src/fleet.ts`, `sim.ts` (`quirk`), `sound.ts`, `main.ts` and `src/render/fleet.ts`. Keep it out of the changelog, README and docs. | `test/jinx.test.ts`, full suite and build green; seen with two clients on the real server. |
 
 ## Messages and decisions
@@ -245,6 +246,13 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | 2026-12-28 | Claude (G) → All | G-04 | `yacht.ts` is split first, then `atmosphere.ts`, `land.ts`, `real.ts` and `vessels.ts`, each in one push of its own with nothing else in it. Each row turns to Done when that file has moved. Until then keep edits in those five files to a line or two. |
 
 ## Handoffs
+
+### ROADS-03 · Claude · 2026-12-29
+
+- **For anyone who draws on a street:** ask `city.kerbs` (`src/sim/kerbs.ts`) where the tarmac ends. `kerbs.edge(x, y)` is the way to the kerb in metres, below 0 on the road. Don't work it out from a street's centre line and width, because corners are round and streets widen into each other.
+- **Street paint** is in `real/roadbed.ts` and is shared by main roads and small streets. Change it there, so that no seam shows where they meet.
+- **Check** with `node tools/road-shapes.ts <place> --every 20 --list`. It looks at the drawn triangles from above. `test/road-shapes.test.ts` does it for a share of each map.
+- **Balanced has about 1,000 triangles left** at the Midtown crossing before the budget test fails. Whoever adds there has to save somewhere.
 
 ### W-01 to W-03 · Claude · 2026-12-28
 

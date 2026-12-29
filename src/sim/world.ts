@@ -170,6 +170,11 @@ export class World {
     const c = fx | 0, r = fy | 0, u = fx - c, v = fy - r, i = r * this.w + c, z = this.z;
     return ((z[i] * (1 - u) + z[i + 1] * u) * (1 - v) + (z[i + this.w] * (1 - u) + z[i + this.w + 1] * u) * v) / 10;
   }
+  /** The same as it is drawn: two flat triangles between four points of the map, not a curve. This is what wheels stand on. */
+  facet(x: number, y: number): number {
+    const fx = clamp((x + this.halfX) / this.dx - 0.5, 0, this.w - 2), fy = clamp((this.halfY - y) / this.dy - 0.5, 0, this.h - 2), c = fx | 0, r = fy | 0, u = fx - c, v = fy - r, i = r * this.w + c, z = this.z, b = z[i + 1], d = z[i + this.w], e = z[i + this.w + 1];
+    return (u + v < 1 ? z[i] + u * (b - z[i]) + v * (d - z[i]) : e + (1 - u) * (d - e) + (1 - v) * (b - e)) / 10;
+  }
   depth(x: number, y: number) { return -this.height(x, y); }
   clearance(x: number, y: number) {
     const c = this.col(x), r = this.row(y);
