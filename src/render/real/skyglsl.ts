@@ -7,7 +7,7 @@ import { SHADE_GLSL, uShade } from './shade.ts';
 export const U = {
   ...uShade,
   uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Vector3() }, uZen: { value: new THREE.Vector3() }, uHor: { value: new THREE.Vector3() }, uHorS: { value: new THREE.Vector3() }, uAmb: { value: new THREE.Vector3() }, uCl: { value: new THREE.Vector3() }, uCd: { value: new THREE.Vector3() },
-  uHaze: { value: 0 }, uStars: { value: 0 }, uGlowK: { value: 1 }, uNight: { value: 0 }, uT: { value: 0 }, uNoise: { value: null as THREE.Texture | null }, uSkyA: { value: null as THREE.Texture | null }, uSkyB: { value: null as THREE.Texture | null }, uSkyK: { value: 0 }, uCloudLod: { value: 0.4 }, uDisc: { value: 1 }, uKey: { value: new THREE.Vector3(0, 1, 0) }, uFog: { value: 0 }, uBank: { value: new THREE.Vector4() }, uMoon: { value: new THREE.Vector3(0, 1, 0) }, uTurn: { value: new THREE.Matrix3() }, uMurk: { value: 0 }, /** The town's lights seen together: where, how wide and how many (nightglow.ts). */ uTown: { value: new THREE.Vector4(0, 0, 3000, 0) }, /** What the camera is looking at, and how wide a view of it trees near the line to it leave open. 0 for no such view. */ uSee: { value: new THREE.Vector4() }, /** 0 for a cool bay's colours and buildings, 1 for a warm coast's. */ uLook: { value: 0 },
+  uHaze: { value: 0 }, uStars: { value: 0 }, uGlowK: { value: 1 }, uNight: { value: 0 }, uT: { value: 0 }, uNoise: { value: null as THREE.Texture | null }, uSkyA: { value: null as THREE.Texture | null }, uSkyB: { value: null as THREE.Texture | null }, uSkyK: { value: 0 }, uCloudLod: { value: 0.4 }, uDisc: { value: 1 }, uKey: { value: new THREE.Vector3(0, 1, 0) }, uFog: { value: 0 }, uBank: { value: new THREE.Vector4() }, uMoon: { value: new THREE.Vector3(0, 1, 0) }, uTurn: { value: new THREE.Matrix3() }, uMurk: { value: 0 }, /** The town's lights seen together: where, how wide and how many (nightglow.ts). */ uTown: { value: new THREE.Vector4(0, 0, 3000, 0) }, /** Mist: how thick over the water, how thick among trees, how deep, and 1 where air() has to see to it (mist.ts). */ uMist: { value: new THREE.Vector4(0, 0, 11, 0) }, /** What the camera is looking at, and how wide a view of it trees near the line to it leave open. 0 for no such view. */ uSee: { value: new THREE.Vector4() }, /** 0 for a cool bay's colours and buildings, 1 for a warm coast's. */ uLook: { value: 0 },
 };
 
 export const SKY_GLSL = (next() ? '\n#define NEXTSKY\n' : '') + /* glsl */ `
@@ -17,7 +17,7 @@ ${SHADE_GLSL}
 // How much sun reaches a point between the clouds.
 float sunThrough(vec3 p) { float up = smoothstep(0.10, 0.34, uKey.y); if (up < 0.01) return 1.0; vec2 q = p.xz + uKey.xz * (1400.0 / uKey.y); return 1.0 - 0.62 * up * cloudCover(q) * (1.0 - uNight); }
 #ifdef NEXTSKY
-uniform vec4 uTown;
+uniform vec4 uTown, uMist;
 // Haze lit by a town below it: a low dome, wide and faint from its streets, narrower and set on the horizon from far off.
 vec3 townHaze(vec3 d) { float on = uTown.w * uNight; if (on < 0.004) return vec3(0.0); vec2 v = uTown.xy - cameraPosition.xz; float L = length(v), far = L / uTown.z, s = dot(normalize(d.xz + 1e-5), v / max(L, 1.0)), h = max(d.y, 0.0);
   float wide = mix(1.0, exp((s - 1.0) * (0.6 + 1.5 * far)), smoothstep(0.2, 1.2, far)); return vec3(0.058, 0.035, 0.019) * on * wide * (0.75 * exp(-h * (4.0 + 1.6 * far)) + 0.25 * exp(-h * 1.6)) / (1.0 + 0.10 * far * far) * (1.0 + 0.8 * uMurk); }
@@ -125,9 +125,17 @@ vec4 fogBank(vec3 ro, vec3 v, float L) {
   float a = 0.0, b = L; if (v.x < -1e-4) a = max(0.0, (uBank.x - ro.x) / v.x); if (v.y > 1e-4) b = min(b, (190.0 - ro.y) / v.y); if (v.x < -1e-4) b = min(b, (uBank.y - 4600.0 - ro.x) / v.x); if (b <= a) return vec4(0.0);
   float od = 0.0, st = (b - a) / 6.0; for (int i = 0; i < 6; i++) od += bank(ro + v * (a + st * (float(i) + 0.5))); od *= st * 0.0019 * uFog;
   float s = pow(max(dot(v, uSun), 0.0), 4.0); return vec4(mix(uCd, uCl, 0.42 + 0.3 * smoothstep(-0.02, 0.2, uSun.y)) * 0.86 + uCl * s * 0.55 + vec3(1.0, 0.6, 0.3) * uNight * 0.02, 1.0 - exp(-od)); }
+#ifdef NEXTSKY
+// The low mist as one even layer, for graphics levels that don't march it.
+vec4 lowMist(vec3 v, float L) { float b = 1.0 / uMist.z, l = min(L, 2600.0), y = v.y * l * b, od = uMist.x * l * exp(-max(cameraPosition.y, 0.0) * b) * (abs(y) > 1e-3 ? (1.0 - exp(-y)) / y : 1.0), cs = dot(v, uKey);
+  return vec4(skyBase(normalize(vec3(v.x, 0.10, v.z))) * 0.82 + uAmb * 0.10 + uSunC * (0.022 + 0.13 * pow(max(0.5 + 0.5 * cs, 0.0), 5.0)) * smoothstep(-0.02, 0.06, uKey.y), 1.0 - exp(-od)); }
+#endif
 vec3 air(vec3 c, vec3 p) {
   vec3 v = p - cameraPosition; float L = length(v); v /= max(L, 1e-3); float b = 1.0 / 240.0, y = v.y * L * b;
   float od = uHaze * L * exp(-max(cameraPosition.y, 0.0) * b) * (abs(y) > 1e-3 ? (1.0 - exp(-y)) / y : 1.0);
+#ifdef NEXTSKY
+  if (uMist.w > 0.5) { vec4 lm = lowMist(v, L); c = mix(c, lm.rgb, lm.a); }
+#endif
   vec4 fb = fogBank(cameraPosition, v, L); c = mix(c, fb.rgb, fb.a); return mix(c, skyBase(normalize(vec3(v.x, max(v.y, 0.0) + 0.015, v.z))), 1.0 - exp(-od));
 }
 `;

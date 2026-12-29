@@ -50,6 +50,7 @@ export class Clouds {
       void main() { vec3 p = vec3(vUv, uZ); float v = val(p, 4) * 0.5 + val(p, 8) * 0.3 + val(p, 16) * 0.2, w = worley(p, 4) * 0.6 + worley(p, 8) * 0.28 + worley(p, 16) * 0.12; o = vec4(clamp(w * 0.72 + v * 0.42 - 0.04, 0.0, 1.0), worley(p, 6) * 0.55 + worley(p, 12) * 0.30 + worley(p, 24) * 0.15, v, 1.0); }` });
     this.quad.material = gen; const prev = r.getRenderTarget(); for (let z = 0; z < N; z++) { gen.uniforms.uZ.value = (z + 0.5) / N; r.setRenderTarget(this.vol, z); r.render(this.scene, this.cam); } r.setRenderTarget(prev); this.quad.material = was; gen.dispose();
   }
+  get lumps(): THREE.Texture { return this.vol.texture; }
   /** After the graphics card has lost everything: draws the noise again, and the whole sky with the next picture. */
   renew(r: THREE.WebGLRenderer) { this.billow(r); this.ready = false; this.job = 0; }
   /** Draws the next piece, spreading catch-up smoothly across frames during high time-rates or jumps so the GPU never stalls on a full 32-tile rebuild mid-play. */
