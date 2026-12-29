@@ -4,10 +4,10 @@
 // and the people on the docks round her keep their own, finer, shadow map.
 import * as THREE from 'three';
 import { drawing } from '../level.ts';
-import { next } from '../look.ts';
+import { old } from '../look.ts';
 
-/** Whether these are drawn at all: Full only, and only with `?look=next` until the owner has said yes. */
-export const sunMaps = () => drawing.level === 'full' && next();
+/** Whether these are drawn at all: Full only, and not with `?look=old`. */
+export const sunMaps = () => drawing.level === 'full' && !old();
 const LAYERS = [{ half: 42, ahead: 26 }, { half: 175, ahead: 125 }] as const, SIZE = 2048, BACK = 1400; // metres from the middle to an edge, and how far ahead of the camera the middle lies
 
 /** uSunM turns a place in the world into one on a layer. uSunOn is 0 until both are drawn, and falls to 0 as the light goes. */

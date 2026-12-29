@@ -15,7 +15,8 @@ import { loadWorld } from './load.ts';
 
 const open = (f: string) => new Uint8Array(zlib.gunzipSync(fs.readFileSync(new URL(`../public/data/empire-harbor-${f}.bin`, import.meta.url)))), world = loadWorld('empire-harbor'), city = new City(world, unpackStreets(open('streets')), unpackCity(open('city'))), P = plots(world, city);
 
-test('without the switch there is no square', () => assert.equal(hasSquare(SQUARE.place), false));
+const g = globalThis as { location?: unknown }, look = <T>(search: string, f: () => T): T => { const was = g.location; g.location = { search }; try { return f(); } finally { g.location = was; } };
+test('only Empire Harbor has the square, and ?look=old is as it was', () => { assert.equal(hasSquare(SQUARE.place), true); assert.equal(hasSquare('flamingo'), false); assert.equal(look('?look=old', () => hasSquare(SQUARE.place)), false); });
 test('a footprint moved in keeps its shape', () => { const q = inset([[0, 0], [10, 0], [10, 6], [0, 6]], 1); assert.deepEqual(q.map((p) => p.map((v) => Math.round(v * 1e6) / 1e6)), [[1, 1], [9, 1], [9, 5], [1, 5]]); });
 test('every building round the square stands on its footprint, with shops on its streets', () => {
   assert.ok(P.length > 40, `${P.length}`); let tris = 0, close = 0, fronts = 0;
@@ -43,7 +44,7 @@ test('the raised pavements lie between the streets, right side up, and nothing s
   }
 });
 
-test('the raised pavements get wet with the streets', () => {
-  const s = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader }; paveMaterial(SQUARE.plaza).onBeforeCompile(s as never, null as never);
-  assert.equal(s.uniforms.uRoadRain, roadRain); for (const bit of ['gWet = smoothstep', 'mix(0.86, 0.48, gWet)', 'totalEmissiveRadiance += uNight']) assert.ok(s.fragmentShader.includes(bit), bit); for (const gone of ['#include <roughnessmap_fragment>', '#include <emissivemap_fragment>']) assert.ok(!s.fragmentShader.includes(gone), gone);
+test('the raised pavements get wet where the streets do', () => {
+  const shader = () => { const s = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader }; paveMaterial(SQUARE.plaza).onBeforeCompile(s as never, null as never); return s; };
+  assert.deepEqual(shader().uniforms.uRoadRain, { value: 0 }); const s = look('?look=next', shader); assert.equal(s.uniforms.uRoadRain, roadRain); for (const bit of ['gWet = smoothstep', 'mix(0.86, 0.48, gWet)', 'totalEmissiveRadiance += uNight']) assert.ok(s.fragmentShader.includes(bit), bit); for (const gone of ['#include <roughnessmap_fragment>', '#include <emissivemap_fragment>']) assert.ok(!s.fragmentShader.includes(gone), gone);
 });

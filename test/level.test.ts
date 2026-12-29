@@ -49,7 +49,7 @@ function counter() {
 /** Most triangles and draw calls in one picture, shadows and reflections aside, and how many times the scene is drawn. */
 const BUDGET: Record<'light' | 'balanced', { tris: number; draws: number; passes: number }> = { light: { tris: 320_000, draws: 180, passes: 1 }, balanced: { tris: 720_000, draws: 320, passes: 18 } };
 const SPOTS = { 'the busiest coast': ['flamingo', [[-5550, 900, 5.24], [-5550, 900, 2.09]]], 'the square on Midtown Island': ['empire-harbor', [[1909.75, 3180, 0], [1909.75, 3240, 3.14], [1880, 3213, 1.57]]] } as const;
-for (const [name, [place, spots]] of Object.entries(SPOTS)) for (const look of ['', '?look=next']) for (const level of ['light', 'balanced'] as const) test(`a ${level} picture of ${name} stays within its budget ${look}`, async () => {
+for (const [name, [place, spots]] of Object.entries(SPOTS)) for (const look of ['', '?look=next', '?look=old']) for (const level of ['light', 'balanced'] as const) test(`a ${level} picture of ${name} stays within its budget ${look}`, async () => {
   const g = globalThis as unknown as Record<string, unknown>, was = [g.document, g.devicePixelRatio, drawing.level as Level, g.location]; g.location = { search: look }; g.document = { createElement: canvas, createElementNS: canvas, visibilityState: 'visible', addEventListener() {} }; g.devicePixelRatio = 1; drawing.level = level;
   try {
     const { Prep, RealView, unpackCity } = await import('../src/render/real/real.ts'), world = loadWorld(place), sim = makeSim(world, { seed: 7 }), here = placeInfo(place), { r, cost } = counter(), raw = fs.readFileSync(new URL(`../public/data/${here.city}`, import.meta.url)), city = unpackCity(new Uint8Array(raw[0] === 0x1f ? zlib.gunzipSync(raw) : raw));
