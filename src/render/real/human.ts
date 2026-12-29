@@ -47,22 +47,28 @@ const leg = (f: Frame): Field => { const w = 0.55 + 0.45 * f.build; return (x, y
 /** Creases where cloth bunches and pulls: the crook of an elbow, over a belt, behind a knee, at the ankle. */
 const crumple = (x: number, y: number, z: number, at: number, reach: number, wave: number, seed: number) => Math.exp(-((at / reach) ** 2)) * Math.sin(at * wave + 2.2 * Math.sin(x * 23 + seed) + 1.7 * Math.sin(z * 27 + seed * 1.7) + y * 3);
 
-function garment(cut: Cut, f: Frame): Field {
-  const t = trunk(f), a = arm(f), loose = cut === 'tee' ? 0.010 : cut === 'long' ? 0.013 : 0.023, hem = cut === 'tee' ? 0.895 : cut === 'long' ? 0.885 : 0.865, end = cut === 'tee' ? 0.150 : UPPER + FORE - 0.018, w = f.build, c = f.curve;
+function garment(cut: Cut, f: Frame, open = true): Field {
+  const t = trunk(f), a = arm(f), loose = cut === 'tee' ? 0.008 : cut === 'long' ? 0.009 : 0.016, hem = cut === 'tee' ? 0.895 : cut === 'long' ? 0.885 : 0.865, end = cut === 'tee' ? 0.150 : UPPER + FORE - 0.018, w = f.build, c = f.curve;
   return (x, y, z) => {
     // It hangs from chest and shoulder blades, not close round the waist.
     let d = t(x, y, z) - loose; const fall = Math.max(egg(x, 0, z - 0.002, (0.148 + 0.012 * c) * w + loose * 0.4, 1, (0.108 + 0.010 * c) * w + loose * 0.5), Math.abs(y - 1.05) - 0.23); d = blend(d, fall, 0.05);
-    const along = armward(x, y), sleeve = a(x, y, z) - loose * (cut === 'tee' ? 1.25 : 0.95) - (cut === 'tee' ? 0.006 : 0) * Math.min(1, Math.max(0, along / 0.15)) - (along > UPPER + FORE - 0.05 && cut !== 'tee' ? 0.004 : 0); d = blend(d, sleeve, 0.045);
+    const along = armward(x, y), sleeve = a(x, y, z) - loose * (cut === 'tee' ? 1.25 : 0.95) - (cut === 'tee' ? 0.006 : 0) * Math.min(1, Math.max(0, along / 0.15)) - (along > UPPER + FORE - 0.05 && cut !== 'tee' ? 0.004 : 0); d = blend(d, Math.max(sleeve, along - end), 0.045);
     d -= 0.0042 * crumple(x, y, z, y - 0.955, 0.075, 95, 1) + 0.0030 * crumple(x, y, z, along - UPPER, 0.07, 100, 4) * (cut === 'tee' ? 0 : 1.5) + 0.0036 * Math.exp(-(((x - 0.13) / 0.05) ** 2 + ((y - 1.28) / 0.09) ** 2)) * Math.sin((x + y) * 80 + z * 20) + 0.0022 * Math.sin(x * 26 + 2.5 * Math.sin(y * 9)) * Math.max(0, Math.min(1, (1.15 - y) * 5));
-    d = Math.max(d, hem + 0.012 * Math.cos(z * 9) - y, along - end); return Math.max(d, (cut === 'tee' ? 0.066 : 0.064) - Math.hypot(x, (y - 1.478 - 0.35 * z) * 0.7, z - 0.006)); // the opening for the neck
+    d = Math.max(d, hem + 0.012 * Math.cos(z * 9) - y); return !open ? d : Math.max(d, 0.071 - Math.hypot(x, (y - 1.478 - 0.35 * z) * 0.7, z - 0.006)); // the opening for the neck
   };
 }
 const trousers = (f: Frame): Field => { const t = trunk(f), l = leg(f), w = 0.55 + 0.45 * f.build; return (x, y, z) => {
-  let d = blend(l(x, y, z) - 0.012, rod(x, y, z, 0.092, 0.62, 0, 0.100, 0.05, 0.010, 0.066 * w, 0.056 * w), 0.05); d = blend(d, t(x, y, z) - 0.007, 0.03);
+  let d = blend(l(x, y, z) - 0.008, rod(x, y, z, 0.095, 0.60, 0, 0.101, 0.05, 0.010, 0.057 * w, 0.053 * w), 0.025); d = blend(d, t(x, y, z) - 0.007, 0.03);
   d -= 0.0045 * crumple(x, y, z, y - KNEE, 0.07, 85, 2) + 0.0060 * crumple(x, y, z, y - 0.115, 0.055, 105, 5) + 0.0045 * crumple(x, y, z, y - 0.85, 0.055, 70, 3) * Math.max(0, Math.min(1, -z * 14)); return Math.max(d, 0.052 - y, y - 0.985);
 }; };
 const shoe: Field = (x, y, z) => { const u = x - 0.099 - 0.10 * Math.max(0, -z - 0.02) * 0.5; let d = egg(u, y - 0.045, z + 0.082, 0.043, 0.046, 0.115); d = blend(d, egg(u, y - 0.056, z - 0.022, 0.036, 0.050, 0.058), 0.045); d = blend(d, rod(u, y, z, 0, 0.07, 0.012, 0, 0.105, 0.016, 0.038, 0.037), 0.03); return Math.max(d, 0.022 - y); };
 const sole: Field = (x, y, z) => { const u = x - 0.099 - 0.10 * Math.max(0, -z - 0.02) * 0.5, wide = 0.040 + 0.006 * Math.cos((z + 0.09) * 17); return Math.max(Math.hypot(u / wide, Math.max(0, Math.abs(z + 0.050) - 0.088) / 0.044) * 0.04 - 0.04, Math.abs(y - 0.015) - 0.015); };
+
+/** The edge of the opening for the neck, `a` round it from the right, for a collar to lie on. */
+export function collar(cut: Cut, f: Frame): (a: number) => [number, number, number] {
+  const d = garment(cut, f, false), at = Array.from({ length: 37 }, (_, i): [number, number, number] => { const a = (i / 36) * Math.PI * 2; for (let t = -1.35; ; t += 0.02) { const r = 0.071 * Math.cos(t), x = Math.cos(a) * r, z = 0.006 + Math.sin(a) * r, y = 1.478 + 0.35 * z + (0.071 / 0.7) * Math.sin(t); if (d(Math.abs(x), y, z) > 0 || t > 1.2) return [x, y, z]; } });
+  return (a) => at[Math.round((a / (Math.PI * 2)) * 36) % 36];
+}
 
 // ---- turning a volume into a mesh ----
 /** A volume's surface as a mesh with one corner to each small cube it passes through. Works on one side of the body and mirrors it, sharing the corners in the middle. */
