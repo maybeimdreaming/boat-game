@@ -10,7 +10,7 @@ import { CAMERAS } from '../../sim/cameras.ts';
 import { Artifact } from './artifact.ts';
 import { M, boatGlass } from './boatfinish.ts';
 import { moulding } from './skipjack.ts';
-import { LINE, NAVY, Words, backrest, bevel, cleats, coil, cushion, eye, finishes, full, hatch, helmSeat, hullLines, planks, rail, rope, seam, sheet, slab, small, smooth, trim, wire } from './yacht-parts.ts';
+import { LINE, NAVY, Words, backrest, bevel, cleats, coil, cushion, dash, eye, finishes, full, hatch, helmSeat, hullLines, long, planks, rail, rope, seam, sheet, slab, small, smooth, trim, wire } from './yacht-parts.ts';
 import type { Remodel } from './yacht-parts.ts';
 import { makeRadar, makeScreens, makeThrottles, makeWheel } from './yacht-kit.ts';
 import type { Palette, Shell } from './yacht-kit.ts';
@@ -68,7 +68,7 @@ export function buildSolstice(h: Shell, k: Fused, base: Palette, uber: THREE.Mat
   const side = (q: number, v: number): P3 => { const w = inner(q) - 0.01, x = 1.2 + (w - 1.2) * v; return [x, D(q) + 0.012, z(q)]; }; k.add(teak, both(22, 2, (u, v) => side(CO - 0.01 + u * (0.67 - CO + 0.01), v)).map(planks));
   const camber = (q: number, x: number) => D(q) + 0.012 + 0.07 * (1 - x * x) * Math.min(1, inner(q)) * Math.min(1, (q - 0.665) / 0.32 * 6); k.add(teak, planks(surf(24, 10, (u, v) => { const q = 0.665 + u * 0.322, w = Math.max(0, inner(q) - 0.075), x = v * 2 - 1; return [w * x, camber(q, x), z(q)]; })));
   // Boards that follow her edge, and one down the middle, as on a laid deck.
-  const long = (g: THREE.BufferGeometry, l: number, w: number) => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * l, uv.getY(i) * w); return g; }; k.add(wood, ...both(44, 1, (u, v) => { const q = CO + u * (0.985 - CO), w = inner(q); return [Math.max(0, w - v * 0.085), D(q) + 0.016 + 0.004 * v, z(q)]; }).map((g) => long(g, 7, 0.09)), long(surf(12, 1, (u, v) => { const q = 0.845 + u * 0.135; return [(v - 0.5) * 0.15, camber(q, 0) + 0.004, z(q)]; }), 2, 0.15)); if (small()) k.add(gap, both(44, 1, (u, v) => { const q = CO + u * (0.975 - CO), w = inner(q); return [Math.max(0, w - 0.083 - v * 0.007), D(q) + 0.0215, z(q)]; }));
+  k.add(wood, ...both(44, 1, (u, v) => { const q = CO + u * (0.985 - CO), w = inner(q); return [Math.max(0, w - v * 0.085), D(q) + 0.016 + 0.004 * v, z(q)]; }).map((g) => long(g, 7, 0.09)), long(surf(12, 1, (u, v) => { const q = 0.845 + u * 0.135; return [(v - 0.5) * 0.15, camber(q, 0) + 0.004, z(q)]; }), 2, 0.15)); if (small()) k.add(gap, both(44, 1, (u, v) => { const q = CO + u * (0.975 - CO), w = inner(q); return [Math.max(0, w - 0.083 - v * 0.007), D(q) + 0.0215, z(q)]; }));
   k.add(shell, ...[1, -1].map((s) => surf(2, 1, (a, v) => [s * (1.3 + (inner(CO) - 1.3) * a), SOLE + (D(CO) - SOLE) * v, z(CO)])), ...[1, -1].map((s) => surf(8, 3, (a, v) => [s * 1.3, SOLE + (D(0.5) - SOLE) * v, z(CO) - a * 3.4])), surf(16, 3, (a, v) => [inner(0) * (a * 2 - 1), SOLE + (D(0) + 0.02 - SOLE) * v, z(0) - 0.16]));
   k.add(white, surf(44, 5, (a, v) => { const q = sweep(a), p = tran(q, 1); return [p[0] * (1 - 0.06 * v), p[1] + 0.05 * Math.pow(Math.sin(v * Math.PI), 0.45), p[2] + (z(0) - 0.2 - p[2]) * v]; }), surf(44, 1, (a, v) => tran(sweep(a), 0.98 + 0.02 * v)));
 
@@ -106,12 +106,9 @@ export function buildSolstice(h: Shell, k: Fused, base: Palette, uber: THREE.Mat
 
   // ---- helm ----
   const dy = D(0.5); k.add(teak, planks(surf(4, 6, (u, v) => [(v - 0.5) * 2.6, fl, 1.3 - u * 3.4]))); k.add(shell, surf(8, 3, (a, v) => [(a - 0.5) * 2.6, fl + (D(0.6) - fl) * v, -1.72]));
-  // The dash: a stitched roll above, a padded face, a carbon pod round the screens.
-  const face = (a: number, v: number): P3 => { const t = v * Math.PI * 0.94, x = (a - 0.5) * 2.52; return [x, dy + 0.055 - 0.42 * (1 - Math.cos(t)) / 2 * 1.05, -0.86 + 0.085 * Math.pow(Math.sin(t), 0.45) - 0.03 * v - 0.05 * Math.pow(Math.abs(a - 0.5) * 2, 4)]; }; k.add(tan, sheet(small() ? 30 : 12, small() ? 9 : 4, face)); { const g = [surf(30, 5, (a, v) => { const x = (a - 0.5) * 2.5; return [x, dy + 0.055 + 0.022 * Math.sin(v * Math.PI), -0.86 - v * 0.86]; })]; k.add(navy, ...g); }
-  k.add(carbon, ...slab(1.74, 0.50, 0.085, 0, 0, 0, { n: 7, r: 0.03, round: 32 }).map((g) => at(g, 0.13, dy + 0.262, -0.842, -0.35)), at(bevel(1.80, 0.022, 0.26, 0.009), 0.13, dy + 0.512, -0.845, -0.12)); k.add(led, at(bevel(2.3, 0.007, 0.007, 0), 0, dy + 0.028, -0.776));
+  dash(k, P, F, tan, navy, { y: dy, z: -0.785, x: 0.13, w: 2.52, deep: 0.86, more: small() });
   const screens = makeScreens(h, 0.55, -0.28, dy + 0.27, -0.785);
   k.add(carbon, ...slab(0.24, 0.07, 0.30, 0.96, dy + 0.035, -0.68, { n: 5, r: 0.02, round: 24 })); const throttles = makeThrottles(P, uber, [0.96, dy + 0.05, -0.66], 0.16);
-  if (small()) { for (let i = 0; i < 7; i++) k.add(steel, at(cyl(0.012, 0.012, 0.016, 12), -0.02 + i * 0.046, dy + 0.025, -0.752, Math.PI / 2 - 0.3)); k.add(carbon, at(bevel(0.36, 0.05, 0.014, 0.004), 0.118, dy + 0.024, -0.762, -0.3)); /* a compass on top, and the radio */ k.add(dark, ...moulding([[dy + 0.52, 0.075, 0.075, -0.90, 2], [dy + 0.545, 0.07, 0.07, -0.90, 2]], 18, 2)); k.add(glass, at(new THREE.SphereGeometry(0.056, 14, 7, 0, 6.2832, 0, 1.571), 0, dy + 0.543, -0.90)); k.add(dark, at(bevel(0.055, 0.12, 0.035, 0.012), 1.17, dy + 0.02, -0.76, -0.2)); k.add(rubber, tube([[1.17, dy - 0.04, -0.75], [1.19, dy - 0.16, -0.72], [1.15, dy - 0.20, -0.74], [1.13, dy - 0.06, -0.77]], 0.005, 20)); }
   helmSeat(k, P, 0.56, fl, 0.15, hide, tan); helmSeat(k, P, -0.48, fl, 0.15, hide, tan);
   const wheelPos: P3 = [0.56, dy + 0.16, -0.31], wheel = makeWheel(P, uber, wheelPos); k.add(dark, limb([[0.56, dy + 0.15, -0.32], [0.56, dy + 0.03, -0.62]], [0.030, 0.046], 1, 4, 14)); const artifact = new Artifact(dy);
 
@@ -144,7 +141,7 @@ export function buildSolstice(h: Shell, k: Fused, base: Palette, uber: THREE.Mat
   const words = new Words([{ text: 'SOLSTICE', font: 'italic 300 104px "Inter Variable", sans-serif', fill: '#e8ecef', gap: '26px' }]); for (const s of [1, -1]) words.lay(0, (u, v) => { const p = hull((s > 0 ? 0.095 + u * 0.135 : 0.23 - u * 0.135), 0.755 + v * 0.115, 0.004); return [s * p[0], p[1], p[2]]; });
   const lamp = hull(0.8, 0.86), fendPts = [1, -1].flatMap((s) => [0.16, 0.36, 0.56].map((u) => ({ x: s * (H.half(u) + 0.17), y: D(u), z: z(u), s })));
   return {
-    wind, screens, radar, wheel, throttles, artifact, fendPts, cleats: ties, bow: [0, by, bz], socket: [1.86, 1.12, 3.0], cabinPos: [0, topY - 0.25, 2.7], wheelPos,
+    wind, screens, radar, wheel, throttles, artifact, fendPts, cleats: ties, bow: [0, by, bz], socket: [1.86, 1.12, 3.0], cabinPos: [0, topY - 0.45, 1.5], wheelPos,
     plateGeo: surf(10, 2, (a, v) => tran((a * 2 - 1) * 0.46, 0.40 + v * 0.31, 0.020)), flagBase: [1.52, D(0), z(0)], flagTop: [1.52, D(0) + 0.98, z(0) + 0.17],
     lamps: running(lamp[0] + 0.05, lamp[1], lamp[2], [0, ay + 0.51, az + 0.17], [0, D(0) - 0.085, z(0) + R + 0.06], 0.75), helmEye: [-0.1, 2.36, 0.5], platform: [0, 0.46, 6.72], motors: [], extra: [words.mesh()], repaint: words.paint, discard: words.discard,
   };

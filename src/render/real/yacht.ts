@@ -27,7 +27,9 @@ import { next, old } from '../look.ts';
 import { buildSkipjack, wetHull } from './skipjack.ts';
 import type { Skipjack } from './skipjack.ts';
 import { Grounded, boatFinish } from './boatfinish.ts';
+import { buildIronclad } from './ironclad.ts';
 import { buildSolstice } from './solstice.ts';
+import { buildTwinfin } from './twinfin.ts';
 import type { Remodel } from './yacht-parts.ts';
 
 const FM = new THREE.Matrix4(), FS = new THREE.Vector3();
@@ -71,7 +73,7 @@ export const BOAT_SEATS: Record<BoatId, [number, number, number, number][]> = {
 };
 
 /** The remodels still waiting for the owner's yes (B-02). */
-const NEW: Partial<Record<BoatId, (h: Shell, k: Fused, P: Palette, uber: THREE.Material) => Remodel>> = { yacht: buildSolstice };
+const NEW: Partial<Record<BoatId, (h: Shell, k: Fused, P: Palette, uber: THREE.Material) => Remodel>> = { yacht: buildSolstice, catamaran: buildTwinfin, launch: buildIronclad };
 
 export class Yacht {
   readonly spec: BoatSpec;
