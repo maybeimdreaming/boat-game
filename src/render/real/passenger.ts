@@ -119,17 +119,18 @@ function glasses(b: Assembly, o: Look, q: Face, h: Head) {
 
 /** Marks along a finger, across it and round to the back of it, for the nail and the creases to be drawn by. */
 function tagged(g: THREE.BufferGeometry, s: number, j: P3[]): THREE.BufferGeometry { const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv, tip = j[j.length - 1], last = j[j.length - 2], dx = tip[0] - last[0], dy = tip[1] - last[1], l = Math.hypot(dx, dy), bx = (-dy / l) * s, by = (dx / l) * s, k = Math.sign(bx * s) || 1; for (let i = 0; i < p.count; i++) uv.setXY(i, 1 + uv.getX(i), n.getZ(i) * ((n.getX(i) * bx + n.getY(i) * by) * k > 0 ? 1 : 9)); return g; }
-/** A hand, relaxed: a palm, four fingers with their joints and a thumb. */
-export function handShape(s: number): THREE.BufferGeometry[] {
-  const x = s * (SX + 0.0362), out: THREE.BufferGeometry[] = []; out.push(limb([[x, 0.895, -0.010], [x, 0.868, -0.011], [x - s * 0.001, 0.835, -0.013], [x - s * 0.002, 0.795, -0.014], [x - s * 0.003, 0.777, -0.014]], [0.0165, 0.0185, 0.0265, 0.0285, 0.0225], 0.55, 14, 14).applyMatrix4(new THREE.Matrix4().makeTranslation(-x, 0, 0.013)).applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI / 2)).applyMatrix4(new THREE.Matrix4().makeTranslation(x, 0, -0.013)));
+/** Four fingers of a relaxed hand, with their joints. */
+export function fingers(s: number): THREE.BufferGeometry[] {
+  const x = s * (SX + 0.0362), out: THREE.BufferGeometry[] = [];
   [[-0.0345, 0.074, 0.0080], [-0.0180, 0.082, 0.0084], [-0.0022, 0.077, 0.0081], [0.0125, 0.061, 0.0070]].forEach(([z, len, r], i) => { // each joint bends the next bone further in, the little finger most
     const c = 0.78 + 0.13 * i, y = 0.790 - 0.0016 * i * i * 0.4, joints: P3[] = [[x - s * 0.001, y + 0.014, z + 0.002]]; let a = 0.20 * c, px = x - s * 0.002, py = y; for (const [bone, bend] of [[0.47, 0.42], [0.31, 0.24], [0.22, 0]] as const) { joints.push([px, py, z + 0.001 * i]); px -= s * Math.sin(a) * bone * len; py -= Math.cos(a) * bone * len; a += bend * c; } joints.push([px, py, z + 0.0015 * i]);
     out.push(tagged(limb(joints, [r * 0.96, r * 1.10, r * 1.05, r * 0.98, r * 0.70], 1, 16, 10), s, joints)); });
-  out.push(limb([[x - s * 0.004, 0.858, -0.028], [x - s * 0.010, 0.832, -0.048], [x - s * 0.017, 0.806, -0.060], [x - s * 0.021, 0.782, -0.063]], [0.0125, 0.0112, 0.0095, 0.0070], 1, 11, 8)); return out;
+  return out;
 }
 
 /** Corners this far apart, in metres: tops and trousers, then skin and shoes. */
 const FINE = { full: [0.0175, 0.0125], balanced: [0.026, 0.017], light: [0.045, 0.030] };
+const PALM = { full: 0.0062, balanced: 0.0092, light: 0.012 };
 /** The same for a hood, which is thin. */
 const FOLD = { full: 0.0092, balanced: 0.011, light: 0.014 };
 /** What strangers wear, from their number: a tee, a long sleeve or a jacket over one. */
@@ -144,7 +145,7 @@ export function passenger(o: Look, extra: THREE.BufferGeometry | null): THREE.Bu
     add('hood', [K.jersey, 9, 0, 0], rgb(o.top), FOLD[drawing.level]); const z = front('hoodie', frame); for (const s of [1, -1]) { const x = s * 0.030, y0 = 1.425, long = s > 0 ? 0.135 : 0.115; b.part(limb([0, 0.33, 0.66, 1].map((t): P3 => [x + s * 0.006 * Math.sin(t * 2.4), y0 - long * t, z(x, y0 - long * t) - 0.0045 - (t === 0 ? -0.004 : 0)]), [0.0026, 0.0026, 0.0026, 0.0026], 1, 14, 6), [K.jersey, 9, 0, 0], [0.62, 0.60, 0.55], 'chest'); b.part(limb([[x + s * 0.004, y0 - long + 0.004, z(x, y0 - long) - 0.0045], [x + s * 0.004, y0 - long - 0.012, z(x, y0 - long - 0.012) - 0.0045]], [0.0033, 0.0033], 1, 4, 6), [K.plain, 0.28, 0.9, 0], [0.55, 0.56, 0.58], 'chest'); }
   }
   add('legs', [K.woven, jeans ? 8 : 7, seed, 0], rgb(o.legs));
-  add('neck', [K.skin, 0, 0, 0], skin, small); if (cut === 'tee') add('arms', [K.skin, 0, 0, 0], skin, small, 0.12); for (const s of [1, -1]) b.part(handShape(s), [K.skin, 0.25, 0, 0], skin, s > 0 ? 'foreR' : 'foreL');
+  add('neck', [K.skin, 0, 0, 0], skin, small); if (cut === 'tee') add('arms', [K.skin, 0, 0, 0], skin, small, 0.12); add('hand', [K.skin, 0.15, 0, 0], skin, PALM[drawing.level]); for (const s of [1, -1]) b.part(fingers(s), [K.skin, 0.25, 0, 0], skin, s > 0 ? 'foreR' : 'foreL');
   const smart = hash(o, 13) < 0.3, shoeC = smart ? rgb(0x1a110b) : hash(o, 13) < 0.55 ? rgb(0xd9d7d0) : hash(o, 13) < 0.8 ? rgb(0x17181b) : rgb(o.stripe, 0.6); add('shoe', [smart ? K.plain : K.woven, smart ? 0.35 : 9, 0, 0], shoeC, small); add('sole', [K.plain, 0.75, 0, 0], smart ? [0.012, 0.010, 0.009] : [0.62, 0.61, 0.57], small);
   head(b, o, face, curve); if (extra) b.graft(extra); return b.geometry();
 }
@@ -152,7 +153,7 @@ export function passenger(o: Look, extra: THREE.BufferGeometry | null): THREE.Bu
 /** Makes the shapes that people are put together from, a little at a time, until there are none left to make. Call it for each frame with the milliseconds it may take. */
 let ahead: Generator<void, void> | null = null, aheadFor = '';
 export function readyPeople(ms: number): boolean {
-  if (aheadFor !== drawing.level) { aheadFor = drawing.level; ahead = (function* () { const [big, small] = FINE[drawing.level]; yield* everyBody(big, small, 0.12, FOLD[drawing.level], frameOf(HOODED).frame); for (const curve of [0, 1, 0.5]) for (let face = 0; face < 9; face++) if (!heads.has(headName(face, curve))) yield* heading(face, curve); })(); }
+  if (aheadFor !== drawing.level) { aheadFor = drawing.level; ahead = (function* () { const [big, small] = FINE[drawing.level]; yield* everyBody(big, small, 0.12, PALM[drawing.level], FOLD[drawing.level], frameOf(HOODED).frame); for (const curve of [0, 1, 0.5]) for (let face = 0; face < 9; face++) if (!heads.has(headName(face, curve))) yield* heading(face, curve); })(); }
   if (!ahead) return true; const end = performance.now() + ms; do if (ahead.next().done) { ahead = null; return true; } while (performance.now() < end); return false;
 }
 
