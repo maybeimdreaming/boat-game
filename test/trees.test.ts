@@ -1,4 +1,4 @@
-// The new trees (?look=next): what they cost, and that the solid trunk is the one that is drawn.
+// The trees everybody has since 0.22.0: what they cost, and that the solid trunk is the one that is drawn.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SPRAY, VIEWS, foliage, portraits } from '../src/render/real/leafart.ts';
