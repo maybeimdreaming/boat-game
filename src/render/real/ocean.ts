@@ -47,6 +47,8 @@ export const HULL_GLSL = /* glsl */ `float hull(vec2 l, float grow) {
           float t = l.x / (6.3 * uHullScale.x + grow), w = (2.0 * uHullScale.y + grow) * (t > 0.0 ? 1.0 - pow(t, 2.6) : 1.0);
           return smoothstep(1.0, 0.94, abs(t)) * smoothstep(w, w - 0.12 - max(grow, 0.0) * 0.8, abs(l.y));
         }`;
+/** How high over the waterline the swim step's underside is, for a twin hull and for one hull. Water is only left out above it: cutting deeper, as before, left a square hole behind the stern with the sea floor in it (B-02a). */
+const STEP = next() ? ['0.30', '0.15'] : ['-0.58', '-0.60'];
 /** Leaves out the water that would be inside the hull. Sets sd, sn, cs, sl0, ls and hMax on the way. */
 export const CUT_GLSL = /* glsl */ `vec2 sd = vQ - uShip.xy; float sn = sin(uShip.z), cs = cos(uShip.z); vec2 sl0 = vec2(dot(sd, vec2(sn, cs)), dot(sd, vec2(cs, -sn))), ls = sl0 / uHullScale; float hMax = max(uHullScale.x, uHullScale.y);
           // Leave out water that would be inside the hull, but keep it under a bow that has lifted clear (and in a catamaran's tunnel).
@@ -54,13 +56,13 @@ export const CUT_GLSL = /* glsl */ `vec2 sd = vQ - uShip.xy; float sn = sin(uShi
             if (uHullMode > 0.5) {
               float dy = abs(abs(sl0.y) - 1.96); bool aft = sl0.x < -6.3;
               if (aft ? sl0.x > -7.2 && dy < 0.56 : hull(sl0, -0.14) > 0.5) {
-                float u5 = pow(clamp((sl0.x + 6.6) / 13.2, 0.0, 1.0), 5.0), keel = aft ? -0.58 : -0.76 + 0.98 * u5, edge = 0.02 + 0.55 * u5;
+                float u5 = pow(clamp((sl0.x + 6.6) / 13.2, 0.0, 1.0), 5.0), keel = aft ? ${STEP[0]} : -0.76 + 0.98 * u5, edge = 0.02 + 0.55 * u5;
                 if (vP.y > uAtt.x + sl0.x * uAtt.y - sl0.y * uAtt.z + (aft ? keel : mix(keel, edge, min(dy / 0.62, 1.0)))) discard;
               }
             } else {
               bool aft = ls.x < -6.0;
               if (aft ? ls.x > -7.1 && abs(ls.y) < 1.6 : hull(sl0, -0.22) > 0.5) {
-                float u5 = pow(clamp((ls.x + 6.15) / 12.3, 0.0, 1.0), 5.0), keel = aft ? -0.60 : -0.72 + 0.98 * u5, edge = 0.02 + 0.55 * u5;
+                float u5 = pow(clamp((ls.x + 6.15) / 12.3, 0.0, 1.0), 5.0), keel = aft ? ${STEP[1]} : -0.72 + 0.98 * u5, edge = 0.02 + 0.55 * u5;
                 if (vP.y > uAtt.x + sl0.x * uAtt.y - sl0.y * uAtt.z + (aft ? keel : mix(keel, edge, min(abs(ls.y) / 1.7, 1.0)))) discard;
               }
             }
@@ -300,6 +302,8 @@ export class Ocean {
     if (!this.refl || (this.refl.width === W && this.refl.height === H)) return;
     this.turn = 0; this.refl.setSize(W, H);
   }
+  /** After the graphics card has lost everything. */
+  renew() { this.rip.renew(); this.chop?.renew(); this.turn = 0; }
   hideInReflection(...o: THREE.Object3D[]) { this.hide.push(...o); }
 
   update(x: number, y: number, h: number, t: number, wk: Wakes, wn: number, accent: THREE.Color, att: [number, number, number], speed: number, rain = 0) {

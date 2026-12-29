@@ -1,0 +1,181 @@
+Where the pictures in this folder come from.
+Written by tools/textures/make.py, which also makes them. Change it there.
+
+The photographs were given away under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) by the people who publish
+them: free to use in anything, sold or not, with no credit required. Their light was evened out, their edges joined, and the
+relief was worked out from them.
+
+wriks thanks other people for a few pictures in that collection, among them "Zach Smith, rust image", without saying which.
+The collection as a whole, those included, is published as CC0.
+
+Taken on 2026-12-29 from wrad-textures at 8b8ae35 and ZCs-Spectacular-Textures at a866769.
+
+deck.webp, deck-d.jpg, deck-s.webp, deck-s-d.jpg
+Silver-grey dock planks, 1.16 by 0.58 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/planks2.png
+
+decking.webp, decking-d.jpg, decking-s.webp, decking-s-d.jpg
+Oiled brown planks, 1.12 by 0.56 m
+CC0 1.0, photograph by ZC's Spectacular Textures
+https://github.com/DaZCDude/ZCs-Spectacular-Textures, textures/T_wood01
+
+rust.webp, rust-d.jpg, rust-s.webp, rust-s-d.jpg
+Thick rust, 0.6 by 0.6 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/rust2.png
+
+hull.webp, hull-d.jpg, hull-s.webp, hull-s-d.jpg
+Old painted plates, rusting at the seams, 2.4 by 2.4 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/rust1.png
+
+paint.webp, paint-d.jpg, paint-s.webp, paint-s-d.jpg
+Painted steel, chipped. Takes any colour, 2 by 2 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/rust2.png
+
+zinc.webp, zinc-d.jpg, zinc-s.webp, zinc-s-d.jpg
+Galvanised steel, 0.7 by 0.7 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/metal3.png
+
+tread.webp, tread-d.jpg, tread-s.webp, tread-s-d.jpg
+Five-bar tread plate, 0.5 by 0.5 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/metal2.png
+
+rope.webp, rope-d.jpg, rope-s.webp, rope-s-d.jpg
+Three-strand rope, 0.16 by 0.0628 m
+Made for this game by tools/textures/make.py
+
+brick.webp, brick-d.jpg, brick-s.webp, brick-s-d.jpg
+Old red brick, 1.25 by 1.25 m
+CC0 1.0, photograph by ZC's Spectacular Textures
+https://github.com/DaZCDude/ZCs-Spectacular-Textures, textures/T_bricks01
+
+darkbrick.webp, darkbrick-d.jpg, darkbrick-s.webp, darkbrick-s-d.jpg
+Dark brick, 0.75 by 0.75 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/bricks3.png
+
+sandstone.webp, sandstone-d.jpg, sandstone-s.webp, sandstone-s-d.jpg
+Pale stone blocks, 0.75 by 0.75 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/bricks5.png
+
+rubble.webp, rubble-d.jpg, rubble-s.webp, rubble-s-d.jpg
+Boulder wall, 1.1 by 1.1 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/rocks4.png
+
+concrete.webp, concrete-d.jpg, concrete-s.webp, concrete-s-d.jpg
+Plain concrete, 1.5 by 1.5 m
+CC0 1.0, photograph by ZC's Spectacular Textures
+https://github.com/DaZCDude/ZCs-Spectacular-Textures, textures/T_concrete01
+
+castwall.webp, castwall-d.jpg, castwall-s.webp, castwall-s-d.jpg
+Cast concrete with tie holes, 2.4 by 2.4 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/concrete3.png
+
+boardwall.webp, boardwall-d.jpg, boardwall-s.webp, boardwall-s-d.jpg
+Weathered concrete cast against boards, 1.3 by 1.3 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/concrete2.png
+
+stucco.webp, stucco-d.jpg, stucco-s.webp, stucco-s-d.jpg
+Rendered wall. Takes any colour, 1.2 by 1.2 m
+CC0 1.0, photograph by ZC's Spectacular Textures
+https://github.com/DaZCDude/ZCs-Spectacular-Textures, textures/T_wall01
+
+tarmac.webp, tarmac-d.jpg, tarmac-s.webp, tarmac-s-d.jpg
+Tarmac, 1 by 1 m
+CC0 1.0, photograph by ZC's Spectacular Textures
+https://github.com/DaZCDude/ZCs-Spectacular-Textures, textures/T_asphalt01
+
+paving.webp, paving-d.jpg, paving-s.webp, paving-s-d.jpg
+Worn paving blocks, 0.9 by 0.9 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/street2.png
+
+aggregate.webp, aggregate-d.jpg, aggregate-s.webp, aggregate-s-d.jpg
+Pebbled concrete, 0.8 by 0.8 m
+CC0 1.0, photograph by ZC's Spectacular Textures
+https://github.com/DaZCDude/ZCs-Spectacular-Textures, textures/T_pebble_pavement01
+
+grime.webp, grime-d.jpg, grime-s.webp, grime-s-d.jpg
+Dirt on glass, 1.5 by 1.5 m
+Made for this game by tools/textures/make.py
+
+lawn.webp, lawn-d.jpg, lawn-s.webp, lawn-s-d.jpg
+Short grass, 0.8 by 0.8 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/grass3.png
+
+meadow.webp, meadow-d.jpg, meadow-s.webp, meadow-s-d.jpg
+Long grass, 0.8 by 0.8 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/grass2.png
+
+dryturf.webp, dryturf-d.jpg, dryturf-s.webp, dryturf-s-d.jpg
+Dry, worn grass, 1.3 by 1.3 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/grass4.png
+
+moss.webp, moss-d.jpg, moss-s.webp, moss-s-d.jpg
+Moss, 0.6 by 0.6 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/grass5.png
+
+soil.webp, soil-d.jpg, soil-s.webp, soil-s-d.jpg
+Bare earth with small stones, 0.9 by 0.9 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/dirt1.png
+
+mud.webp, mud-d.jpg, mud-s.webp, mud-s-d.jpg
+Trodden mud, 1.2 by 1.2 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/dirt2.png
+
+sand.webp, sand-d.jpg, sand-s.webp, sand-s-d.jpg
+Dry beach sand, 1.4 by 1.4 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/sand2.png
+
+rock.webp, rock-d.jpg, rock-s.webp, rock-s-d.jpg
+Grey rock, 1.6 by 1.6 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/stone2.png
+
+lichen.webp, lichen-d.jpg, lichen-s.webp, lichen-s-d.jpg
+Rock with lichen, 1.4 by 1.4 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/stone4.png
+
+forest.webp, forest-d.jpg, forest-s.webp, forest-s-d.jpg
+Forest floor, 0.9 by 0.9 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/dirt4.png
+
+gravel.webp, gravel-d.jpg, gravel-s.webp, gravel-s-d.jpg
+Sharp gravel, 0.7 by 0.7 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/rocks2.png
+
+bark.webp, bark-d.jpg, bark-s.webp, bark-s-d.jpg
+Deep red-brown bark, 0.7 by 0.7 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/wood4.png
+
+hedge.webp, hedge-d.jpg, hedge-s.webp, hedge-s-d.jpg
+Clipped hedge, 0.9 by 0.9 m
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/foliage2.png
+
+sprigs.webp, sprigs-d.jpg, sprigs-s.webp, sprigs-s-d.jpg
+Leafy twig, fern, grass and flowers, cut out. The leaves are photographs, the grass and flowers are made here
+CC0 1.0, photograph by wriks (WRAD TEXTURES)
+https://github.com/wwwriks/wrad-textures, seamless/foliage5.png
+CC0 1.0, photograph by ZC's Spectacular Textures
+https://github.com/DaZCDude/ZCs-Spectacular-Textures, textures/T_leaf01

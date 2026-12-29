@@ -57,7 +57,7 @@ export class Atmosphere {
     U.uNoise.value ??= noiseTexture(); if (light()) { this.dome = paintedSky(); return; } this.clouds = new Clouds(r, U, low);
     const vs = 'varying vec3 vD; void main() { vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }';
     const mat = (body: string) => new THREE.ShaderMaterial({ uniforms: U, vertexShader: vs, fragmentShader: `varying vec3 vD; ${SKY_GLSL}\n void main() { vec3 d = normalize(vD); ${body} }`, side: THREE.BackSide, depthWrite: false, depthTest: true });
-    const g = new THREE.SphereGeometry(1, 48, 24); this.dome = new THREE.Mesh(g, mat('vec3 c = d.y < 0.0 ? skyBase(vec3(d.x, 0.0, d.z)) : mix(skyBase(normalize(vec3(d.x, d.y + 0.015, d.z))), skyFull(d), clearSky(d)); vec4 fb = fogBank(cameraPosition, d, 12000.0); c = mix(c, uAmb * vec3(0.03, 0.10, 0.13), (1.0 - smoothstep(-0.08, -0.03, d.y))); gl_FragColor = vec4(mix(c, fb.rgb, fb.a * 0.8), 1.0);')); this.dome.frustumCulled = false; this.dome.renderOrder = 100;
+    const g = new THREE.SphereGeometry(1, 48, 24); this.dome = new THREE.Mesh(g, mat('vec3 c = d.y < 0.0 ? skyBase(vec3(d.x, 0.0, d.z)) : mix(skyBase(normalize(vec3(d.x, d.y + 0.015, d.z))), skyFull(d), clearSky(d)); vec4 fb = fogBank(cameraPosition, d, 12000.0); c = mix(c, uAmb * vec3(0.03, 0.10, 0.13), (1.0 - smoothstep(-0.08, -0.03, d.y))); gl_FragColor = vec4(mix(c, fb.rgb, fb.a * 0.8), 1.0);\n#ifdef NEXTSKY\nif (uMist.w > 0.5) { vec4 lm = lowMist(d, 12000.0); gl_FragColor.rgb = mix(gl_FragColor.rgb, lm.rgb, lm.a); }\n#endif\n')); this.dome.frustumCulled = false; this.dome.renderOrder = 100;
     // The reflection probe sees sky above and dark water below.
     const e = new THREE.Mesh(g, mat('vec3 s = skyBase(d); vec4 k = clouds(d, 1.0) * clearSky(d); s = s * (1.0 - k.a) + k.rgb; vec3 w = skyBase(normalize(vec3(d.x, 0.25, d.z))) * 0.22 + uAmb * vec3(0.01, 0.035, 0.05); gl_FragColor = vec4(mix(w, s, smoothstep(-0.03, 0.03, d.y)), 1.0);')); e.frustumCulled = false; this.envScene.add(e); this.pm = new THREE.PMREMGenerator(r);
   }
@@ -69,6 +69,9 @@ export class Atmosphere {
       const h = U.uHor.value, l = h.x * 0.25 + h.y * 0.5 + h.z * 0.25; for (const [u, k] of [[U.uHor, 0.82], [U.uHorS, 0.86], [U.uZen, 0.60]] as const) u.value.lerp(this.grey.set(l * 0.96, l, l * 1.05).multiplyScalar(k), g * 0.9);
       U.uCl.value.multiplyScalar(1 - 0.5 * g); U.uCd.value.multiplyScalar(1 - 0.3 * g); U.uSunC.value.multiplyScalar(1 - 0.62 * g); U.uAmb.value.multiplyScalar(1 - 0.12 * g); U.uGlowK.value *= 1 - g; U.uDisc.value *= Math.max(0, 1 - g * 1.4); U.uStars.value *= Math.max(0, 1 - g * 1.4); this.exposure *= 1 + 0.12 * g; }
   }
+  /** The noise clouds are cut from, for whatever else hangs in the air. */ get lumps() { return this.clouds?.lumps ?? null; }
+  /** After the graphics card has lost everything: clouds and the light mirrored in shiny things are made again with the next picture. */
+  renew() { if (!this.clouds) return; this.clouds.renew(this.r); this.fresh = true; this.pm?.dispose(); this.pm = new THREE.PMREMGenerator(this.r); this.env?.dispose(); this.env = null; this.envAt = -1e9; }
   setHour(h: number, instant = false) { this.to = h; if (instant) this.hour = h; }
   get target() { return this.to; }
 

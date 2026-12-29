@@ -31,7 +31,7 @@ test('a choice holds, a level found the hard way holds on the same graphics, and
 
 // ---- what a picture costs ----
 THREE.PMREMGenerator.prototype.fromScene = () => new THREE.WebGLCubeRenderTarget(4); // the sky that shiny things mirror: made now and then, not with every picture
-const canvas = () => { const ctx: unknown = new Proxy(() => {}, { get: (_, k) => (k === 'measureText' ? () => ({ width: 10 }) : k === 'createImageData' || k === 'getImageData' ? (_x: number, _y: number, w = 4, h = 4) => ({ data: new Uint8ClampedArray(w * h * 4 || 1 << 20), width: w, height: h }) : k === Symbol.toPrimitive ? () => 0 : ctx), set: () => true, apply: () => ctx }); return { width: 64, height: 64, style: {}, getContext: () => ctx, addEventListener() {} }; };
+const canvas = () => { const ctx: unknown = new Proxy(() => {}, { get: (_, k) => (k === 'measureText' ? () => ({ width: 10 }) : k === 'createImageData' || k === 'getImageData' ? (_x: number, _y: number, w = 4, h = 4) => ({ data: new Uint8ClampedArray(w * h * 4 || 1 << 20), width: w, height: h }) : k === Symbol.toPrimitive ? () => 0 : ctx), set: () => true, apply: () => ctx }); return { width: 64, height: 64, style: {}, getContext: () => ctx, addEventListener() {}, removeEventListener() {} }; };
 interface Cost { tris: number; draws: number; passes: number }
 /** A renderer that draws nothing and counts what it is asked for, leaving out what the camera can't see. */
 function counter() {
