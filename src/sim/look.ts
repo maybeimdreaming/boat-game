@@ -52,5 +52,6 @@ export function readLook(s: string | null): Look { const o: Look = { ...SOCK_BOY
 /** Somebody new. `R` gives numbers from 0 to 1. */
 export function stranger(R: () => number): Look {
   const pick = <T>(a: readonly T[]) => a[Math.floor(R() * a.length)], style = pick(['short', 'short', 'long', 'long', 'bun', 'curly', 'curly', 'bald'] as const);
-  return { ...SOCK_BOY, head: 'person', skin: pick(SKINS), hair: pick(HAIRS.slice(0, 7)), eyes: pick([0x3a2415, 0x5a3a20, 0x3f6a4a, 0x3f6d95]), style, beard: (style === 'short' || style === 'bald') && R() < 0.4, glasses: R() < 0.3, hat: R() < 0.12 ? 'beanie' : R() < 0.2 ? 'sun' : 'none', stripe: pick(STRIPES), top: pick(CLOTHES), legs: pick(TROUSERS), build: 0.92 + R() * 0.22, height: 0.93 + R() * 0.12 };
+  const skin = pick(SKINS), wish = pick(HAIRS.slice(0, 7)), hair = SKINS.indexOf(skin) > 2 && HAIRS.indexOf(wish) > 2 && wish !== HAIRS[6] ? HAIRS[HAIRS.indexOf(wish) - 3] : wish; // fair and red hair go with fair skin
+  return { ...SOCK_BOY, head: 'person', skin, hair, eyes: pick([0x3a2415, 0x5a3a20, 0x3f6a4a, 0x3f6d95]), style, beard: (style === 'short' || style === 'bald') && R() < 0.4, glasses: R() < 0.3, hat: R() < 0.12 ? 'beanie' : R() < 0.2 ? 'sun' : 'none', stripe: pick(STRIPES), top: pick(CLOTHES), legs: pick(TROUSERS), build: 0.92 + R() * 0.22, height: 0.93 + R() * 0.12 };
 }

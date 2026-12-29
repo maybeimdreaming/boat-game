@@ -1,8 +1,10 @@
 // The raised pavements of the square on Midtown Island (C-01 in docs/GRAPHICS-PLAN.md), with real kerbs that drop at the crossings,
-// and the paving of its open corner. The streets between them are `city.ts` with `wetstreet.ts`, and rain darkens both alike.
+// and the paving of its open corner. The streets between them are `city.ts` with `wetstreet.ts`, and where rain
+// wets those it wets these too.
 import * as THREE from 'three';
 import { air } from './atmosphere.ts';
 import { roadRain } from './wetstreet.ts';
+import { old } from '../look.ts';
 
 /** Heights over the ground: the tarmac of a street in town, the pavement, and how far kerbs drop at a crossing. */
 const TARMAC = 0.13, PAVEMENT = 0.27, DROP = 0.115;
@@ -12,7 +14,7 @@ export interface Rect { x0: number; y0: number; x1: number; y1: number }
 /** The pavements and yards of whole blocks. aP: metres in from the kerb, and 1 where the kerb drops. */
 export function paveMaterial(plaza: Rect): THREE.MeshStandardMaterial {
   const v = (n: number) => n.toFixed(2); return air(new THREE.MeshStandardMaterial({ roughness: 0.85 }), 'block-pave', (s) => {
-    s.uniforms.uRoadRain = roadRain; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aP; varying vec2 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = aP;');
+    s.uniforms.uRoadRain = !old() ? roadRain : { value: 0 }; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aP; varying vec2 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = aP;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vP; uniform float uRoadRain; float gWet;\nfloat k1(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }').replace('#include <color_fragment>', `#include <color_fragment>
       vec2 P = vec2(vWp.x, -vWp.z); float e = max(max(fwidth(P.x), fwidth(P.y)), 1e-3), n = texture2D(uNoise, vWp.xz / 6.0).g, m = texture2D(uNoise, vWp.xz / 47.0).r, fine = texture2D(uNoise, vWp.xz * 1.9).g, near_ = smoothstep(0.06, 0.01, e); vec3 c; vec4 R = vec4(${v(plaza.x0)}, ${v(plaza.y0)}, ${v(plaza.x1)}, ${v(plaza.y1)}); bool open_ = P.x > R.x && P.y > R.y && P.x < R.z && P.y < R.w;
       #define SEAM(p, size, wide) ((1.0 - smoothstep(wide, wide + e, min((0.5 - abs(fract((p).x / (size).x) - 0.5)) * (size).x, (0.5 - abs(fract((p).y / (size).y) - 0.5)) * (size).y))) * smoothstep(0.35, 0.08, e))
@@ -26,7 +28,7 @@ export function paveMaterial(plaza: Rect): THREE.MeshStandardMaterial {
         if (vP.y > 0.5 && vP.x > 0.3 && vP.x < 1.15) { vec2 d = fract(P / 0.075) - 0.5; c = mix(vec3(0.50, 0.33, 0.035), vec3(0.62, 0.43, 0.06), smoothstep(0.34, 0.24, length(d)) * near_) * (0.75 + 0.4 * n); } } // yellow studs where the kerb drops
       else { c = mix(vec3(0.16, 0.16, 0.155), vec3(0.24, 0.235, 0.22), m) * (0.75 + 0.5 * n); c *= 1.0 - 0.35 * SEAM(P, vec2(3.6), 0.012); c = mix(c, vec3(0.055), 0.6 * smoothstep(0.56, 0.70, n * 0.6 + fine * 0.4)); } // yards behind the houses
       gWet = smoothstep(0.002, 0.14, uRoadRain) * 0.52; c *= 1.0 - gWet * 0.28; diffuseColor.rgb = c;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.86, 0.48, gWet);').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * vec3(1.0, 0.62, 0.32) * diffuseColor.rgb * (0.20 + 0.55 * smoothstep(6.0, 1.0, vP.x));');
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.86, 0.48, gWet);').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += STREETLIT * vec3(1.0, 0.62, 0.32) * diffuseColor.rgb * (0.20 + 0.55 * smoothstep(6.0, 1.0, vP.x));');
   });
 }
 

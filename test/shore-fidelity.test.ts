@@ -10,6 +10,8 @@ import { treeMaterial } from '../src/render/real/trees.ts';
 function shaders(level: Level) {
   const saved = drawing.level;
   const low = level !== 'full';
+  // The ground of ?look=old. The one that took its place is in earth.test.ts.
+  function former<T>(make: () => T): T { const g = globalThis as { location?: unknown }, was = g.location; g.location = { search: '?look=old' }; try { return make(); } finally { g.location = was; } }
   function patch(material: THREE.Material) {
     const shader = { ...THREE.ShaderLib.standard, uniforms: {} };
     material.onBeforeCompile(shader as Parameters<typeof material.onBeforeCompile>[0], {} as THREE.WebGLRenderer);
@@ -20,7 +22,7 @@ function shaders(level: Level) {
   try {
     drawing.level = level;
     return {
-      walls: patch(facade({}, low)), ground: patch(groundMaterial({}, low)),
+      walls: patch(facade({}, low)), ground: former(() => patch(groundMaterial({}, low))),
       near: patch(treeMaterial(false, low)), far: patch(treeMaterial(true, low)),
     };
   } finally {

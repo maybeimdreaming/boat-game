@@ -44,8 +44,8 @@ export class Decals {
   readonly mesh: THREE.InstancedMesh; private n = 0; private wasN = 0; private col: THREE.InstancedBufferAttribute; private inf: THREE.InstancedBufferAttribute; private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private pos = new THREE.Vector3(); private scl = new THREE.Vector3(); private max: number;
   constructor(max: number) {
     this.max = max; const g = new THREE.PlaneGeometry(1, 1, 18, 18).rotateX(-Math.PI / 2); this.col = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4); this.inf = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4); g.setAttribute('aC', this.col); g.setAttribute('aI', this.inf);
-    const mat = lit({ vertexShader: `${HEAD} attribute vec4 aC, aI; varying vec4 vC, vI; varying vec2 vU; void main() { vC = aC; vI = aI; vU = vec2(position.x, -position.z) * 2.0; vec4 w = instanceMatrix * vec4(position, 1.0); vec2 q = vec2(w.x, -w.z); float dist = distance(w.xz, cameraPosition.xz), h = 0.0; vec2 n = vec2(0.0); ${WAVE_GLSL} w.y = h + 0.25 + dist * 0.0022; vec4 vp = viewMatrix * w; vp.xyz *= 0.985; /* never half drowned by a crest */ gl_Position = projectionMatrix * vp; }`,
-      fragmentShader: `uniform float uEx, uTime; uniform sampler2D uNoise; uniform vec3 uAmb, uSunC, uKey; varying vec4 vC, vI; varying vec2 vU;
+    const mat = lit({ vertexShader: `${HEAD} attribute vec4 aC, aI; varying vec4 vC, vI; varying vec2 vU, vP; void main() { vC = aC; vI = aI; vU = vec2(position.x, -position.z) * 2.0; vec4 w = instanceMatrix * vec4(position, 1.0); vec2 q = vP = vec2(w.x, -w.z); float dist = distance(w.xz, cameraPosition.xz), h = 0.0; vec2 n = vec2(0.0); ${WAVE_GLSL} w.y = h + 0.25 + dist * 0.0022; vec4 vp = viewMatrix * w; vp.xyz *= 0.985; /* never half drowned by a crest */ gl_Position = projectionMatrix * vp; }`,
+      fragmentShader: `uniform float uEx, uTime; uniform sampler2D uNoise; uniform vec3 uAmb, uSunC, uKey; varying vec4 vC, vI; varying vec2 vU, vP;
         float rr(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
         void main() { vec2 sz = vI.yz; float a = 0.0, k = vI.x; vec3 c = vC.rgb * 1.3 / uEx; vec2 p = vU * sz * 0.5;
           if (k < 0.5) { // Something tracked: light corners joined by a hairline, glowing softly inward.
@@ -60,8 +60,11 @@ export class Decals {
           else if (k < 3.5) { float y = 0.5 - vU.y * 0.5, w = 0.10 + 0.55 * y, n = texture2D(uNoise, p / 23.0).b, arm = smoothstep(0.10, 0.0, abs(abs(vU.x) - w) - 0.02) * 0.7, core = smoothstep(w, 0.0, abs(vU.x)) * exp(-y * 3.2); a = (arm * exp(-y * 1.9) + core) * smoothstep(0.35, 0.75, n + 0.25) * smoothstep(1.0, 0.8, y); c = (uAmb * 1.2 + uSunC * max(uKey.y, 0.0) * 0.4) * 0.85; }
           else if (k > 7.5) { float r = length(vU), e = fwidth(r), p = fract(uTime * 0.7); a = smoothstep(0.30 + e, 0.30, r) + smoothstep(0.09, 0.0, abs(r - (0.34 + 0.6 * p))) * (1.0 - p); }
           else if (k > 6.5) { vec2 q = vU + vec2(0.0, 0.12 * sin(uTime * 2.6)); float d = abs(q.y - 0.42 + abs(q.x) * 0.72), e = fwidth(d); a = smoothstep(0.23 + e, 0.23 - e, d) * step(abs(q.x), 0.86); c *= 0.86 + 0.24 * smoothstep(-0.2, 0.2, q.x); }
-          else if (k > 5.5) { a = pow(max(0.0, 1.0 - length(vU * vec2(1.0, 1.0))), 1.7); }
-          else if (k > 4.5) { float y = vU.y * 0.5 + 0.5, w = mix(0.62, 1.0, y); float x = abs(vU.x) / w; a = pow(max(0.0, 1.0 - x * x), 1.6) * smoothstep(0.0, 0.22, y) * pow(max(1.0 - y, 0.0), 1.3) * 0.70; }
+          else if (k > 4.5) { // Lamplight on the water, white ahead or red astern: a pool with no edge, that every ripple breaks up into glints and gaps.
+            float y = vU.y * 0.5 + 0.5, x = abs(vU.x); bool red = k > 5.5; float pool = red ? pow(max(0.0, 1.0 - length(vU)), 2.0) : exp(-pow(x / mix(0.30, 0.62, y), 2.0) * 1.6) * smoothstep(1.0, 0.7, x) * smoothstep(0.0, 0.16, y) * pow(max(1.0 - y, 0.0), 1.6);
+            vec2 to = normalize(vP - vec2(cameraPosition.x, -cameraPosition.z)), q = vec2(dot(vP, vec2(-to.y, to.x)), dot(vP, to) * 0.45); // glints lie across the way you look
+            float n1 = texture2D(uNoise, q / 5.1 + vec2(0.021, 0.043) * uTime).g, n2 = texture2D(uNoise, q / 2.3 - vec2(0.037, 0.061) * uTime).r, n3 = texture2D(uNoise, q / 17.0 + 0.013 * uTime).b, w = smoothstep(9.0, 2.0, fwidth(q.y) * 12.0);
+            float rip = n1 * 0.45 + n2 * 0.35 + n3 * 0.2, glint = mix(0.35, smoothstep(0.50, 0.68, rip), w); a = pool * (0.06 + 0.24 * smoothstep(0.35, 0.65, rip) + 0.95 * glint); }
           else { float r = length(vU), e = fwidth(r), t = 0.7 / sz.x; a = smoothstep(t + e * 1.5, t * 0.3, abs(r - 0.985)) * (0.45 + 0.55 * step(0.5, fract(atan(vU.y, vU.x) * 15.0 / 3.1416))) + 0.035 * step(r, 0.985); }
           gl_FragColor = vec4(c, clamp(a, 0.0, 1.0) * vC.a); }` });
     this.mesh = new THREE.InstancedMesh(g, mat, max); this.mesh.frustumCulled = false; this.mesh.renderOrder = 2;

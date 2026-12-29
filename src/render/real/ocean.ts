@@ -6,7 +6,7 @@ import { sunMaps } from './sunmaps.ts';
 import { SKY_GLSL, U } from './atmosphere.ts';
 import { Ripples, TILES, TURN } from './ripples.ts';
 import { CHOP_GLSL, Chop, PINCH, RISE, spindrift } from './chop.ts';
-import { next } from '../look.ts';
+import { next, old } from '../look.ts';
 import { foamTexture } from './textures.ts';
 import { MAX_WORLD_TEX, downsampleU8, downsampleZHalf, fitStep } from '../texfit.ts';
 import type { Wakes } from './wakes.ts';
@@ -15,9 +15,9 @@ const f = (v: number) => v.toFixed(6);
 /** Small waves shorter than this many gaps of the grid are left to the shading. */
 const SPREAD = 1.2;
 /** Phase of each wave train, reduced on the CPU so long sessions stay exact. */
-export const uWave4 = { uPh: { value: WAVES.map(() => 0) }, uSea: { value: 1 }, uClear: { value: null as THREE.Texture | null }, uOpen: { value: null as THREE.Texture | null }, uHalf: { value: new THREE.Vector2(1, 1) } };
+export const uWave4 = { uPh: { value: WAVES.map(() => 0) }, uSea: { value: 1 }, /** How clear of land the water is, and under it, in the same picture, how much ocean swell gets in. */ uClear: { value: null as THREE.Texture | null }, /** Sizes in that picture: the swell's, then the clearance's. */ uOpenAt: { value: new THREE.Vector4(1, 1, 1, 1) }, uHalf: { value: new THREE.Vector2(1, 1) } };
 /** Declarations WAVE_GLSL relies on. `shel` mirrors World.shelter, so drawn water and felt water agree. */
-export const WAVE_HEAD = `uniform float uSea, uPh[${WAVES.length}]; uniform sampler2D uClear, uOpen; uniform vec2 uHalf; float shel(vec2 q) { vec2 u = vec2(q.x / (2.0 * uHalf.x) + 0.5, 0.5 - q.y / (2.0 * uHalf.y)); float m = textureLod(uClear, u, 0.0).r * 255.0; return (0.1 + 0.9 * clamp((m - 15.0) / 215.0, 0.0, 1.0)) * textureLod(uOpen, u, 0.0).r; }\n`;
+export const WAVE_HEAD = `uniform float uSea, uPh[${WAVES.length}]; uniform sampler2D uClear; uniform vec4 uOpenAt; uniform vec2 uHalf; float shel(vec2 q) { vec2 u = vec2(q.x / (2.0 * uHalf.x) + 0.5, 0.5 - q.y / (2.0 * uHalf.y)), one = 1.0 / vec2(textureSize(uClear, 0)); float m = textureLod(uClear, clamp(u * uOpenAt.zw, vec2(0.5), uOpenAt.zw - 0.5) * one, 0.0).r * 255.0; return (0.1 + 0.9 * clamp((m - 15.0) / 215.0, 0.0, 1.0)) * textureLod(uClear, (clamp(u * uOpenAt.xy, vec2(0.5), uOpenAt.xy - 0.5) + vec2(0.0, uOpenAt.w)) * one, 0.0).r; }\n`;
 /** GLSL: needs `vec2 q` (world x, y) and `float dist`; adds to `float h` and `vec2 n`. */
 export const WAVE_GLSL = `float sea = uSea * shel(q);\n` + WAVES.map(([dir, l, a], i) => `{ vec2 k = vec2(${f(Math.sin(dir))}, ${f(Math.cos(dir))}) * ${f((2 * Math.PI) / l)}; float p = dot(k, q) - uPh[${i}]; float a = ${f(a)} * sea * smoothstep(${f(l * 30)}, ${f(l * 8)}, dist); h += a * (sin(p) - ${f(CREST)} * cos(2.0 * p)); n += k * a * (cos(p) + ${f(2 * CREST)} * sin(2.0 * p)); }`).join('\n');
 /** The same waves for the pixel shader: slopes at any distance, with whatever is finer than a pixel moved into `vr`. */
@@ -35,7 +35,11 @@ export function seaMaps(w: World, step: number, maxTex = MAX_WORLD_TEX): THREE.D
   const stZ = fitStep(w.w, w.h, cap, step), zFit = downsampleZHalf(w.z, w.w, w.h, stZ, THREE.DataUtils.toHalfFloat);
   const tex = new THREE.DataTexture(zFit.data, zFit.tw, zFit.th, THREE.RedFormat, THREE.HalfFloatType); tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
   const stC = fitStep(w.w, w.h, cap, Math.max(1, step >> 1)), cFit = downsampleU8(w.clear, w.w, w.h, stC);
-  const ct = new THREE.DataTexture(cFit.data, cFit.tw, cFit.th, THREE.RedFormat, THREE.UnsignedByteType); ct.minFilter = ct.magFilter = THREE.LinearFilter; ct.needsUpdate = true; uWave4.uClear.value = ct; { const { openW: ow = 1, openH: oh = 1 } = w.meta, ot = new THREE.DataTexture(w.open, ow, oh, THREE.RedFormat, THREE.UnsignedByteType); ot.minFilter = ot.magFilter = THREE.LinearFilter; ot.needsUpdate = true; uWave4.uOpen.value = ot; } uWave4.uHalf.value.set(w.halfX, w.halfY);
+  // Both in one picture, because a graphics card need only offer a material sixteen, and the sea wants every one of them.
+  const { openW: ow = 1, openH: oh = 1 } = w.meta, { tw, th } = cFit, W = Math.max(tw, ow), both = new Uint8Array(W * (th + oh));
+  if (W === tw) both.set(cFit.data.subarray(0, tw * th)); else for (let y = 0; y < th; y++) both.set(cFit.data.subarray(y * tw, (y + 1) * tw), y * W);
+  for (let y = 0; y < oh; y++) both.set(w.open.subarray(y * ow, (y + 1) * ow), (th + y) * W);
+  const ct = new THREE.DataTexture(both, W, th + oh, THREE.RedFormat, THREE.UnsignedByteType); ct.minFilter = ct.magFilter = THREE.LinearFilter; ct.needsUpdate = true; uWave4.uClear.value = ct; uWave4.uOpenAt.value.set(ow, oh, tw, th); uWave4.uHalf.value.set(w.halfX, w.halfY);
   return tex;
 }
 /** The outline of the hull at the waterline, `grow` metres wider: 1 inside it. Needs uHullMode and uHullScale. */
@@ -47,6 +51,8 @@ export const HULL_GLSL = /* glsl */ `float hull(vec2 l, float grow) {
           float t = l.x / (6.3 * uHullScale.x + grow), w = (2.0 * uHullScale.y + grow) * (t > 0.0 ? 1.0 - pow(t, 2.6) : 1.0);
           return smoothstep(1.0, 0.94, abs(t)) * smoothstep(w, w - 0.12 - max(grow, 0.0) * 0.8, abs(l.y));
         }`;
+/** How high over the waterline the swim step's underside is, for a twin hull and for one hull. Water is only left out above it: cutting deeper, as before, left a square hole behind the stern with the sea floor in it (B-02a). */
+const STEP = !old() ? ['0.30', '0.15'] : ['-0.58', '-0.60'];
 /** Leaves out the water that would be inside the hull. Sets sd, sn, cs, sl0, ls and hMax on the way. */
 export const CUT_GLSL = /* glsl */ `vec2 sd = vQ - uShip.xy; float sn = sin(uShip.z), cs = cos(uShip.z); vec2 sl0 = vec2(dot(sd, vec2(sn, cs)), dot(sd, vec2(cs, -sn))), ls = sl0 / uHullScale; float hMax = max(uHullScale.x, uHullScale.y);
           // Leave out water that would be inside the hull, but keep it under a bow that has lifted clear (and in a catamaran's tunnel).
@@ -54,13 +60,13 @@ export const CUT_GLSL = /* glsl */ `vec2 sd = vQ - uShip.xy; float sn = sin(uShi
             if (uHullMode > 0.5) {
               float dy = abs(abs(sl0.y) - 1.96); bool aft = sl0.x < -6.3;
               if (aft ? sl0.x > -7.2 && dy < 0.56 : hull(sl0, -0.14) > 0.5) {
-                float u5 = pow(clamp((sl0.x + 6.6) / 13.2, 0.0, 1.0), 5.0), keel = aft ? -0.58 : -0.76 + 0.98 * u5, edge = 0.02 + 0.55 * u5;
+                float u5 = pow(clamp((sl0.x + 6.6) / 13.2, 0.0, 1.0), 5.0), keel = aft ? ${STEP[0]} : -0.76 + 0.98 * u5, edge = 0.02 + 0.55 * u5;
                 if (vP.y > uAtt.x + sl0.x * uAtt.y - sl0.y * uAtt.z + (aft ? keel : mix(keel, edge, min(dy / 0.62, 1.0)))) discard;
               }
             } else {
               bool aft = ls.x < -6.0;
               if (aft ? ls.x > -7.1 && abs(ls.y) < 1.6 : hull(sl0, -0.22) > 0.5) {
-                float u5 = pow(clamp((ls.x + 6.15) / 12.3, 0.0, 1.0), 5.0), keel = aft ? -0.60 : -0.72 + 0.98 * u5, edge = 0.02 + 0.55 * u5;
+                float u5 = pow(clamp((ls.x + 6.15) / 12.3, 0.0, 1.0), 5.0), keel = aft ? ${STEP[1]} : -0.72 + 0.98 * u5, edge = 0.02 + 0.55 * u5;
                 if (vP.y > uAtt.x + sl0.x * uAtt.y - sl0.y * uAtt.z + (aft ? keel : mix(keel, edge, min(abs(ls.y) / 1.7, 1.0)))) discard;
               }
             }
@@ -300,6 +306,8 @@ export class Ocean {
     if (!this.refl || (this.refl.width === W && this.refl.height === H)) return;
     this.turn = 0; this.refl.setSize(W, H);
   }
+  /** After the graphics card has lost everything. */
+  renew() { this.rip.renew(); this.chop?.renew(); this.turn = 0; }
   hideInReflection(...o: THREE.Object3D[]) { this.hide.push(...o); }
 
   update(x: number, y: number, h: number, t: number, wk: Wakes, wn: number, accent: THREE.Color, att: [number, number, number], speed: number, rain = 0) {

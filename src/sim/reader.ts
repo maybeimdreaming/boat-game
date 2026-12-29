@@ -15,11 +15,11 @@ export interface Scene { finds: Find[]; /** Estimated distance in metres where s
 export const FOUND = 1_000_000;
 const LEAST = 0.45, AIRS = [120, 200, 320, 500, 800, 1300, 2200, 4000, 9000], EYES = new WeakMap<Picture, { ref: Float32Array; thr: Float32Array; n: number; sea: number[] | null; odd: number; far: Float32Array }>();
 
-/** What each camera last made of the sky. They all look at the same one, so the middle view of the seven is used, and a ship that fills a picture to the top is not taken for it. */
+/** What each camera last made of the sky. They all look at the same one, so the middle view of them all is used, and a ship that fills a picture to the top is not taken for it. */
 const SHARED = new WeakMap<object, number[][]>();
 /** Reads one picture taken from `o`, returning both detected vessels and per-column visual shore/structure distances. */
 export function readScene(p: Picture, cam: number, o: { x: number; y: number; h: number }, lenses: readonly { a: number; fov: number }[] = []): Scene {
-  const { px, f, cam: C } = p, out: Find[] = [], v = new Uint8Array(WIDE), sh = Math.sin(o.h), ch = Math.cos(o.h), ex = o.x + C.x * ch + C.y * sh, ey = o.y - C.x * sh + C.y * ch, a = o.h + C.a, sa = Math.sin(a), ca = Math.cos(a), eye = C.z;
+  const { px, f, fy, cam: C } = p, out: Find[] = [], v = new Uint8Array(WIDE), sh = Math.sin(o.h), ch = Math.cos(o.h), ex = o.x + C.x * ch + C.y * sh, ey = o.y - C.x * sh + C.y * ch, a = o.h + C.a, eye = C.z;
   const landish = (r: number, g: number, b: number) => { const m = r - b, q = g - (r + b) / 2; if (q > 4 && q < 34 && m > -14 && m < 62 && g < 190) return true; return m > 9 && m < 62 && Math.abs(r - g) < 26 && g < 185 && g > 0.45 * (r + b) && r > 24 && r + g + b > 80; };
   // What plain sky and plain water look like, and how much each row varies by itself. Further from that than waves and grain ever go, and it is something.
   // Water fades towards the colour of the sky with distance, at a rate that depends on the haze. So the sea close to and the sky settle every row between,
@@ -31,9 +31,9 @@ export function readScene(p: Picture, cam: number, o: { x: number; y: number; h:
     const sky = [mid(2, 0), mid(2, 1), mid(2, 2)], sea = [0, 1, 2].map((k) => { const a = mid(TALL - 2, k), b = mid(TALL - 5, k); return a >= 0 && b >= 0 ? (a + b) / 2 : Math.max(a, b); }); if (sky[0] < 0) for (let k = 0; k < 3; k++) sky[k] = ref[k] >= 0 ? ref[k] : 90;
     if (sea.every((q) => q >= 0) && (!e.sea || sea.every((q, k) => Math.abs(q - e!.sea![k]) < 12) || ++e.odd > 4)) { e.sea = sea; e.odd = 0; } // something alongside can cover the nearest water for a moment
     if (lenses.length) { let all = SHARED.get(p.set); if (!all) SHARED.set(p.set, (all = [])); all[cam] = sky.slice(); const a = all.filter(Boolean); if (a.length > 2) for (let k = 0; k < 3; k++) sky[k] = a.map((c) => c[k]).sort((x, y) => x - y)[a.length >> 1]; }
-    const near = e.sea ?? sky, back = (d: number, clear: number) => Math.exp(-(d - (eye * f) / (DOWN - 2)) / clear); let most = -1, air = 9000;
-    for (const clear of AIRS) { let n = 0; for (let r = UP + 1; r < TALL; r += r < UP + 12 ? 1 : 5) { const q = back((eye * f) / (r + 0.5 - UP), clear); for (let x = (r * 11) % 23; x < WIDE; x += 23) { const i = (r * WIDE + x) * 3; let m = 0; for (let k = 0; k < 3; k++) m = Math.max(m, Math.abs(px[i + k] - sky[k] - (near[k] - sky[k]) * q)); if (m < 14) n += 1 - m / 14; } } if (n > most) { most = n; air = clear; } }
-    for (let r = 0; r < TALL; r++) { const q = r < UP ? 0 : Math.min(1, back((eye * f) / (r + 0.5 - UP), air)); far[r] = q; for (let k = 0; k < 3; k++) { const m = sky[k] + (near[k] - sky[k]) * q, g = r < UP ? -1 : mid(r, k); ref[r * 3 + k] = g >= 0 && Math.abs(g - m) < 7 ? g : m; } }
+    const near = e.sea ?? sky, back = (d: number, clear: number) => Math.exp(-(d - (eye * fy) / (DOWN - 2)) / clear); let most = -1, air = 9000;
+    for (const clear of AIRS) { let n = 0; for (let r = UP + 1; r < TALL; r += r < UP + 12 ? 1 : 5) { const q = back((eye * fy) / (r + 0.5 - UP), clear); for (let x = (r * 11) % 23; x < WIDE; x += 23) { const i = (r * WIDE + x) * 3; let m = 0; for (let k = 0; k < 3; k++) m = Math.max(m, Math.abs(px[i + k] - sky[k] - (near[k] - sky[k]) * q)); if (m < 14) n += 1 - m / 14; } } if (n > most) { most = n; air = clear; } }
+    for (let r = 0; r < TALL; r++) { const q = r < UP ? 0 : Math.min(1, back((eye * fy) / (r + 0.5 - UP), air)); far[r] = q; for (let k = 0; k < 3; k++) { const m = sky[k] + (near[k] - sky[k]) * q, g = r < UP ? -1 : mid(r, k); ref[r * 3 + k] = g >= 0 && Math.abs(g - m) < 7 ? g : m; } }
     for (let r = 0; r < TALL; r++) { let n = 0; for (let x = (r * 7) % 13; x < WIDE; x += 13) if (!land(r, x)) { const m = off(r, x); if (m < 27) v[n++] = m; } if (n > 8) thr[r] = clamp(v.subarray(0, n).sort()[n >> 1] * 3.2 + 3, 4 + ref[1] * 0.052, 26); }
   }
   const skyG = Math.max(15, ref[1]);
@@ -43,6 +43,8 @@ export function readScene(p: Picture, cam: number, o: { x: number; y: number; h:
     if (structish(pr, pg, pb)) return true;
     return q < 0.85 && q > 0.06 && structish(ref[0] + (pr - ref[0]) / q, ref[1] + (pg - ref[1]) / q, ref[2] + (pb - ref[2]) / q);
   };
+  /** The same for land, with the haze taken off. */
+  const isLand = (r: number, x: number) => { const q = far[r], p0 = (r * WIDE + x) * 3; return landish(px[p0], px[p0 + 1], px[p0 + 2]) || (q < 0.85 && q > 0.06 && landish(ref[0] + (px[p0] - ref[0]) / q, ref[1] + (px[p0 + 1] - ref[1]) / q, ref[2] + (px[p0 + 2] - ref[2]) / q)); };
   const foot = new Float32Array(WIDE), top = new Float32Array(WIDE), rs = new Float32Array(WIDE), gs = new Float32Array(WIDE), bs = new Float32Array(WIDE), urs = new Float32Array(WIDE), ugs = new Float32Array(WIDE), ubs = new Float32Array(WIDE), shore = new Uint8Array(WIDE), shoreAt = new Float32Array(WIDE);
   // Up from the bottom, the first thing in each column that is neither water nor land/structure: that is where a hull meets the sea.
   // Where shore or a pier/wall/bridge meets the water, its distance is recorded in `shoreAt`.
@@ -57,22 +59,22 @@ export function readScene(p: Picture, cam: number, o: { x: number; y: number; h:
       if (st) {
         let low = r; while (low < TALL - 1 && r > UP + 19 && low < r + 3 && off(low + 1, x) >= thr[low + 1] && isStruct(low + 1, x)) low++;
         shore[x] = 1;
-        if (low > UP) { const u = (x + 0.5 - WIDE / 2) / f, z = (eye * f) / Math.max(0.35, low + 0.5 - UP); shoreAt[x] = Math.min(7000, z * Math.hypot(1, u)); }
+        if (low > UP) { shoreAt[x] = Math.min(7000, (eye * fy) / Math.max(0.35, low + 0.5 - UP)); }
         continue;
       }
-      const brown = landish(pr, pg, pb) || (unhazed && landish(ur, ug, ub)); // as it would look with the haze taken away
+      const brown = (landish(pr, pg, pb) || (unhazed && landish(ur, ug, ub))) && !(r > UP && off(r - 1, x) >= thr[r - 1] && !isLand(r - 1, x) && !isStruct(r - 1, x)); // not the soft edge of a hull, half paint and half water; as it would look with the haze taken away
       if (brown) {
         let t = r; while (t > UP && (land(t - 1, x) || off(t - 1, x) >= thr[t - 1])) t--;
         if (t <= UP + 1) {
           let low = r; while (low < TALL - 1 && r > UP + 19 && low < r + 3 && off(low + 1, x) >= thr[low + 1] && (land(low + 1, x) || isStruct(low + 1, x))) low++;
           shore[x] = 1;
-          if (low > UP) { const u = (x + 0.5 - WIDE / 2) / f, z = (eye * f) / Math.max(0.35, low + 0.5 - UP); shoreAt[x] = Math.min(7000, z * Math.hypot(1, u)); }
+          if (low > UP) { shoreAt[x] = Math.min(7000, (eye * fy) / Math.max(0.35, low + 0.5 - UP)); }
           continue;
         }
       } // brown or green all the way up to the horizon is land; with water beyond it, it is afloat
       if (r > UP && (off(r - 1, x) < thr[r - 1] || land(r - 1, x)) && off(r, x) < w * 2) continue; // a glint, not a hull
-      let low = r; while (low < TALL - 1 && r > UP + 19 && low < r + 3 && off(low + 1, x) >= thr[low + 1] && (brown || (!land(low + 1, x) && !isStruct(low + 1, x)))) low++;
-      let t = low, k = 0; while (t > 0 && off(t - 1, x) >= thr[t - 1] && (brown || (!land(t - 1, x) && !isStruct(t - 1, x)))) t--;
+      let low = r; while (low < TALL - 1 && r > UP + 19 && low < r + 5 && off(low + 1, x) >= thr[low + 1] * 0.6 && (brown || (!land(low + 1, x) && !isStruct(low + 1, x)))) low++; /* once there is a hull, a fainter difference will do to follow it down to the water */
+      let t = r, k = 0; while (t > 0 && off(t - 1, x) >= thr[t - 1] && (brown || (!land(t - 1, x) && !isStruct(t - 1, x)))) t--;
       const e0 = Math.max(t, low - 1); k = Math.max(thr[e0], off(e0, x)); let s = e0; for (let q0 = e0; q0 <= Math.min(TALL - 1, low + 1); q0++) s += Math.min(1, off(q0, x) / k);
       foot[x] = low === TALL - 1 ? TALL + 1 : s; top[x] = t;
       const m = (((t + low * 3) >> 2) * WIDE + x) * 3; rs[x] = px[m]; gs[x] = px[m + 1]; bs[x] = px[m + 2];
@@ -85,8 +87,8 @@ export function readScene(p: Picture, cam: number, o: { x: number; y: number; h:
     const n = e - x + 1, tall = [...top.subarray(x, e + 1)].sort((p, q) => p - q), low = [...foot.subarray(x, e + 1)].sort((p, q) => p - q), y = low[Math.floor(n * 0.6)] - UP, cut = x === 0 || e === WIDE - 1, m = (x + e) >> 1, hi = UP - tall[Math.min(n - 1, Math.floor(n * 0.08))];
     // One row on the horizon and nothing standing above it is a far shore showing through the haze, or could be.
     if (n >= 1 && y > (hi > 0 ? 0.4 : 1.6) && (n >= 2 || off(UP, x) > thr[UP]) && !(y >= DOWN)) {
-      const zAt = (r: number) => (eye * f) / Math.max(0.35, r), z = zAt(y), slip = (z * z * (0.10 + 0.25 / Math.sqrt(n))) / (eye * f), u = ((x + e + 1) / 2 - WIDE / 2) / f, X = z * u, d = Math.hypot(z, X), wide = (n * z) / f, high = eye + (hi * z) / f;
-      const peakTop = tall[n >= 16 ? 1 : 0], hiPeak = UP - peakTop, spike = eye + (hiPeak * z) / f, waterY = UP + y, boxH = Math.max(1, waterY - peakTop);
+      const zAt = (r: number) => (eye * fy) / Math.max(0.35, r), z = zAt(y), slip = (z * z * (0.10 + 0.25 / Math.sqrt(n))) / (eye * fy), d = z, dir = wrap(a + ((x + e + 1) / 2 - WIDE / 2) / f), sd = Math.sin(dir), cd = Math.cos(dir), wide = n / f > 0.5 ? 2 * z * Math.tan(Math.min(1.3, n / f / 2)) : (n * z) / f, high = eye + (hi * z) / fy;
+      const peakTop = tall[n >= 16 ? 1 : 0], hiPeak = UP - peakTop, spike = eye + (hiPeak * z) / fy, waterY = UP + y, boxH = Math.max(1, waterY - peakTop);
       let sumH = 0, topCol = m, bestTop = TALL;
       for (let i = x; i <= e; i++) {
         sumH += Math.max(0, Math.min(waterY, foot[i]) - top[i]);
@@ -95,13 +97,13 @@ export function readScene(p: Picture, cam: number, o: { x: number; y: number; h:
       const fill = clamp(sumH / (n * boxH), 0, 1);
       // Colours as they would look close to in daylight: the haze taken off, and the dark made up for. Boats show lights, so they never get darker than this.
       const left = far[clamp(Math.floor(waterY), 0, TALL - 1)], lit = clamp(ref[1] / 210, 0.42, 1), clean = (p: number, k: number) => clamp((ref[k] + (p - ref[k]) / Math.max(left, 0.12)) / lit, 0, 255);
-      let lie: number | null = null, len = wide; if (n > 14 && z < 900) { const q = Math.max(1, n >> 3), avg = (i: number) => { let s = 0; for (let k = 0; k < q; k++) s += foot[i + k]; return zAt(s / q - UP); }, z0 = avg(x), z1 = avg(e - q + 1), x0 = (z0 * (x + q / 2 - WIDE / 2)) / f, x1 = (z1 * (e - q / 2 + 1 - WIDE / 2)) / f, L = Math.hypot(x1 - x0, z1 - z0); if (L > 6 && Math.abs(z1 - z0) < 2.2 * Math.abs(x1 - x0)) { lie = wrap(a + Math.atan2(x1 - x0, z1 - z0)); len = Math.max(wide, (L * n) / (n - q)); } }
-      if (wide > LEAST && d < 6000) out.push({ cam, x: ex + sa * z + ca * X, y: ey + ca * z - sa * X, d, dir: Math.atan2(sa * z + ca * X, ca * z - sa * X), along: slip + 0.6 + d * 0.004, across: d / f + 0.4 + (cut ? wide * 0.5 : 0), wide: len, tall: high, lie, edge: cut, c: [clean(rs[m], 0), clean(gs[m], 1), clean(bs[m], 2)], box: [x, UP - hi, e + 1, UP + y], fill, spike, plain: Math.min(1, left / 0.7) * (0.55 + 0.45 * clamp(ref[1] / 150, 0, 1)), topC: [clean(urs[topCol], 0), clean(ugs[topCol], 1), clean(ubs[topCol], 2)] });
+      let lie: number | null = null, len = wide; if (n > 14 && z < 900) { const q = Math.max(1, n >> 3), avg = (i: number) => { let s = 0; for (let k = 0; k < q; k++) s += foot[i + k]; return zAt(s / q - UP); }, z0 = avg(x), z1 = avg(e - q + 1), half = (n - q) / 2 / f, c0 = z0 * Math.cos(half), c1 = z1 * Math.cos(half), x0 = -z0 * Math.sin(half), x1 = z1 * Math.sin(half), L = Math.hypot(x1 - x0, c1 - c0); if (L > 6 && Math.abs(c1 - c0) < 2.2 * Math.abs(x1 - x0)) { lie = wrap(dir + Math.atan2(x1 - x0, c1 - c0)); len = Math.max(wide, (L * n) / (n - q)); } }
+      if (wide > LEAST && d < 6000) out.push({ cam, x: ex + sd * z, y: ey + cd * z, d, dir, along: slip + 0.6 + d * 0.004, across: d / f + 0.4 + (cut ? wide * 0.5 : 0), wide: len, tall: high, lie, edge: cut, c: [clean(rs[m], 0), clean(gs[m], 1), clean(bs[m], 2)], box: [x, UP - hi, e + 1, UP + y], fill, spike, plain: Math.min(1, left / 0.7) * (0.55 + 0.45 * clamp(ref[1] / 150, 0, 1)), topC: [clean(urs[topCol], 0), clean(ugs[topCol], 1), clean(ubs[topCol], 2)] });
     } x = e;
   }
   // A wide lens leaves whatever a longer one can also see to the longer one, except close to.
-  const mine = p.cam.fov * 0.98;
-  return { finds: out.filter((q) => q.wide >= LEAST && (q.d < 45 || !lenses.some((l) => l.fov < mine && Math.abs(wrap(q.dir - o.h - l.a)) < l.fov / 2 - 0.03))), shoreAt };
+  const mine = p.cam.fov * 0.98, close = p.cam.fisheye ? 24 : 45;
+  return { finds: out.filter((q) => q.wide >= LEAST && (q.d < close || !lenses.some((l) => l.fov < mine && Math.abs(wrap(q.dir - o.h - l.a)) < l.fov / 2 - 0.03))), shoreAt };
 }
 
 /** Reads one picture taken from `o`. */
@@ -136,7 +138,7 @@ const bright = ([r, g, b]: Find['c']) => Math.max(r, g, b) > 130 && Math.max(r, 
 const yellowish = ([r, g, b]: Find['c']) => r > 130 && g > 95 && r - b > 65 && g - b > 40 && r - g < 85;
 const whiteish = ([r, g, b]: Find['c']) => Math.min(r, g, b) > 140 && Math.max(r, g, b) - Math.min(r, g, b) < 32;
 const blueish = ([r, g, b]: Find['c']) => b - r > 32 && b > g + 10;
-const darkNeutral = ([r, g, b]: Find['c']) => Math.max(r, g, b) < 95 && Math.max(r, g, b) - Math.min(r, g, b) < 26;
+const darkNeutral = ([r, g, b]: Find['c']) => Math.max(r, g, b) < 104 && Math.max(r, g, b) - Math.min(r, g, b) < 26;
 
 const name = (w: number, h: number, c: Find['c'], fill = 0.7, spike = h, topC: Find['c'] = c, d = 100): Kind => {
   if (h < 0.75 && w > 22) return 'towline';

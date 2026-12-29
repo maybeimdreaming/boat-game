@@ -33,8 +33,11 @@ export class See {
     try { const v = await this.o.make(); if (!v) { this.failed = true; return; } v.setHour(this.o.hour()); await this.o.renderer().compileAsync(v.scene, v.cam); this.view = v; }
     catch (e) { console.error(e); this.failed = true; } finally { this.making = false; }
   }
+  /** Something else is shown over it, so there is nothing to draw. */
+  covered = false;
   /** Before the picture of the world outside, which is then drawn over the part of the canvas this one used. */
   draw(pose: Pose, lead: number, dt: number, rate: number) {
+    if (this.covered) return;
     if (this.want !== 'view' || this.failed || !this.o.up() || !this.o.able()) return;
     if (!this.view) { if (!this.making) void this.ready(); return; }
     this.t += dt; if (this.t < this.every || !this.w) return; const gone = Math.min(this.t, 0.2); this.t = 0;

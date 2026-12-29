@@ -9,7 +9,7 @@ The code, and the rules of the game behind it. For self-driving see [SELF-DRIVIN
   - `physics.ts`: the sea, and a hull that floats on ten panels: it trims, gets up on the plane, leans into turns, slams, and is rocked by passing wakes
   - `planner.ts`: long-range route (A*), run in a web worker in the browser
   - `autopilot.ts`: local planning around traffic, path following, docking, anchoring, emergency braking
-  - `cameras.ts`: the seven cameras the self-driving sees with. Other vessels reach the autopilot only through them
+  - `cameras.ts`: the nine cameras the self-driving sees with, four of them fisheyes. Other vessels reach the autopilot only through them
   - `picture.ts` and `reader.ts`: the picture each camera takes, and finding other vessels in it from the pixels alone. The pictures always show under Controls, Cameras, and on a computer she steers by them. On a phone, or a machine that draws the Light level, that waits until you turn it on there. Ships, ferries, tugs and dredgers in view broadcast their size and course, as real ones must, since a hull that fills a picture cannot be measured from it. Whatever turns up where the chart has a pier or the shore is taken for that and not for a boat, more loosely in haze and in the dark. Without the pictures, `cameras.ts` works out what each camera could make out
   - `bridges.ts`: drawbridges, which open to a horn or a timetable; `weather.ts`: changing wind, sea, rain, fog and drifting squalls; `hazards.ts`: swimmers, crab pots, races, tows and the rest
   - `berths.ts`: finds places to dock or anchor from the charted piers and depths

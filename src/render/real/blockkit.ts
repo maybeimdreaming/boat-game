@@ -3,7 +3,7 @@
 // a furnished room behind the glass. Everything stays inside the footprint at street level, because that is what is solid.
 import * as THREE from 'three';
 import { chance } from '../../sim/city.ts';
-import type { Shop } from '../../sim/city.ts';
+import type { Front } from './wetstreet.ts';
 import { air } from './atmosphere.ts';
 
 type P2 = readonly [x: number, y: number]; type RGB = readonly [r: number, g: number, b: number];
@@ -36,6 +36,9 @@ export function inset(p: readonly P2[], d: number): P2[] {
 const girth = (p: readonly P2[]) => { let x = 0, y = 0; for (const [a, b] of p) { x += a / p.length; y += b / p.length; } return Math.min(...sides(p).map((s) => (s.x - x) * s.nx + (s.y - y) * s.ny)); };
 
 const mul = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
+/** `hue` of the shader below. */ const hue = (r: number): RGB => { const f = (x: number) => x - Math.floor(x), c = [0, 0.33, 0.67].map((o) => 0.5 + 0.5 * Math.cos(6.2832 * (r + o))), g = 0.33 * (c[0] + c[1] + c[2]), k = 0.30 + 0.45 * f(r * 17.3), b = 0.45 + 0.75 * f(r * 5.7); return c.map((v) => (g + k * (v - g)) * b) as unknown as RGB; };
+/** The light a name board gives off at night, letters and board together, with the sums of `kind > 5.5` in the shader below. */
+const boardGlow = (tone: number, seed: number, frame: RGB): RGB => { const letters = hue(seed * 5), back = hue(seed); return [0, 1, 2].map((i) => tone < 0.4 ? 0.28 * frame[i] + 0.34 * [1, 0.86, 0.62][i] : tone < 0.7 ? 0.1 * back[i] ** 2 + 0.34 * (0.3 + letters[i]) : 0.62 * [1, 0.95, 0.83][i]) as unknown as RGB; };
 const IRON: RGB = [0.03, 0.034, 0.036], ZINC: RGB = [0.32, 0.33, 0.33], TAR: RGB = [0.10, 0.10, 0.105];
 /** Brick, then limestone, then concrete. */
 const BRICKS: RGB[] = [[0.27, 0.105, 0.07], [0.36, 0.20, 0.13], [0.20, 0.10, 0.085], [0.42, 0.33, 0.23], [0.17, 0.13, 0.12]], STONES: RGB[] = [[0.50, 0.46, 0.38], [0.42, 0.40, 0.36], [0.55, 0.50, 0.42], [0.36, 0.30, 0.25]], METALS: RGB[] = [[0.045, 0.048, 0.052], [0.10, 0.075, 0.05], [0.26, 0.28, 0.29], [0.05, 0.075, 0.085]], CONCRETE: RGB[] = [[0.44, 0.43, 0.40], [0.52, 0.50, 0.46], [0.34, 0.33, 0.32]];
@@ -45,7 +48,7 @@ export interface Plot { id: number; foot: P2[]; /** Height in metres above the g
 
 /** Collects buildings into three meshes: walls, what is worth seeing from afar, and the small things for close by. */
 export class Block {
-  readonly walls = new Sheet({ aU: 4, aV: 4, aC: 4, aS: 2 }); readonly parts = new Sheet({ color: 3, aM: 1 }); readonly small = new Sheet({ color: 3, aM: 1 }); /** The name boards it hangs, as `StreetFinish` wants them to mirror them in a wet street. */ readonly fronts: Shop[] = [];
+  readonly walls = new Sheet({ aU: 4, aV: 4, aC: 4, aS: 2 }); readonly parts = new Sheet({ color: 3, aM: 1 }); readonly small = new Sheet({ color: 3, aM: 1 }); /** The name boards it hangs, as `StreetFinish` wants them to mirror them in a wet street. */ readonly fronts: Front[] = [];
 
   /** `low`: the small things are made of fewer triangles, for Balanced. */
   private low: boolean; constructor(low = false) { this.low = low; }
@@ -91,7 +94,7 @@ export class Block {
       if (hall) { // a flat canopy with lamps under it
         this.box(this.parts, s, um - 2.6, um + 2.6, head - 0.05, head + 0.2, 0, 1.5, [0.16, 0.12, 0.07], MADE.metal); for (const u of [-1.7, 0, 1.7]) this.box(this.small, s, um + u - 0.16, um + u + 0.16, head - 0.09, head - 0.05, 0.6, 0.92, [1, 1, 1], MADE.lamp); continue; }
       // The board with its name, a little proud of the wall, and lamps or an awning.
-      const y0 = head + 0.02, yy = y1 - 0.38, name = Math.floor(R(6) * q.names); this.fronts.push({ x: s.x + s.tx * um, y: s.y + s.ty * um, z: (y0 + yy) / 2 - 3.62, a: Math.atan2(s.nx, s.ny), w: (L - 0.16) / 0.94, name, look: (Math.floor(R(3) * 29) + (R(7) < 0.7 ? 0.7 : 0.2)) / 29 /* pale letters on dark, or the other way round, as the board has them */ }); this.box(this.parts, s, u0, u1, y0, yy, -0.1, 0.10, mul(frame, 0.9), MADE.paint); this.walls.quad([at(u0 + 0.08, y0 + 0.05, 0.108), at(u1 - 0.08, y0 + 0.05, 0.108), at(u1 - 0.08, yy - 0.05, 0.108), at(u0 + 0.08, yy - 0.05, 0.108)], n, { aV: [name, R(7), 0, 0], aC: [...frame, FACE.sign], aS: [R(3), 1] }, [[0, 0, L - 0.16, yy - y0 - 0.1], [L - 0.16, 0, L - 0.16, yy - y0 - 0.1], [L - 0.16, yy - y0 - 0.1, L - 0.16, yy - y0 - 0.1], [0, yy - y0 - 0.1, L - 0.16, yy - y0 - 0.1]]);
+      const y0 = head + 0.02, yy = y1 - 0.38, name = Math.floor(R(6) * q.names); this.fronts.push({ x: s.x + s.tx * um, y: s.y + s.ty * um, z: (y0 + yy) / 2 - 3.62, a: Math.atan2(s.nx, s.ny), w: (L - 0.16) / 0.94, name, look: R(3), glow: boardGlow(R(7), R(3), frame) }); this.box(this.parts, s, u0, u1, y0, yy, -0.1, 0.10, mul(frame, 0.9), MADE.paint); this.walls.quad([at(u0 + 0.08, y0 + 0.05, 0.108), at(u1 - 0.08, y0 + 0.05, 0.108), at(u1 - 0.08, yy - 0.05, 0.108), at(u0 + 0.08, yy - 0.05, 0.108)], n, { aV: [name, R(7), 0, 0], aC: [...frame, FACE.sign], aS: [R(3), 1] }, [[0, 0, L - 0.16, yy - y0 - 0.1], [L - 0.16, 0, L - 0.16, yy - y0 - 0.1], [L - 0.16, yy - y0 - 0.1, L - 0.16, yy - y0 - 0.1], [0, yy - y0 - 0.1, L - 0.16, yy - y0 - 0.1]]);
       if (R(8) < 0.42) { const c = AWNINGS[Math.floor(R(9) * AWNINGS.length)], a = head + 0.12, b = head - 0.42, out = 1.15, k = Math.hypot(a - b, out), N = [s.nx * (a - b) / k, out / k, -s.ny * (a - b) / k] as const, strips = Math.max(4, Math.round(L / 0.55)), pale = R(10) < 0.5; for (let j = 0; j < strips; j++) { const p0 = u0 + (L * j) / strips, p1 = u0 + (L * (j + 1)) / strips, e = { color: j % 2 && pale ? [0.52, 0.49, 0.42] : c, aM: [MADE.paint] }; this.small.quad([at(p0, b, out), at(p1, b, out), at(p1, a, 0.1), at(p0, a, 0.1)], N, e); this.small.quad([at(p0, a - 0.02, 0.1), at(p1, a - 0.02, 0.1), at(p1, b - 0.02, out), at(p0, b - 0.02, out)], [-N[0], -N[1], -N[2]], e); this.small.quad([at(p0, b - 0.22, out), at(p1, b - 0.22, out), at(p1, b, out), at(p0, b, out)], n, e); } }
       else if (R(8) < 0.8) for (let j = 0; j < 3; j++) { const u = u0 + L * (0.2 + 0.3 * j); this.box(this.small, s, u - 0.03, u + 0.03, yy + 0.02, yy + 0.07, 0.1, 0.55, IRON, MADE.metal); this.box(this.small, s, u - 0.11, u + 0.11, yy - 0.06, yy + 0.04, 0.42, 0.62, [1, 0.9, 0.75], MADE.lamp); }
     }
@@ -221,7 +224,7 @@ export function wallMaterial(signs: THREE.Texture, low: boolean): THREE.MeshStan
       // Glass low in a street mirrors the buildings across it more than the sky.
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       { vec3 rr = reflect(vv, gNorm); float h = vWp.y + rr.y / max(length(rr.xz), 0.05) * 22.0, sky = smoothstep(30.0, 110.0, h); reflectedLight.indirectSpecular *= mix(1.0, mix(0.16, 1.0, sky), gGlass) * mix(0.55, 1.0, gGlass); }`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += gEmit + uNight * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-max(vWp.y - 6.0, 0.0) * 0.20) * 0.30;');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += gEmit + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-max(vWp.y - 6.0, 0.0) * 0.20) * 0.30;');
   });
 }
 
@@ -234,6 +237,6 @@ export function partMaterial(low: boolean): THREE.MeshStandardMaterial {
       if (vM > 0.5 && vM < 1.5) { rough_ = 0.42 + 0.3 * n1; metal_ = 0.55; diffuseColor.rgb *= 0.8 + 0.4 * n2; } else if (vM > 2.5 && vM < 3.5) { diffuseColor.rgb *= 0.65 + 0.8 * n1 * near_ + 0.35 * (1.0 - near_); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045), 0.25 * smoothstep(0.45, 0.75, n2)); rough_ = 0.95; }
       else if (vM > 4.5 && vM < 5.5) diffuseColor.rgb *= (0.7 + 0.6 * n1) * (0.75 + 0.25 * step(0.08, fract(flatP.x * 5.5))); else { diffuseColor.rgb *= 0.86 + 0.28 * n2; diffuseColor.rgb *= 1.0 + (n1 - 0.5) * 0.4 * near_; if (vN.y > 0.7) diffuseColor.rgb *= 0.78; if (vN.y < -0.7) diffuseColor.rgb *= 0.7; }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough_;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metal_;')
-      .replace('#include <emissivemap_fragment>', 'if (vM > 1.5 && vM < 2.5) totalEmissiveRadiance += uNight * vec3(1.0, 0.78, 0.5) * 7.0; else if (vM > 5.5) totalEmissiveRadiance += uNight * vec3(1.0, 0.03, 0.02) * 12.0 * step(0.5, fract(uT * 0.45)); else totalEmissiveRadiance += uNight * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-max(vWp.y - 6.0, 0.0) * 0.20) * 0.30;');
+      .replace('#include <emissivemap_fragment>', 'if (vM > 1.5 && vM < 2.5) totalEmissiveRadiance += uNight * vec3(1.0, 0.78, 0.5) * 7.0; else if (vM > 5.5) totalEmissiveRadiance += uNight * vec3(1.0, 0.03, 0.02) * 12.0 * step(0.5, fract(uT * 0.45)); else totalEmissiveRadiance += STREETLIT * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-max(vWp.y - 6.0, 0.0) * 0.20) * 0.30;');
   });
 }

@@ -9,6 +9,7 @@ import {
   MARINA_CULL_DIST,
   MarinaStructures,
 } from '../src/render/real/marina3d.ts';
+import { LEVELS, drawing } from '../src/render/level.ts';
 import { loadWorld, makeSim } from './load.ts';
 
 test('MarinaStructures builds a covered garage canopy for every full-service marina on Foghorn Bay and zero for local piers', () => {
@@ -31,15 +32,22 @@ test('MarinaStructures builds a covered garage canopy for every full-service mar
     assert.ok(!builtNames.has(s.name), `local pier ${s.name} should not have a full-service marina garage`);
   }
 
-  for (const m of ms.marinas) {
-    let canopyMeshes = 0;
-    m.canopyGroup.traverse((o) => {
-      if (o instanceof THREE.Mesh) canopyMeshes++;
-    });
-    assert.ok(canopyMeshes >= 2 && canopyMeshes <= 4, `expected <= 4 canopy meshes per marina, got ${canopyMeshes}`);
-  }
-
   ms.dispose();
+});
+
+test('a marina is at most 4 draws on Balanced, on Light and in the old look, and on Full one for each of its materials', (t) => {
+  const was = drawing.level; t.after(() => { drawing.level = was; Reflect.deleteProperty(globalThis, 'location'); });
+  const world = loadWorld('foghorn');
+  for (const search of ['', '?look=old']) for (const level of LEVELS) {
+    drawing.level = level; Object.assign(globalThis, { location: { search } });
+    const ms = new MarinaStructures(world, 'yacht', 'real'), most = level === 'full' && !search ? 7 : 4;
+    for (const m of ms.marinas) {
+      let canopyMeshes = 0;
+      m.canopyGroup.traverse((o) => { if (o instanceof THREE.Mesh) canopyMeshes++; });
+      assert.ok(canopyMeshes >= 2 && canopyMeshes <= most, `${level}${search}: expected <= ${most} canopy meshes per marina, got ${canopyMeshes}`);
+    }
+    ms.dispose();
+  }
 });
 
 test('Marina garage canopies have >= 6.5 m clear headroom so all 4 boats fit cleanly underneath without clipping', () => {

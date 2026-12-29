@@ -12,6 +12,12 @@ import { B, Body, ELBOW, HIP, KNEE, LX, NECK, PIVOT, SHOULDER, SX, WAIST, ball, 
 import { drape, below, cloth, coat, hands, longSleeve, neck, newHat, shirt } from './wardrobe.ts';
 import type { Torso } from './wardrobe.ts';
 import { faceOf, weave } from './sockface.ts';
+import { fleshAndCloth, passenger } from './passenger.ts';
+import { light } from '../level.ts';
+import { old } from '../look.ts';
+
+/** Whether somebody is drawn the modelled way of passenger.ts: anyone with an ordinary head in ordinary clothes, but not on Light or with `?look=old`. */
+const modelled = (o: Look) => o.head === 'person' && (!o.wear || o.hat === 'hood') && !light() && !old();
 
 /** Where the end of the sock goes. All are about as long, so the face stays put. */
 const TOES: Record<Wear['toe'], P3[]> = {
@@ -325,6 +331,7 @@ function dressed(b: Body, o: Look, W: Wear, torso: Torso, sk: Finish, detail: bo
 }
 
 function build(o: Look): THREE.BufferGeometry {
+  if (modelled(o)) { let extra: THREE.BufferGeometry | null = null; if (o.hat !== 'none' && o.hat !== 'hood') { const b = new Body(); hat(b, o); extra = b.geometry(); } return passenger(o, extra); }
   const detail = next();
   const b = new Body(), sk: Finish = { c: o.skin, r: 0.54 }, tp: Finish = { c: o.top, r: 0.86 }, trim: Finish = { c: shade(o.top, 0.78), r: 0.90 }, lg: Finish = { c: o.legs, r: 0.90 }, w = o.build;
   // Smoother sculpted torso with natural shoulder taper, chest contour, waist definition & clean hem.
@@ -417,10 +424,10 @@ export class Person {
   private bones: THREE.Bone[]; private now = REST.stand.slice(); private stride = 0; private stepBlend = 0; private t = Math.random() * 20; private first = true;
   constructor(look: Look) {
     this.look = look; this.bones = PIVOT.map(() => new THREE.Bone()); PIVOT.forEach(([n, up, p], i) => { const o = up ? PIVOT[B[up]][2] : [0, 0, 0]; this.bones[i].position.set(p[0] - o[0], p[1] - o[1], p[2] - o[2]); if (up) this.bones[B[up]].add(this.bones[i]); void n; });
-    this.mesh = new THREE.SkinnedMesh(build(look), vesselFinish()); this.mesh.add(this.bones[0]); this.mesh.updateMatrixWorld(true); this.mesh.bind(new THREE.Skeleton(this.bones)); this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.scale.setScalar(look.height);
+    this.mesh = new THREE.SkinnedMesh(build(look), modelled(look) ? fleshAndCloth() : vesselFinish()); this.mesh.add(this.bones[0]); this.mesh.updateMatrixWorld(true); this.mesh.bind(new THREE.Skeleton(this.bones)); this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.scale.setScalar(look.height);
   }
   /** New clothes, or a new head. */
-  dress(look: Look) { this.look = look; this.mesh.geometry.dispose(); this.mesh.geometry = build(look); this.mesh.scale.setScalar(look.height); }
+  dress(look: Look) { this.look = look; this.mesh.geometry.dispose(); this.mesh.geometry = build(look); this.mesh.material = modelled(look) ? fleshAndCloth() : vesselFinish(); this.mesh.scale.setScalar(look.height); }
   /** Something to hold while steering: the left and right grips, in the frame the figure sits in. */
   grips: [THREE.Vector3, THREE.Vector3] | null = null; private hold = 0;
   /** Bends an arm so the hand reaches `to`, given in the chest's frame, and turns the palm by `roll`. */
@@ -471,7 +478,7 @@ export class Person {
       if (this.hold > 0.01 && this.stance !== 'wave') {
         const grip = this.stance === 'steer' && this.grips ? this.grips[s > 0 ? 1 : 0] : null, h = this.look.height;
         if (grip) { to.copy(grip).sub(this.mesh.position).applyAxisAngle(UPY, -this.mesh.rotation.y).divideScalar(h); this.reach(s, chestwards(to, b[B.chest], b[B.hips]), 0.25, this.hold); }
-        else if (this.stance === 'sit') { to.set(s * 0.085, 1.015 + (s > 0 ? 0.012 : 0), -0.26 + s * 0.02); this.reach(s, chestwards(to, b[B.chest], b[B.hips]), 1.25, this.hold); }
+        else if (this.stance === 'sit') { if (modelled(this.look)) to.set(s * 0.108, 0.992, -0.285 + s * 0.02); else to.set(s * 0.085, 1.015 + (s > 0 ? 0.012 : 0), -0.26 + s * 0.02); this.reach(s, chestwards(to, b[B.chest], b[B.hips]), 1.25, this.hold); }
       }
       // Smoothly blend between grounded walk cycle and alternating lead/trail boarding step (no 1-frame leg snaps).
       const swingFoot = Math.max(0, Math.cos(phase - 0.35));

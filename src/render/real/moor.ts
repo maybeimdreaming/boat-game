@@ -14,6 +14,10 @@ import type { RopeStepEnv } from '../../sim/rope.ts';
 import { RopeWorldCollider } from '../../sim/rope-collide.ts';
 import { STERN_TOW, towBowPoint, towLength } from '../view.ts';
 import type { Pose, TowTarget } from '../view.ts';
+import { old } from '../look.ts';
+import { light } from '../level.ts';
+import { air } from './atmosphere.ts';
+import { dress } from './surfaces.ts';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const T = new THREE.Vector3();
@@ -33,6 +37,13 @@ const ALT = new THREE.Vector3(1, 0, 0);
 const SAMP_P = { x: 0, y: 0, z: 0 };
 const SAMP_T = { x: 0, y: 0, z: 0 };
 
+/** One picture of rope goes once round, so along it a metre counts for less the thicker it is. */
+const weave = (r: number) => 0.0628 / (2 * Math.PI * r);
+/** Laid rope for the new look: strands you can count, in its own colour or tinted. */
+export const laid = (o: THREE.MeshStandardMaterialParameters, tint = 0) => dress(air(new THREE.MeshStandardMaterial({ roughness: 0.92, ...o }), 'plain'), 'rope', { by: 'uv', metres: [1, 0.0628], tint, bump: 1.3 });
+/** Gives a curved shape, whose first coordinate runs along it, the lay of a rope of radius `r` and length `long`. */
+export const wound = (g: THREE.BufferGeometry, r: number, long: number) => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * long * weave(r)); return g; };
+
 /** A dynamic cylindrical rope/cable mesh extruded along a Verlet `RopeSim` using parallel transport (no twist flips). */
 class RopeMesh {
   readonly mesh: THREE.Mesh;
@@ -41,11 +52,15 @@ class RopeMesh {
   private p: Float32Array;
   private q: Float32Array;
   private pts: THREE.Vector3[];
+  /** Points round it, and whether its weave is measured along it as it moves. The last point then lies on the first, so the weave closes. */
+  private K = 7;
+  private lay: THREE.BufferAttribute | null = null;
 
-  constructor(r: number, m: THREE.Material, n = 18) {
+  constructor(r: number, m: THREE.Material, n = 18, woven = false) {
+    if (woven) this.K = 10;
     this.n = n;
     this.r = r;
-    const K = 7;
+    const { K } = this;
     const g = new THREE.BufferGeometry();
     const ix: number[] = [];
     const uv: number[] = [];
@@ -54,8 +69,8 @@ class RopeMesh {
     this.pts = Array.from({ length: n + 1 }, () => new THREE.Vector3());
     for (let i = 0; i <= n; i++) {
       for (let j = 0; j < K; j++) {
-        uv.push(i, j / K);
-        if (i < n) {
+        uv.push(i, j / (woven ? K - 1 : K));
+        if (i < n && !(woven && j === K - 1)) {
           const a = i * K + j;
           const b = i * K + ((j + 1) % K);
           ix.push(a, b, a + K, b, b + K, a + K);
@@ -65,6 +80,7 @@ class RopeMesh {
     g.setAttribute('position', new THREE.BufferAttribute(this.p, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('normal', new THREE.BufferAttribute(this.q, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    if (woven) (this.lay = g.attributes.uv as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
     g.setIndex(ix);
     this.mesh = new THREE.Mesh(g, m);
     this.mesh.frustumCulled = false;
@@ -74,8 +90,7 @@ class RopeMesh {
 
   /** Extrudes the tube along `sim` up to fraction `k` of its arc length with parallel-transported normals. */
   setFromSim(sim: RopeSim, k = 1) {
-    const n = this.n;
-    const K = 7;
+    const { n, K } = this;
     const frac = Math.min(1, Math.max(0.01, k));
     if (frac >= 0.995 && sim.segments === n) {
       for (let i = 0; i <= n; i++) this.pts[i].set(sim.x[i], sim.y[i], sim.z[i]);
@@ -85,6 +100,15 @@ class RopeMesh {
         sim.sample((i / n) * span, SAMP_P);
         this.pts[i].set(SAMP_P.x, SAMP_P.y, SAMP_P.z);
       }
+    }
+
+    if (this.lay) {
+      let d = 0;
+      for (let i = 0; i <= n; i++) {
+        if (i) d += this.pts[i].distanceTo(this.pts[i - 1]) * weave(this.r);
+        for (let j = 0; j < K; j++) this.lay.setX(i * K + j, d);
+      }
+      this.lay.needsUpdate = true;
     }
 
     // Parallel-transport frame along the polyline so vertical/steep sections never flip.
@@ -107,7 +131,7 @@ class RopeMesh {
       N2.crossVectors(T, N1);
 
       for (let j = 0; j < K; j++) {
-        const w = (j / K) * 6.2831853;
+        const w = (j / (this.lay ? K - 1 : K)) * 6.2831853;
         const s = Math.sin(w);
         const o = Math.cos(w);
         const e = (i * K + j) * 3;
@@ -215,8 +239,9 @@ export class Moorings {
     this.cleats = cleats;
     this.bow = bow;
     this.socket = socket;
-    this.woolTex = twist('#efeadb', '#c3b695');
-    const wool = (this.woolMat = new THREE.MeshStandardMaterial({
+    const woven = !old() && !light();
+    this.woolTex = woven ? null : twist('#efeadb', '#c3b695');
+    const wool = (this.woolMat = woven ? laid({ color: 0xc9b48f }) : new THREE.MeshStandardMaterial({
       color: this.woolTex ? 0xffffff : 0xe8e0cb,
       map: this.woolTex,
       roughness: 0.92,
@@ -227,7 +252,7 @@ export class Moorings {
 
     // 4 dock mooring lines: supple polypropylene braided rope (buoyant in water, wind-reactive).
     for (let i = 0; i < 4; i++) {
-      const rope = new RopeMesh(0.021, wool, 18);
+      const rope = new RopeMesh(0.021, wool, 18, woven);
       const sim = new RopeSim({
         segments: 18,
         gravity: 9.81,
@@ -273,13 +298,13 @@ export class Moorings {
     this.group.add(this.plugCollar);
 
     // High-visibility marine tow hawser & pulsing red distress flare (for VHF Tow & Salvage gigs).
-    this.towTex = twist('#ff8e24', '#ffd166', 4);
-    this.towMat = new THREE.MeshStandardMaterial({
+    this.towTex = woven ? null : twist('#ff8e24', '#ffd166', 4);
+    this.towMat = woven ? laid({ color: 0xff8e24 }, 1) : new THREE.MeshStandardMaterial({
       color: this.towTex ? 0xffffff : 0xff8e24,
       map: this.towTex,
       roughness: 0.78,
     });
-    this.towRope = new RopeMesh(0.036, this.towMat, 20);
+    this.towRope = new RopeMesh(0.036, this.towMat, 20, woven);
     this.towSim = new RopeSim({
       segments: 20,
       gravity: 9.81,
@@ -350,19 +375,17 @@ export class Moorings {
     this.pads = this.many(horn, fin, 4);
 
     const tor = (rx: number, rz: number, y: number, tilt: number) =>
-      at(new THREE.TorusGeometry(1, 0.021 / rx, 7, 24).rotateX(Math.PI / 2).scale(rx, rx * 0.95, rz), 0, y, 0, 0, tilt);
+      at(wound(new THREE.TorusGeometry(1, 0.021 / rx, 7, 24), 0.021, Math.PI * (rx + rz)).rotateX(Math.PI / 2).scale(rx, rx * 0.95, rz), 0, y, 0, 0, tilt);
+    const turn = (side: number, top: number) => wound(limb([[side * 0.045, 0.10, -0.15], [0, top, 0], [side * -0.045, 0.10, 0.15]], [0.02, 0.02, 0.02], 1, 12, 7), 0.02, 0.36);
+    const line = { c: 0xece6d4, r: 0.95 };
+    // The tail lies on the deck in a flat coil: two turns, or six in the new look.
+    const tail = woven
+      ? [0.2, 0.163, 0.126, 0.089, 0.052].map((r, i) => tor(r, r, 0.022 + 0.002 * i, 0.3 * i)).concat(tor(0.182, 0.176, 0.058, 0.9), tor(0.143, 0.15, 0.06, 1.7))
+      : [tor(0.17, 0.17, 0.025, 0), tor(0.13, 0.13, 0.03, 0.4)];
     const coil = new Fused()
-      .add(
-        { c: 0xece6d4, r: 0.95 },
-        tor(0.052, 0.12, 0.045, 0),
-        tor(0.055, 0.125, 0.085, 0.1),
-        limb([[0.045, 0.10, -0.15], [0, 0.185, 0], [-0.045, 0.10, 0.15]], [0.02, 0.02, 0.02], 1, 12, 7),
-        limb([[-0.045, 0.10, -0.15], [0, 0.20, 0], [0.045, 0.10, 0.15]], [0.02, 0.02, 0.02], 1, 12, 7),
-        tor(0.17, 0.17, 0.025, 0),
-        tor(0.13, 0.13, 0.03, 0.4),
-      )
+      .add(line, tor(0.052, 0.12, 0.045, 0), tor(0.055, 0.125, 0.085, 0.1), turn(1, 0.185), turn(-1, 0.20), ...tail.map((g) => (woven ? g.translate(-0.3, 0, 0.16) : g)))
       .geometry();
-    this.coils = this.many(coil, fin, 8);
+    this.coils = this.many(coil, woven ? wool : fin, 8);
 
     const post = new Fused()
       .add({ c: 0xf0f2f3, r: 0.32, k: 1 }, at(box(0.36, 1.42, 0.24, 0.07), 0, 0.75, 0))

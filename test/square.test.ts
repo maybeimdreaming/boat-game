@@ -15,7 +15,8 @@ import { loadWorld } from './load.ts';
 
 const open = (f: string) => new Uint8Array(zlib.gunzipSync(fs.readFileSync(new URL(`../public/data/empire-harbor-${f}.bin`, import.meta.url)))), world = loadWorld('empire-harbor'), city = new City(world, unpackStreets(open('streets')), unpackCity(open('city'))), P = plots(world, city);
 
-test('without the switch there is no square', () => assert.equal(hasSquare(SQUARE.place), false));
+const g = globalThis as { location?: unknown }, look = <T>(search: string, f: () => T): T => { const was = g.location; g.location = { search }; try { return f(); } finally { g.location = was; } };
+test('only Empire Harbor has the square, and ?look=old is as it was', () => { assert.equal(hasSquare(SQUARE.place), true); assert.equal(hasSquare('flamingo'), false); assert.equal(look('?look=old', () => hasSquare(SQUARE.place)), false); });
 test('a footprint moved in keeps its shape', () => { const q = inset([[0, 0], [10, 0], [10, 6], [0, 6]], 1); assert.deepEqual(q.map((p) => p.map((v) => Math.round(v * 1e6) / 1e6)), [[1, 1], [9, 1], [9, 5], [1, 5]]); });
 test('every building round the square stands on its footprint, with shops on its streets', () => {
   assert.ok(P.length > 40, `${P.length}`); let tris = 0, close = 0, fronts = 0;
@@ -36,14 +37,14 @@ test('every building round the square stands on its footprint, with shops on its
 test('the raised pavements lie between the streets, right side up, and nothing solid stands on the tarmac', () => {
   const ground = (x: number, y: number) => drawnGround(world, x, y);
   for (const b of BLOCKS) {
-    for (let x = b.x0; x <= b.x1; x += 2) for (const y of [b.y0, b.y1]) assert.ok(Math.abs(city.kerb(x, y, 12)) < 0.2, `the edge at ${x}, ${y} is ${city.kerb(x, y, 12)} m from the tarmac`);
+    for (let x = b.x0; x <= b.x1; x += 2) for (const y of [b.y0, b.y1]) assert.ok(city.kerb(x, y, 12) < 0.2 && city.kerb(x, y, 12) > (Math.min(x - b.x0, b.x1 - x) < 4 ? -1.7 : -0.2) /* corners are round, and the raised kerb lies over the tarmac there */, `the edge at ${x}, ${y} is ${city.kerb(x, y, 12)} m from the tarmac`);
     const g = blockGeometry(b, ground), a = g.attributes.position.array, n = g.attributes.normal.array, ix = g.index!.array; let area = 0;
     for (let i = 0; i < ix.length; i += 3) { const [q, r, s] = [ix[i] * 3, ix[i + 1] * 3, ix[i + 2] * 3], u = [0, 1, 2].map((k) => a[r + k] - a[q + k]), v = [0, 1, 2].map((k) => a[s + k] - a[q + k]), c = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; assert.ok(c[0] * n[q] + c[1] * n[q + 1] + c[2] * n[q + 2] > -1e-3, 'inside out'); if (n[q + 1] > 0.5) area += c[1] / 2; }
     const whole = (b.x1 - b.x0) * (b.y1 - b.y0); assert.ok(area > whole - 12 && area < whole, `${area} m2 of ${whole}`); assert.ok(ix.length / 3 < 6000);
   }
 });
 
-test('the raised pavements get wet with the streets', () => {
-  const s = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader }; paveMaterial(SQUARE.plaza).onBeforeCompile(s as never, null as never);
-  assert.equal(s.uniforms.uRoadRain, roadRain); for (const bit of ['gWet = smoothstep', 'mix(0.86, 0.48, gWet)', 'totalEmissiveRadiance += uNight']) assert.ok(s.fragmentShader.includes(bit), bit); for (const gone of ['#include <roughnessmap_fragment>', '#include <emissivemap_fragment>']) assert.ok(!s.fragmentShader.includes(gone), gone);
+test('the raised pavements get wet where the streets do', () => {
+  const shader = () => { const s = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader }; paveMaterial(SQUARE.plaza).onBeforeCompile(s as never, null as never); return s; };
+  assert.deepEqual(look('?look=old', shader).uniforms.uRoadRain, { value: 0 }); const s = shader(); assert.equal(s.uniforms.uRoadRain, roadRain); for (const bit of ['gWet = smoothstep', 'mix(0.86, 0.48, gWet)', 'totalEmissiveRadiance += STREETLIT']) assert.ok(s.fragmentShader.includes(bit), bit); for (const gone of ['#include <roughnessmap_fragment>', '#include <emissivemap_fragment>']) assert.ok(!s.fragmentShader.includes(gone), gone);
 });

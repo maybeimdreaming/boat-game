@@ -1,11 +1,12 @@
 // The showpiece square on Midtown Island (C-01 and C-03 in docs/GRAPHICS-PLAN.md): the crossing with the open corner, and the blocks
-// you see from it. Its buildings come from the kit instead of `facade.ts`. Only with `?look=next`, until the owner says yes.
+// you see from it. Its buildings come from the kit instead of `facade.ts`. With `?look=old` the plain ones are back.
 import * as THREE from 'three';
 import { NAMES } from '../../sim/city.ts';
-import type { City, Shop } from '../../sim/city.ts';
+import type { City } from '../../sim/city.ts';
+import type { Front } from './wetstreet.ts';
 import type { World } from '../../sim/world.ts';
 import { light } from '../level.ts';
-import { next } from '../look.ts';
+import { old } from '../look.ts';
 import { Block, partMaterial, wallMaterial } from './blockkit.ts';
 import type { Plot, Side } from './blockkit.ts';
 import { RISE, blockGeometry, paveMaterial } from './paving.ts';
@@ -14,7 +15,7 @@ import type { Rect } from './paving.ts';
 /** Where it is, how far its buildings go, and the open corner. */
 export const SQUARE = { place: 'empire-harbor', x: 1909.75, y: 3213.25, reach: 270, plaza: { x0: 1919.6, y0: 3223.1, x1: 1962.6, y1: 3262.5 } } as const;
 /** Whether a place has the square in this game. */
-export const hasSquare = (id: string) => next() && !light() && id === SQUARE.place;
+export const hasSquare = (id: string) => !old() && !light() && id === SQUARE.place;
 /** The four blocks that meet there, up to the edge of the tarmac. */
 export const BLOCKS: Rect[] = [[-89, -7], [7, 89]].flatMap(([x0, x1]) => [[-113, -7], [7, 113]].map(([y0, y1]) => ({ x0: SQUARE.x + x0, x1: SQUARE.x + x1, y0: SQUARE.y + y0, y1: SQUARE.y + y1 })));
 /** Middles of the groups of buildings are this far apart, and this is how far off their small and their larger parts are drawn, in metres. Balanced has fewer small parts, and plain buildings again from `REACH_LOW` on. */
@@ -30,7 +31,7 @@ export function plots(w: World, city: City, reach: number = SQUARE.reach): Plot[
 }
 
 export class Square {
-  readonly group = new THREE.Group(); /** The buildings it stands in for, by their number in the city. */ readonly ids = new Set<number>(); /** Its shop signs, for the wet streets to mirror. */ readonly fronts: Shop[] = []; private near: { x: number; y: number; parts: THREE.Object3D[]; small: THREE.Object3D[]; floor?: THREE.Object3D }[] = []; private feet: Plot[]; private small: number;
+  readonly group = new THREE.Group(); /** The buildings it stands in for, by their number in the city. */ readonly ids = new Set<number>(); /** Its shop signs, for the wet streets to mirror. */ readonly fronts: Front[] = []; private near: { x: number; y: number; parts: THREE.Object3D[]; small: THREE.Object3D[]; floor?: THREE.Object3D }[] = []; private feet: Plot[]; private small: number;
   constructor(w: World, city: City, signs: THREE.Texture, low: boolean, ground: (x: number, y: number) => number) {
     this.small = low ? SMALL_LOW : SMALL; const wall = wallMaterial(signs, low), part = partMaterial(low), blocks = new Map<string, Block>(); this.feet = plots(w, city, low ? REACH_LOW : SQUARE.reach);
     for (const p of this.feet) { this.ids.add(p.id); const k = `${Math.floor((p.foot[0][0] - SQUARE.x) / CELL)},${Math.floor((p.foot[0][1] - SQUARE.y) / CELL)}`; let b = blocks.get(k); if (!b) blocks.set(k, (b = new Block(low))); b.add(p); }
