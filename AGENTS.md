@@ -253,7 +253,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 - **Changes** — Nine cameras: a long one ahead, two forward and two aft on her sides, and a fisheye at the bow, the stern and each side. Every picture is stored with one bearing to a column (`across()`, `upright()` in `picture.ts`), so a lens can see more than half way round and `reader.ts` reads them all alike. `fisheye.ts` bends a fisheye's picture into what its glass shows, with her own deck in it, and only for a view somebody looks at. `blindspot.ts` says which side she is moving over to and who is there; `main.ts` puts that side's fisheye in the corner picture. Fisheyes look every other round, so seeing costs what it did (82 ms against 81 for a second of the world).
 - **Housings** — the side cameras on three of the four boats pointed inward. They face out now, and each boat has one more on either side.
 - **Checks** — `test/fisheye.test.ts`, and the same 64 trips by the pictures: every trip arrives, nothing hit. Swings 7.6 to 8.3 a trip, hard braking 0.09 to 0.14 (within chance).
-- **Merging with `feat/graphics-batch`** — one line of `main.ts` clashes. Keep both sides: `!picture.dark` in its condition, then `glance(paused ? 0 : dt, now)`, and `see.draw` only `if (blind.hidden)`. Version numbers clash too: take 0.23.0, with both entries in the changelog.
+- **Merging with `feat/graphics-batch`** — only the version numbers clash: take 0.23.0, with both entries in the changelog.
 - **Left** — the owner's look at it on her computer and phone. The camera views are drawn simply, the way she reads them, and not with the game's full graphics.
 
 ### AI-06 · Claude · 2026-12-29

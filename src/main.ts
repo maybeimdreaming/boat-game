@@ -350,7 +350,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   // ---- the side camera, in the same corner, while she moves over ----
   const spot = new BlindSpot(), blind = $('blind'), pane = blind.firstElementChild as HTMLCanvasElement, paneG = pane.getContext('2d', { alpha: false })!, paneIm = new ImageData(pane.width, pane.height), glass = new Map<string, Glass>();
   const glance = (dt: number, now: number) => {
-    const up = flag('blind') && mode === 'reality' && screen.stage === 'off' && !swapping && !posing && !sim.over && !document.body.classList.contains('titled') && $('load').classList.contains('done'), side = up ? spot.tick(sim, dt) : (spot.side = 0); if (blind.hidden !== !side) blind.hidden = !side; if (!side) return;
+    const up = flag('blind') && mode === 'reality' && screen.stage === 'off' && !swapping && !posing && !sim.over && !document.body.classList.contains('titled') && $('load').classList.contains('done'), side = up ? spot.tick(sim, dt) : (spot.side = 0); if (blind.hidden !== !side) blind.hidden = !(see.covered = !!side); if (!side) return;
     const i = side < 0 ? SIDE_CAM.port : SIDE_CAM.starboard, key = `${i} ${sim.spec.id}`; let lens = glass.get(key); if (!lens) glass.set(key, (lens = new Glass(CAMERAS[i], pane.width, pane.height, sim.spec))); const was = seen, p = sim.eyes.glance(i, world, sim.boat, sim.traffic.list, now, phone || lower() ? 10 : 20); seen = `${key} ${p.n}`;
     const tone = spot.gap < 10 ? 'red' : spot.gap < 30 ? 'amber' : 'plain', say = `${side < 0 ? 'Port' : 'Starboard'} side${spot.gap < 30 ? `, ${Math.max(1, Math.round(spot.gap))} m` : ''}`, cap = blind.lastElementChild!; if (blind.dataset.tone !== tone) blind.dataset.tone = tone; if (cap.textContent !== say) cap.textContent = say;
     if (seen !== was) { lens.draw(p, paneIm.data, sim.eyes.light); paneG.putImageData(paneIm, 0, 0); }
@@ -1436,6 +1436,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       fleet.tick(now, { boat: sim.spec.id, x: pose.x, y: pose.y, z: pose.z, h: wrap(pose.h), vx: b.vx, vy: b.vy, tied: !!(sim.moored || sim.tying), lost: !!sim.over });
     }
     if (!document.body.classList.contains('titled')) { meetRoom(); insure(dt); pester(dt); }
+    glance(paused ? 0 : dt, now);
     if (fleetViews) {
       if (real) fleetViews.update(real.scene, fleet?.players ?? [], pose.x, pose.y);
       if (simple) fleetViews.update(simple.scene, fleet?.players ?? [], pose.x, pose.y);
@@ -1451,7 +1452,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         }
       }
       drawTow();
-      screen.tick(dt); if (!swapping && (screen.stage !== 'off' || !tooMuch(dt))) { syncVizSize(); glance(paused ? 0 : dt, now); if (blind.hidden) see.draw(pose, (a - 1) * DT, dt, paused ? 0 : rate * sim.pace); viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate * sim.pace); screen.place(dt); placeRattle(); }
+      screen.tick(dt); if (!swapping && (screen.stage !== 'off' || !tooMuch(dt))) { syncVizSize(); see.draw(pose, (a - 1) * DT, dt, paused ? 0 : rate * sim.pace); viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate * sim.pace); screen.place(dt); placeRattle(); }
       drawTags();
       if (thinking && ap.engaged && ap.phase === 'cruise' && ap.decision.learned) mind.draw(ap.decision, pose, viz.cam, paused ? 0 : dt);
       else mind.clear();
