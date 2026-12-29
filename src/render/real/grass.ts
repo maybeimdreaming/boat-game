@@ -6,6 +6,7 @@ import { rng } from '../../sim/traffic.ts';
 import { drawing } from '../level.ts';
 import { air } from './atmosphere.ts';
 import { drawnGround } from './city.ts';
+import { leafSheet } from './forest.ts';
 import { GROWS } from './earth.ts';
 import { uLand } from './land-piers.ts';
 import { uCover } from './ground.ts';
@@ -49,27 +50,29 @@ const NONE = new Float32Array(0);
 /** The share of the way out to which every plant stands. From there on they grow fewer. */
 const KEEP = 0.3;
 
-/** Flat pictures standing up: each a list of corners along its middle line, from the root to the tip, with how wide it is there. */
-export function cards(list: { line: [number, number, number][]; side: [number, number, number]; card: readonly number[] }[]): THREE.BufferGeometry {
-  const p: number[] = [], n: number[] = [], u: number[] = [], ix: number[] = []; for (const { line, side, card: [cx, cy, cw, ch] } of list) { const b = p.length / 3; line.forEach((q, i) => { const t = i / (line.length - 1); for (const s of [-1, 1]) { p.push(q[0] + side[0] * s, q[1] + side[1] * s, q[2] + side[2] * s); n.push(q[0], 0.6, q[2]); u.push(cx + cw * (s * 0.485 + 0.5), cy + ch * (0.995 - 0.99 * t)); } if (i) { const k = b + i * 2; ix.push(k - 2, k - 1, k, k - 1, k + 1, k); } }); }
+/** Flat pictures standing up: each a list of corners along its middle line, from the root to the tip, with how wide it is there. `along`: pictures that grow from left to right. */
+export function cards(list: { line: [number, number, number][]; side: [number, number, number]; card: readonly number[]; along?: boolean }[]): THREE.BufferGeometry {
+  const p: number[] = [], n: number[] = [], u: number[] = [], ix: number[] = []; for (const { line, side, card: [cx, cy, cw, ch], along } of list) { const b = p.length / 3; line.forEach((q, i) => { const t = i / (line.length - 1); for (const s of [-1, 1]) { p.push(q[0] + side[0] * s, q[1] + side[1] * s, q[2] + side[2] * s); n.push(q[0], 0.6, q[2]); if (along) u.push(cx + cw * (0.01 + 0.98 * t), cy + ch * (s * 0.485 + 0.5)); else u.push(cx + cw * (s * 0.485 + 0.5), cy + ch * (0.995 - 0.99 * t)); } if (i) { const k = b + i * 2; ix.push(k - 2, k - 1, k, k - 1, k + 1, k); } }); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); g.setIndex(ix); return g;
 }
-/** A material for plants dealt out by Growth. `pick` is GLSL that sets `want`, from 0 to 1 how likely this one is to stand here, `size` in metres, how `high` it is for its width and `tint`, from `g` (green, dry, wood, brush), `green`, `straw`, `yard` and the plant's own `aHow`. */
-export function growing(key: string, far: number, sway: number, pick: string): THREE.MeshStandardMaterial {
-  const m = plant(air(new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide }), 'growing-' + key, (s) => {
-    Object.assign(s.uniforms, uLand, { uCover, uHere, uTread });
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 aAt, aHow; attribute vec2 aLean; varying vec3 vTint; varying float vUp, vBloom; uniform vec2 uHere; uniform vec3 uTread; uniform float uT;\n${GROWS}`)
+/** A material for plants dealt out by Growth. `pick` is GLSL that sets `want`, from 0 to 1 how likely this one is to stand here, `size` in metres, how `high` it is for its width and `tint`, from `g` (green, dry, wood, brush), `green`, `straw`, `yard` and the plant's own `aHow`. `round` above 0: it wears the painted foliage of the trees and is lit as a round thing. */
+export function growing(key: string, far: number, sway: number, pick: string, round = 0): THREE.MeshStandardMaterial {
+  const base = air(new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide }), 'growing-' + key, (s) => {
+    Object.assign(s.uniforms, uLand, { uCover, uHere, uTread }); if (round) s.uniforms.uLeaf = { value: leafSheet() };
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 aAt, aHow; attribute vec2 aLean; varying vec3 vTint; varying float vUp, vBloom; varying vec2 vPic; uniform vec2 uHere; uniform vec3 uTread; uniform float uT;\n${GROWS}`)
       // Lit like the ground they stand on, with a little of the way they lean themselves.
-      .replace('#include <beginnormal_vertex>', 'float tc = cos(aAt.w), ts = sin(aAt.w); vec3 objectNormal = normalize(vec3(-aLean.x, 1.0, aLean.y) + 0.45 * vec3(normal.x * tc - normal.z * ts, 0.0, normal.x * ts + normal.z * tc));')
-      .replace('#include <begin_vertex>', `vec3 transformed = vec3(0.0, -1e4, 0.0); vTint = vec3(0.0); vBloom = 0.0; vUp = position.y; { float out1 = ${far.toFixed(1)} * mix(${KEEP.toFixed(2)}, 1.0, aHow.z), d = distance(aAt.xz, uHere), grown = 1.0 - smoothstep(out1 * 0.78, out1, d); if (grown > 0.0) {
+      .replace('#include <beginnormal_vertex>', 'float tc = cos(aAt.w), ts = sin(aAt.w); vec3 objectNormal = normalize(vec3(-aLean.x, 1.0, aLean.y) + ' + (round || 0.45).toFixed(2) + ' * vec3(normal.x * tc - normal.z * ts, 0.0, normal.x * ts + normal.z * tc));')
+      .replace('#include <begin_vertex>', `vec3 transformed = vec3(0.0, -1e4, 0.0); vTint = vec3(0.0); vBloom = 0.0; vUp = position.y; vPic = uv; { float out1 = ${far.toFixed(1)} * mix(${KEEP.toFixed(2)}, 1.0, aHow.z), d = distance(aAt.xz, uHere), grown = 1.0 - smoothstep(out1 * 0.78, out1, d); if (grown > 0.0) {
         vec3 green, straw, tint = vec3(0.0); float yard, want = 0.0, size = 0.0, high = 1.0; vec4 g = grows(vec2(aAt.x, -aAt.z), aAt.y, 1.0 - inversesqrt(1.0 + dot(aLean, aLean)), green, straw, yard); ${pick}
         if (aHow.y < want) { vec3 q = vec3(position.x * tc - position.z * ts, position.y, position.x * ts + position.z * tc) * size * grown; q.y *= high; float up = position.y * position.y * high, ph = uT * 1.7 + aAt.x * 0.13 + aAt.z * 0.09; q.xz += up * size * ${sway.toFixed(3)} * vec2(sin(ph) + 0.6 * sin(ph * 2.7 + aAt.w), cos(ph * 0.8) * 0.7);
           vec2 off = aAt.xz + q.xz - uTread.xy; float near = 1.0 - smoothstep(uTread.z * 0.7, uTread.z, length(off)); q.y *= 1.0 - 0.85 * near; q.xz += normalize(off + 1e-4) * near * q.y * 0.6; q.y -= dot(q.xz, vec2(-aLean.x, aLean.y)); transformed = aAt.xyz + q - vec3(0.0, 0.03, 0.0); vTint = tint; } } }`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTint; varying float vUp, vBloom;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTint; varying float vUp, vBloom; varying vec2 vPic;' + (round ? ' uniform sampler2D uLeaf;' : ''))
+      .replace('#include <map_fragment>', round ? 'vec4 pic = texture2D(uLeaf, vPic); if (pic.a < 0.5) discard; diffuseColor.rgb = vTint * (0.18 + 1.45 * pic.r) * mix(vec3(1.0), vec3(1.42, 1.22, 0.72), pic.g * 0.45) * mix(vec3(0.8, 0.5, 0.45), vec3(1.0), smoothstep(0.35, 0.65, pic.b)) * mix(0.55, 1.1, smoothstep(0.0, 0.6, vUp));' : '#include <map_fragment>')
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= 0.35; material.specularColorBlended *= 0.35; material.specularF90 = 0.10;')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * uSunC * vec3(1.0, 1.0, 0.45) * 0.055 * vUp * pow(max(dot(normalize(vWp - cameraPosition), uSun), 0.0), 3.0) * smoothstep(0.0, 0.15, uSun.y);');
-  }, 0.6)), before = m.onBeforeCompile;
+  }, 0.6);
+  if (round) return base; const m = plant(base), before = m.onBeforeCompile;
   // The picture says how light each blade is, the place what colour. Petals keep their own.
   m.onBeforeCompile = (s, r) => { before.call(m, s, r); s.fragmentShader = s.fragmentShader.replace('diffuseColor.rgb *= texture2D(uSfC, vSfU).rgb;', 'vec3 pic = texture2D(uSfC, vSfU).rgb; float petal = max(smoothstep(0.42, 0.60, pic.b / (pic.g + 0.02)), smoothstep(1.02, 1.25, pic.r / (pic.g + 0.02))) * step(0.5, vSfU.x) * step(vSfU.y, 0.8); if (petal * (1.0 - vBloom) > 0.3) discard; diffuseColor.rgb = mix(vTint * (0.40 + 0.60 * dot(pic, vec3(0.3, 0.6, 0.1)) / 0.12) * mix(0.70, 1.18, smoothstep(0.0, 0.8, vUp)), pic, petal);'); };
   return m;

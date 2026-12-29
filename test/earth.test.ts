@@ -39,7 +39,7 @@ test('plants stand on the ground that is drawn, where nothing else stands, the s
   const w = loadWorld('foghorn'), x = -10253, y = -1700; for (const [level, most] of [['full', 330_000], ['balanced', 34_000]] as const) as(level, '?look=next', () => {
     const free = (u: number) => u < x + 20, make = () => [grass(w, free), ...undergrowth(w, free)], a = make(), b = make(); let tris = 0;
     a.forEach((q, i) => { q.update(x, y, 1e4); b[i].update(x + 90, y, 1e4); b[i].update(x, y, 1e4); const geo = q.mesh.geometry as T.InstancedBufferGeometry, at = geo.attributes.aAt; assert.equal(q.count, b[i].count); assert.ok(q.count > 20); tris += (q.count * geo.index!.count) / 3; for (let k = 0; k < q.count; k += 7) { const px = at.getX(k), pz = at.getZ(k); assert.ok(px < x + 20); assert.ok(Math.abs(at.getY(k) - drawnGround(w, px, -pz)) < 0.01); assert.ok(Math.hypot(px - x, pz + y) < 125); }
-      const s = built(q.mesh.material as T.Material); even(s.vertexShader); even(s.fragmentShader); assert.match(s.fragmentShader, /vBloom\) > 0\.3\) discard/); });
+      const s = built(q.mesh.material as T.Material); even(s.vertexShader); even(s.fragmentShader); assert.match(s.fragmentShader, i ? /pic\.a < 0\.5\) discard/ : /vBloom\) > 0\.3\) discard/); });
     assert.ok(tris < most, `${level}: ${Math.round(tris)} triangles`); console.error(`${level}: ${a.map((q) => q.count).join(' + ')} plants, ${Math.round(tris / 1000)}k triangles`);
   });
   as('full', '?look=next', () => even(built(rockMaterial()).fragmentShader));
