@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { air } from './atmosphere.ts';
 import { light } from '../level.ts';
+import { next } from '../look.ts';
+import { earth } from './earth.ts';
 import type { CityData } from './land.ts';
 
 export const uCover = { value: null as THREE.Texture | null };
@@ -58,11 +60,17 @@ const TIDELINE = /* glsl */ `
         gWet = mix(gWet, 1.0 - smoothstep(0.06, 0.70, tide - gap * 0.12), shoreDetail);
       }`;
 
+/** Lamps light the streets at night. */
+const GLOW = `
+      { float urb = smoothstep(0.35, 0.9, cv.b) * smoothstep(1.5, 3.0, hgt) * (1.0 - cliff); float pool = smoothstep(0.50, 0.80, n1 * 0.55 + n4 * 0.45); totalEmissiveRadiance += uNight * urb * mix(vec3(1.0, 0.53, 0.20), vec3(1.0, 0.72, 0.42), n3) * (0.018 + 0.17 * pool * smoothstep(0.08, 0.5, lum)); }`;
+
 export function groundMaterial(uLand: Record<string, THREE.IUniform>, low: boolean): THREE.MeshStandardMaterial {
-  return air(new THREE.MeshStandardMaterial({ roughness: 0.96, metalness: 0 }), 'ground' + low, (s) => {
+  const real = !light() && next();
+  return air(new THREE.MeshStandardMaterial({ roughness: 0.96, metalness: 0 }), 'ground' + low + real, (s) => {
     Object.assign(s.uniforms, uLand, { uCover });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGn = normal;');
     if (light()) { s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uPhoto, uCover; uniform vec2 uSize; varying vec3 vGn;').replace('#include <map_fragment>', PLAIN).replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * cv.b * smoothstep(1.5, 3.0, vWp.y) * vec3(1.0, 0.60, 0.28) * (0.02 + 0.10 * smoothstep(0.45, 0.8, t.r) * lum);'); return; }
+    if (real) { earth(s as never, low, GLOW); return; }
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uPhoto, uCover; uniform vec2 uSize; varying vec3 vGn; vec2 gRel; float gWet, gRub;').replace('#include <map_fragment>', `
       vec2 gp = vec2(vWp.x, -vWp.z), guv = vec2(gp.x / (2.0 * uSize.x) + 0.5, 0.5 - gp.y / (2.0 * uSize.y)); float gd = length(vWp - cameraPosition), near = exp(-gd / 420.0), mid = exp(-gd / 1500.0), hgt = vWp.y, slope = 1.0 - normalize(vGn).y;
       vec3 ph = texture2D(uPhoto, guv).rgb; vec4 t1 = texture2D(uNoise, gp / 31.0), t2 = texture2D(uNoise, gp / 7.3); float n1 = t1.g, n2 = t2.g, n3 = texture2D(uNoise, gp / 260.0).r, n4 = texture2D(uNoise, gp / 90.0).r;
@@ -99,7 +107,6 @@ export function groundMaterial(uLand: Record<string, THREE.IUniform>, low: boole
         }
         normal = normalize(normal + mat3(viewMatrix) * b);
       }`)
-      .replace('#include <emissivemap_fragment>', `
-      { float urb = smoothstep(0.35, 0.9, cv.b) * smoothstep(1.5, 3.0, hgt) * (1.0 - cliff); float pool = smoothstep(0.50, 0.80, n1 * 0.55 + n4 * 0.45); totalEmissiveRadiance += uNight * urb * mix(vec3(1.0, 0.53, 0.20), vec3(1.0, 0.72, 0.42), n3) * (0.018 + 0.17 * pool * smoothstep(0.08, 0.5, lum)); }`);
+      .replace('#include <emissivemap_fragment>', GLOW);
   });
 }

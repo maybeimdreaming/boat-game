@@ -43,8 +43,27 @@ export function sheet(name: PictureName): Sheet {
   if (a) s.ready = Promise.all([picture(a, true, name !== 'sprigs'), picture(b, false, name !== 'sprigs')]).then(([m, d]) => { s.map.value = m; s.detail.value = d; s.have.value = 1; return true; }, () => { kept.delete(key); return false; });
   return s;
 }
+/** Several surfaces in one pair of pictures, a layer each, for ground that mixes them: a shader may only read so many pictures. In `map` the see-through part holds how rough it is, `detail` holds the relief alone. */
+export interface Stack { map: THREE.IUniform<THREE.DataArrayTexture>; detail: THREE.IUniform<THREE.DataArrayTexture>; have: THREE.IUniform<number>; ready: Promise<boolean> }
+const stacks = new Map<string, Stack>();
+const pile = (data: Uint8Array<ArrayBuffer>, n: number, deep: number, colour: boolean) => { const t = new THREE.DataArrayTexture(data, n, n, deep); t.format = colour ? THREE.RGBAFormat : THREE.RGFormat; t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; if (n > 1) { t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = drawing.level === 'full' ? 8 : 4; } t.needsUpdate = true; return t; };
+async function pixels(file: string, n: number): Promise<Uint8ClampedArray> {
+  const got = await fetch(new URL(file, document.baseURI)); if (!got.ok) throw new Error(`${file}: ${got.status}`);
+  const im = await createImageBitmap(await got.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), c = document.createElement('canvas'); c.width = c.height = n; const x = c.getContext('2d', { willReadFrequently: true })!; x.drawImage(im, 0, 0, n, n); return x.getImageData(0, 0, n, n).data;
+}
+/** The same pictures as `sheet`, stacked in the order given. Unpacked one at a time, so no single frame waits for all of them. */
+export function stack(names: readonly SurfaceName[]): Stack {
+  const key = `${drawing.level}:${names.join()}`, was = stacks.get(key); if (was) return was;
+  const s: Stack = { map: { value: pile(new Uint8Array([128, 128, 128, 230]), 1, 1, true) }, detail: { value: pile(new Uint8Array([128, 128]), 1, 1, false) }, have: { value: 0 }, ready: Promise.resolve(false) }; stacks.set(key, s); if (light()) return s;
+  const n = drawing.level === 'full' ? 1024 : 512, load = async () => {
+    const map = new Uint8Array(n * n * 4 * names.length), detail = new Uint8Array(n * n * 2 * names.length);
+    for (let l = 0; l < names.length; l++) { const [a, b] = files(names[l]), c = await pixels(a, n), d = await pixels(b, n); for (let i = 0, o = l * n * n * 4, q = l * n * n * 2; i < n * n * 4; i += 4, o += 4, q += 2) { map[o] = c[i]; map[o + 1] = c[i + 1]; map[o + 2] = c[i + 2]; map[o + 3] = d[i + 2]; detail[q] = d[i]; detail[q + 1] = d[i + 1]; } }
+    if (stacks.get(key) !== s) return false; s.map.value.dispose(); s.detail.value.dispose(); s.map.value = pile(map, n, names.length, true); s.detail.value = pile(detail, n, names.length, false); s.have.value = 1; return true;
+  };
+  s.ready = load().catch(() => { if (stacks.get(key) === s) stacks.delete(key); return false; }); return s;
+}
 /** Lets go of every picture, when the view that used them closes. */
-export function dropSurfaces() { for (const s of kept.values()) if (s.have.value) { s.map.value.dispose(); s.detail.value.dispose(); s.have.value = 0; } kept.clear(); }
+export function dropSurfaces() { for (const s of kept.values()) if (s.have.value) { s.map.value.dispose(); s.detail.value.dispose(); s.have.value = 0; } kept.clear(); for (const s of stacks.values()) { s.map.value.dispose(); s.detail.value.dispose(); s.have.value = 0; } stacks.clear(); }
 
 export interface Wear {
   /** How it is laid on. `box` (the usual): from the nearest of six sides, in metres of the world, so nothing needs texture coordinates. `ground`: from straight above, cheaper. `uv`: along the shape's own coordinates, for things that move or curve. */
