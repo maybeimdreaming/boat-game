@@ -53,15 +53,15 @@ export function skipjackLines() {
   return { half, deck, side, bottom, z, wide };
 }
 
-const ENGINE_X = 0.37, AXIS = 4.68, SOLE = 0.56;
+export const ENGINE_X = 0.37, AXIS = 4.68, SOLE = 0.56;
 const COWL: readonly Slice[] = [[0.93, 0.180, 0.305, 0.25, 3.2], [1.02, 0.208, 0.345, 0.255, 3.6], [1.18, 0.212, 0.36, 0.265, 3.6], [1.36, 0.205, 0.352, 0.27, 3.4], [1.52, 0.180, 0.31, 0.26, 3.0], [1.59, 0.135, 0.235, 0.24, 2.6]];
 /** The lid of an outboard falls away toward the stern. */
 const slant = (g: THREE.BufferGeometry) => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) - 0.16 * step(1.05, 1.6, p.getY(i)) * (p.getZ(i) - 0.2)); g.computeVertexNormals(); return g; };
 const cowlAt = (y: number, dz: number, off: number): P3 => { let v = 0; while (v < 1 && slice(COWL, v, true)[0] < y) v += 0.01; const [, w, l, z, n] = slice(COWL, Math.min(1, v), true); return [w * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(dz) / l, n)), 1 / n) + off, y - 0.16 * step(1.05, 1.6, y) * (z + dz - 0.2), z + dz]; };
 
 /** One outboard, standing on its steering axis: the lid, the leg, the plate that keeps air from the propeller, and the propeller. */
-function outboard(P: Palette): THREE.BufferGeometry {
-  const k = new Fused(), { pearl, dark, steel, rubber, gel } = P, small = !light();
+export function outboard(P: Palette, k = new Fused()): THREE.BufferGeometry {
+  const { pearl, dark, steel, rubber, gel } = P, small = !light();
   k.add(pearl, ...moulding(COWL, 44, 18, true, 0, 0.045).map(slant));
   k.add(dark, ...moulding([[0.70, 0.10, 0.17, 0.19, 2.6], [0.80, 0.165, 0.28, 0.235, 3], [0.94, 0.188, 0.315, 0.25, 3.3]], 32, 4, true));
   k.add(gel, surf(44, 2, (a, v) => { const [y, w, l, z, n] = slice(COWL, 0.215 + v * 0.055, true), t = a * Math.PI * 2, c = Math.cos(t), s = Math.sin(t), e = 2 / n; return [Math.sign(c) * Math.pow(Math.abs(c), e) * (w + 0.003), y, z + Math.sign(s) * Math.pow(Math.abs(s), e) * (l + 0.003)]; }, true));
@@ -82,7 +82,7 @@ function outboard(P: Palette): THREE.BufferGeometry {
 }
 
 /** Lettering for her topsides and her engines, on one small picture. */
-function lettering(H: ReturnType<typeof skipjackLines>): { mesh: THREE.Mesh; engine: THREE.BufferGeometry; paint: () => void; mat: THREE.MeshStandardMaterial } {
+export function lettering(H: ReturnType<typeof skipjackLines>): { mesh: THREE.Mesh; engine: THREE.BufferGeometry; paint: () => void; mat: THREE.MeshStandardMaterial } {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 256; const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
   const paint = () => { const g = c.getContext('2d'); if (!g) return; g.clearRect(0, 0, 1024, 256); g.textAlign = 'center'; g.fillStyle = '#eef1f3'; g.font = 'italic 600 104px "Inter Variable", sans-serif'; g.letterSpacing = '14px'; g.fillText('SKIPJACK 30', 512, 100); g.fillStyle = '#14181d'; g.font = 'italic 700 92px "Inter Variable", sans-serif'; g.letterSpacing = '6px'; g.fillText('SOCKEYE', 420, 226); g.fillStyle = '#a3262e'; g.font = 'italic 500 74px "Inter Variable", sans-serif'; g.fillText('e300', 800, 226); map.needsUpdate = true; };
   const cut = (g: THREE.BufferGeometry, low: boolean, turn: boolean) => { const u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, turn ? 1 - u.getX(i) : u.getX(i), u.getY(i) / 2 + (low ? 0 : 0.5)); return g; };
