@@ -62,7 +62,7 @@ const TIDELINE = /* glsl */ `
 
 /** Lamps light the streets at night. */
 const GLOW = `
-      { float urb = smoothstep(0.35, 0.9, cv.b) * smoothstep(1.5, 3.0, hgt) * (1.0 - cliff); float pool = smoothstep(0.50, 0.80, n1 * 0.55 + n4 * 0.45); totalEmissiveRadiance += uNight * urb * mix(vec3(1.0, 0.53, 0.20), vec3(1.0, 0.72, 0.42), n3) * (0.018 + 0.17 * pool * smoothstep(0.08, 0.5, lum)); }`;
+      { float urb = smoothstep(0.35, 0.9, cv.b) * smoothstep(1.5, 3.0, hgt) * (1.0 - cliff); float pool = smoothstep(0.50, 0.80, n1 * 0.55 + n4 * 0.45); totalEmissiveRadiance += STREETLIT * urb * mix(vec3(1.0, 0.53, 0.20), vec3(1.0, 0.72, 0.42), n3) * (0.018 + 0.17 * pool * smoothstep(0.08, 0.5, lum)); }`;
 
 export function groundMaterial(uLand: Record<string, THREE.IUniform>, low: boolean): THREE.MeshStandardMaterial {
   const real = !light() && next();

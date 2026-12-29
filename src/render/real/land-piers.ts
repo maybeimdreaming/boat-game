@@ -1,12 +1,17 @@
 // What piers, decks, quays and boulders are made of, and the painted photo of the ground that they pick their colour from.
 import * as THREE from 'three';
 import { air } from './atmosphere.ts';
+import { next } from '../look.ts';
+import { light } from '../level.ts';
+import { standing } from './timber.ts';
 
 export const uLand = { uPhoto: { value: null as THREE.Texture | null }, uSize: { value: new THREE.Vector2() } };
 
 /** Pale concrete, streaked and stained near the water. */
 export function concrete() {
-  return air(new THREE.MeshStandardMaterial({ roughness: 0.9 }), 'concrete', (s) => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'float cn = texture2D(uNoise, vec2((vWp.x + vWp.z) / 5.0, vWp.y / 21.0)).g, cm = texture2D(uNoise, vWp.xz / 53.0).r; diffuseColor.rgb = mix(vec3(0.44, 0.43, 0.40), vec3(0.60, 0.585, 0.55), cm) * (0.72 + 0.45 * cn); diffuseColor.rgb = mix(vec3(0.060, 0.075, 0.050), diffuseColor.rgb, smoothstep(0.2, 1.3, vWp.y + (cn - 0.5) * 0.8));').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * diffuseColor.rgb * vec3(1.0, 0.70, 0.42) * 0.10;'); });
+  // Cast in lifts, with rain stains running down from every ledge and salt in the pores.
+  if (next() && !light()) return standing('castwall', { size: 1.7 }, { roughness: 0.92 }, `{ float cn = texture2D(uNoise, vec2((vWp.x + vWp.z) / 4.3, vWp.y / 27.0)).g, cm = texture2D(uNoise, vWp.xz / 61.0 + vWp.y / 40.0).r, wall = 1.0 - abs(N.y); diffuseColor.rgb *= (0.92 + 0.30 * cm) * mix(1.0, 0.60 + 0.62 * cn, wall * 0.85); diffuseColor.rgb *= mix(vec3(1.0), vec3(1.02, 0.86, 0.70), smoothstep(0.62, 0.80, cn) * wall * 0.7); diffuseColor.rgb *= mix(1.0, 0.70, max(-N.y, 0.0)); if (N.y > 0.7) diffuseColor.rgb *= 0.80 + 0.25 * cn; totalEmissiveRadiance += STREETLIT * diffuseColor.rgb * vec3(1.0, 0.70, 0.42) * 0.08; }`, 'cast');
+  return air(new THREE.MeshStandardMaterial({ roughness: 0.9 }), 'concrete', (s) => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'float cn = texture2D(uNoise, vec2((vWp.x + vWp.z) / 5.0, vWp.y / 21.0)).g, cm = texture2D(uNoise, vWp.xz / 53.0).r; diffuseColor.rgb = mix(vec3(0.44, 0.43, 0.40), vec3(0.60, 0.585, 0.55), cm) * (0.72 + 0.45 * cn); diffuseColor.rgb = mix(vec3(0.060, 0.075, 0.050), diffuseColor.rgb, smoothstep(0.2, 1.3, vWp.y + (cn - 0.5) * 0.8));').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += STREETLIT * diffuseColor.rgb * vec3(1.0, 0.70, 0.42) * 0.10;'); });
 }
 export function boulderMaterial() {
   return air(new THREE.MeshStandardMaterial({ roughness: 0.95 }), 'boulder', (s) => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'float bn = texture2D(uNoise, vWp.xz * 0.21 + vWp.y * 0.13).g, bm = texture2D(uNoise, vWp.xz * 0.013).r; diffuseColor.rgb = mix(vec3(0.13, 0.115, 0.098), vec3(0.32, 0.285, 0.235), bm * 0.7 + bn * 0.4) * (0.55 + 0.8 * bn); diffuseColor.rgb = mix(vec3(0.035, 0.042, 0.026), diffuseColor.rgb, smoothstep(0.15, 0.95, vWp.y + bn * 0.6 - 0.3));'); });

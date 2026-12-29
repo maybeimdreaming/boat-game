@@ -224,7 +224,7 @@ export function wallMaterial(signs: THREE.Texture, low: boolean): THREE.MeshStan
       // Glass low in a street mirrors the buildings across it more than the sky.
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       { vec3 rr = reflect(vv, gNorm); float h = vWp.y + rr.y / max(length(rr.xz), 0.05) * 22.0, sky = smoothstep(30.0, 110.0, h); reflectedLight.indirectSpecular *= mix(1.0, mix(0.16, 1.0, sky), gGlass) * mix(0.55, 1.0, gGlass); }`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += gEmit + uNight * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-max(vWp.y - 6.0, 0.0) * 0.20) * 0.30;');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += gEmit + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-max(vWp.y - 6.0, 0.0) * 0.20) * 0.30;');
   });
 }
 
@@ -237,6 +237,6 @@ export function partMaterial(low: boolean): THREE.MeshStandardMaterial {
       if (vM > 0.5 && vM < 1.5) { rough_ = 0.42 + 0.3 * n1; metal_ = 0.55; diffuseColor.rgb *= 0.8 + 0.4 * n2; } else if (vM > 2.5 && vM < 3.5) { diffuseColor.rgb *= 0.65 + 0.8 * n1 * near_ + 0.35 * (1.0 - near_); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045), 0.25 * smoothstep(0.45, 0.75, n2)); rough_ = 0.95; }
       else if (vM > 4.5 && vM < 5.5) diffuseColor.rgb *= (0.7 + 0.6 * n1) * (0.75 + 0.25 * step(0.08, fract(flatP.x * 5.5))); else { diffuseColor.rgb *= 0.86 + 0.28 * n2; diffuseColor.rgb *= 1.0 + (n1 - 0.5) * 0.4 * near_; if (vN.y > 0.7) diffuseColor.rgb *= 0.78; if (vN.y < -0.7) diffuseColor.rgb *= 0.7; }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough_;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metal_;')
-      .replace('#include <emissivemap_fragment>', 'if (vM > 1.5 && vM < 2.5) totalEmissiveRadiance += uNight * vec3(1.0, 0.78, 0.5) * 7.0; else if (vM > 5.5) totalEmissiveRadiance += uNight * vec3(1.0, 0.03, 0.02) * 12.0 * step(0.5, fract(uT * 0.45)); else totalEmissiveRadiance += uNight * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-max(vWp.y - 6.0, 0.0) * 0.20) * 0.30;');
+      .replace('#include <emissivemap_fragment>', 'if (vM > 1.5 && vM < 2.5) totalEmissiveRadiance += uNight * vec3(1.0, 0.78, 0.5) * 7.0; else if (vM > 5.5) totalEmissiveRadiance += uNight * vec3(1.0, 0.03, 0.02) * 12.0 * step(0.5, fract(uT * 0.45)); else totalEmissiveRadiance += STREETLIT * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-max(vWp.y - 6.0, 0.0) * 0.20) * 0.30;');
   });
 }

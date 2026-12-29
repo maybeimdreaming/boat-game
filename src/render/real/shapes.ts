@@ -44,7 +44,7 @@ export const pair = (g: THREE.BufferGeometry) => [g, mirror(g)];
 /** Collects geometry per material, then merges it so a whole boat is only a few draw calls. */
 export class Kit {
   private parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
-  add(m: THREE.Material, ...g: (THREE.BufferGeometry | THREE.BufferGeometry[])[]) { const l = this.parts.get(m) ?? []; for (const q of g.flat()) { let n = q.index ? q.toNonIndexed() : q; for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k); if (!n.attributes.uv) n.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n.attributes.position.count * 2), 2)); l.push(n); } this.parts.set(m, l); return this; }
+  add(m: THREE.Material, ...g: (THREE.BufferGeometry | THREE.BufferGeometry[])[]) { const l = this.parts.get(m) ?? [], shape = m.userData.shape as ((g: THREE.BufferGeometry) => THREE.BufferGeometry) | undefined; /* a material that needs coordinates of its own makes them */ for (const q of g.flat()) { if (shape) { l.push(shape(q)); continue; } let n = q.index ? q.toNonIndexed() : q; for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k); if (!n.attributes.uv) n.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n.attributes.position.count * 2), 2)); l.push(n); } this.parts.set(m, l); return this; }
   build(shadow = true): THREE.Group { const g = new THREE.Group(); for (const [m, l] of this.parts) { const q = new THREE.Mesh(mergeGeometries(l), m); q.castShadow = shadow && !m.transparent; q.receiveShadow = shadow; g.add(q); } return g; }
 }
 /** Rounds off the corners of a line of points, leaving both ends where they are. */

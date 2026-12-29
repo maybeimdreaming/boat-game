@@ -10,7 +10,7 @@ const SKY = /* glsl */ `uniform vec3 uSun, uZen, uHor, uHorS; uniform float uHaz
 vec3 skyBase(vec3 d) { float h = max(d.y, 0.0), s = dot(normalize(d.xz + 1e-5), normalize(uSun.xz + 1e-5)) * 0.5 + 0.5, m = max(dot(d, uSun), 0.0), m2 = m * m, m8 = m2 * m2 * m2 * m2; return mix(mix(uHor, uHorS, s * s * s * exp(-h * 2.2)), uZen, 1.0 - exp(-h * 3.4)) + uHorS * uGlowK * (m8 * 0.14 + m8 * m8 * m8 * 0.25) * exp(-h * 1.2); }
 `;
 /** What patches of the full shaders may ask for, without the clouds, shade maps and fog bank behind it. */
-export const LEAN_GLSL = `${SKY}\nuniform vec3 uSunC, uAmb, uCl, uCd, uKey, uMoon; uniform float uLook, uStars, uNight, uT, uDisc, uMurk; uniform sampler2D uNoise;\n`;
+export const LEAN_GLSL = `${SKY}\nuniform vec3 uSunC, uAmb, uCl, uCd, uKey, uMoon; uniform float uLook, uStars, uNight, uT, uDisc, uMurk; uniform sampler2D uNoise;\n#define STREETLIT uNight\n`;
 /** Haze from the camera to `vWp`: its colour, and in w how much of it there is. */
 export const HAZE_HEAD = SKY, HAZE_VERT = /* glsl */ `{ vec3 hv = vWp - cameraPosition; float hl = length(hv); hv /= max(hl, 1e-3); float hy = hv.y * hl / 240.0; vHz = vec4(skyBase(normalize(vec3(hv.x, max(hv.y, 0.0) + 0.015, hv.z))), 1.0 - exp(-uHaze * hl * exp(-max(cameraPosition.y, 0.0) / 240.0) * (abs(hy) > 1e-3 ? (1.0 - exp(-hy)) / hy : 1.0))); }`;
 

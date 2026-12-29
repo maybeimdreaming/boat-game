@@ -9,6 +9,10 @@ import { air } from './atmosphere.ts';
 import { Fused, S, glowSet, halos } from './finish.ts';
 import type { Finish, Lamp } from './finish.ts';
 import { at, cyl, limb, surf } from './shapes.ts';
+import { next } from '../look.ts';
+import { light } from '../level.ts';
+import { taken } from './yardwork.ts';
+import { mess } from './clutter.ts';
 
 const box = (w: number, h: number, d: number, _r = 0) => new THREE.BoxGeometry(w, h, d);
 const shade = (c: number, k: number) => new THREE.Color(c).multiplyScalar(k).getHex();
@@ -1040,10 +1044,16 @@ export class DockLife {
       }
     }
 
+    // With the new marinas, nobody stands or walks where their roof is held up or their things are.
+    const yards = next() && !light() ? stations(world).filter((st) => st.marina && st.berths[0]).flatMap((st) => taken(world, st)) : []; globalSpots.push(...yards);
+    const lying = next() && !light() ? mess(world) : [];
+    const blocked = (x: number, y: number, tx: number, ty: number, a: number, b: number) => yards.some((q) => { const u = Math.max(a, Math.min(b, (q.x - x) * tx + (q.y - y) * ty)); return Math.hypot(x + tx * u - q.x, y + ty * u - q.y) < q.r + 0.35; });
+
     for (let pi = 0; pi < places.length; pi++) {
       const placeInfo = places[pi];
       const R = rng(pi * 131 + Math.round(placeInfo.x * 3 + placeInfo.y * 5) + 17);
 
+      for (const q of lying) if (Math.hypot(q.x - placeInfo.x, q.y - placeInfo.y) < 170) globalSpots.push({ x: q.x, y: q.y, r: -1.9 }); // close to it is fine, on it is not
       const segSet = new Set<Seg>();
       for (const g of world.near(placeInfo.x, placeInfo.y, 160)) {
         if ((g.s.k === 'pier' || g.s.k === 'wall') && !usedSegs.has(g)) segSet.add(g);
@@ -1229,7 +1239,7 @@ export class DockLife {
           const by = c.g.ay + c.ny * laneLat;
           const segStart = countOnSeg === 2 ? (k === 0 ? sMin : (sMin + sMax) * 0.5 + 1.0) : sMin;
           const segEnd = countOnSeg === 2 ? (k === 0 ? (sMin + sMax) * 0.5 - 1.0 : sMax) : sMax;
-          if (segEnd - segStart < 5.0) continue;
+          if (segEnd - segStart < 5.0 || blocked(bx, by, c.tx, c.ty, segStart, segEnd)) continue;
 
           strollers.push(planStroller(R, bx, by, c.tx, c.ty, deckY, segStart, segEnd));
           trackBounds(baseX + c.tx * segStart, baseY + c.ty * segStart);
