@@ -15,9 +15,9 @@ const f = (v: number) => v.toFixed(6);
 /** Small waves shorter than this many gaps of the grid are left to the shading. */
 const SPREAD = 1.2;
 /** Phase of each wave train, reduced on the CPU so long sessions stay exact. */
-export const uWave4 = { uPh: { value: WAVES.map(() => 0) }, uSea: { value: 1 }, uClear: { value: null as THREE.Texture | null }, uOpen: { value: null as THREE.Texture | null }, uHalf: { value: new THREE.Vector2(1, 1) } };
+export const uWave4 = { uPh: { value: WAVES.map(() => 0) }, uSea: { value: 1 }, /** How clear of land the water is, and under it, in the same picture, how much ocean swell gets in. */ uClear: { value: null as THREE.Texture | null }, /** Sizes in that picture: the swell's, then the clearance's. */ uOpenAt: { value: new THREE.Vector4(1, 1, 1, 1) }, uHalf: { value: new THREE.Vector2(1, 1) } };
 /** Declarations WAVE_GLSL relies on. `shel` mirrors World.shelter, so drawn water and felt water agree. */
-export const WAVE_HEAD = `uniform float uSea, uPh[${WAVES.length}]; uniform sampler2D uClear, uOpen; uniform vec2 uHalf; float shel(vec2 q) { vec2 u = vec2(q.x / (2.0 * uHalf.x) + 0.5, 0.5 - q.y / (2.0 * uHalf.y)); float m = textureLod(uClear, u, 0.0).r * 255.0; return (0.1 + 0.9 * clamp((m - 15.0) / 215.0, 0.0, 1.0)) * textureLod(uOpen, u, 0.0).r; }\n`;
+export const WAVE_HEAD = `uniform float uSea, uPh[${WAVES.length}]; uniform sampler2D uClear; uniform vec4 uOpenAt; uniform vec2 uHalf; float shel(vec2 q) { vec2 u = vec2(q.x / (2.0 * uHalf.x) + 0.5, 0.5 - q.y / (2.0 * uHalf.y)), one = 1.0 / vec2(textureSize(uClear, 0)); float m = textureLod(uClear, clamp(u * uOpenAt.zw, vec2(0.5), uOpenAt.zw - 0.5) * one, 0.0).r * 255.0; return (0.1 + 0.9 * clamp((m - 15.0) / 215.0, 0.0, 1.0)) * textureLod(uClear, (clamp(u * uOpenAt.xy, vec2(0.5), uOpenAt.xy - 0.5) + vec2(0.0, uOpenAt.w)) * one, 0.0).r; }\n`;
 /** GLSL: needs `vec2 q` (world x, y) and `float dist`; adds to `float h` and `vec2 n`. */
 export const WAVE_GLSL = `float sea = uSea * shel(q);\n` + WAVES.map(([dir, l, a], i) => `{ vec2 k = vec2(${f(Math.sin(dir))}, ${f(Math.cos(dir))}) * ${f((2 * Math.PI) / l)}; float p = dot(k, q) - uPh[${i}]; float a = ${f(a)} * sea * smoothstep(${f(l * 30)}, ${f(l * 8)}, dist); h += a * (sin(p) - ${f(CREST)} * cos(2.0 * p)); n += k * a * (cos(p) + ${f(2 * CREST)} * sin(2.0 * p)); }`).join('\n');
 /** The same waves for the pixel shader: slopes at any distance, with whatever is finer than a pixel moved into `vr`. */
@@ -35,7 +35,11 @@ export function seaMaps(w: World, step: number, maxTex = MAX_WORLD_TEX): THREE.D
   const stZ = fitStep(w.w, w.h, cap, step), zFit = downsampleZHalf(w.z, w.w, w.h, stZ, THREE.DataUtils.toHalfFloat);
   const tex = new THREE.DataTexture(zFit.data, zFit.tw, zFit.th, THREE.RedFormat, THREE.HalfFloatType); tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
   const stC = fitStep(w.w, w.h, cap, Math.max(1, step >> 1)), cFit = downsampleU8(w.clear, w.w, w.h, stC);
-  const ct = new THREE.DataTexture(cFit.data, cFit.tw, cFit.th, THREE.RedFormat, THREE.UnsignedByteType); ct.minFilter = ct.magFilter = THREE.LinearFilter; ct.needsUpdate = true; uWave4.uClear.value = ct; { const { openW: ow = 1, openH: oh = 1 } = w.meta, ot = new THREE.DataTexture(w.open, ow, oh, THREE.RedFormat, THREE.UnsignedByteType); ot.minFilter = ot.magFilter = THREE.LinearFilter; ot.needsUpdate = true; uWave4.uOpen.value = ot; } uWave4.uHalf.value.set(w.halfX, w.halfY);
+  // Both in one picture, because a graphics card need only offer a material sixteen, and the sea wants every one of them.
+  const { openW: ow = 1, openH: oh = 1 } = w.meta, { tw, th } = cFit, W = Math.max(tw, ow), both = new Uint8Array(W * (th + oh));
+  if (W === tw) both.set(cFit.data.subarray(0, tw * th)); else for (let y = 0; y < th; y++) both.set(cFit.data.subarray(y * tw, (y + 1) * tw), y * W);
+  for (let y = 0; y < oh; y++) both.set(w.open.subarray(y * ow, (y + 1) * ow), (th + y) * W);
+  const ct = new THREE.DataTexture(both, W, th + oh, THREE.RedFormat, THREE.UnsignedByteType); ct.minFilter = ct.magFilter = THREE.LinearFilter; ct.needsUpdate = true; uWave4.uClear.value = ct; uWave4.uOpenAt.value.set(ow, oh, tw, th); uWave4.uHalf.value.set(w.halfX, w.halfY);
   return tex;
 }
 /** The outline of the hull at the waterline, `grow` metres wider: 1 inside it. Needs uHullMode and uHullScale. */

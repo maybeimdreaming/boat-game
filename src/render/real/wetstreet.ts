@@ -85,12 +85,17 @@ const surface = /* glsl */ `
 
 /** Cars, lamps, windows and everything else in the last picture, mirrored in the wet. */
 const nearby = /* glsl */ `
-    float mirK = 0.0;
+    float mirK = 0.0; vec3 ddxM = dFdx(vWp), ddyM = dFdy(vWp);
     if (wetRoad > 0.005 && distance(cameraPosition,vWp) < 140.0) {
-      vec3 eyeM = normalize(vWp-cameraPosition); vec2 bump = (texture2D(uNoise,vWp.xz*0.8).rg-0.5)*mix(0.06,0.012,poolMask);
-      vec3 rayM = reflect(eyeM,normalize(vec3(bump.x,1.0,bump.y))); rayM.y = max(rayM.y,0.01);
-      vec4 seen = mirrored(vWp+vec3(0.0,0.03,0.0),rayM,mix(0.10,0.018,poolMask)); float edgeOn = pow(1.0-clamp(-eyeM.y,0.0,1.0),4.0);
-      mirK = seen.w*wetRoad; totalEmissiveRadiance += seen.rgb*mirK*(0.03+0.85*edgeOn)*mix(0.42,0.95,poolMask);
+      vec2 bump = (texture2D(uNoise,vWp.xz*0.8).rg-0.5)*mix(0.06,0.012,poolMask); vec4 seen = vec4(0.0); float blurM = mix(0.10,0.018,poolMask);
+      // Four rays for each pixel, from four places in it and spread over the blur, so that what is mirrored has soft edges.
+      for (int i = 0; i < 4; i++) {
+        vec2 o = vec2(i == 0 ? -0.375 : i == 1 ? 0.125 : i == 2 ? 0.375 : -0.125, float(i)*0.25-0.375); vec3 fromM = vWp+ddxM*o.x+ddyM*o.y;
+        vec3 rayM = reflect(normalize(fromM-cameraPosition),normalize(vec3(bump.x+o.x*blurM*0.5,1.0,bump.y+o.y*blurM))); rayM.y = max(rayM.y,0.01);
+        vec4 q = mirrored(fromM+vec3(0.0,0.03,0.0),rayM,blurM); seen += vec4(q.rgb*q.w,q.w)*0.25;
+      }
+      float edgeOn = pow(1.0-clamp(-normalize(vWp-cameraPosition).y,0.0,1.0),4.0);
+      mirK = seen.w*wetRoad; totalEmissiveRadiance += seen.rgb*wetRoad*(0.03+0.85*edgeOn)*mix(0.42,0.95,poolMask);
     }`;
 
 /** Shop lights in wet tarmac. Rough ground scatters them into soft streaks that run towards you, and standing water keeps a
