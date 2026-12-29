@@ -17,7 +17,7 @@ import type { BoatCosmetics, EnsignId } from '../../sim/upgrades.ts';
 import type { Sim } from '../../sim/sim.ts';
 import type { Pose } from '../view.ts';
 import type { BuildOut, Palette, Shell } from './yacht-kit.ts';
-import { drawHelm } from './yacht-helm.ts';
+import { drawHelm, mountHelm } from './yacht-helm.ts';
 import { buildYacht } from './yacht-solstice.ts';
 import { buildRunabout } from './yacht-skipjack.ts';
 import { buildCatamaran } from './yacht-twinfin.ts';
@@ -151,7 +151,7 @@ export class Yacht {
     ];
     this.skipper.seat(...this.seats[0]);
     this.skipper.stance = 'sit';
-    this.group.add(this.artifact.group, this.skipper.mesh, k.build(uber), out.wind, out.screens, this.radar, this.wheel, this.throttles);
+    this.group.add(this.artifact.group, this.skipper.mesh, k.build(uber), out.wind, out.screens, this.radar, this.wheel, this.throttles, ...mountHelm(this.spec.id, out, this.glassAt));
     if (this.remodel) this.group.add(...this.remodel.motors, ...this.remodel.extra);
 
     // Transom name and hailing port, re-painted once Inter Variable finishes loading or cosmetics change.
