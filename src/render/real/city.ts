@@ -2,8 +2,8 @@
 // built round whoever is looking and only that far, so from out on the water it costs nothing. src/sim/city.ts says what goes where.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { NAMES, PATCH, PAVED, chance } from '../../sim/city.ts';
-import type { City, Mouth, Shop, Thing, ThingKind } from '../../sim/city.ts';
+import { NAMES, PATCH, chance } from '../../sim/city.ts';
+import type { City, Shop, Thing, ThingKind } from '../../sim/city.ts';
 import type { World } from '../../sim/world.ts';
 import { accessories, CLOTHES_HEAD, CLOTHES_VERTEX, CLOTHES_FRAGMENT, Wardrobe } from './clothes.ts';
 import { Walkers, WALK_NORMAL, WALK_VERTEX } from '../walkers.ts';
@@ -19,12 +19,15 @@ import { grow } from './treekit.ts';
 import { StreetFinish, signGlow } from './wetstreet.ts';
 import { hueOf, lamplit, shopLamp, streetLamp } from './lamps.ts';
 import type { Lamp } from './lamps.ts';
+import { Bed, PAINT } from './roadbed.ts';
+import { STONE } from '../../sim/kerbs.ts';
+import type { Hit } from '../../sim/kerbs.ts';
 import { next, old } from '../look.ts';
 import { palmTree, plainSpecies, species, treeMaterial } from './trees.ts';
 
 /** How far off the streets are drawn, in metres, how much of that the small things get, and how many people are about. */
 export const TOWN: Record<Level, { far: number; small: number; people: number; cars: number }> = { full: { far: 460, small: 200, people: 90, cars: 420 }, balanced: { far: 300, small: 120, people: 40, cars: 170 }, light: { far: 200, small: 70, people: 0, cars: 60 } };
-const LIFT = 0.07, TOP = 0.13; // the pavement, and the tarmac a little over it, so that streets cross cleanly
+const LIFT = 0.07, TOP = 0.13, OVER = 0.09; // the pavement, the tarmac a little over it, so that streets cross cleanly, and how much higher all of it lies on a main road, to cover that one's own
 
 /** Each faces +z, with its foot at the origin. */
 function shapes(): Record<Exclude<ThingKind, 'tree'>, THREE.BufferGeometry> {
@@ -93,25 +96,26 @@ export function personMaterial(dressed = false) {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vC;' + (dressed ? '\nvarying vec3 vTailor; flat varying vec3 vSkin;' : '')).replace('#include <color_fragment>', dressed ? CLOTHES_FRAGMENT : 'diffuseColor.rgb = vC;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += STREETLIT * diffuseColor.rgb * vec3(1.0, 0.62, 0.32) * 0.22;'); });
 }
 
-/** Tarmac and pavement. aR: metres right of the middle, metres along, half the width, metres to the next crossing. aT: 0 gardens, 1 town, 2 a path; 10 more for the pavement. */
+/** Tarmac and pavement. aR: metres right of the middle, metres along, half the width, metres to the next crossing. aT: 0 gardens, 1 town, 2 a path; 10 more for the pavement, 20 or 40 where those on the right or on the left give way to a main road. */
 export function streetMaterial(finish: StreetFinish | null) {
   return air(new THREE.MeshStandardMaterial({ roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), finish ? 'town-wet' : 'town-street', (s) => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aR; attribute float aT; varying vec4 vR; varying float vT;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvR = aR; vT = aT;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vR; varying float vT;').replace('#include <map_fragment>', `
-      float u = abs(vR.x), fu = max(fwidth(vR.x), 0.015), fs = max(fwidth(vR.y), 0.015), half_ = vR.z, j = vR.w, n = texture2D(uNoise, vWp.xz / 6.0).g, m = texture2D(uNoise, vWp.xz / 61.0).r, pave = step(5.0, vT), kind = vT - 10.0 * pave, town = step(0.5, kind) * step(kind, 1.5); vec3 c;
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vR; varying float vT;' + PAINT).replace('#include <map_fragment>', `
+      float u = abs(vR.x), fu = max(fwidth(vR.x), 0.015), fs = max(fwidth(vR.y), 0.015), half_ = vR.z, j = vR.w, n = texture2D(uNoise, vWp.xz / 6.0).g, m = texture2D(uNoise, vWp.xz / 61.0).r, stop_ = floor((vT + 2.0) / 20.0), pave = step(5.0, vT - 20.0 * stop_), kind = vT - 20.0 * stop_ - 10.0 * pave, town = step(0.5, kind) * step(kind, 1.5); vec3 c;
       #define BAR(p, wd) (clamp((wd - abs(u - (p))) / fu + 0.5, 0.0, 1.0) * min(1.0, wd * 2.0 / fu))
       if (kind > 2.5) { // a basketball court, 27 m by 15 with its hoops at either end
         float X = u, Y = vR.y, ay = abs(Y), wl = 0.05; vec2 h = vec2(X - 12.2, Y); float d = 1e3; if (X < 13.5 && ay < 7.5) { d = min(X, abs(length(vR.xy) - 1.8)); d = min(d, abs(length(h) - 6.6)); if (X > 7.7) d = min(d, abs(ay - 1.8)); if (ay < 1.8) d = min(d, abs(X - 7.7)); if (X < 7.7) d = min(d, abs(length(vec2(X - 7.7, Y)) - 1.8)); }
         d = min(d, max(abs(X - 13.5), ay - 7.5) * step(ay, 7.5) + 1e3 * step(7.5, ay)); d = min(d, abs(ay - 7.5) + 1e3 * step(13.5, X)); bool in_ = X < 13.5 && ay < 7.5; vec3 paint_ = X > 7.7 && ay < 1.8 || length(vR.xy) < 1.8 ? vec3(0.42, 0.10, 0.06) : vec3(0.07, 0.22, 0.30); c = (in_ ? paint_ : vec3(0.10, 0.24, 0.14)) * (0.75 + 0.45 * n); c = mix(c, vec3(0.62), clamp((wl - d) / fu + 0.5, 0.0, 1.0) * 0.9); }
       else if (kind > 1.5) { c = mix(vec3(0.33, 0.27, 0.20), vec3(0.42, 0.36, 0.28), m) * (0.75 + 0.5 * n); }
-      else if (pave > 0.5) { vec2 g = vec2(u - half_, vR.y) / vec2(0.9, 1.35), f = abs(fract(g) - 0.5); float joint = max(smoothstep(0.5 - 0.018 - fu, 0.5, f.x), smoothstep(0.5 - 0.014 - fs, 0.5, f.y)) * smoothstep(0.7, 0.1, max(fu, fs)), slab = texture2D(uNoise, (floor(g) + 0.5) / 64.0).a; c = mix(vec3(0.25, 0.245, 0.23), vec3(0.34, 0.33, 0.305), m) * (0.80 + 0.32 * n) * (0.92 + 0.14 * slab) * (1.0 - 0.35 * joint); c = mix(c, vec3(0.44, 0.43, 0.41) * (0.8 + 0.3 * n), smoothstep(half_ + 0.24 + fu, half_ + 0.24, u)); c *= 1.0 - 0.4 * smoothstep(half_ + 0.03 + fu, half_, u); }
+      else if (pave > 0.5) c = slabsOf(uNoise, u - half_, vR.y, fu, fs, n, m);
       else {
-        c = mix(vec3(0.058, 0.060, 0.066), vec3(0.115, 0.113, 0.110), m) * (0.72 + 0.55 * n); float patch_ = step(0.86, texture2D(uNoise, floor(vec2(vR.x / 2.6, vR.y / 7.0)) / 41.0).a) * smoothstep(0.8, 0.2, fu); c *= 1.0 - 0.28 * patch_; c *= 1.0 - 0.25 * smoothstep(half_ - 0.5, half_, u); // patches, and dirt in the gutter
+        c = tarmacOf(n, m); float patch_ = step(0.5, j) * step(0.86, texture2D(uNoise, floor(vec2(vR.x / 2.6, vR.y / 7.0)) / 41.0).a) * smoothstep(0.8, 0.2, fu); c *= 1.0 - 0.28 * patch_; c *= 1.0 - 0.25 * smoothstep(half_ - 0.5, half_, u) * smoothstep(3.0, 7.0, j); // patches, and dirt in the gutter
         float clear_ = smoothstep(5.2, 5.6, j), wide = step(5.9, half_); vec3 white = vec3(0.60, 0.59, 0.55), yellow = vec3(0.60, 0.41, 0.06);
         c = mix(c, yellow, BAR(0.17, 0.06) * wide * town * clear_ * 0.9); c = mix(c, white, BAR(0.0, 0.06) * (1.0 - wide) * step(4.9, half_) * step(0.55, fract(vR.y / 9.0)) * clear_ * 0.8); c = mix(c, white, BAR(half_ - 2.35, 0.05) * wide * town * step(9.0, j) * 0.55);
         float zebra = town * smoothstep(0.7 - 0.05, 0.7 + 0.05, j) * smoothstep(3.75, 3.65, j) * step(u, half_ - 0.35), st = abs(fract(vR.x / 1.1) - 0.5) * 1.1; c = mix(c, white * (0.8 + 0.3 * n), zebra * mix(0.5, clamp((st - 0.275) / fu + 0.5, 0.0, 1.0), smoothstep(1.1, 0.4, fu)) * 0.92);
+        float give = town > 0.5 ? 4.6 : 1.0; c = mix(c, white * (0.8 + 0.3 * n), step(0.5, stop_) * clamp((0.2 - abs(j - give)) / fs + 0.5, 0.0, 1.0) * min(1.0, 0.4 / fs) * step(0.25, vR.x * (stop_ < 1.5 ? 1.0 : -1.0)) * step(u, half_ - 0.35) * 0.9);
         vec2 mh = vec2(vR.x - 1.4, (fract(vR.y / 41.0) - 0.5) * 41.0); float mr = length(mh); c = mix(c, vec3(0.045) * (0.7 + 0.6 * step(0.5, fract(mh.x * 9.0)) * step(0.5, fract(mh.y * 9.0))), step(mr, 0.36) * smoothstep(0.5, 0.2, fu) * step(6.0, j)); } diffuseColor.rgb = c;`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += STREETLIT * vec3(1.0, 0.60, 0.28) * diffuseColor.rgb * (0.22 + (kind > 1.5 && kind < 2.5 ? 0.2 : 1.5) * pow(0.5 + 0.5 * cos((vR.y - 6.0) * 6.28318 / (town > 0.5 ? 32.0 : 48.0)), 3.0));');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += STREETLIT * vec3(1.0, 0.60, 0.28) * diffuseColor.rgb * (0.22 + (kind > 1.5 && kind < 2.5 ? 0.2 : 1.5) * mix(0.3125, pow(0.5 + 0.5 * cos((vR.y - 6.0) * 6.28318 / (town > 0.5 ? 32.0 : 48.0)), 3.0), smoothstep(0.0, 14.0, j)));' /* pools of light under the lamps, evening out towards a junction */);
     finish?.patch(s);
   });
 }
@@ -150,14 +154,23 @@ export class Town {
   /** How much higher the drawn pavement is at a spot than the ground she drives on. */
   rise(x: number, y: number): number { return this.square?.rise(x, y) ?? 0; }
   private ground(x: number, y: number): number { return drawnGround(this.w, x, y); }
+  /** Height of the ground that a street lies on. Beside a main road it comes up, or down, to that. */
+  private bed(near: boolean): (x: number, y: number) => number {
+    return near ? (x, y) => this.city.bank(x, y, Math.max(0.3, this.ground(x, y)), OVER) : (x, y) => Math.max(0.3, this.ground(x, y));
+  }
   private lay(i: number, j: number): THREE.Mesh | null {
-    const S = this.city.strips(i, j); if (!S.length) return null; const p: number[] = [], a: number[] = [], t: number[] = [], ix: number[] = [];
-    const ribbon = (rows: (typeof S)[number]['rows'], half: number, kind: number, at: number[], lift: number, mark: number, up: Float32Array) => { const base = p.length / 3, n = at.length; for (let r = 0; r < rows.length; r++) for (const o of at) { const q = rows[r]; const x = q.x + q.nx * o, y = q.y + q.ny * o; p.push(x, Math.max(0.3, this.ground(x, y)) + lift + up[r], -y); a.push(o, q.s, half, q.j); t.push(kind + mark); } for (let r = 0; r + 1 < rows.length; r++) for (let k = 0; k + 1 < n; k++) { const b = base + r * n + k; ix.push(b, b + 1, b + n, b + 1, b + n + 1, b + n); } };
-    for (const { half, kind, rows } of S) { /* where the ground bulges between two rows, both go up by as much */ const up = new Float32Array(rows.length); for (let r = 0; r + 1 < rows.length; r++) { const u = rows[r], v = rows[r + 1]; let m = 0; for (const o of [-half - 1, 0, half + 1]) { const x0 = u.x + u.nx * o, y0 = u.y + u.ny * o, x1 = v.x + v.nx * o, y1 = v.y + v.ny * o; m = Math.max(m, this.ground((x0 + x1) / 2, (y0 + y1) / 2) - (this.ground(x0, y0) + this.ground(x1, y1)) / 2); } up[r] = Math.max(up[r], m); up[r + 1] = Math.max(up[r + 1], m); } const e = half + (kind === 1 ? PAVED : 1.5); if (kind !== 2) { ribbon(rows, half, kind, [-e, -half + 0.1], LIFT, 10, up); ribbon(rows, half, kind, [half - 0.1, e], LIFT, 10, up); } ribbon(rows, half, kind, kind === 2 ? [-half, half] : [-half, 0, half], TOP, 0, up); }
-    // Where a street comes out on a main road, tarmac over the edge of that road, and an opening in a planted middle.
-    const sheet = (m: Mouth, rows: [out: number, wide: number][]) => { const base = p.length / 3; for (const [u, wide] of rows) for (const o of [-wide, 0, wide]) { const s = m.slant * u + o, x = m.x + m.nx * u + m.ux * s, y = m.y + m.ny * u + m.uy * s, far = Math.max(0, Math.min(1, (u - m.half) / 4)), road = m.h + m.climb * s + 0.17, land = this.ground(x, y) + TOP + 0.02; p.push(x, far ? Math.max(land, road + (land - road) * far) : road, -y); a.push(0, 0, 4, 40); t.push(1); } for (let r = 0; r + 1 < rows.length; r++) for (let k = 0; k < 2; k++) { const b = base + r * 3 + k, flip = m.nx * m.uy - m.ny * m.ux > 0; if (flip) ix.push(b, b + 3, b + 1, b + 1, b + 3, b + 4); else ix.push(b, b + 1, b + 3, b + 1, b + 4, b + 3); } };
-    for (const m of this.city.mouths(i, j)) { const lip = Math.min(m.out + 1.5, m.half - (m.half > 7.5 ? 2.6 : 0.85)) - 0.45, open = Math.hypot(1, m.slant); if (m.out > 7.3) sheet(m, [[-2.8, m.w * open + 3], [2.8, m.w * open + 3]]); sheet(m, [[lip, m.w * open + 1.8], [m.half, m.w * open + 0.7], [m.half + 2, m.w * open], [m.half + 4, m.w * open]]); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('aR', new THREE.Float32BufferAttribute(a, 4)); g.setAttribute('aT', new THREE.Float32BufferAttribute(t, 1)); const n = new Float32Array(p.length); for (let k = 1; k < n.length; k += 3) n[k] = 1; g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); g.setIndex(ix); g.computeBoundingSphere(); const m = new THREE.Mesh(g, this.street); m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); return m;
+    const S = this.city.strips(i, j), K = this.city.kerbs, x0 = i * PATCH, y0 = j * PATCH, main = (c: { id: number }) => c.id < 0, near = K.touches(x0, y0, x0 + PATCH, y0 + PATCH, main);
+    // Out to the edge of a main road's lanes. The rest of that road is drawn in streets.ts, and its own pavement up to where a street comes near.
+    const own = (x: number, y: number, H: Hit[]) => { let m: Hit | null = null; for (const h of H) if (h.leg.c.id < 0 && (!m || h.d < m.d)) m = h; if (!m) return 1; const d = m.d, b = m.leg.c.pave, k = d < b ? K.gap(m) + 1 : 1; return Math.min(k, K.edge(x, y, main) + 0.45); };
+    const F = K.fill(x0, y0, x0 + PATCH, y0 + PATCH, 2, drawing.level === 'full' ? 0.04 : 0.09, near ? own : undefined); if (!S.length && !F.tar.length && !F.slab.length) return null;
+    const B = new Bed([4, 1], this.bed(near)), rows = (q: (typeof S)[number], at: number[], t: number) => q.rows.map((r) => at.map((o) => ({ x: r.x + r.nx * o, y: r.y + r.ny * o, v: [o, r.s, q.half, r.j, t] })));
+    for (const q of S) { const { half } = q; if (q.walk) { for (const k of [-1, 1]) B.ribbon(rows(q, k < 0 ? [-half - q.pave, -half + 0.1] : [half - 0.1, half + q.pave], q.kind + 10), LIFT); } else B.ribbon(rows(q, [-half, half], q.kind + (q.stop > 0 ? 20 : q.stop < 0 ? 40 : 0)), TOP); }
+    const town = (x: number, y: number) => { let m: Hit | null = null; for (const h of K.near(x, y)) if (h.leg.c.id >= 0 && (!m || h.d < m.d)) m = h; return { m, kind: m && this.city.streets.kind[m.leg.c.id] === 1 ? 1 : 0 }; };
+    for (const q of F.tar) B.patch(q, TOP - 0.02, () => [0, 0, 4, 0, 1]);
+    for (const q of F.stone) B.patch(q, LIFT + 0.01, (x, y) => [4 + Math.max(0, Math.min(STONE - 0.08, K.edge(x, y))), 0.675, 4, 0, 11]);
+    // Slabs run the way of the nearest street.
+    for (const q of F.slab) { const { m } = town(q.rim[0], q.rim[1]), ux = m ? -m.gy : 1, uy = m ? m.gx : 0, X = q.rim[0], Y = q.rim[1]; B.patch(q, LIFT, (x, y) => [904 + (x - X) * uy - (y - Y) * ux, (x - X) * ux + (y - Y) * uy, 4, 0, 11]); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.p, 3)); g.setAttribute('aR', new THREE.Float32BufferAttribute(B.v[0], 4)); g.setAttribute('aT', new THREE.Float32BufferAttribute(B.v[1], 1)); const n = new Float32Array(B.p.length); for (let k = 1; k < n.length; k += 3) n[k] = 1; g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); g.setIndex(B.ix); g.computeBoundingSphere(); const m = new THREE.Mesh(g, this.street); m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); return m;
   }
   /** Puts one instance down. `a` is the way it faces; `lean` tips it over towards `way`. */
   private put(q: Pool, i: number, x: number, y: number, z: number, a: number, sx = 1, sy = 1, sz = 1) { if (this.square && q !== this.pools.car) z += this.rise(x, y); const s = Math.sin(a), c = Math.cos(a), m = q.mesh.instanceMatrix.array as Float32Array, o = i * 16; m[o] = -c * sx; m[o + 1] = 0; m[o + 2] = -s * sx; m[o + 3] = 0; m[o + 4] = 0; m[o + 5] = sy; m[o + 6] = 0; m[o + 7] = 0; m[o + 8] = s * sz; m[o + 9] = 0; m[o + 10] = -c * sz; m[o + 11] = 0; m[o + 12] = x; m[o + 13] = z; m[o + 14] = -y; m[o + 15] = 1; }

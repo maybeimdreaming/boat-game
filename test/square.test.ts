@@ -37,7 +37,7 @@ test('every building round the square stands on its footprint, with shops on its
 test('the raised pavements lie between the streets, right side up, and nothing solid stands on the tarmac', () => {
   const ground = (x: number, y: number) => drawnGround(world, x, y);
   for (const b of BLOCKS) {
-    for (let x = b.x0; x <= b.x1; x += 2) for (const y of [b.y0, b.y1]) assert.ok(Math.abs(city.kerb(x, y, 12)) < 0.2, `the edge at ${x}, ${y} is ${city.kerb(x, y, 12)} m from the tarmac`);
+    for (let x = b.x0; x <= b.x1; x += 2) for (const y of [b.y0, b.y1]) assert.ok(city.kerb(x, y, 12) < 0.2 && city.kerb(x, y, 12) > (Math.min(x - b.x0, b.x1 - x) < 4 ? -1.7 : -0.2) /* corners are round, and the raised kerb lies over the tarmac there */, `the edge at ${x}, ${y} is ${city.kerb(x, y, 12)} m from the tarmac`);
     const g = blockGeometry(b, ground), a = g.attributes.position.array, n = g.attributes.normal.array, ix = g.index!.array; let area = 0;
     for (let i = 0; i < ix.length; i += 3) { const [q, r, s] = [ix[i] * 3, ix[i + 1] * 3, ix[i + 2] * 3], u = [0, 1, 2].map((k) => a[r + k] - a[q + k]), v = [0, 1, 2].map((k) => a[s + k] - a[q + k]), c = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; assert.ok(c[0] * n[q] + c[1] * n[q + 1] + c[2] * n[q + 2] > -1e-3, 'inside out'); if (n[q + 1] > 0.5) area += c[1] / 2; }
     const whole = (b.x1 - b.x0) * (b.y1 - b.y0); assert.ok(area > whole - 12 && area < whole, `${area} m2 of ${whole}`); assert.ok(ix.length / 3 < 6000);
