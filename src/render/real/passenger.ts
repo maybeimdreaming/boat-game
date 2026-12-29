@@ -6,7 +6,7 @@ import { air } from './atmosphere.ts';
 import { drawing } from '../level.ts';
 import { B, ELBOW, KNEE, SX, ease } from './figure.ts';
 import type { Bone } from './figure.ts';
-import { EYE, HEAD_Y, collar, faceFrom, headField, lookout, outward, piece, sculpt } from './human.ts';
+import { EYE, HEAD_Y, collar, everyBody, faceFrom, headField, lookout, outward, sculpt } from './human.ts';
 import type { Cut, Face, Frame, Piece, Sculpt } from './human.ts';
 import { limb, surf } from './shapes.ts';
 import type { P3 } from './shapes.ts';
@@ -17,18 +17,36 @@ const K = { plain: 0, skin: 1, face: 2, eye: 3, hair: 4, jersey: 5, woven: 6, la
 type Rgb = [number, number, number];
 const rgb = (c: number, k = 1): Rgb => { const q = new THREE.Color(c); return [q.r * k, q.g * k, q.b * k]; }, TAU = Math.PI * 2;
 
+/** Numbers put one after another, in room that is used again for the next person. */
+class Room<T extends Float32Array | Uint16Array | Uint32Array> {
+  n = 0; a: T; private make: (n: number) => T;
+  constructor(make: (n: number) => T) { this.make = make; this.a = make(1 << 16); }
+  /** Makes place for `n` more and says where they start. */
+  more(n: number): number { const at = this.n; this.n += n; if (this.n > this.a.length) { const b = this.make(Math.max(this.n, this.a.length * 2)); b.set(this.a); this.a = b; } return at; }
+  set(v: ArrayLike<number>) { const at = this.more(v.length); this.a.set(v, at); }
+  take(): T { return this.a.slice(0, this.n) as T; }
+}
+const f32 = () => new Room((n) => new Float32Array(n)), u16 = () => new Room((n) => new Uint16Array(n)), rooms = { pos: f32(), nor: f32(), uv: f32(), col: f32(), mat: f32(), sw: f32(), si: u16(), ix: new Room((n) => new Uint32Array(n)) };
+
+/** Puts one person together. Only one at a time: they share the room it is done in. */
 export class Assembly {
-  private pos: number[] = []; private nor: number[] = []; private uv: number[] = []; private col: number[] = []; private mat: number[] = []; private si: number[] = []; private sw: number[] = []; private ix: number[] = [];
-  private join(g: THREE.BufferGeometry, m: [number, number, number, number], c: Rgb) { const n = g.attributes.position.count, base = this.pos.length / 3; for (const v of g.attributes.position.array) this.pos.push(v); for (const v of g.attributes.normal.array) this.nor.push(v); if (g.attributes.uv) for (const v of g.attributes.uv.array) this.uv.push(v); else for (let i = 0; i < n * 2; i++) this.uv.push(0); for (let i = 0; i < n; i++) { this.col.push(...c); this.mat.push(...m); } if (g.index) for (const i of g.index.array) this.ix.push(base + i); else for (let i = 0; i < n; i++) this.ix.push(base + i); return base; }
+  constructor() { for (const r of Object.values(rooms)) r.n = 0; }
+  private join(g: { p: ArrayLike<number>; n: ArrayLike<number>; uv?: ArrayLike<number>; ix?: ArrayLike<number> }, m: [number, number, number, number], c: Rgb) {
+    const n = g.p.length / 3, base = rooms.pos.n / 3; rooms.pos.set(g.p); rooms.nor.set(g.n); if (g.uv) rooms.uv.set(g.uv); else { const at = rooms.uv.more(n * 2); rooms.uv.a.fill(0, at, at + n * 2); }
+    const ca = rooms.col.more(n * 3), ma = rooms.mat.more(n * 4), C = rooms.col.a, M = rooms.mat.a; for (let i = 0; i < n; i++) { C[ca + 3 * i] = c[0]; C[ca + 3 * i + 1] = c[1]; C[ca + 3 * i + 2] = c[2]; M[ma + 4 * i] = m[0]; M[ma + 4 * i + 1] = m[1]; M[ma + 4 * i + 2] = m[2]; M[ma + 4 * i + 3] = m[3]; }
+    const many = g.ix ? g.ix.length : n, at = rooms.ix.more(many), I = rooms.ix.a; for (let i = 0; i < many; i++) I[at + i] = base + (g.ix ? g.ix[i] : i);
+  }
   /** A modelled piece, which knows which joints move it. */
-  body(s: Sculpt, m: [number, number, number, number], c: Rgb) { this.join(piece(s), m, c); for (const v of s.si) this.si.push(v); for (const v of s.sw) this.sw.push(v); return this; }
+  body(s: Sculpt, m: [number, number, number, number], c: Rgb) { this.join(s, m, c); rooms.si.set(s.si); rooms.sw.set(s.sw); return this; }
   /** Anything else, held by one joint or by two that trade places round the height `y`. */
-  part(g: THREE.BufferGeometry | THREE.BufferGeometry[], m: [number, number, number, number], c: Rgb, high: Bone, low: Bone = high, y = 0, soft = 0.05) { for (const q of Array.isArray(g) ? g : [g]) { this.join(q, m, c); const p = q.attributes.position; for (let i = 0; i < p.count; i++) { const k = high === low ? 0 : 1 - ease((p.getY(i) - y) / (2 * soft) + 0.5); this.si.push(B[high], B[low], 0, 0); this.sw.push(1 - k, k, 0, 0); } } return this; }
+  part(g: THREE.BufferGeometry | THREE.BufferGeometry[], m: [number, number, number, number], c: Rgb, high: Bone, low: Bone = high, y = 0, soft = 0.05) {
+    for (const q of Array.isArray(g) ? g : [g]) { const p = q.attributes.position.array, n = p.length / 3; this.join({ p, n: q.attributes.normal.array, uv: q.attributes.uv?.array, ix: q.index?.array }, m, c); const a = rooms.si.more(n * 4), b = rooms.sw.more(n * 4), S = rooms.si.a, W = rooms.sw.a; for (let i = 0; i < n; i++) { const k = high === low ? 0 : 1 - ease((p[3 * i + 1] - y) / (2 * soft) + 0.5); S[a + 4 * i] = B[high]; S[a + 4 * i + 1] = B[low]; S[a + 4 * i + 2] = S[a + 4 * i + 3] = 0; W[b + 4 * i] = 1 - k; W[b + 4 * i + 1] = k; W[b + 4 * i + 2] = W[b + 4 * i + 3] = 0; } } return this;
+  }
   /** Sets one of the numbers in aM for each corner of what was added last. */
-  last(n: number, k: 1 | 2 | 3, f: (i: number) => number) { const base = this.mat.length / 4 - n; for (let i = 0; i < n; i++) this.mat[(base + i) * 4 + k] = f(i); return this; }
+  last(n: number, k: 1 | 2 | 3, f: (i: number) => number) { const base = rooms.mat.n / 4 - n; for (let i = 0; i < n; i++) rooms.mat.a[(base + i) * 4 + k] = f(i); return this; }
   /** Adds what another figure's kit made, such as a hat or a hoodie, keeping its colours and its joints. */
-  graft(g: THREE.BufferGeometry) { const a = g.attributes, n = a.position.count, base = this.pos.length / 3; for (const [to, k] of [[this.pos, 'position'], [this.nor, 'normal'], [this.uv, 'uv'], [this.col, 'color'], [this.si, 'skinIndex'], [this.sw, 'skinWeight']] as const) for (const v of a[k].array) to.push(v); const m = a.aM; for (let i = 0; i < n; i++) this.mat.push(m.getX(i) > 0.8 ? K.jersey : K.plain, m.getX(i) > 0.8 ? 9 : m.getX(i), m.getY(i), 0); for (const i of g.index!.array) this.ix.push(base + i); return this; }
-  geometry() { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3)); g.setAttribute('aM', new THREE.Float32BufferAttribute(this.mat, 4)); g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(this.si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(this.sw, 4)); g.setIndex(this.pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(this.ix, 1) : new THREE.Uint16BufferAttribute(this.ix, 1)); return g; }
+  graft(g: THREE.BufferGeometry) { const a = g.attributes, n = a.position.count, m = a.aM; this.join({ p: a.position.array, n: a.normal.array, uv: a.uv.array, ix: g.index!.array }, [K.plain, 0, 0, 0], [0, 0, 0]); rooms.col.a.set(a.color.array, rooms.col.n - n * 3); rooms.si.set(a.skinIndex.array); rooms.sw.set(a.skinWeight.array); const base = rooms.mat.n / 4 - n; for (let i = 0; i < n; i++) { const knit = m.getX(i) > 0.8; rooms.mat.a.set([knit ? K.jersey : K.plain, knit ? 9 : m.getX(i), m.getY(i), 0], (base + i) * 4); } return this; }
+  geometry() { const g = new THREE.BufferGeometry(), put = (k: string, a: THREE.TypedArray, n: number) => g.setAttribute(k, new THREE.BufferAttribute(a, n)); put('position', rooms.pos.take(), 3); put('normal', rooms.nor.take(), 3); put('uv', rooms.uv.take(), 2); put('color', rooms.col.take(), 3); put('aM', rooms.mat.take(), 4); put('skinIndex', rooms.si.take(), 4); put('skinWeight', rooms.sw.take(), 4); const ix = rooms.ix; g.setIndex(new THREE.BufferAttribute(rooms.pos.n / 3 > 65535 ? ix.take() : new Uint16Array(ix.a.subarray(0, ix.n)), 1)); return g; }
 }
 
 /** A number from 0 to 1 that stays with somebody, whatever they have on. */
@@ -39,9 +57,12 @@ export function frameOf(o: Look): { frame: Frame; face: number; curve: number } 
 // ---- head and hair ----
 interface Head { q: Face; reach: (dx: number, dy: number, dz: number) => number; skin: THREE.BufferGeometry }
 const heads = new Map<string, Head>();
-function headOf(seed: number, curve: number): Head {
-  const key = `${seed}/${curve}/${drawing.level}`, had = heads.get(key); if (had) return had; const q = faceFrom(seed + 1, curve), f = headField(q), k = drawing.level === 'full' ? 1 : 0.72, nu = Math.round(62 * k), nv = Math.round(66 * k);
+const headName = (seed: number, curve: number) => `${seed}/${curve}/${drawing.level}`;
+function headOf(seed: number, curve: number): Head { const had = heads.get(headName(seed, curve)); if (had) return had; const work = heading(seed, curve); for (;;) { const r = work.next(); if (r.done) return r.value; } }
+function* heading(seed: number, curve: number): Generator<void, Head> {
+  const key = headName(seed, curve), q = faceFrom(seed + 1, curve), f = headField(q), k = drawing.level === 'full' ? 1 : 0.72, nu = Math.round(62 * k), nv = Math.round(66 * k);
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], ix: number[] = [], e = 0.0009; for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) {
+    if (j === 0) yield;
     const [dx, dy, dz] = lookout(i / nu, j / nv), t = outward(f, dx, dy, dz), x = dx * t, y = dy * t - 0.008, z = dz * t - 0.006, gx = f(x + e, y, z) - f(x - e, y, z), gy = f(x, y + e, z) - f(x, y - e, z), gz = f(x, y, z + e) - f(x, y, z - e), l = Math.hypot(gx, gy, gz) || 1; pos.push(x, y + HEAD_Y, z); nor.push(gx / l, gy / l, gz / l); uv.push(z < -0.01 ? x : 9, y / q.long);
     if (i < nu && j < nv) { const a = i * (nv + 1) + j, b = a + nv + 1; ix.push(a, a + 1, b, a + 1, b + 1, b); } }
   const skin = new THREE.BufferGeometry(); skin.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); skin.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); skin.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); skin.setIndex(ix);
@@ -115,6 +136,13 @@ export function passenger(o: Look, extra: THREE.BufferGeometry | null): THREE.Bu
   add('neck', [K.skin, 0, 0, 0], skin, small); if (cut === 'tee') add('arms', [K.skin, 0, 0, 0], skin, small, 0.12); for (const s of [1, -1]) b.part(handShape(s), [K.skin, 0.25, 0, 0], skin, s > 0 ? 'foreR' : 'foreL');
   const smart = hash(o, 13) < 0.3, shoeC = smart ? rgb(0x1a110b) : hash(o, 13) < 0.55 ? rgb(0xd9d7d0) : hash(o, 13) < 0.8 ? rgb(0x17181b) : rgb(o.stripe, 0.6); add('shoe', [smart ? K.plain : K.woven, smart ? 0.35 : 9, 0, 0], shoeC, small); add('sole', [K.plain, 0.75, 0, 0], smart ? [0.012, 0.010, 0.009] : [0.62, 0.61, 0.57], small);
   void ELBOW; void KNEE; head(b, o, face, curve); if (extra) b.graft(extra); return b.geometry();
+}
+
+/** Makes the shapes that people are put together from, a little at a time, until there are none left to make. Call it for each frame with the milliseconds it may take. */
+let ahead: Generator<void, void> | null = null, aheadFor = '';
+export function readyPeople(ms: number): boolean {
+  if (aheadFor !== drawing.level) { aheadFor = drawing.level; ahead = (function* () { const [big, small] = FINE[drawing.level]; yield* everyBody(big, small, 0.12); for (const curve of [0, 1, 0.5]) for (let face = 0; face < 9; face++) if (!heads.has(headName(face, curve))) yield* heading(face, curve); })(); }
+  if (!ahead) return true; const end = performance.now() + ms; do if (ahead.next().done) { ahead = null; return true; } while (performance.now() < end); return false;
 }
 
 let shared: THREE.MeshStandardMaterial | null = null;

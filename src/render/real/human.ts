@@ -10,9 +10,9 @@ type Field = (x: number, y: number, z: number) => number;
 const blend = (a: number, b: number, k: number) => { const h = Math.max(0, k - Math.abs(a - b)) / k; return Math.min(a, b) - h * h * k * 0.25; };
 const carve = (a: number, b: number, k: number) => -blend(-a, b, k);
 /** Nearly the distance to an egg. */
-const egg = (x: number, y: number, z: number, rx: number, ry: number, rz: number) => { const a = Math.hypot(x / rx, y / ry, z / rz), b = Math.hypot(x / (rx * rx), y / (ry * ry), z / (rz * rz)); return b < 1e-9 ? -Math.min(rx, ry, rz) : (a * (a - 1)) / b; };
+const egg = (x: number, y: number, z: number, rx: number, ry: number, rz: number) => { const u = x / rx, v = y / ry, w = z / rz, a = Math.sqrt(u * u + v * v + w * w), p = u / rx, q = v / ry, r = w / rz, b = Math.sqrt(p * p + q * q + r * r); return b < 1e-9 ? -Math.min(rx, ry, rz) : (a * (a - 1)) / b; };
 /** A rod between two points that tapers from r0 to r1. */
-const rod = (x: number, y: number, z: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, r0: number, r1: number) => { const dx = bx - ax, dy = by - ay, dz = bz - az, t = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy + (z - az) * dz) / (dx * dx + dy * dy + dz * dz))); return Math.hypot(x - ax - dx * t, y - ay - dy * t, z - az - dz * t) - r0 - (r1 - r0) * t; };
+const rod = (x: number, y: number, z: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, r0: number, r1: number) => { const dx = bx - ax, dy = by - ay, dz = bz - az, t = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy + (z - az) * dz) / (dx * dx + dy * dy + dz * dz))); const u = x - ax - dx * t, v = y - ay - dy * t, w = z - az - dz * t; return Math.sqrt(u * u + v * v + w * w) - r0 - (r1 - r0) * t; };
 
 // ---- body ----
 /** How far out the arms are held while modelling, so that sleeves and sides don't run together, and how far when they hang. */
@@ -70,16 +70,16 @@ export function collar(cut: Cut, f: Frame, r = 0.0605): (a: number) => [number, 
 
 // ---- turning a volume into a mesh ----
 /** A volume's surface as a mesh with one corner to each small cube it passes through. Works on one side of the body and mirrors it, sharing the corners in the middle. */
-function skinned(field: Field, lo: [number, number, number], hi: [number, number, number], step: number, whole = true): { p: number[]; n: number[]; ix: number[] } {
+function* skinned(field: Field, lo: [number, number, number], hi: [number, number, number], step: number, whole = true): Generator<void, { p: number[]; n: number[]; ix: number[] }> {
   const x0 = whole ? -step / 2 : lo[0], nx = Math.ceil((hi[0] - x0) / step) + 1, ny = Math.ceil((hi[1] - lo[1]) / step) + 1, nz = Math.ceil((hi[2] - lo[2]) / step) + 1, D = new Float32Array(nx * ny * nz), C = new Int32Array(nx * ny * nz).fill(-1), at = (i: number, j: number, k: number) => i + nx * (j + ny * k), X = (i: number) => x0 + i * step, Y = (j: number) => lo[1] + j * step, Z = (k: number) => lo[2] + k * step, F: Field = whole ? (x, y, z) => field(Math.abs(x), y, z) : field;
   // Look at every fourth point first, and skip whatever is well clear of the surface.
-  const S = 4, far = S * step * 0.95; for (let k = 0; k < nz; k += S) for (let j = 0; j < ny; j += S) for (let i = 0; i < nx; i += S) { const m = F(X(i) + 1.5 * step, Y(j) + 1.5 * step, Z(k) + 1.5 * step), skip = Math.abs(m) > far; for (let c = k; c < Math.min(nz, k + S); c++) for (let b = j; b < Math.min(ny, j + S); b++) for (let a = i; a < Math.min(nx, i + S); a++) D[at(a, b, c)] = skip ? m : F(X(a), Y(b), Z(c)); }
+  const S = 4, far = S * step * 0.95; for (let k = 0; k < nz; k += S) for (let j = 0; j < ny; j += S) { yield; for (let i = 0; i < nx; i += S) { const m = F(X(i) + 1.5 * step, Y(j) + 1.5 * step, Z(k) + 1.5 * step), skip = Math.abs(m) > far; for (let c = k; c < Math.min(nz, k + S); c++) for (let b = j; b < Math.min(ny, j + S); b++) for (let a = i; a < Math.min(nx, i + S); a++) D[at(a, b, c)] = skip ? m : F(X(a), Y(b), Z(c)); } }
   const p: number[] = [], n: number[] = [], ix: number[] = [], e = step * 0.35;
-  for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+  for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) { if (j % 8 === 0) yield; for (let i = 0; i < nx - 1; i++) {
     let mask = 0; for (let c = 0; c < 8; c++) if (D[at(i + (c & 1), j + ((c >> 1) & 1), k + (c >> 2))] < 0) mask |= 1 << c; if (mask === 0 || mask === 255) continue;
     let sx = 0, sy = 0, sz = 0, m = 0; for (let c = 0; c < 8; c++) for (const ax of [1, 2, 4]) { if (c & ax) continue; const d = c | ax, u = D[at(i + (c & 1), j + ((c >> 1) & 1), k + (c >> 2))], v = D[at(i + (d & 1), j + ((d >> 1) & 1), k + (d >> 2))]; if (u < 0 === v < 0) continue; const t = u / (u - v); sx += (c & 1) + (ax === 1 ? t : 0); sy += ((c >> 1) & 1) + (ax === 2 ? t : 0); sz += (c >> 2) + (ax === 4 ? t : 0); m++; }
-    let x = X(i) + (sx / m) * step; const y = Y(j) + (sy / m) * step, z = Z(k) + (sz / m) * step; if (whole && i === 0) x = 0; const gx = F(x + e, y, z) - F(x - e, y, z), gy = F(x, y + e, z) - F(x, y - e, z), gz = F(x, y, z + e) - F(x, y, z - e), l = Math.hypot(gx, gy, gz) || 1; C[at(i, j, k)] = p.length / 3; p.push(x, y, z); n.push(gx / l, gy / l, gz / l);
-  }
+    let x = X(i) + (sx / m) * step; const y = Y(j) + (sy / m) * step, z = Z(k) + (sz / m) * step; if (whole && i === 0) x = 0; const a1 = F(x + e, y - e, z - e), a2 = F(x - e, y - e, z + e), a3 = F(x - e, y + e, z - e), a4 = F(x + e, y + e, z + e), gx = a1 - a2 - a3 + a4, gy = -a1 - a2 + a3 + a4, gz = -a1 + a2 - a3 + a4, l = Math.hypot(gx, gy, gz) || 1; C[at(i, j, k)] = p.length / 3; p.push(x, y, z); n.push(gx / l, gy / l, gz / l);
+  } }
   const quad = (a: number, b: number, c: number, d: number, flip: boolean) => { if (a < 0 || b < 0 || c < 0 || d < 0) return; if (flip) ix.push(a, c, b, a, d, c); else ix.push(a, b, c, a, c, d); };
   for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
     const v = D[at(i, j, k)] < 0; if (j && k && v !== D[at(i + 1, j, k)] < 0) quad(C[at(i, j - 1, k - 1)], C[at(i, j, k - 1)], C[at(i, j, k)], C[at(i, j - 1, k)], !v); if (i && k && v !== D[at(i, j + 1, k)] < 0) quad(C[at(i - 1, j, k - 1)], C[at(i - 1, j, k)], C[at(i, j, k)], C[at(i, j, k - 1)], !v); if (i && j && v !== D[at(i, j, k + 1)] < 0) quad(C[at(i - 1, j - 1, k)], C[at(i, j - 1, k)], C[at(i, j, k)], C[at(i - 1, j, k)], !v);
@@ -92,14 +92,19 @@ function skinned(field: Field, lo: [number, number, number], hi: [number, number
 export interface Sculpt { p: Float32Array; n: Float32Array; ix: Uint16Array; /** Four joints and their shares for each corner. */ si: Uint16Array; sw: Float32Array; /** How much it goes with the arm, less than 0 on the left, and metres along it from the shoulder. */ arm: Float32Array }
 export type Piece = Cut | 'legs' | 'arms' | 'neck' | 'shoe' | 'sole';
 const kept = new Map<string, Sculpt>();
+/** The few builds that bodies come in, so that nearly everybody can be put together from shapes made before. */
+const BUILDS = [0.97, 1.08], tidy = (f: Frame): Frame => ({ build: f.build < 1.025 ? BUILDS[0] : BUILDS[1], curve: Math.round(f.curve * 2) / 2 }), name = (piece: Piece, q: Frame, step: number, bare: number) => [piece, piece === 'shoe' || piece === 'sole' ? 0 : q.build, piece === 'shoe' || piece === 'sole' ? 0 : q.curve, step, piece === 'arms' ? bare : 0].join();
 /** One piece of a person, at `step` metres between corners. Shapes are kept, since only colours differ between most people. */
-export function sculpt(piece: Piece, f: Frame, step: number, bare = 0.12): Sculpt {
-  const q = { build: Math.round(f.build * 20) / 20, curve: Math.round(f.curve * 2) / 2 }, key = [piece, q.build, q.curve, step, piece === 'arms' ? bare : 0].join(); const had = kept.get(key); if (had) { kept.delete(key); kept.set(key, had); return had; }
+export function sculpt(piece: Piece, f: Frame, step: number, bare = 0.12): Sculpt { const key = name(piece, tidy(f), step, bare), had = kept.get(key); if (had) { kept.delete(key); kept.set(key, had); return had; } const work = sculpting(piece, f, step, bare); for (;;) { const r = work.next(); if (r.done) return r.value; } }
+/** Every body there can be, one at a time and in small bites, for quiet moments before anybody needs them. */
+export function* everyBody(big: number, small: number, bare: number): Generator<void, void> { for (const curve of [0, 1, 0.5]) for (const build of BUILDS) for (const [p, step] of [['legs', big], ['tee', big], ['long', big], ['jacket', big], ['neck', small], ['arms', small], ['shoe', small], ['sole', small]] as const) if (!kept.has(name(p, { build, curve }, step, bare))) yield* sculpting(p, { build, curve }, step, bare); }
+function* sculpting(piece: Piece, f: Frame, step: number, bare: number): Generator<void, Sculpt> {
+  const q = tidy(f), key = name(piece, q, step, bare);
   const field: Field = piece === 'legs' ? trousers(q, step * 0.56) : piece === 'shoe' ? shoe : piece === 'sole' ? sole : piece === 'neck' ? (x, y, z) => Math.max(blend(throat(x, y, z), trunk(q)(x, y, z) + 0.012, 0.03), y - 1.55, 1.36 - y, x - 0.09) : piece === 'arms' ? ((a) => (x, y, z) => Math.max(a(x, y, z), bare - armward(x, y), armward(x, y) - UPPER - FORE - 0.01))(arm(q)) : garment(piece, q);
   const reach = SX + (UPPER + FORE) * sh + 0.08, box: [[number, number, number], [number, number, number]] = piece === 'legs' ? [[0, 0.03, -0.18], [0.24, 1.02, 0.19]] : piece === 'shoe' || piece === 'sole' ? [[0.03, -0.01, -0.22], [0.17, 0.14, 0.09]] : piece === 'neck' ? [[0, 1.33, -0.14], [0.13, 1.58, 0.13]] : piece === 'arms' ? [[SX, SHOULDER - (UPPER + FORE) * ch - 0.09, -0.08], [reach, SHOULDER + 0.03, 0.08]] : [[0, 0.82, -0.2], [piece === 'tee' ? 0.40 : reach, 1.53, 0.2]];
-  const m = skinned(field, box[0], box[1], step, !(piece === 'shoe' || piece === 'sole' || piece === 'arms')), n = m.p.length / 3, p = new Float32Array(m.p), nn = new Float32Array(m.n), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), am = new Float32Array(n * 2), body = trunk(q), limb = arm(q), upperBody = piece !== 'legs' && piece !== 'shoe' && piece !== 'sole' && piece !== 'neck';
+  const m = yield* skinned(field, box[0], box[1], step, !(piece === 'shoe' || piece === 'sole' || piece === 'arms')), n = m.p.length / 3, p = new Float32Array(m.p), nn = new Float32Array(m.n), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), am = new Float32Array(n * 2), body = trunk(q), limb = arm(q), upperBody = piece !== 'legs' && piece !== 'shoe' && piece !== 'sole' && piece !== 'neck';
   for (let i = 0; i < n; i++) {
-    const s = p[3 * i] < 0 ? -1 : 1, x = Math.abs(p[3 * i]), y = p[3 * i + 1], z = p[3 * i + 2], put: [number, number][] = []; if (upperBody) {
+    if (i % 400 === 0) yield; const s = p[3 * i] < 0 ? -1 : 1, x = Math.abs(p[3 * i]), y = p[3 * i + 1], z = p[3 * i + 2], put: [number, number][] = []; if (upperBody) {
       const along = armward(x, y), a = piece === 'arms' ? 1 : ease((along + 0.045) / 0.11) * ease((body(x, y, z) - limb(x, y, z)) / 0.05 + 0.55), fore = ease((along - UPPER) / 0.08 + 0.5), low = 1 - ease((y - 1.04) / 0.16 + 0.5); am[2 * i] = s * a; am[2 * i + 1] = along;
       put.push([s > 0 ? B.armR : B.armL, a * (1 - fore)], [s > 0 ? B.foreR : B.foreL, a * fore], [B.chest, (1 - a) * (1 - low)], [B.hips, (1 - a) * low]);
       // Let the arm down from where it was held: about the shoulder, and a little more at the elbow.
@@ -110,7 +115,7 @@ export function sculpt(piece: Piece, f: Frame, step: number, bare = 0.12): Sculp
     else put.push([s > 0 ? B.shinR : B.shinL, 1]);
     let sum = 0; for (const [, k] of put) sum += k; put.forEach(([bone, k], j) => { si[4 * i + j] = bone; sw[4 * i + j] = k / (sum || 1); });
   }
-  const out: Sculpt = { p, n: nn, ix: new Uint16Array(m.ix), si, sw, arm: am }; kept.set(key, out); if (kept.size > 48) kept.delete(kept.keys().next().value!); return out;
+  const out: Sculpt = { p, n: nn, ix: new Uint16Array(m.ix), si, sw, arm: am }; kept.set(key, out); if (kept.size > 64) kept.delete(kept.keys().next().value!); return out;
 }
 /** A piece as a geometry of its own, for the shared kit to colour and join. */
 export function piece(s: Sculpt): THREE.BufferGeometry { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(s.p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(s.n, 3)); g.setIndex(new THREE.BufferAttribute(s.ix, 1)); return g; }

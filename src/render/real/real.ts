@@ -39,6 +39,9 @@ import { rideOf, wheelAt } from '../../sim/shore.ts';
 import { roadRain } from './wetstreet.ts';
 import { carMaterial, modelled, roadMaterial } from './streets.ts';
 import { coachwork } from './coachwork.ts';
+import { contacts } from './contact.ts';
+import { crowdMaterial } from './crowd.ts';
+import { fleshAndCloth, readyPeople } from './passenger.ts';
 import { treeMaterial } from './trees.ts';
 import { facade } from './facade.ts';
 import { batch } from '../terrain.ts';
@@ -84,6 +87,7 @@ export class Prep {
     const wall = facade(uLand, low), cube = new THREE.BoxGeometry(1, 1, 1); cube.deleteAttribute('uv'); cube.setAttribute('aB', new THREE.InstancedBufferAttribute(new Float32Array(4), 4)); const one = new THREE.InstancedMesh(cube, wall, 1), many = batch([new THREE.BoxGeometry(1, 1, 1).deleteAttribute('uv').setAttribute('aB', new THREE.BufferAttribute(new Float32Array(96), 4))], wall);
     const box = new THREE.BoxGeometry(1, 1, 1); for (const [n, k] of [['aL', 2], ['aE', 2], ['aR', 3], ['aS', 4], ['aA', 3], ['aM', 4], ['color', 3]] as const) box.setAttribute(n, new THREE.BufferAttribute(new Float32Array(24 * k), k)); const solid = (m: THREE.Material) => new THREE.Mesh(box, m), tree = (m: THREE.Material) => { const t = new THREE.InstancedMesh(box, m, 1); t.setColorAt(0, new THREE.Color()); return t; }, pier = batch([box.clone()], pierMaterial()), dlMat = dockMaterial(glowSet()), dlStatic = solid(dlMat), dlBatch = batch([box.clone()], dlMat); pier.castShadow = one.castShadow = dlStatic.castShadow = dlBatch.castShadow = true;
     this.samples.add(solid(wallMaterial()), solid(roadMaterial()), new THREE.InstancedMesh(box, modelled() ? coachwork() : carMaterial(), 1), new THREE.InstancedMesh(box, boulderMaterial(), 1), pier, batch([box.clone()], groundMaterial(uLand, low)), tree(treeMaterial(true, low)), tree(treeMaterial(false, low)), dlStatic, dlBatch);
+    if (modelled()) { box.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(96), 4)); box.setAttribute('skinWeight', new THREE.BufferAttribute(new Float32Array(96), 4)); const who = new THREE.SkinnedMesh(box, fleshAndCloth()), bone = new THREE.Bone(); who.add(bone); who.bind(new THREE.Skeleton([bone])); who.castShadow = true; this.samples.add(who, new THREE.InstancedMesh(box, crowdMaterial(), 1)); for (const sun of [true, false]) { const c = contacts(1, [1, 1, 1], new THREE.InstancedBufferAttribute(new Float32Array(16), 16), sun); c.count = 1; this.samples.add(c); } }
     const a1 = this.aidOf('red', true), a2 = this.aidOf('white', false); this.sampleAids.push(a1, a2);
     this.samples.add(a1, a2, realVessel('sailboat', 11, 3.4, 1), one, many); this.scene.add(this.atmo.dome, s, s.target, this.atmo.hemi, this.yacht.group, this.samples); this.cam.layers.enable(FAR); this.cam.position.set(0, 9, 26); this.cam.lookAt(0, 0, 0); this.cam.updateMatrixWorld(); s.position.set(20, 40, 20);
     this.atmo.setHour(hour, true); this.atmo.update(0, 0, this.scene); this.post?.warm(r); if (this.wakes) void r.compileAsync(this.wakes['scene'], this.cam); void this.compile();
@@ -110,7 +114,7 @@ export class Prep {
     // Keep cached navaid geometry and shared vesselFinish/halo materials intact while freeing sample GPU buffers.
     for (const a of this.sampleAids) this.samples.remove(a);
     this.sampleAids.length = 0;
-    const shared = vesselFinish();
+    const shared = vesselFinish(), people = fleshAndCloth();
     const geos = new Set<THREE.BufferGeometry>();
     const mats = new Set<THREE.Material>();
     this.samples.traverse((o) => {
@@ -135,7 +139,7 @@ export class Prep {
       }
     });
     for (const g of geos) g.dispose();
-    for (const m of mats) m.dispose();
+    mats.delete(people); for (const m of mats) m.dispose();
     this.samples.clear();
   }
   /** Starts compiling everything in the scene; resolves when that is done. */
@@ -242,6 +246,7 @@ export class RealView implements View {
   }
   /** Draws one hidden frame and resolves when it, and every shader it needs, is finished; or after a while regardless, so a slow driver can't hold up the start. */
   async ready(w: number, h: number): Promise<void> { await Promise.race([this.prep.compile(), new Promise((ok) => setTimeout(ok, 6000))]); this.prep.touch(); const b = this.sim.boat; if (w > 1 && h > 1) this.resize(w, h); this.render({ x: b.x, y: b.y, h: b.h, z: b.heave, pitch: b.pitch, roll: b.roll }, 0, 0, 0); this.first = true; await this.prep.settled(); }
+  /** Until every shape that passengers are put together from has been made, a little for each frame. */ private crewless = true;
   setHour(h: number, instant = false) { this.atmo.setHour(h, instant || this.first); }
   private shake = 0;
   setTowTarget(target: TowTarget | null) {
@@ -397,6 +402,7 @@ export class RealView implements View {
   /** Where she was in the last picture, if that was ashore. Put back in the water, the camera goes with her at once. */ private landed: [number, number] | null = null;
   render(p: Pose, lead: number, dt: number, rate: number) {
     if (this.landed && Math.hypot(p.x - this.landed[0], p.y - this.landed[1]) > 120) this.first = true; this.landed = this.sim.ashore ? [p.x, p.y] : null;
+    if (this.crewless) this.crewless = modelled() && !readyPeople(2);
     if (this.pendingScale !== null) {
       this.scale = this.pendingScale;
       this.pendingScale = null;
