@@ -29,6 +29,7 @@ test('every building round the square stands on its footprint, with shops on its
       for (let i = 0; i < ix.length; i += 3) { const [q, r, s] = [ix[i] * 3, ix[i + 1] * 3, ix[i + 2] * 3], u = [a[r] - a[q], a[r + 1] - a[q + 1], a[r + 2] - a[q + 2]], v = [a[s] - a[q], a[s + 1] - a[q + 1], a[s + 2] - a[q + 2]], c = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; assert.ok(c[0] * n[q] + c[1] * n[q + 1] + c[2] * n[q + 2] > -1e-3, `${k} of ${p.id} has a face inside out`); }
     }
   }
+  { const low = new Block(true), full = new Block(); for (const p of P) { low.add(p); full.add(p); } const n = (b: Block) => b.small.make().index!.count; assert.ok(n(low) < n(full) * 0.85); assert.equal(low.parts.make().index!.count, full.parts.make().index!.count); }
   assert.ok(fronts > 100, `${fronts} signs`); assert.ok(tris < 1_500_000 && close < 700_000, `${Math.round(tris)} triangles, ${Math.round(close)} of them close by`); console.log(`# ${P.length} buildings, ${Math.round(tris)} triangles, ${Math.round(close)} close by`);
 });
 

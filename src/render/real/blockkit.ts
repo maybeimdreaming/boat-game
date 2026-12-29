@@ -47,6 +47,9 @@ export interface Plot { id: number; foot: P2[]; /** Height in metres above the g
 export class Block {
   readonly walls = new Sheet({ aU: 4, aV: 4, aC: 4, aS: 2 }); readonly parts = new Sheet({ color: 3, aM: 1 }); readonly small = new Sheet({ color: 3, aM: 1 }); /** The name boards it hangs, as `StreetFinish` wants them to mirror them in a wet street. */ readonly fronts: Shop[] = [];
 
+  /** `low`: the small things are made of fewer triangles, for Balanced. */
+  private low: boolean; constructor(low = false) { this.low = low; }
+
   // ---- the pieces ----
   /** A stretch of wall on one side, from `y0` up to `y1`. Storeys count from `y0`. */
   private wall(s: Side, y0: number, y1: number, o: Openings, c: RGB, kind: number, seed: number, u0 = 0, u1 = s.l) {
@@ -108,9 +111,9 @@ export class Block {
   }
   /** Iron stairs down the front of an old building. */
   private escape(s: Side, y0: number, y1: number, sty: number, u: number) {
-    const w = 3.3, out = 1.05, n = Math.round((y1 - y0) / sty), S = this.small, thin = 0.035; for (let i = 0; i < n; i++) {
-      const y = y0 + i * sty + 0.55; this.box(S, s, u, u + w, y - 0.07, y, 0, out, IRON, MADE.metal); this.box(S, s, u, u + w, y + 0.98, y + 1.03, out - thin, out, IRON, MADE.metal); for (let k = 0; k <= 11; k++) this.box(S, s, u + (w - thin) * (k / 11), u + (w - thin) * (k / 11) + thin, y, y + 1, out - thin, out, IRON, MADE.metal, false); for (const e of [u, u + w - thin]) this.box(S, s, e, e + thin, y + 0.98, y + 1.03, 0, out, IRON, MADE.metal);
-      if (i + 1 < n) { const steps = 11, lr = i % 2 ? 1 : -1; for (let k = 0; k < steps; k++) { const f = (k + 0.5) / steps, c = u + w / 2 + lr * (f - 0.5) * (w - 1), h = y + f * sty; this.box(S, s, c - 0.14, c + 0.14, h - 0.03, h, 0.35, 0.85, IRON, MADE.metal, false); } }
+    const w = 3.3, out = 1.05, n = Math.round((y1 - y0) / sty), S = this.small, thin = 0.035, bars = this.low ? 6 : 11; for (let i = 0; i < n; i++) {
+      const y = y0 + i * sty + 0.55; this.box(S, s, u, u + w, y - 0.07, y, 0, out, IRON, MADE.metal); this.box(S, s, u, u + w, y + 0.98, y + 1.03, out - thin, out, IRON, MADE.metal); for (let k = 0; k <= bars; k++) this.box(S, s, u + (w - thin) * (k / bars), u + (w - thin) * (k / bars) + thin, y, y + 1, out - thin, out, IRON, MADE.metal, false); for (const e of [u, u + w - thin]) this.box(S, s, e, e + thin, y + 0.98, y + 1.03, 0, out, IRON, MADE.metal);
+      if (i + 1 < n) { const steps = this.low ? 7 : 11, lr = i % 2 ? 1 : -1; for (let k = 0; k < steps; k++) { const f = (k + 0.5) / steps, c = u + w / 2 + lr * (f - 0.5) * (w - 1), h = y + f * sty; this.box(S, s, c - 0.14, c + 0.14, h - 0.03, h, 0.35, 0.85, IRON, MADE.metal, false); } }
     }
   }
 
@@ -135,7 +138,7 @@ export class Block {
         else if (kind === 'grid') { for (let k = 0; k <= m; k++) this.box(this.parts, s, Math.max(0, k * bay - 0.2), Math.min(s.l, k * bay + 0.2), y0, y1 + 1, 0, 0.32, mul(skin, 1.04), MADE.stone); for (let y = y0 + sty; y < y1 - 1; y += sty) this.box(this.parts, s, 0, s.l, y - 0.16, y + 0.16, 0, 0.26, skin, MADE.stone); }
         else if (!plain) { const by = Math.max(2, Math.round(m / Math.max(1, Math.round(s.l / 8)))); for (let k = 0; k <= m; k += by) this.box(this.parts, s, Math.max(0, k * bay - 0.26), Math.min(s.l, k * bay + 0.26), y0, y1, 0, 0.13, mul(skin, 1.06), MADE.paint);
           // Stone sills, and an air conditioner here and there.
-          const rows = Math.round((y1 - y0) / sty); for (let j = 0; j < rows; j++) for (let k = 0; k < m; k++) { const u = (k + 0.5) * bay, y = y0 + (j + o.sill) * sty, half = (o.w * bay) / 2 + 0.1; this.box(this.small, s, u - half, u + half, y - 0.13, y, 0, 0.12, trim, MADE.stone); if (chance(q.id * 31 + i, j * 64 + k, 5) < 0.13) this.box(this.small, s, u - 0.33, u + 0.33, y, y + 0.44, -0.15, 0.34, [0.40, 0.40, 0.37], MADE.metal); } }
+          const rows = Math.round((y1 - y0) / sty); for (let j = 0; j < rows; j++) for (let k = 0; k < m; k++) { const u = (k + 0.5) * bay, y = y0 + (j + o.sill) * sty, half = (o.w * bay) / 2 + 0.1; this.box(this.small, s, u - half, u + half, y - 0.13, y, 0, 0.12, trim, MADE.stone, !this.low); if (chance(q.id * 31 + i, j * 64 + k, 5) < 0.13) this.box(this.small, s, u - 0.33, u + 0.33, y, y + 0.44, -0.15, 0.34, [0.40, 0.40, 0.37], MADE.metal); } }
       });
       if (kind === 'loft') { // a real cornice, on brackets
         const y = y1 + 0.2; this.ledge(this.parts, p, y1 - 3.8, y1 - 3.6, 0.16, trim, stuff); this.ledge(this.parts, p, y, y + 0.35, 0.28, trim, stuff); this.ledge(this.parts, p, y + 0.35, y + 0.6, 0.62, trim, stuff); this.ledge(this.parts, p, y + 0.6, y + 0.78, 0.78, trim, stuff); E.forEach((s, i) => { if (!fronts[i]) return; const m = Math.round(s.l / 1.1); for (let k = 0; k < m; k++) { const u = ((k + 0.5) * s.l) / m; this.box(this.small, s, u - 0.13, u + 0.13, y - 0.35, y + 0.35, 0, 0.5, trim, stuff); } }); }
