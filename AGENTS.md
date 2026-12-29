@@ -74,9 +74,9 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | N-04c | P0 | Open, wave 2 | Unclaimed (size S) | **Beaches and dunes.** Ripples, weed, driftwood, shells. Files: new `real/beach.ts`. Needs: N-04a. | Flamingo shore view. |
 | N-04d | P0 | Open, wave 2 | Unclaimed (size S) | **Marsh and reeds.** Mangrove roots, reeds, mud. Files: new `real/marsh.ts`. Needs: N-04a. | From the water at 15 m. |
 | N-04e | P0 | Open, wave 2 | Unclaimed (size M) | **Planting for each climate.** Which trees, bushes and flowers grow where. Files: `real/land-trees.ts`. Needs: N-01, N-02b. | Each map known by its planting. |
-| B-02a | P0 | Open, wave 1 | Unclaimed (size L) | **Solstice 41.** To the Skipjack's standard. Files: `real/yacht-solstice.ts`. Needs: B-01, G-04a. | Stands up at 3 m; same size and seats. |
-| B-02b | P0 | Open, wave 1 | Unclaimed (size L) | **Twinfin 44.** Same. Files: `real/yacht-twinfin.ts`. Needs: B-01, G-04a. | As B-02a. |
-| B-02c | P0 | Open, wave 1 | Unclaimed (size L) | **Ironclad 38.** Same. Files: `real/yacht-ironclad.ts`. Needs: B-01, G-04a. | As B-02a. |
+| B-02a | P0 | Review | Claude (`feat/graphics-batch`, boats) (size L) | **Solstice 41.** To the Skipjack's standard. Files: `real/yacht-solstice.ts`. Needs: B-01, G-04a. | Stands up at 3 m; same size and seats. |
+| B-02b | P0 | Review | Claude (`feat/graphics-batch`, boats) (size L) | **Twinfin 44.** Same. Files: `real/yacht-twinfin.ts`. Needs: B-01, G-04a. | As B-02a. |
+| B-02c | P0 | Review | Claude (`feat/graphics-batch`, boats) (size L) | **Ironclad 38.** Same. Files: `real/yacht-ironclad.ts`. Needs: B-01, G-04a. | As B-02a. |
 | B-03a | P0 | Open, wave 1 | Unclaimed (size M) | **Sailing boats and small craft.** Sails with cloth shading, rigging, kayaks, jet skis. Files: new `real/vessel-small.ts`. Needs: G-04e. | Stand up at 15 m. |
 | B-03b | P0 | Open, wave 1 | Unclaimed (size M) | **Ferries and ships.** Decks, windows, containers, rust. Files: new `real/vessel-big.ts`. Needs: G-04e. | Stand up at 60 m. |
 | B-03c | P0 | Open, wave 1 | Unclaimed (size S) | **Patrols, tugs and work boats.** Same. Files: new `real/vessel-work.ts`. Needs: G-04e. | Stand up at 15 m. |
