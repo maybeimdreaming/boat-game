@@ -61,10 +61,10 @@ export const CLOTHES_VERTEX = /* glsl */ `
   float tone = pow(ch(who * 31.0), 1.3); vSkin = mix(vec3(0.60, 0.36, 0.25), vec3(0.075, 0.036, 0.022), tone);
   float legs_ = ch(who * 41.0); vec3 pants = legs_ < 0.42 ? vec3(0.045, 0.068, 0.115) : legs_ < 0.62 ? vec3(0.012, 0.012, 0.014) : legs_ < 0.80 ? vec3(0.26, 0.20, 0.13) : legs_ < 0.92 ? vec3(0.085, 0.087, 0.092) : vec3(0.13, 0.17, 0.22);
   vC = aP.x == 1.0 ? cloth : aP.x == 2.0 ? pants : aP.x == 3.0 ? (haircut == 2.0 && (position.y > 1.655 || position.z > 0.09) ? fabrics[int(mod(aDress * 5.0 + 3.0, 12.0))] * 0.7 : locks) : aP.x == 4.0 ? (ch(who * 67.0) < 0.45 ? vec3(0.62, 0.61, 0.58) : ch(who * 67.0) < 0.8 ? vec3(0.014) : vec3(0.085, 0.045, 0.024)) : aP.x == 5.0 ? vec3(0.01) : vSkin;
-  vC2 = vec3(aP.x, garment, aP.y); vCut = vec4(haircut, who, curve, girth);`;
+  vC2 = vec3(aP.x, garment + (aS.z < -6.5 ? 10.0 : 0.0), aP.y); vCut = vec4(haircut, who, curve, girth);`;
 
 export const CLOTHES_FRAGMENT = /* glsl */ `
-  float part_ = floor(vC2.x + 0.5), cut = floor(vC2.y + 0.5), px = max(length(fwidth(vB)), 1e-4), gloss = 0.88, skin_ = 0.0, screen_ = 0.0, x_ = abs(vB.x), y = vB.y, z = vB.z; vec3 c = vC; float arm_ = abs(vC2.z);
+  float part_ = floor(vC2.x + 0.5), cut = mod(floor(vC2.y + 0.5), 10.0), px = max(length(fwidth(vB)), 1e-4), gloss = 0.88, skin_ = 0.0, screen_ = 0.0, x_ = abs(vB.x), y = vB.y, z = vB.z; vec3 c = vC; float arm_ = abs(vC2.z);
   #define EDGE(d) clamp(0.5 - (d) / px, 0.0, 1.0)
   if (part_ == 1.0) {
     float around = arm_ > 0.5 ? z : atan(vB.x, z) * 0.15; vec3 inner = ch2(vCut.y * 3.0) < 0.5 ? vec3(0.55, 0.54, 0.50) : vec3(0.03, 0.032, 0.036);
@@ -83,4 +83,6 @@ export const CLOTHES_FRAGMENT = /* glsl */ `
       float bx = (f.x - 0.014) / 0.036, by = 0.0262 + 0.0068 * sin(clamp(bx, 0.0, 1.0) * 2.0) - 0.004 * bx * bx; c = mix(c, lock_, 0.75 * EDGE(abs(f.y - by) - mix(0.0034, 0.0012, clamp(bx, 0.0, 1.0)) * mix(1.0, 0.75, vCut.z)) * step(-0.05, bx) * step(bx, 1.0));
       float k = clamp(1.0 - f.x / 0.0238, 0.0, 1.0), lips = EDGE(max(f.y + 0.0606 - 0.0070 * pow(k, 0.62), -0.0606 - 0.0088 * pow(k, 0.55) - f.y)) * step(f.x, 0.0238); c = mix(c, mix(c, vec3(0.40, 0.11, 0.095), 0.45) * 0.88, lips); c *= 1.0 - 0.6 * EDGE(abs(f.y + 0.0606) - 0.0010) * step(f.x, 0.0235); c *= 1.0 - 0.45 * EDGE(length(vec2(f.x - 0.0066, (f.y + 0.0408) * 1.8)) - 0.0032);
       if (vCut.z < 0.5 && ch2(vCut.y * 13.0) < 0.45) c = mix(c, lock_, 0.24 * smoothstep(-0.036, -0.050, f.y + 0.35 * max(0.0, f.x - 0.045)) * (1.0 - lips)); } }
+  if (vC2.y > 9.0 && z > 0.0 && (part_ == 2.0 || (part_ == 1.0 && arm_ < 0.4))) { // an apron, with its bib and its strings
+    float bib = max(x_ - mix(0.155, 0.095, smoothstep(1.04, 1.12, y)), max(y - 1.30, 0.62 - y)), tie = min(abs(y - 1.06), max(abs(x_ - 0.085 - (1.30 - y) * 0.15), 1.29 - y)); vec3 linen = ch2(vCut.y * 11.0) < 0.5 ? vec3(0.50, 0.47, 0.40) : vec3(0.030, 0.050, 0.075); c = mix(c, linen * 0.8, EDGE(tie - 0.006)); c = mix(c, linen, EDGE(bib)); c *= 1.0 - 0.35 * EDGE(abs(bib) - 0.0025); gloss = 0.92; }
   diffuseColor.rgb = c;`;

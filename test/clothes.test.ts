@@ -10,6 +10,11 @@ import { B } from '../src/render/real/figure.ts';
 import { HAIRS, SKINS, SOCK_BOY, stranger } from '../src/sim/look.ts';
 import type { Look } from '../src/sim/look.ts';
 import { LOOK as HIM } from '../src/sim/deckster.ts';
+import { sizeOf } from '../src/render/real/crowd.ts';
+import { DockLife } from '../src/render/real/docklife.ts';
+import { lookFrom } from '../src/render/real/inview.ts';
+import { STAYS } from '../src/render/walkers.ts';
+import { loadWorld } from './load.ts';
 import { drawing } from '../src/render/level.ts';
 
 test('a full pavement gets distinct outfits even with identical seeds and keeps them as people leave', () => {
@@ -76,3 +81,14 @@ test('every shape can be made ahead of time in small bites, and nobody then wait
 });
 
 test('fair hair goes with fair skin among strangers', () => { let q = 5; const R = () => (q = (q * 16807) % 2147483647) / 2147483647; const seen = new Set<string>(); for (let i = 0; i < 600; i++) { const o = stranger(R); seen.add(`${o.skin}/${o.hair}`); if (SKINS.indexOf(o.skin) > 2) assert.ok([0, 1, 2, 6].includes(HAIRS.indexOf(o.hair))); } assert.ok(seen.size > 20); });
+
+test('people on the docks are part of the crowd, hold still where they fish and serve, and the old look keeps the old ones', t => {
+  const original = drawing.level; t.after(() => { drawing.level = original; Reflect.deleteProperty(globalThis, 'location'); });
+  const w = loadWorld('flamingo'), see = (level: 'full' | 'balanced' | 'light', search: string) => { drawing.level = level; Object.assign(globalThis, { location: { search } }); const life = new DockLife(w) as unknown as { crowd: Crowd | null; list: { x: number; y: number; z: number; a: number; pose?: number; gait: number; look: number }[]; docks: { x: number; y: number; strollers: { s: number }[]; anglers: { wx: number; wy: number; ry: number; deckY: number; seated: boolean; handY: number; look: { height: number } }[]; kiosks: unknown[]; batch: { instanceCount: number } | null }[]; update: DockLife['update'] }; const d = life.docks.find((q) => q.anglers.length > 1 && q.strollers.length && q.kiosks.length)!; const n = d.anglers.length + d.strollers.length + d.kiosks.length; lookFrom(); life.update(1, 1 / 30, d.x, d.y, 0); return { life, d, n }; };
+  for (const level of ['full', 'balanced'] as const) for (const search of ['', '?look=next']) {
+    const { life, d, n } = see(level, search); assert.ok(life.crowd && life.list.length >= n); assert.equal(d.batch!.instanceCount, d.anglers.length * 3, 'only rods, lines and floats are left in the batch');
+    for (const a of d.anglers) { const who = life.list.find((q) => q.x === a.wx && q.y === a.wy)!; assert.equal(who.pose, a.seated ? STAYS.fishSitting : STAYS.fishStanding); assert.equal(who.z, a.deckY); assert.equal(who.a, -a.ry); assert.ok(Math.abs(a.handY / sizeOf(who.look) - (a.seated ? 0.79 : 1.17)) < 1e-6, 'the rod is where the shader puts the hands'); }
+    assert.ok(life.list.some((q) => q.pose === STAYS.serve)); const walking = life.list.filter((q) => q.pose! > STAYS.sit), was = walking.map((q) => [q.x, q.y, q.gait]); life.update(1.1, 1 / 30, d.x, d.y, 0); walking.forEach((q, i) => { const went = Math.hypot(q.x - was[i][0], q.y - was[i][1]); assert.ok(Math.abs(went - (q.gait - was[i][2])) < 1e-6, 'feet go as far as they do'); });
+  }
+  for (const [level, search] of [['light', ''], ['full', '?look=old']] as const) { const { life, d } = see(level, search); assert.equal(life.crowd, null); assert.equal(d.batch!.instanceCount, d.anglers.length * 3 + d.strollers.length * 5); }
+});

@@ -1,6 +1,7 @@
 // Living waterfronts: strolling dock NPCs, pier-edge anglers with bobbing rods, and harbor food & drink kiosks
 // with café tables and warm dusk string lights, lazily built on approach, batched to <= 3 draw calls per dock,
-// and distance-culled beyond 360 m.
+// and distance-culled beyond 360 m. The people are drawn by crowd.ts, two draws for everybody in sight; only Light and
+// the old look still build them here.
 import * as THREE from 'three';
 import type { Seg, World } from '../../sim/world.ts';
 import { stations } from '../../sim/stations.ts';
@@ -13,6 +14,11 @@ import { next } from '../look.ts';
 import { light } from '../level.ts';
 import { taken } from './yardwork.ts';
 import { mess } from './clutter.ts';
+import { Crowd, sizeOf } from './crowd.ts';
+import { modelled } from './streets.ts';
+import { chance } from '../../sim/city.ts';
+import { STAYS } from '../walkers.ts';
+import type { Walker } from '../walkers.ts';
 
 const box = (w: number, h: number, d: number, _r = 0) => new THREE.BoxGeometry(w, h, d);
 const shade = (c: number, k: number) => new THREE.Color(c).multiplyScalar(k).getHex();
@@ -55,6 +61,12 @@ export function dockMaterial(glow: THREE.Vector3[]): THREE.MeshStandardMaterial 
     },
   );
 }
+
+/** Somebody on a dock drawn as one of the crowd (crowd.ts). `ry` turns a figure that faces -Z, as everything here does. */
+type Folk = Pick<Walker, 'x' | 'y' | 'z' | 'a' | 'look' | 'gait' | 'fright' | 'pose'>;
+const folk = (x: number, y: number, z: number, ry: number, pose: number): Folk => ({ x, y, z, a: -ry, look: chance(Math.round(x * 20), Math.round(y * 20), 5), gait: 0, fright: 0, pose });
+/** Most people on all the docks in sight, nearest docks first. */
+const MOST_FOLK = 40;
 
 /** 2D ray-cast point-in-polygon for closed pier/wharf outlines (`s.c === 1`). */
 function pointInPoly(x: number, y: number, p: number[]): boolean {
@@ -272,7 +284,9 @@ function addStaticPerson(
   ry: number,
   seated: boolean,
   apron: number | null,
+  crowd: Folk[] | null = null,
 ) {
+  if (crowd) { crowd.push(folk(wx, wy, deckY, ry, seated ? STAYS.sit : STAYS.serve)); return; }
   const s = l.height;
   const tf = (g: THREE.BufferGeometry) => place(g, wx, deckY, wy, ry);
   const skin: Finish = { c: l.skin, r: 0.54 };
@@ -406,6 +420,7 @@ function addStaticPerson(
 }
 
 interface Stroller {
+  who: Folk | null; /** Metres walked. */ gone: number; rest: number;
   look: Appearance;
   shoeColor: number;
   packColor: number | null;
@@ -447,6 +462,7 @@ function planStroller(
   const dir: 1 | -1 = R() < 0.5 ? 1 : -1;
   const yaw = Math.atan2(-(tx * dir), ty * dir);
   return {
+    who: modelled() ? folk(ax + tx * curS, ay + ty * curS, deckY, yaw, 0) : null, gone: 0, rest: 1,
     look,
     shoeColor,
     packColor,
@@ -575,6 +591,7 @@ function writeStrollerMatrices(st: Stroller, batch: THREE.BatchedMesh) {
 }
 
 interface Angler {
+  who: Folk | null;
   look: Appearance;
   seated: boolean;
   wx: number;
@@ -599,9 +616,8 @@ function planAngler(
   wy: number,
   ry: number,
 ): Angler {
-  const look = randomLook(R);
+  const look = randomLook(R), seated = R() < 0.58, who = modelled() ? folk(wx, wy, deckY, ry, seated ? STAYS.fishSitting : STAYS.fishStanding) : null; if (who) look.height = sizeOf(who.look);
   const s = look.height;
-  const seated = R() < 0.58;
   const hipY = seated ? 0.50 * s : 0.88 * s;
   const torsoH = 0.52 * s;
   const shY = hipY + torsoH - 0.02 * s;
@@ -610,6 +626,7 @@ function planAngler(
   const rodLen = 2.35 + R() * 0.45;
   const basePitch = 0.42 + R() * 0.16;
   const angler: Angler = {
+    who,
     look,
     seated,
     wx,
@@ -643,11 +660,12 @@ function addAnglerStaticBody(f: Fused, a: Angler) {
   const hipY = a.seated ? 0.50 * s : 0.89 * s;
   const shY = hipY + 0.50 * s;
 
+  if (a.seated) f.add(wood, tf(at(box(0.42, 0.46, 0.36, 0.02), 0, 0.23, 0.04)));
+  if (!a.who) {
   addOrganicTorso(f, l, hipY, s, tf);
   addHead(f, l, hipY + 0.72 * s, -0.015 * s, s, tf);
 
   if (a.seated) {
-    f.add(wood, tf(at(box(0.42, 0.46, 0.36, 0.02), 0, 0.23, 0.04)));
     for (const side of [-1, 1]) {
       const lx = side * 0.092 * s;
       f.add(
@@ -730,6 +748,7 @@ function addAnglerStaticBody(f: Fused, a: Angler) {
     );
     f.add(skin, tf(at(new THREE.SphereGeometry(0.029 * s, 6, 5), side * 0.048 * s, shY - 0.21 * s, -0.33 * s)));
   }
+  }
   f.add({ c: 0xd9dde0, r: 0.55 }, tf(at(cyl(0.14, 0.12, 0.28, 10), 0.44, 0.14, -0.04)));
   f.add({ c: 0xb8382c, r: 0.65 }, tf(at(box(0.34, 0.18, 0.20, 0.02), -0.45, 0.09, 0.02)));
 }
@@ -800,6 +819,7 @@ function addKiosk(
   wy: number,
   ry: number,
   compact: boolean,
+  crowd: Folk[] | null = null,
 ) {
   const tf = (g: THREE.BufferGeometry) => place(g, wx, deckY, wy, ry);
   const w = compact ? 2.25 : 2.95;
@@ -905,7 +925,7 @@ function addKiosk(
   vendor.hatColor = cA;
   const vx = wx + 0.18 * sn;
   const vy = wy - 0.18 * cs;
-  addStaticPerson(f, vendor, vx, deckY, vy, ry, false, cB);
+  addStaticPerson(f, vendor, vx, deckY, vy, ry, false, cB, crowd);
 }
 
 /** Adds a café umbrella, round table, stools, cups and 1–2 seated patrons to `f`. */
@@ -918,6 +938,7 @@ function addCafeTable(
   wy: number,
   ry: number,
   colors: readonly [number, number],
+  crowd: Folk[] | null = null,
 ) {
   const tf = (g: THREE.BufferGeometry) => place(g, wx, deckY, wy, ry);
   const wood: Finish = { c: 0x9c7046, r: 0.72 };
@@ -971,7 +992,7 @@ function addCafeTable(
       const px = wx + sx * cs + sz * sn;
       const py = wy + sx * sn - sz * cs;
       const faceRy = Math.atan2(-(wx - px), wy - py);
-      addStaticPerson(f, randomLook(R), px, deckY, py, faceRy, true, null);
+      addStaticPerson(f, randomLook(R), px, deckY, py, faceRy, true, null, crowd);
     }
   }
 }
@@ -1005,6 +1026,8 @@ interface DockCluster {
   strollers: Stroller[];
   anglers: Angler[];
   batch: THREE.BatchedMesh | null;
+  /** Those of them who are drawn with the crowd. */
+  folk: Folk[];
 }
 
 interface Spot {
@@ -1029,9 +1052,12 @@ export class DockLife {
   private glow = glowSet();
   private mat: THREE.MeshStandardMaterial;
   private docks: DockCluster[] = [];
+  /** The people, on all but Light and the old look: the same bodies as in the streets, two draws for everybody in sight. */
+  private crowd: Crowd | null = null; private shown: { d: number; folk: Folk[] }[] = []; private list: Folk[] = [];
 
   constructor(world: World) {
     this.mat = dockMaterial(this.glow);
+    if (modelled()) this.group.add((this.crowd = new Crowd(MOST_FOLK, () => 0, 1.7)).group);
     const places = world.meta.places.filter((p) => p.mode === 'dock');
     const usedSegs = new Set<Seg>();
     const globalSpots: Spot[] = [];
@@ -1258,7 +1284,7 @@ export class DockLife {
       const dockGroup = new THREE.Group();
       dockGroup.visible = false;
       this.group.add(dockGroup);
-      this.docks.push({ x: cx, y: cy, r, group: dockGroup, built: false, kiosks, tables, strollers, anglers, batch: null });
+      this.docks.push({ x: cx, y: cy, r, group: dockGroup, built: false, kiosks, tables, strollers, anglers, batch: null, folk: [] });
     }
   }
 
@@ -1268,8 +1294,8 @@ export class DockLife {
     const staticFused = new Fused();
     const lamps: Lamp[] = [];
 
-    for (const k of d.kiosks) addKiosk(staticFused, lamps, rng(k.seed), k.wx, k.deckY, k.wy, k.ry, k.compact);
-    for (const tb of d.tables) addCafeTable(staticFused, lamps, rng(tb.seed), tb.wx, tb.deckY, tb.wy, tb.ry, tb.colors);
+    for (const k of d.kiosks) addKiosk(staticFused, lamps, rng(k.seed), k.wx, k.deckY, k.wy, k.ry, k.compact, this.crowd && d.folk);
+    for (const tb of d.tables) addCafeTable(staticFused, lamps, rng(tb.seed), tb.wx, tb.deckY, tb.wy, tb.ry, tb.colors, this.crowd && d.folk);
     for (const a of d.anglers) addAnglerStaticBody(staticFused, a);
 
     if (d.kiosks.length || d.tables.length || d.anglers.length) {
@@ -1286,9 +1312,10 @@ export class DockLife {
       d.group.add(pts);
     }
 
-    const instCount = d.strollers.length * 5 + d.anglers.length * 3;
+    if (this.crowd) for (const q of [...d.strollers, ...d.anglers]) if (q.who) d.folk.push(q.who);
+    const walkers = this.crowd ? [] : d.strollers, instCount = walkers.length * 5 + d.anglers.length * 3;
     if (instCount > 0) {
-      const strollerGeos = d.strollers.map((st) => buildStrollerGeos(st));
+      const strollerGeos = walkers.map((st) => buildStrollerGeos(st));
       const rodGeos = d.anglers.map((a) => buildRodGeo(a.rodLen));
       const lineGeo = d.anglers.length ? buildLineGeo() : null;
       const bobberGeo = d.anglers.length ? buildBobberGeo() : null;
@@ -1313,8 +1340,8 @@ export class DockLife {
       batch.matrixAutoUpdate = false;
       batch.updateMatrix();
 
-      for (let i = 0; i < d.strollers.length; i++) {
-        const st = d.strollers[i];
+      for (let i = 0; i < walkers.length; i++) {
+        const st = walkers[i];
         const sg = strollerGeos[i];
         const bodyGid = batch.addGeometry(sg.body);
         const legGid = batch.addGeometry(sg.leg);
@@ -1360,7 +1387,7 @@ export class DockLife {
     const twinkle = 0.96 + 0.04 * Math.sin(t * 2.3);
     this.glow[S.warm].set(1.0, 0.68, 0.30).multiplyScalar((0.06 + night * 2.55) * twinkle);
 
-    let anyVisible = false;
+    let anyVisible = false; this.shown.length = 0;
     const ease = dt > 0 ? 1 - Math.exp(-dt * 7) : 0;
 
     for (let di = 0; di < this.docks.length; di++) {
@@ -1374,9 +1401,10 @@ export class DockLife {
       if (!d.built) this.buildDock(d);
       d.group.visible = true;
       anyVisible = true;
+      if (d.folk.length) this.shown.push({ d: dist - d.r, folk: d.folk });
 
       const batch = d.batch;
-      if (!batch) continue;
+      if (!batch && !this.crowd) continue;
 
       for (let i = 0; i < d.strollers.length; i++) {
         const st = d.strollers[i];
@@ -1385,15 +1413,15 @@ export class DockLife {
             st.pause -= dt;
             st.swing += (0 - st.swing) * ease;
           } else {
-            st.s += st.dir * st.speed * dt;
+            st.s += st.dir * st.speed * dt; st.gone += st.speed * dt;
             if (st.s >= st.sMax) {
               st.s = st.sMax;
               st.dir = -1;
-              st.pause = 0.7 + ((i * 37) % 10) * 0.14;
+              st.rest = st.pause = 0.7 + ((i * 37) % 10) * 0.14;
             } else if (st.s <= st.sMin) {
               st.s = st.sMin;
               st.dir = 1;
-              st.pause = 0.7 + ((i * 53) % 10) * 0.14;
+              st.rest = st.pause = 0.7 + ((i * 53) % 10) * 0.14;
             }
             st.phase += (st.speed / 0.72) * Math.PI * dt;
             st.swing += (1 - st.swing) * ease;
@@ -1402,12 +1430,16 @@ export class DockLife {
           const diff = Math.atan2(Math.sin(wantYaw - st.yaw), Math.cos(wantYaw - st.yaw));
           st.yaw += diff * ease;
         }
-        writeStrollerMatrices(st, batch);
+        if (st.who) { const q = st.who; q.x = st.ax + st.tx * st.s; q.y = st.ay + st.ty * st.s; q.a = -st.yaw; q.gait = st.gone; q.pose = st.pause > 0 ? -(1 + Math.min(0.999, 1 - st.pause / st.rest)) : 0; } else if (batch) writeStrollerMatrices(st, batch);
       }
 
       for (let i = 0; i < d.anglers.length; i++) {
         updateAngler(d.anglers[i], t, batch, seaH);
       }
+    }
+    if (this.crowd) {
+      const l = this.list; l.length = 0; this.shown.sort((a, b) => a.d - b.d); for (const s of this.shown) for (const q of s.folk) if (l.length < MOST_FOLK) { if (q.pose! <= STAYS.sit) q.gait = t * sizeOf(q.look); l.push(q); }
+      this.crowd.update(l, px, py, 0);
     }
 
     this.group.visible = anyVisible;

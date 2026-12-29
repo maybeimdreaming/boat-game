@@ -9,7 +9,7 @@ export const CHANGELOG: readonly Release[] = [
     'Every tree is new, with bark, branches and leaves you can make out up close, from redwoods to palms',
     'One square on Midtown Island in Empire Harbor has been rebuilt with shopfronts, furnished rooms behind the windows, fire escapes and raised pavements, on Full and Balanced graphics',
     'Cars and taxis have new bodies, with glass you can see through, drivers, and lamps, trim and dirt you can make out up close',
-    'Passengers and people in the streets have new faces, hands, hair and clothes, and walk with a real step',
+    'Passengers and people in the streets and on the docks have new faces, hands, hair and clothes, and walk with a real step',
   ] },
   { v: '0.21.0', date: '2026-12-27', name: 'A new Skipjack', changes: [
     'The Skipjack 30 has been remodeled from the waterline up, with a taller flared bow, a padded top, fishing rods, bow seats and two outboards that turn with the wheel',

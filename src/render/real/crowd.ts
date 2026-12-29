@@ -57,20 +57,23 @@ export function crowdMaterial() {
   });
 }
 
+/** How tall somebody is, 1 being ordinary, from their number. */
+export const sizeOf = (look: number): number => 0.92 + 0.14 * chance(Math.floor(look * 1e6), 1);
+
 interface Half { mesh: THREE.InstancedMesh; look: THREE.InstancedBufferAttribute; dress: THREE.InstancedBufferAttribute }
 export class Crowd {
   readonly group = new THREE.Group(); private halves: Half[]; private under: THREE.InstancedMesh; private wardrobe: Wardrobe; private to = NEAR[drawing.level].to; private rise: (x: number, y: number) => number;
-  /** `rise` is how much higher the drawn pavement is than the ground. */
-  constructor(most: number, rise: (x: number, y: number) => number) {
+  /** `rise` is how much higher the drawn pavement is than the ground, and `further` how many times as far off the modelled shape is kept, where people are few. */
+  constructor(most: number, rise: (x: number, y: number) => number, further = 1) { this.to *= further;
     this.rise = rise; this.wardrobe = new Wardrobe(most); const m = crowdMaterial(), dyn = (size: number) => new THREE.InstancedBufferAttribute(new Float32Array(most * size), size).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
     this.halves = [true, false].map((close) => { const g = pedestrian(close), look = dyn(3), dress = dyn(1); g.setAttribute('aS', look); g.setAttribute('aDress', dress); const mesh = new THREE.InstancedMesh(g, m, most); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.count = 0; this.group.add(mesh); return { mesh, look, dress }; });
     this.under = contacts(most, [0.20, 0.19, 1.6], dyn(16), true); this.group.add(this.under);
   }
-  update(list: readonly Walker[], x: number, y: number, lift: number) {
+  update(list: readonly Pick<Walker, 'x' | 'y' | 'z' | 'a' | 'look' | 'gait' | 'fright' | 'pose'>[], x: number, y: number, lift: number) {
     this.wardrobe.update(list); for (const h of this.halves) h.mesh.count = 0; this.under.count = 0;
     list.forEach((p, n) => {
       if (!inView(p.x, p.y, 4)) return;
-      const h = this.halves[Math.hypot(p.x - x, p.y - y) < this.to ? 0 : 1], i = h.mesh.count++, k = 0.92 + 0.14 * chance(Math.floor(p.look * 1e6), 1), s = Math.sin(p.a) * k, c = Math.cos(p.a) * k, m = [-c, 0, -s, 0, 0, k, 0, 0, s, 0, -c, 0, p.x, p.z + lift + this.rise(p.x, p.y), -p.y, 1];
+      const h = this.halves[Math.hypot(p.x - x, p.y - y) < this.to ? 0 : 1], i = h.mesh.count++, k = sizeOf(p.look), s = Math.sin(p.a) * k, c = Math.cos(p.a) * k, m = [-c, 0, -s, 0, 0, k, 0, 0, s, 0, -c, 0, p.x, p.z + lift + this.rise(p.x, p.y), -p.y, 1];
       (h.mesh.instanceMatrix.array as Float32Array).set(m, i * 16); (this.under.instanceMatrix.array as Float32Array).set(m, this.under.count++ * 16); h.look.setXYZ(i, p.look, p.gait / k, p.pose ?? p.fright); h.dress.setX(i, this.wardrobe.style.getX(n));
     });
     for (const h of this.halves) { h.mesh.visible = h.mesh.count > 0; h.mesh.instanceMatrix.needsUpdate = h.look.needsUpdate = h.dress.needsUpdate = true; } this.under.visible = this.under.count > 0; this.under.instanceMatrix.needsUpdate = true;
