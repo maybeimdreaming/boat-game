@@ -22,7 +22,7 @@ import type { Lamp } from './lamps.ts';
 import { Bed, PAINT } from './roadbed.ts';
 import { STONE } from '../../sim/kerbs.ts';
 import type { Hit } from '../../sim/kerbs.ts';
-import { next, old } from '../look.ts';
+import { old } from '../look.ts';
 import { Fleet, taxiShare } from './fleet.ts';
 import { facing } from './inview.ts';
 import { modelled } from './streets.ts';
@@ -132,7 +132,7 @@ interface Loose { x: number; y: number; z: number; vx: number; vy: number; vz: n
 export class Town {
   /** The lamps and lit shops about, for `lamps.ts`, and a number that goes up whenever they change. */ readonly lights: Lamp[] = []; lightsAt = 0;
   readonly group = new THREE.Group(); readonly city: City; readonly walkers: Walkers; /** Things knocked over so far. */ hits = 0; /** All ten pins down, until somebody has been told. */ strike = false; private pins = 0; readonly finds: Finds;
-  private square: Square | null; private w: World; private far: number; private patches = new Map<string, THREE.Mesh | null>(); private finish = next() ? new StreetFinish() : null; private street: THREE.MeshStandardMaterial; private pools: Record<ThingKind, Pool>; private shops: Pool; private people: Pool; private sx = NaN; private sy = NaN; private stale = false; private slot = new Map<Thing, [Pool, number]>(); private loose = new Map<Thing, Loose>(); private m = new THREE.Matrix4(); private tint: Float32Array;
+  private square: Square | null; private w: World; private far: number; private patches = new Map<string, THREE.Mesh | null>(); private finish = !old() ? new StreetFinish() : null; private street: THREE.MeshStandardMaterial; private pools: Record<ThingKind, Pool>; private shops: Pool; private people: Pool; private sx = NaN; private sy = NaN; private stale = false; private slot = new Map<Thing, [Pool, number]>(); private loose = new Map<Thing, Loose>(); private m = new THREE.Matrix4(); private tint: Float32Array;
   private crowd: Crowd | null = null; /** Parked cars, when they are the modelled ones. The pool then only says where they are. */ private parked: Fleet | null = null; private px = NaN; private py = NaN; private pf = NaN;
   constructor(w: World, city: City, low: boolean, square: Square | null = null, names = signs()) {
     this.square = square; this.street = streetMaterial(this.finish); this.w = w; this.city = city; const T = TOWN[drawing.level]; this.far = T.far; const warm = w.meta.look === 'tropic', kit = kitMaterial(), S = shapes(), near = T.small / 200;

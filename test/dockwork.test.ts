@@ -1,4 +1,4 @@
-// The new docks (look=next): decks that never lie in each other nor leave a hole, on the outlines the world says are solid, and clutter that keeps clear.
+// The new docks (B-04a): decks that never lie in each other nor leave a hole, on the outlines the world says are solid, and clutter that keeps clear.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';

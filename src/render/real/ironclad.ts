@@ -1,4 +1,4 @@
-// The remodelled Ironclad 38 (B-02c), shown with ?look=next: a pilot boat built of plate, with a rubber collar all round, tread
+// The remodelled Ironclad 38 (B-02c): a pilot boat built of plate, with a rubber collar all round, tread
 // plate underfoot, yellow handrails and a wheelhouse whose windows lean forward. Bow toward -Z, starboard +X, waterline at
 // y = 0. Her size, seats, way aboard, screens and helm are where they always were (yacht-ironclad.ts).
 import * as THREE from 'three';

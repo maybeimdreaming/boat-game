@@ -1,10 +1,9 @@
-// Clouds, night sky, mist and corner shade (S-01a, S-01c, L-02a, L-03b), shown with ?look=next.
+// Clouds, night sky, mist and corner shade (S-01a, S-01c, L-02a, L-03b), and what ?look=old brings back.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
-import { drawing } from '../src/render/level.ts';
 import { Clouds } from '../src/render/real/clouds.ts';
 import { unpackCity } from '../src/render/real/land.ts';
 import { mistiness } from '../src/render/real/mist.ts';
@@ -27,13 +26,13 @@ test('at dawn a boat 150 m off can still be seen through it', () => { for (let h
 const mock = () => { let to: THREE.WebGLRenderTarget | null = null, n = 0; const seen: [number, number][] = []; return { seen, r: { getRenderTarget: () => to, setRenderTarget: (t: THREE.WebGLRenderTarget | null) => { to = t; }, render: () => { n++; if (to) seen.push([to.scissorTest ? to.scissor.z : to.width, to.scissorTest ? to.scissor.w : to.height]); }, compile() {} } as unknown as THREE.WebGLRenderer }; };
 const uniforms = () => ({ uNoise: { value: null }, uT: { value: 0 }, uMurk: { value: 0 }, uKey: { value: new THREE.Vector3(0, 1, 0) }, uSkyA: { value: null }, uSkyB: { value: null }, uSkyK: { value: 0 } });
 test('the finer cloud map asks no more of any one picture than the old one', () => {
-  for (const low of [false, true]) { const work = (look: string) => as(look, () => { const m = mock(), c = new Clouds(m.r, uniforms(), low); c.update(m.r, 0, 0, true); m.seen.length = 0; c.update(m.r, 0, 0, false); assert.equal(m.seen.length, 1); return m.seen[0][0] * m.seen[0][1]; }); assert.ok(work('?look=next') <= work('') * (low ? 1 : 0.6), `low ${low}`); }
+  for (const low of [false, true]) { const work = (look: string) => as(look, () => { const m = mock(), c = new Clouds(m.r, uniforms(), low); c.update(m.r, 0, 0, true); m.seen.length = 0; c.update(m.r, 0, 0, false); assert.equal(m.seen.length, 1); return m.seen[0][0] * m.seen[0][1]; }); assert.ok(work('') <= work('?look=old') * (low ? 1 : 0.6), `low ${low}`); }
 });
 
-test('the new corner shade and mist take the place of the old only with look=next, and stay off when switched off', () => {
+test('the new corner shade and mist take the place of the old, and stay off when switched off', () => {
   const cam = new THREE.PerspectiveCamera(), count = (look: string, corners: boolean) => as(look, () => { const m = mock(), p = new Post(4, 7, true); p.glow = false; p.corners = corners; p.resize(800, 600); m.seen.length = 0; p.finish(m.r, cam, 1, 0, 0); return m.seen; });
-  assert.deepEqual(count('', true), [[400, 300], [400, 300]]); assert.deepEqual(count('?look=next', true), [[400, 300], [400, 300]], 'no more steps than before'); assert.deepEqual(count('?look=next', false), []);
-  as('', () => assert.doesNotMatch((new Post(4, 7, true) as unknown as { out: THREE.ShaderMaterial }).out.fragmentShader, /lay\(/)); as('?look=next', () => { assert.match((new Post(4, 7, true) as unknown as { out: THREE.ShaderMaterial }).out.fragmentShader, /lay\(/); assert.doesNotMatch((new Post(2, 5, false) as unknown as { out: THREE.ShaderMaterial }).out.fragmentShader, /lay\(/, 'phones have no depth to go by'); });
+  assert.deepEqual(count('?look=old', true), [[400, 300], [400, 300]]); assert.deepEqual(count('', true), [[400, 300], [400, 300]], 'no more steps than before'); assert.deepEqual(count('', false), []);
+  as('?look=old', () => assert.doesNotMatch((new Post(4, 7, true) as unknown as { out: THREE.ShaderMaterial }).out.fragmentShader, /lay\(/)); as('', () => { assert.match((new Post(4, 7, true) as unknown as { out: THREE.ShaderMaterial }).out.fragmentShader, /lay\(/); assert.doesNotMatch((new Post(2, 5, false) as unknown as { out: THREE.ShaderMaterial }).out.fragmentShader, /lay\(/, 'phones have no depth to go by'); });
 });
 
 test('every town glows from where it stands', () => {
@@ -43,4 +42,8 @@ test('every town glows from where it stands', () => {
   }
   assert.deepEqual(townGlow({ n: 0, polys: new Int16Array(0) } as never).k, 0);
 });
-test('nothing of it is in the shaders without the switch', async () => { const { SKY_GLSL } = await import('../src/render/real/skyglsl.ts'); assert.doesNotMatch(SKY_GLSL, /#define NEXTSKY/); assert.equal(drawing.level, 'full'); });
+test('the new sky is in the shaders, and ?look=old leaves it out', async () => {
+  const { SKY_GLSL } = await import('../src/render/real/skyglsl.ts'); assert.match(SKY_GLSL, /#define NEXTSKY/);
+  // Asked once, when the file is read, so read it again under another address.
+  const was = g.location; g.location = { search: '?look=old' }; try { const again = '../src/render/real/skyglsl.ts?old'; const former = (await import(again)) as { SKY_GLSL: string }; assert.doesNotMatch(former.SKY_GLSL, /#define NEXTSKY/); } finally { g.location = was; }
+});

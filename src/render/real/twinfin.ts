@@ -1,4 +1,4 @@
-// The remodelled Twinfin 44 (B-02b), shown with ?look=next: a water taxi on two knife-bowed hulls, with a swept fin at each
+// The remodelled Twinfin 44 (B-02b): a water taxi on two knife-bowed hulls, with a swept fin at each
 // stern, one moulded side from bow to stern, and a thin solar roof. Bow toward -Z, starboard +X, waterline at y = 0. Her size,
 // seats, way aboard, screens and helm are where they always were (yacht-twinfin.ts).
 import * as THREE from 'three';

@@ -6,7 +6,7 @@ import { foliage, portraits, sheetTexture } from './leafart.ts';
 import { grow, reach } from './treekit.ts';
 import type { Fine } from './treekit.ts';
 import { drawing, light } from '../level.ts';
-import { next } from '../look.ts';
+import { old } from '../look.ts';
 import { SURFACES, sheet } from './surfaces.ts';
 
 /** Where the detail lies: around which point (x, z), and how far out all of it goes. 0 out there while the shore is drawn in the water, where every tree is a picture. */
@@ -29,7 +29,7 @@ const GLOW = 'totalEmissiveRadiance += leaf * diffuseColor.rgb * uSunC * vec3(1.
 
 /** Bark and leaves. `band`: where the trees made of it come in and go out, in metres; none for trees that are always drawn this way. */
 export function leafyMaterial(band: THREE.Vector4 | null = null): THREE.MeshStandardMaterial {
-  const real = next() && !light(), skin = real ? sheet('bark') : null;
+  const real = !old() && !light(), skin = real ? sheet('bark') : null;
   const m = air(new THREE.MeshStandardMaterial({ roughness: 0.88, side: THREE.DoubleSide }), 'leafy' + !!band + real, (s) => {
     if (skin) Object.assign(s.uniforms, { uBarkC: skin.map, uBarkD: skin.detail, uBarkK: skin.have });
     Object.assign(s.uniforms, { uMid, uLeaf: { value: leaves().tex }, uBand: { value: band } });

@@ -97,10 +97,12 @@ export function buildCatamaran(h: Shell, k: Fused, P: Palette, uber: THREE.Mater
   const radar = makeRadar(P, uber, [0, topY + 0.31, -1.85], 0.66);
   addCamPod(k, P, 0.45, topY + 0.14, -3.02, 0);
   addCamPod(k, P, -0.45, topY + 0.14, -3.02, 0);
-  addCamPod(k, P, -2.20, topY + 0.02, -0.95, Math.PI / 3);
-  addCamPod(k, P, 2.20, topY + 0.02, -0.95, -Math.PI / 3);
-  addCamPod(k, P, -2.20, topY + 0.02, 3.65, 2.25);
-  addCamPod(k, P, 2.20, topY + 0.02, 3.65, -2.25);
+  addCamPod(k, P, -2.20, topY + 0.02, -0.95, -Math.PI / 3);
+  addCamPod(k, P, 2.20, topY + 0.02, -0.95, Math.PI / 3);
+  addCamPod(k, P, -2.20, topY + 0.02, 3.65, -2.25);
+  addCamPod(k, P, 2.20, topY + 0.02, 3.65, 2.25);
+  addCamPod(k, P, -2.20, topY + 0.02, 1.35, -Math.PI / 2);
+  addCamPod(k, P, 2.20, topY + 0.02, 1.35, Math.PI / 2);
   addCamPod(k, P, 0, topY + 0.12, 4.76, Math.PI);
 
   // Wide helm dash, twin screens, wheel, artifact, twin helm chairs

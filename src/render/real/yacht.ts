@@ -73,8 +73,10 @@ export const BOAT_SEATS: Record<BoatId, [number, number, number, number][]> = {
   ],
 };
 
-/** The remodels still waiting for the owner's yes (B-02). */
-const NEW: Partial<Record<BoatId, (h: Shell, k: Fused, P: Palette, uber: THREE.Material) => Remodel>> = { yacht: buildSolstice, runabout: buildSkipjack30, catamaran: buildTwinfin, launch: buildIronclad };
+/** The remodels (B-02a to c). The boats before them are there with `?look=old`. */
+const NEW: Partial<Record<BoatId, (h: Shell, k: Fused, P: Palette, uber: THREE.Material) => Remodel>> = { yacht: buildSolstice, catamaran: buildTwinfin, launch: buildIronclad };
+/** Still waiting for the owner's yes (B-02d). To approve her, move her into the table above. */
+const WAITING: typeof NEW = { runabout: buildSkipjack30 };
 
 export class Yacht {
   readonly spec: BoatSpec;
@@ -98,7 +100,7 @@ export class Yacht {
     this.accent = new THREE.Color(cosmetics?.accentColor ?? this.spec.accentColor);
 
     const teakT = this.teakTex = teakTexture(drawing.level);
-    const fresh = next() && NEW[this.spec.id], uber = this.uber = fresh ? boatFinish(this.glow, teakT) : yachtFinish(this.glow, teakT);
+    const fresh = (!old() && NEW[this.spec.id]) || (next() && WAITING[this.spec.id]), uber = this.uber = fresh ? boatFinish(this.glow, teakT) : yachtFinish(this.glow, teakT);
     const k = fresh ? new Grounded() : new Fused();
     const P: Palette = {
       gel: { c: this.hullColor, r: 0.30, m: 0.55, k: 1, s: S.gel },

@@ -1,13 +1,13 @@
-// The city's own light at night (L-04 in docs/GRAPHICS-PLAN.md), waiting behind `?look=next`. Every street lamp and shop window near the
+// The city's own light at night (L-04 in docs/GRAPHICS-PLAN.md). Every street lamp and shop window near the
 // camera lights whatever stands round it: road, walls, trees, cars and people. A grid on the ground, laid round the camera, lists
 // which of them reach each spot, so a pixel only looks at the few that matter. Further off `glow.ts` has the light of all lamps on a map.
 import * as THREE from 'three';
 import { drawing, light } from '../level.ts';
-import { next } from '../look.ts';
+import { old } from '../look.ts';
 import { beamLight, beamsHead, uBeams } from './beams.ts';
 
 /** Whether lamps light things here. Light graphics keep their painted glow. */
-export const lamplit = (): boolean => next() && !light();
+export const lamplit = (): boolean => !old() && !light();
 /** Whether each lamp is worked out by itself. Balanced has a picture of their pools instead. */
 const each = () => drawing.level === 'full';
 

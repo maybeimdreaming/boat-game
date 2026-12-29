@@ -1,12 +1,12 @@
-// What wet streets mirror (L-03d in docs/GRAPHICS-PLAN.md), waiting behind `?look=next`. A small copy of the last picture is kept, with how
+// What wet streets mirror (L-03d in docs/GRAPHICS-PLAN.md). A small copy of the last picture is kept, with how
 // far off everything in it is. A wet road follows mirrored rays through it until each meets something: a parked car, a lamp, a lit
 // window ten floors up. What the picture doesn't show can't be mirrored this way, and there the shop lights of `wetstreet.ts` stand in.
 import * as THREE from 'three';
 import { drawing } from '../level.ts';
-import { next } from '../look.ts';
+import { old } from '../look.ts';
 
 /** Whether streets mirror what is near. Only Full keeps the copy. */
-export const mirrors = (): boolean => next() && drawing.level === 'full';
+export const mirrors = (): boolean => !old() && drawing.level === 'full';
 const none = new THREE.DataTexture(new Uint8Array(4), 1, 1); none.needsUpdate = true;
 export const uMirror = { uMirT: { value: none as THREE.Texture }, uMirM: { value: new THREE.Matrix4() }, /** One when there is a copy to look in. */ uMirOn: { value: 0 } };
 

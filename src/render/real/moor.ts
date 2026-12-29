@@ -14,7 +14,7 @@ import type { RopeStepEnv } from '../../sim/rope.ts';
 import { RopeWorldCollider } from '../../sim/rope-collide.ts';
 import { STERN_TOW, towBowPoint, towLength } from '../view.ts';
 import type { Pose, TowTarget } from '../view.ts';
-import { next } from '../look.ts';
+import { old } from '../look.ts';
 import { light } from '../level.ts';
 import { air } from './atmosphere.ts';
 import { dress } from './surfaces.ts';
@@ -239,7 +239,7 @@ export class Moorings {
     this.cleats = cleats;
     this.bow = bow;
     this.socket = socket;
-    const woven = next() && !light();
+    const woven = !old() && !light();
     this.woolTex = woven ? null : twist('#efeadb', '#c3b695');
     const wool = (this.woolMat = woven ? laid({ color: 0xc9b48f }) : new THREE.MeshStandardMaterial({
       color: this.woolTex ? 0xffffff : 0xe8e0cb,

@@ -30,7 +30,7 @@ test('boats are not taken for whales, tugs or ferries, whatever the light and th
     if (kind === 'whale' && light < 1) continue; // nothing shows a whale in the dark until she is close
     const o = { ...O }, v = vessel(kind, o.x + Math.sin(o.h) * 110, o.y + Math.cos(o.h) * 110, o.h + 1.2, 0, 901), e = pass(world, o, [v], 5, light, sight), f = e.list.find((q) => Math.hypot(q.x - v.x, q.y - v.y) < 12); assert.ok(f, `${kind} ${name}: not seen`);
     if (kind === 'whale') assert.equal(f.kind, 'whale', name); else assert.ok(f.kind === 'powerboat' || f.kind === 'sailboat' || f.kind === 'moored', `${kind} ${name} taken for a ${f.kind}`);
-  } assert.equal(CAMERAS.length, 7);
+  } assert.equal(CAMERAS.length, 9);
 });
 test('a route from a berth starts from the water beside it, not from the far side of the pier', () => {
   const w = loadWorld('empire-harbor'), sim = makeSim(w, { seed: 23, density: 0 }, 'Ironworks Wharf'), p = w.meta.places.find((q) => q.n === 'Narrows Ferry Terminal')!; sim.setDestination(sim.resolve(p.x, p.y, p.n, p.mode)); assert.ok(sim.ap.path, sim.ap.status); assert.ok(!sim.events.some((e) => e.type === 'takeover'));

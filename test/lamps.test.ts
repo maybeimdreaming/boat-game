@@ -24,7 +24,7 @@ function listed(x: number, y: number): number[] {
 }
 const at = (n: number) => { const t = uLamps.uLampT.value.image as { data: Float32Array }; return { x: t.data[n * 4], y: -t.data[n * 4 + 2], r: t.data[n * 4 + 3] }; };
 
-test('every lamp that reaches a spot is on its list, wherever on the map it is', () => as('?look=next', 'full', () => {
+test('every lamp that reaches a spot is on its list, wherever on the map it is', () => as('', 'full', () => {
   for (const [X, Y] of [[1909, 3213], [-11446, -5230], [0, 0]]) {
     const L = new Lamps(), lamps: Lamp[] = []; for (let i = 0; i < 60; i++) lamps.push(streetLamp(X + ((i * 37) % 300) - 150, Y + ((i * 61) % 300) - 150, 5, i, 0.5)); lamps.forEach((l, i) => { if (i % 2) L.add(l); });
     L.update(X, Y, 1, 1, () => lamps.filter((_, i) => !(i % 2))); assert.equal(L.count, 60);
@@ -32,15 +32,15 @@ test('every lamp that reaches a spot is on its list, wherever on the map it is',
     L.dispose();
   }
 }));
-test('where too many reach, the strongest stay, and a lamp knocked over goes out', () => as('?look=next', 'full', () => {
+test('where too many reach, the strongest stay, and a lamp knocked over goes out', () => as('', 'full', () => {
   const L = new Lamps(), l = globe(3, 4, 5, 0), many = Array.from({ length: 40 }, (_, i) => globe(20 * Math.cos(i), 20 * Math.sin(i), 5, 1)); L.add(l); L.update(0, 0, 1, 1, () => many);
   const got = listed(3, 4); assert.equal(got.length, 12); assert.deepEqual([at(got[0]).x, at(got[0]).y], [3, 4]);
   l.z = -1e4; L.update(0, 0, 1, 2, () => []); assert.equal(L.count, 0); assert.equal(listed(3, 4).length, 0); L.dispose();
 }));
-test('a shop lights the pavement before it, not the rooms behind', () => as('?look=next', 'full', () => {
+test('a shop lights the pavement before it, not the rooms behind', () => as('', 'full', () => {
   const L = new Lamps(), s = shopLamp({ x: 0, y: 0, z: 0, a: 0, w: 6, look: 0.5 }, [0.3, 0.3, 0.3]); L.update(0, 0, 1, 1, () => [s]); assert.equal(listed(0, 6).length, 1); assert.equal(listed(0, -13).length, 0); L.dispose();
 }));
-test('by day nothing is listed', () => as('?look=next', 'full', () => { const L = new Lamps(); L.add(globe(0, 0, 5, 0)); L.update(0, 0, 0, 1, () => []); assert.equal(L.count, 0); assert.equal(uLamps.uLampO.value.w, 0); L.dispose(); }));
+test('by day nothing is listed', () => as('', 'full', () => { const L = new Lamps(); L.add(globe(0, 0, 5, 0)); L.update(0, 0, 0, 1, () => []); assert.equal(L.count, 0); assert.equal(uLamps.uLampO.value.w, 0); L.dispose(); }));
 test('neighbourhoods keep to one hue, and all three are about', () => {
   const n = [0, 0, 0]; for (let x = 0; x < 20_000; x += 520) for (let y = 0; y < 20_000; y += 520) n[hueOf(x + 5, y + 5)]++; const all = n[0] + n[1] + n[2]; assert.ok(n[0] > all * 0.5 && n[1] > all * 0.05 && n[2] > all * 0.05, n.join()); assert.equal(hueOf(10, 10), hueOf(500, 500)); assert.equal(HUES.length, 3);
 });
@@ -54,11 +54,11 @@ test('the glow of Empire Harbor follows its streets', () => {
 
 /** The shader a material ends up with. */
 const shader = (m: THREE.Material) => { const s = { vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader, uniforms: {} as Record<string, THREE.IUniform> }; m.onBeforeCompile(s as never, null as never); return s; };
-test('lamps are in the shaders with the switch on, and nowhere without it', () => {
+test('lamps are in the shaders, and nowhere with ?look=old', () => {
   const plain = () => air(new THREE.MeshStandardMaterial(), 'plain');
-  for (const look of ['', '?look=old']) for (const level of ['full', 'balanced', 'light'] as const) as(look, level, () => { for (const m of [plain(), roadMaterial()]) { const s = shader(m); assert.ok(!('uLampT' in s.uniforms) && !s.fragmentShader.includes('uLampT'), `${look} ${level}`); assert.ok(!m.customProgramCacheKey().includes('lamps')); } });
-  as('?look=next', 'light', () => assert.ok(!shader(plain()).fragmentShader.includes('uLampT')));
-  as('?look=next', 'full', () => { const s = shader(plain()).fragmentShader; assert.ok(s.includes('RE_Direct(directLight, geometryPosition') && s.includes('#define STREETLIT 0.0') && s.includes('texelFetch(uLampT')); assert.ok(shader(roadMaterial()).fragmentShader.includes('1.0 - lampNear(vWp)'), 'main roads keep their own pools far off'); });
-  as('?look=next', 'balanced', () => { const s = shader(plain()).fragmentShader; assert.ok(s.includes('vec3 pool = texture2D(uLampT') && !s.includes('texelFetch(uLampT')); });
+  for (const look of ['?look=old']) for (const level of ['full', 'balanced', 'light'] as const) as(look, level, () => { for (const m of [plain(), roadMaterial()]) { const s = shader(m); assert.ok(!('uLampT' in s.uniforms) && !s.fragmentShader.includes('uLampT'), `${look} ${level}`); assert.ok(!m.customProgramCacheKey().includes('lamps')); } });
+  as('', 'light', () => assert.ok(!shader(plain()).fragmentShader.includes('uLampT')));
+  as('', 'full', () => { const s = shader(plain()).fragmentShader; assert.ok(s.includes('RE_Direct(directLight, geometryPosition') && s.includes('#define STREETLIT 0.0') && s.includes('texelFetch(uLampT')); assert.ok(shader(roadMaterial()).fragmentShader.includes('1.0 - lampNear(vWp)'), 'main roads keep their own pools far off'); });
+  as('', 'balanced', () => { const s = shader(plain()).fragmentShader; assert.ok(s.includes('vec3 pool = texture2D(uLampT') && !s.includes('texelFetch(uLampT')); });
   assert.ok(REACH > 200);
 });
