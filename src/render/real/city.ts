@@ -5,7 +5,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { NAMES, PATCH, PAVED, chance } from '../../sim/city.ts';
 import type { City, Mouth, Shop, Thing, ThingKind } from '../../sim/city.ts';
 import type { World } from '../../sim/world.ts';
-import { Walkers } from '../walkers.ts';
+import { accessories, CLOTHES_HEAD, CLOTHES_VERTEX, CLOTHES_FRAGMENT, Wardrobe } from './clothes.ts';
+import { Walkers, WALK_NORMAL, WALK_VERTEX } from '../walkers.ts';
 import type { Danger } from '../walkers.ts';
 import { drawing, light } from '../level.ts';
 import type { Level } from '../level.ts';
@@ -74,18 +75,19 @@ function shopMaterial(names: THREE.Texture) {
 }
 
 /** Somebody out for a walk, facing +z. aP: 0 skin, 1 top, 2 trousers, 3 hair, 4 shoes. aL: which limb swings, 1 and 2 legs, 3 and 4 arms. */
-function personGeometry() {
+export function personGeometry(dressed = false) {
   const p = (g: THREE.BufferGeometry, c: number, l = 0) => { const q = g.index ? g.toNonIndexed() : g, n = q.attributes.position.count; q.deleteAttribute('uv'); q.setAttribute('aP', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [c, l]).flat(), 2)); return q; }, n = drawing.level === 'full' ? 8 : 6;
   return mergeGeometries([p(new THREE.SphereGeometry(0.115, n, 6).scale(0.92, 1.15, 1).translate(0, 1.60, 0.01), 0), p(new THREE.SphereGeometry(0.128, n, 4, 0, Math.PI * 2, 0, 1.75).scale(0.95, 1.12, 1.02).translate(0, 1.625, -0.02), 3), p(rod(0.05, 0.05, 0.12, 5, 0, 1.45), 0), p(rod(0.19, 0.145, 0.52, n).scale(1, 1, 0.62).translate(0, 1.16, 0), 1), p(rod(0.15, 0.155, 0.16, n).scale(1, 1, 0.68).translate(0, 0.87, 0), 2),
-    ...[-1, 1].flatMap((s, i) => [p(rod(0.078, 0.055, 0.78, 5, s * 0.085, 0.45), 2, i + 1), p(box(0.09, 0.07, 0.24, s * 0.085, 0.04, 0.05), 4, i + 1), p(rod(0.05, 0.04, 0.5, 5, s * 0.225, 1.15), 1, 4 - i), p(new THREE.SphereGeometry(0.045, 5, 4).translate(s * 0.225, 0.87, 0), 0, 4 - i)])])!;
+    ...(dressed ? accessories(p) : []),
+    ...[-1, 1].flatMap((s, i) => [p(rod(0.078, 0.055, 0.78, 5, s * 0.085, 0.45), 2, i + 1), p(box(0.09, 0.07, 0.24, s * 0.085, 0.04, 0.05), 4, i + 1), p(dressed ? new THREE.CylinderGeometry(0.05, 0.04, 0.5, 5, 2).translate(s * 0.225, 1.15, 0) : rod(0.05, 0.04, 0.5, 5, s * 0.225, 1.15), 1, 4 - i), p(new THREE.SphereGeometry(0.045, 5, 4).translate(s * 0.225, 0.87, 0), 0, 4 - i)])])!;
 }
-function personMaterial() {
-  return air(new THREE.MeshStandardMaterial({ roughness: 0.85 }), 'town-person', (s) => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec2 aP; attribute vec3 aS; varying vec3 vC; ${tints}`).replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+export function personMaterial(dressed = false) {
+  return air(new THREE.MeshStandardMaterial({ roughness: 0.85 }), dressed ? 'town-clothes' : 'town-person', (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec2 aP; attribute vec3 aS; varying vec3 vC; ${tints} ${dressed ? CLOTHES_HEAD : ''}`).replace('#include <beginnormal_vertex>', dressed ? '#include <beginnormal_vertex>\n' + WALK_NORMAL : `#include <beginnormal_vertex>
       float lb = aP.y, arm = step(2.5, lb), sw = lb < 0.5 ? 0.0 : (mod(lb, 2.0) < 0.5 ? 1.0 : -1.0) * sin(aS.y * 4.2) * (0.42 + 0.35 * aS.z) * (1.0 - arm * 0.25), up = arm * aS.z; sw = mix(sw, -2.7 + 0.3 * sin(aS.y * 9.0 + lb), up); float cs = cos(sw), sn = sin(sw); mat3 turn = mat3(1.0, 0.0, 0.0, 0.0, cs, sn, 0.0, -sn, cs); objectNormal = turn * objectNormal;`)
-      .replace('#include <begin_vertex>', `vec3 hip = vec3(0.0, arm > 0.5 ? 1.38 : 0.84, 0.0), transformed = turn * (position - hip) + hip; transformed.y += abs(cos(aS.y * 4.2)) * 0.035;
+      .replace('#include <begin_vertex>', dressed ? CLOTHES_VERTEX + WALK_VERTEX : `vec3 hip = vec3(0.0, arm > 0.5 ? 1.38 : 0.84, 0.0), transformed = turn * (position - hip) + hip; transformed.y += abs(cos(aS.y * 4.2)) * 0.035;
         float r = aS.x; vec3 skin = mix(vec3(0.60, 0.36, 0.24), vec3(0.095, 0.045, 0.026), pow(ch(r * 31.0), 1.3)); vC = aP.x < 0.5 ? skin : aP.x < 1.5 ? (ch(r * 7.0) < 0.5 ? gay(ch(r * 17.0)) : vec3(0.05 + 0.5 * ch(r * 23.0))) : aP.x < 2.5 ? mix(vec3(0.03, 0.05, 0.10), vec3(0.22, 0.17, 0.11), step(0.55, ch(r * 41.0))) : aP.x < 3.5 ? mix(vec3(0.02, 0.014, 0.01), vec3(0.30, 0.17, 0.06), pow(ch(r * 53.0), 2.0)) : vec3(0.05);`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vC;').replace('#include <color_fragment>', 'diffuseColor.rgb = vC;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * diffuseColor.rgb * vec3(1.0, 0.62, 0.32) * 0.22;'); });
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vC;' + (dressed ? '\nvarying vec3 vTailor; flat varying vec3 vSkin;' : '')).replace('#include <color_fragment>', dressed ? CLOTHES_FRAGMENT : 'diffuseColor.rgb = vC;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * diffuseColor.rgb * vec3(1.0, 0.62, 0.32) * 0.22;'); });
 }
 
 /** Tarmac and pavement. aR: metres right of the middle, metres along, half the width, metres to the next crossing. aT: 0 gardens, 1 town, 2 a path; 10 more for the pavement. */
@@ -117,12 +119,20 @@ interface Loose { x: number; y: number; z: number; vx: number; vy: number; vz: n
 export class Town {
   readonly group = new THREE.Group(); readonly city: City; readonly walkers: Walkers; /** Things knocked over so far. */ hits = 0; /** All ten pins down, until somebody has been told. */ strike = false; private pins = 0; readonly finds: Finds;
   private w: World; private far: number; private step: number; private patches = new Map<string, THREE.Mesh | null>(); private finish = next() ? new StreetFinish() : null; private names = signs(); private street = streetMaterial(this.finish, this.names); private pools: Record<ThingKind, Pool>; private shops: Pool; private people: Pool; private sx = NaN; private sy = NaN; private stale = false; private slot = new Map<Thing, [Pool, number]>(); private loose = new Map<Thing, Loose>(); private m = new THREE.Matrix4(); private tint: Float32Array;
+  private wardrobe: Wardrobe | null = null;
   constructor(w: World, city: City, low: boolean) {
     this.w = w; this.city = city; const T = TOWN[drawing.level]; this.far = T.far; this.step = light() ? 2 : 1; const warm = w.meta.look === 'tropic', kit = kitMaterial(), S = shapes(), near = T.small / 200;
     const pool = (g: THREE.BufferGeometry, m: THREE.Material, most: number, reach: number, k = 1, name = 'aS', tinted = false): Pool => { const look = new THREE.InstancedBufferAttribute(new Float32Array(most * k), k); look.setUsage(THREE.DynamicDrawUsage); if (!tinted) g.setAttribute(name, look); const mesh = new THREE.InstancedMesh(g, m, most); if (tinted) mesh.instanceColor = look; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.count = 0; mesh.frustumCulled = false; mesh.receiveShadow = !light(); this.group.add(mesh); return { mesh, look, n: 0, reach }; };
     const small = (k: Exclude<ThingKind, 'car' | 'tree'>, most: number) => pool(S[k], kit, Math.ceil(most * Math.max(0.4, near)), T.small);
     this.pools = { lamp: pool(S.lamp, kit, light() ? 90 : 420, T.far * 0.8), bench: small('bench', 90), bin: small('bin', 110), hydrant: small('hydrant', 110), post: small('post', 90), stand: small('stand', 40), cart: small('cart', 40), shelter: small('shelter', 24), pin: small('pin', 25), gnome: small('gnome', 35), pink: small('pink', 50), bucket: small('bucket', 13), car: pool(S.car, kit, T.cars, T.small * 1.4), tree: pool(next() ? grow(warm, light() ? 0 : 1)[warm ? 0 : 2] : warm ? palmTree() : light() ? plainSpecies(false)[2] : species(low)[2], next() ? leafyMaterial() : treeMaterial(false, low), light() ? 60 : low ? 150 : 420, T.far * 0.75, 3, '', true) };
-    this.shops = pool(shopGeometry(), shopMaterial(this.names), light() ? 80 : low ? 160 : 420, T.far * 0.75, 3); this.people = pool(personGeometry(), personMaterial(), Math.max(1, T.people), 0, 3); this.walkers = new Walkers(city, T.people, Math.min(150, T.small));
+    this.shops = pool(shopGeometry(), shopMaterial(this.names), light() ? 80 : low ? 160 : 420, T.far * 0.75, 3);
+    const dressed = next() && T.people > 0;
+    this.people = pool(personGeometry(dressed), personMaterial(dressed), Math.max(1, T.people), 0, 3);
+    if (dressed) {
+      this.wardrobe = new Wardrobe(T.people);
+      this.people.mesh.geometry.setAttribute('aDress', this.wardrobe.style);
+    }
+    this.walkers = new Walkers(city, T.people, Math.min(150, T.small));
     this.tint = new Float32Array(48); const c = new THREE.Color(); for (let i = 0; i < 16; i++) { if (warm) c.setRGB(0.055, 0.082, 0.024).multiplyScalar(0.8 + 0.5 * chance(i, 3)); else c.setHSL(0.235 + 0.05 * (chance(i, 1) - 0.5), 0.30 + 0.12 * chance(i, 2), 0.075 + 0.045 * chance(i, 3)); this.tint.set([c.r, c.g, c.b], i * 3); }
     this.finds = new Finds(w, city, kit, this.street, (x, y) => this.ground(x, y)); this.group.add(this.finds.group);
     const g = new THREE.BufferGeometry(); for (const [n, k] of [['position', 3], ['normal', 3], ['aR', 4], ['aT', 1]] as const) g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(3 * k), k)); const one = new THREE.Mesh(g, this.street); one.visible = false; this.group.add(one); // so that its shader is ready before the first street is
@@ -171,6 +181,6 @@ export class Town {
     const R = this.far; let made = 0; for (let i = Math.floor((x - R) / PATCH); i <= Math.floor((x + R) / PATCH); i++) for (let j = Math.floor((y - R) / PATCH); j <= Math.floor((y + R) / PATCH); j++) { const k = `${i},${j}`; if ((made && !now) || this.patches.has(k)) continue; const m = this.lay(i, j); this.patches.set(k, m); if (m) { made++; this.stale = true; } }
     if (Math.hypot(x - this.sx, y - this.sy) > 18 || Number.isNaN(this.sx) || (this.stale && !made)) {
       this.sx = x; this.sy = y; this.stale = false; for (const [k, m] of this.patches) { const [i, j] = k.split(',').map(Number); if (Math.hypot((i + 0.5) * PATCH - x, (j + 0.5) * PATCH - y) < R * 1.25 + PATCH) continue; if (m) { this.group.remove(m); m.geometry.dispose(); } this.patches.delete(k); } this.fill(x, y); }
-    this.finds.update(Math.min(dt, 0.1), x, y, boat); if (dt > 0) this.knock(boat, Math.min(dt, 0.1)); if (dt > 0 && TOWN[drawing.level].people) { this.walkers.step(Math.min(dt, 0.1), x, y, boat); const q = this.people, l = this.walkers.list, a = q.look.array as Float32Array; for (let i = 0; i < l.length; i++) { const p = l[i], k = 0.92 + 0.14 * chance(Math.floor(p.look * 1e6), 1); this.put(q, i, p.x, p.y, p.z + LIFT, p.a, k, k, k); a[3 * i] = p.look; a[3 * i + 1] = p.gait; a[3 * i + 2] = p.fright; } q.mesh.count = l.length; q.mesh.visible = l.length > 0; q.mesh.instanceMatrix.needsUpdate = q.look.needsUpdate = true; }
+    this.finds.update(Math.min(dt, 0.1), x, y, boat); if (dt > 0) this.knock(boat, Math.min(dt, 0.1)); if (dt > 0 && TOWN[drawing.level].people) { this.walkers.step(Math.min(dt, 0.1), x, y, boat); const q = this.people, l = this.walkers.list, a = q.look.array as Float32Array; this.wardrobe?.update(l); for (let i = 0; i < l.length; i++) { const p = l[i], k = 0.92 + 0.14 * chance(Math.floor(p.look * 1e6), 1); this.put(q, i, p.x, p.y, p.z + LIFT, p.a, k, k, k); a[3 * i] = p.look; a[3 * i + 1] = this.wardrobe ? p.gait / k : p.gait; a[3 * i + 2] = this.wardrobe ? (p.pose ?? p.fright) : p.fright; } q.mesh.count = l.length; q.mesh.visible = l.length > 0; q.mesh.instanceMatrix.needsUpdate = q.look.needsUpdate = true; }
   }
 }
