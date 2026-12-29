@@ -19,7 +19,8 @@ import { Traffic, streets } from './streets.ts';
 import { builtMap, coverTexture, groundMaterial, uCover } from './ground.ts';
 import { WALL, boulders, seaWalls, trace } from './shore.ts';
 import type { Edge } from './shore.ts';
-import { Town } from './city.ts';
+import { Town, signs, drawnGround } from './city.ts';
+import { Square, hasSquare } from './square.ts';
 import { ROOM, findsOf } from '../../sim/finds.ts';
 import type { City } from '../../sim/city.ts';
 import type { Stem } from '../../sim/shore.ts';
@@ -69,6 +70,8 @@ export class Land {
     this.terrain = new Terrain(w, ground, drawing.level); for (const o of this.terrain.group.children) o.renderOrder = 20; /* after what stands on it, so ground hidden behind houses costs nothing */ this.group.add(this.terrain.group);
 
     // ---- buildings ----
+    // The showpiece square brings its own.
+    const names = city ? signs() : undefined, square = city && hasSquare(w.meta.id) ? new Square(w, city, names!, low, (x, y) => drawnGround(w, x, y)) : null; if (square) { this.group.add(square.group); this.solid.push(square.group); }
     const nx = Math.ceil((2 * w.halfX) / CELL), key = (x: number, y: number) => Math.floor((y + w.halfY) / CELL) * nx + Math.floor((x + w.halfX) / CELL), map = new Map<number, Cell>(), cell = (k: number) => { let e = map.get(k); if (!e) { e = { x: ((k % nx) + 0.5) * CELL - w.halfX, y: (Math.floor(k / nx) + 0.5) * CELL - w.halfY, r: CELL * 0.72, inst: null, n: 0, extra: [], trees: null, near: [], plant: null, nt: 0, pts: null, kinds: [], step: 1 }; map.set(k, e); this.cells.push(e); } return e; };
     const fmat = facade(uLand, low), unit = houseGeometry(), base = (x: number, y: number) => { const z = w.height(x, y); return z > 0.4 ? z : w.structDist(x, y, 20) < 15 ? QUAY : 0.15; }, R = rng(5), lampP = new Map<number, number[]>(), taken = new Uint8Array(w.w * w.h) /* 1: something stands here */, town = (x: number, y: number) => { const rr = clamp(Math.floor(((w.halfY - y) / (2 * w.halfY)) * c.ch), 0, c.ch - 1), qq = clamp(Math.floor(((x + w.halfX) / (2 * w.halfX)) * c.cw), 0, c.cw - 1); return c.cover[rr * c.cw + qq] === 1; };
     for (let i = 0; i < c.n; ) {
@@ -76,16 +79,16 @@ export class Land {
       for (let p = 0; p < n; p++) {
         const o = i + p, x = c.x[o] / c.k, y = c.y[o] / c.k, h = c.h[o] / 2, z = base(x, y); let a = (c.a[o] / 255) * Math.PI, W = c.w[o] / 2, L = c.l[o] / 2; if (W > L) { const t = W; W = L; L = t; a += Math.PI / 2; } // the ridge runs the long way
         const ca = Math.cos(a), sa = Math.sin(a), id = R(), shed = z === QUAY && L > 34 && W > 9, pitched = shed || (h < 13 && W < 15 && L < 34 && R() < (warm ? 0.7 : town(x, y) ? 0.30 : 0.82)), t = p * 16, H = h + 1.5;
-        M[t] = ca * W; M[t + 2] = -sa * W; M[t + 5] = H; M[t + 8] = sa * L; M[t + 10] = ca * L; M[t + 12] = x; M[t + 13] = z - 1.5; M[t + 14] = -y; M[t + 15] = 1; aB[p * 4] = z; aB[p * 4 + 1] = h; aB[p * 4 + 2] = id; aB[p * 4 + 3] = pitched ? W * (shed ? 0.13 : 0.24 + 0.16 * R()) : 0;
+        M[t] = ca * W; M[t + 2] = -sa * W; M[t + 5] = H; M[t + 8] = sa * L; M[t + 10] = ca * L; M[t + 12] = x; M[t + 13] = z - 1.5; M[t + 14] = -y; M[t + 15] = 1; if (square?.ids.has(o)) M.fill(0, t, t + 12); aB[p * 4] = z; aB[p * 4 + 1] = h; aB[p * 4 + 2] = id; aB[p * 4 + 3] = pitched ? W * (shed ? 0.13 : 0.24 + 0.16 * R()) : 0;
         for (let u = -W / 2; u <= W / 2 + 5; u += 10) for (let v = -L / 2; v <= L / 2 + 5; v += 10) { const rr = clamp(w.row(y + u * sa - v * ca), 0, w.h - 1), cc = clamp(w.col(x + u * ca + v * sa), 0, w.w - 1); taken[rr * w.w + cc] = 1; }
         if (p % 5 === 0) { const s = R() < 0.5 ? 1 : -1; lp.push(x + ca * (W / 2 + 4) * s, z + 6.5, -(y + sa * (W / 2 + 4) * s)); }
       }
       g.setAttribute('aB', new THREE.InstancedBufferAttribute(aB, 4)); bounded(im, 60); if (e.inst) e.extra.push(im); else { e.inst = im; e.n = n; } this.group.add(im); i = j;
     }
     const big = new Map<number, { p: number[]; b: number[]; n: number[] }>();
-    for (let i = 0; i < c.polys.length; ) {
+    for (let i = 0, num = c.n; i < c.polys.length; num++) {
       const n = c.polys[i++], h = c.polys[i++] / 10, pts: THREE.Vector2[] = []; for (let k = 0; k < n; k++, i += 2) pts.push(new THREE.Vector2(c.polys[i] / c.k, c.polys[i + 1] / c.k)); let cx = 0, cy = 0; for (const p of pts) { cx += p.x / n; cy += p.y / n; }
-      if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse(); const k = key(cx, cy), z = base(cx, cy), id = R(); let e = big.get(k); if (!e) big.set(k, (e = { p: [], b: [], n: [] })); let nx = 0, ny = 1, nz = 0; const put = (x: number, yy: number, y: number) => { e.p.push(x, yy, -y); e.b.push(z, h, id, 0); e.n.push(nx, ny, nz); };
+      if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse(); const k = key(cx, cy), z = base(cx, cy), id = R(); let e = square?.ids.has(num) ? { p: [], b: [], n: [] } : big.get(k); if (!e) big.set(k, (e = { p: [], b: [], n: [] })); let nx = 0, ny = 1, nz = 0; const put = (x: number, yy: number, y: number) => { e.p.push(x, yy, -y); e.b.push(z, h, id, 0); e.n.push(nx, ny, nz); };
       // Towers step in towards the top, and plant rooms break up the flat roofs.
       const tri = THREE.ShapeUtils.triangulateShape(pts, []), stage = (sc: number, y0: number, y1: number) => { const X = (v: number) => cx + (pts[v].x - cx) * sc, Yy = (v: number) => cy + (pts[v].y - cy) * sc; nx = nz = 0; ny = 1; for (const f of tri) for (const v of f) put(X(v), y1, Yy(v)); ny = 0; for (let q = 0; q < n; q++) { const r = (q + 1) % n, dx = pts[r].x - pts[q].x, dy = pts[r].y - pts[q].y, l = Math.hypot(dx, dy) || 1; nx = dy / l; nz = dx / l; put(X(q), y0, Yy(q)); put(X(r), y0, Yy(r)); put(X(r), y1, Yy(r)); put(X(q), y0, Yy(q)); put(X(r), y1, Yy(r)); put(X(q), y1, Yy(q)); } };
       for (const p of pts) { taken[clamp(w.row(p.y), 0, w.h - 1) * w.w + clamp(w.col(p.x), 0, w.w - 1)] = 1; } taken[clamp(w.row(cy), 0, w.h - 1) * w.w + clamp(w.col(cx), 0, w.w - 1)] = 1;
@@ -129,7 +132,7 @@ export class Land {
     { const l = cutters(w, (o) => air(new THREE.MeshStandardMaterial({ roughness: 0.82, ...o }), 'plain')); this.group.add(l); this.solid.push(l); for (const m of l.children) this.marks.push(m as THREE.Mesh); }
     for (const m of wharf(w, R)) this.prop(m, 1500);
     this.bridges = new THREE.Group(); this.group.add(this.bridges); const road: number[] = []; const parts = { bridges: this.bridges, points: (l: number[], c: () => number) => this.points(l, c), plantStem: (q: Standing) => this.plantStem(q) }; for (const b of w.meta.bridges) greatBridge(parts, w, b, road, R); const tg2 = new THREE.BufferGeometry(); tg2.setAttribute('position', new THREE.Float32BufferAttribute(road.length ? road.filter((_, i) => i % 8 < 3) : [0, 0, 0], 3)); tg2.setAttribute('aTo', new THREE.Float32BufferAttribute(road.filter((_, i) => i % 8 > 2 && i % 8 < 6), 3)); tg2.setAttribute('aS', new THREE.Float32BufferAttribute(road.filter((_, i) => i % 8 > 5), 2));
-    if (city) { this.town = new Town(w, city, low); this.group.add(this.town.group); }
+    if (city) { this.town = new Town(w, city, low, square, names); this.group.add(this.town.group); }
     this.cars = new Traffic(w); this.group.add(this.cars.mesh); /* far off, on the great bridges, lights stand in for the cars */ this.traffic = new THREE.Points(tg2, new THREE.ShaderMaterial({ uniforms: { ...U, uPx: this.lamps.uniforms.uPx, uNear: { value: light() ? 800 : low ? 1100 : 1500 } }, vertexShader: 'uniform float uT, uPx, uNear; attribute vec3 aTo; attribute vec2 aS; varying float vC; void main() { vec3 a = mix(position, aTo, fract(aS.x + uT * abs(aS.y))); if (distance(a.xz, cameraPosition.xz) < uNear) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } vec4 p = viewMatrix * vec4(a, 1.0); vC = step(0.0, dot(normalize(aTo - position), cameraPosition - a)); gl_PointSize = clamp(1.6 * uPx / max(-p.z, 1.0), 1.7, 14.0); gl_Position = projectionMatrix * p; }', fragmentShader: 'uniform float uNight; varying float vC; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(mix(vec3(1.0, 0.05, 0.03), vec3(1.0, 0.92, 0.78) * 1.3, vC) * exp(-r * r * 4.0) * (0.25 + uNight * 1.9), 0.0); }', blending: THREE.AdditiveBlending, premultipliedAlpha: true, transparent: true, depthWrite: false })); this.traffic.frustumCulled = false; this.traffic.renderOrder = 60; this.group.add(this.traffic);
   }
   private points(l: number[], c: () => number) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(l, 3)); g.setAttribute('aC', new THREE.Float32BufferAttribute(Array.from({ length: l.length / 3 }, c), 1)); const p = new THREE.Points(g, this.lamps); p.frustumCulled = false; p.renderOrder = 60; return p; }
