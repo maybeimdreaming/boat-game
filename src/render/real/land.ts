@@ -84,7 +84,7 @@ export class Land {
 
     // ---- buildings ----
     // The showpiece square brings its own.
-    const names = city ? signs() : undefined, square = city && hasSquare(w.meta.id) ? new Square(w, city, names!, low, (x, y) => drawnGround(w, x, y)) : null; if (square) { this.group.add(square.group); this.solid.push(square.group); }
+    const names = city ? signs() : undefined, square = (this.square = city && hasSquare(w.meta.id) ? new Square(w, city, names!, low, (x, y) => drawnGround(w, x, y)) : null); if (square) { this.group.add(square.group); this.solid.push(square.group); if (this.night) for (const l of square.signLamps) this.night.add(l); }
     const nx = Math.ceil((2 * w.halfX) / CELL), key = (x: number, y: number) => Math.floor((y + w.halfY) / CELL) * nx + Math.floor((x + w.halfX) / CELL), map = new Map<number, Cell>(), cell = (k: number) => { let e = map.get(k); if (!e) { e = { x: ((k % nx) + 0.5) * CELL - w.halfX, y: (Math.floor(k / nx) + 0.5) * CELL - w.halfY, r: CELL * 0.72, inst: null, n: 0, extra: [], trees: null, near: [], plant: null, nt: 0, pts: null, kinds: [], step: 1 }; map.set(k, e); this.cells.push(e); } return e; };
     const fmat = facade(uLand, low), unit = houseGeometry(), base = (x: number, y: number) => { const z = w.height(x, y); return z > 0.4 ? z : w.structDist(x, y, 20) < 15 ? QUAY : 0.15; }, R = rng(5), lampP = new Map<number, number[]>(), taken = new Uint8Array(w.w * w.h) /* 1: something stands here */, town = (x: number, y: number) => { const rr = clamp(Math.floor(((w.halfY - y) / (2 * w.halfY)) * c.ch), 0, c.ch - 1), qq = clamp(Math.floor(((x + w.halfX) / (2 * w.halfX)) * c.cw), 0, c.cw - 1); return c.cover[rr * c.cw + qq] === 1; };
     for (let i = 0; i < c.n; ) {
@@ -158,9 +158,9 @@ export class Land {
   shine(r: THREE.WebGLRenderer) { this.night?.draw(r); }
   /** After the graphics card has lost everything, and when the place is left. */
   relight() { this.night?.renew(); }
-  unlit() { this.night?.dispose(); }
+  unlit() { this.night?.dispose(); this.square?.dispose(); }
   private bake(w: World, rows: Float32Array | null, low: boolean) { const g = bakeGlow(w, rows ?? new Float32Array(0), this.night!.all(), low ? 512 : 1024); uLamps.uGlowT.value.dispose(); uLamps.uGlowT.value = glowTexture(g); uLamps.uGlowO.value.set(1 / (2 * w.halfX), 1 / (2 * w.halfY), g.white, 0); }
-  /** What lights the place at night, and which lamps belong to which picture of lights. */ private night = lamplit() ? new Lamps() : null; private bulbs = new Map<THREE.BufferAttribute, Lamp[]>(); private felled = 0;
+  /** What lights the place at night, and which lamps belong to which picture of lights. */ private night = lamplit() ? new Lamps() : null; private square: Square | null = null; private bulbs = new Map<THREE.BufferAttribute, Lamp[]>(); private felled = 0;
   private points(l: number[], c: () => number, power: number | ((i: number) => number) = POWER.globe) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(l, 3)); g.setAttribute('aC', new THREE.Float32BufferAttribute(Array.from({ length: l.length / 3 }, c), 1)); if (this.night) { const list: Lamp[] = [], hue = g.attributes.aC; for (let i = 0; i < hue.count; i++) { const x = l[3 * i], y = -l[3 * i + 2], k = hueOf(x, y), q = globe(x, y, l[3 * i + 1], k, typeof power === 'number' ? power : power(i)); hue.setX(i, k); list.push(q); this.night.add(q); } this.bulbs.set(g.attributes.position as THREE.BufferAttribute, list); } const p = new THREE.Points(g, this.lamps); p.frustumCulled = false; p.renderOrder = 60; return p; }
 
   /** Pilings, rubbing strips, bollards and lamp posts along the pier edges. */

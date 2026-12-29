@@ -80,6 +80,7 @@ import { DockLife, dockMaterial } from './docklife.ts';
 import { MarinaStructures } from './marina3d.ts';
 import { OtherBoats } from './otherboats.ts';
 import { CoastalLife } from './wildlife.ts';
+import { disposeBounce, loadBounce } from './bounce.ts';
 
 export const MOBILE_SHARPNESS_FLOOR = 0.85;
 export const DESKTOP_SHARPNESS_FLOOR = 0.75;
@@ -191,6 +192,7 @@ export class RealView implements View {
     { const g = townGlow(city); U.uTown.value.set(g.x, -g.y, g.r, g.k); } this.wn = prep.wn; this.wakes = prep.wakes; this.post = prep.post; this.ocean = prep.sea(w); this.ocean.setHull(this.yacht.spec); this.splash.setBoat(this.yacht.spec); setLook(w); this.land = new Land(w, city, photo, low, town); this.land.update(sim.boat.x, sim.boat.y, 5000, 900); this.shade = prep.lite ? null : new Shade(low);
     this.dockLife = new DockLife(w);
     void this.others?.load();
+    void loadBounce(w.meta.id, w.halfX, w.halfY);
     this.marinas = new MarinaStructures(w, this.yacht.spec.id, 'real', this.others);
     this.coastal = new CoastalLife(w);
     this.floats = new Floats(() => air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), 'plain')); this.scene.add(this.floats.group);
@@ -325,7 +327,7 @@ export class RealView implements View {
     // Pictures drawn along the way belong to the parts that draw them.
     const dig = (o: unknown, deep: number) => { if (!o || typeof o !== 'object' || seen.has(o)) return; if (o instanceof THREE.WebGLRenderTarget) return free(o); if (Array.isArray(o)) { for (const v of o) dig(v, deep); return; } if (deep && !(o instanceof THREE.Object3D) && !(o instanceof THREE.WebGLRenderer)) for (const v of Object.values(o)) dig(v, deep - 1); };
     for (const part of [this.sunMaps, this.post, this.wakes, this.shade, this.ocean, this.atmo]) if (part) { for (const v of Object.values(part)) dig(v, 1); }
-    this.others?.dispose(); this.wetMirror?.dispose(); this.land.unlit(); this.scene.environment = null; this.scene.clear(); this.prep.dispose(); this.r.domElement.removeEventListener('webglcontextrestored', this.renew);
+    this.others?.dispose(); disposeBounce(); this.wetMirror?.dispose(); this.land.unlit(); this.scene.environment = null; this.scene.clear(); this.prep.dispose(); this.r.domElement.removeEventListener('webglcontextrestored', this.renew);
   }
   private fit(w: number, h: number) { const P = PIXELS[drawing.level], at = (millions: number) => Math.min(devicePixelRatio, P.ratio, Math.sqrt((millions * 1e6) / (w * h))), floor = at(P.least); if (!this.seen) this.sharp.bounds(at(P.start), floor); this.sharp.bounds(at(P.best), floor); this.scale = this.fixed() ?? this.sharp.scale; }
   private tuning: Tuning = plain(); private usual: { edges: number; shadows: number } | null = null; private fixed() { return fixedScale(this.tuning, devicePixelRatio, ...this.size); }

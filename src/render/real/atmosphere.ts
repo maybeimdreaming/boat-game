@@ -6,8 +6,10 @@ import { moonAt, sunAt } from '../view.ts';
 import { Clouds } from './clouds.ts';
 import { noiseTexture } from './textures.ts';
 import { light } from '../level.ts';
+import { next } from '../look.ts';
 import { LEAN_GLSL } from './lean.ts';
 import { SKY_GLSL, U } from './skyglsl.ts';
+import { StormFront } from './storm.ts';
 // Many files ask for these here; new ones can go straight to skyglsl.ts and air.ts.
 export { SKY_GLSL, U } from './skyglsl.ts';
 export { air, byWater } from './air.ts';
@@ -51,10 +53,10 @@ function paintedSky(): THREE.Mesh {
 const POLE = new THREE.Vector3(0, Math.sin(0.6602), -Math.cos(0.6602));
 export class Atmosphere {
   readonly dome: THREE.Mesh; readonly sun = new THREE.DirectionalLight(0xffffff, 1); readonly hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
-  exposure = 1; hour = 18.4; private to = 18.4; private pm: THREE.PMREMGenerator | null = null; private envScene = new THREE.Scene(); private env: THREE.WebGLRenderTarget | null = null; private envAt = -99; private envHour = -1; private envAlt = 99; envK = 1; alt = 0; private r: THREE.WebGLRenderer; private clouds: Clouds | null = null; private fresh = true; private turn = new THREE.Matrix4();
+  exposure = 1; hour = 18.4; private to = 18.4; private pm: THREE.PMREMGenerator | null = null; private envScene = new THREE.Scene(); private env: THREE.WebGLRenderTarget | null = null; private envAt = -99; private envHour = -1; private envAlt = 99; envK = 1; alt = 0; private r: THREE.WebGLRenderer; private clouds: Clouds | null = null; private storm: StormFront | null = null; private fresh = true; private turn = new THREE.Matrix4();
 
   constructor(r: THREE.WebGLRenderer, low = false) { this.r = r; U.uCloudLod.value = low ? 1.0 : 0.4;
-    U.uNoise.value ??= noiseTexture(); if (light()) { this.dome = paintedSky(); return; } this.clouds = new Clouds(r, U, low);
+    U.uNoise.value ??= noiseTexture(); if (light()) { this.dome = paintedSky(); return; } this.clouds = new Clouds(r, U, low); if (next()) this.storm = new StormFront(U);
     const vs = 'varying vec3 vD; void main() { vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }';
     const mat = (body: string) => new THREE.ShaderMaterial({ uniforms: U, vertexShader: vs, fragmentShader: `varying vec3 vD; ${SKY_GLSL}\n void main() { vec3 d = normalize(vD); ${body} }`, side: THREE.BackSide, depthWrite: false, depthTest: true });
     const g = new THREE.SphereGeometry(1, 48, 24); this.dome = new THREE.Mesh(g, mat('vec3 c = d.y < 0.0 ? skyBase(vec3(d.x, 0.0, d.z)) : mix(skyBase(normalize(vec3(d.x, d.y + 0.015, d.z))), skyFull(d), clearSky(d)); vec4 fb = fogBank(cameraPosition, d, 12000.0); c = mix(c, uAmb * vec3(0.03, 0.10, 0.13), (1.0 - smoothstep(-0.08, -0.03, d.y))); gl_FragColor = vec4(mix(c, fb.rgb, fb.a * 0.8), 1.0);\n#ifdef NEXTSKY\nif (uMist.w > 0.5) { vec4 lm = lowMist(d, 12000.0); gl_FragColor.rgb = mix(gl_FragColor.rgb, lm.rgb, lm.a); }\n#endif\n')); this.dome.frustumCulled = false; this.dome.renderOrder = 100;
@@ -84,8 +86,25 @@ export class Atmosphere {
     { const m = moonAt(this.hour); U.uMoon.value.set(m[0], m[1], -m[2]).normalize(); this.turn.makeRotationAxis(POLE, (this.hour / 24) * Math.PI * 2); U.uTurn.value.setFromMatrix4(this.turn); } // the stars wheel about the pole
     // The key light is the sun until it sets, then the moon.
     if (alt > -5) U.uKey.value.copy(U.uSun.value).setY(Math.max(0.035, U.uSun.value.y)).normalize(); else U.uKey.value.copy(U.uMoon.value).setY(Math.max(0.12, U.uMoon.value.y)).normalize();
-    const s = U.uSunC.value, m = Math.max(s.x, s.y, s.z, 1e-4); this.sun.color.setRGB(s.x / m, s.y / m, s.z / m); this.sun.intensity = m * 0.9; const am = U.uAmb.value; this.hemi.color.setRGB(am.x, am.y, am.z); this.hemi.groundColor.setRGB(mix(a.gnd[0], b.gnd[0]), mix(a.gnd[1], b.gnd[1]), mix(a.gnd[2], b.gnd[2])); this.hemi.intensity = 1.1 + 0.55 * clamp(alt / 25, 0, 1); if (this.bolt > 0.01) { this.exposure *= 1 + this.bolt * (0.5 + 2.2 * U.uNight.value); this.hemi.intensity += this.bolt * 3; this.bolt *= Math.exp(-dt * 7); }
-    const e0 = this.sun.target.position; if (!this.clouds || !this.pm) { this.hemi.intensity *= 1.7; return; } /* no light from a mirrored sky at the light level, so the plain sky light makes up for it */ this.clouds.update(this.r, e0.x, e0.z, this.fresh, rate); this.fresh = false;
+    const s = U.uSunC.value, m = Math.max(s.x, s.y, s.z, 1e-4); this.sun.color.setRGB(s.x / m, s.y / m, s.z / m); this.sun.intensity = m * 0.9; const am = U.uAmb.value; this.hemi.color.setRGB(am.x, am.y, am.z); this.hemi.groundColor.setRGB(mix(a.gnd[0], b.gnd[0]), mix(a.gnd[1], b.gnd[1]), mix(a.gnd[2], b.gnd[2])); this.hemi.intensity = 1.1 + 0.55 * clamp(alt / 25, 0, 1);
+    const e0 = this.sun.target.position;
+    if (this.storm) {
+      if (!this.storm.group.parent) scene.add(this.storm.group);
+      const fl = this.storm.update(dt, t, e0.x, e0.z, this.murk, this.sight, this.bolt);
+      if (this.bolt > 0.01) this.bolt *= Math.exp(-dt * 7);
+      if (fl > 0.005) {
+        const nt = U.uNight.value, rx = 0.78, ry = 0.88, rz = 1.0;
+        const amb = fl * (0.45 + 0.55 * nt), cld = fl * (0.55 + 0.95 * nt), hor = fl * (0.18 + 0.35 * nt), spec = fl * (0.85 + 1.65 * nt);
+        U.uAmb.value.set(U.uAmb.value.x + rx * amb, U.uAmb.value.y + ry * amb, U.uAmb.value.z + rz * amb);
+        U.uCl.value.set(U.uCl.value.x + rx * cld, U.uCl.value.y + ry * cld, U.uCl.value.z + rz * cld);
+        U.uCd.value.set(U.uCd.value.x + rx * cld * 0.7, U.uCd.value.y + ry * cld * 0.7, U.uCd.value.z + rz * cld * 0.7);
+        U.uHor.value.set(U.uHor.value.x + rx * hor, U.uHor.value.y + ry * hor, U.uHor.value.z + rz * hor);
+        U.uZen.value.set(U.uZen.value.x + rx * hor * 0.6, U.uZen.value.y + ry * hor * 0.6, U.uZen.value.z + rz * hor * 0.6);
+        U.uSunC.value.set(U.uSunC.value.x + rx * spec, U.uSunC.value.y + ry * spec, U.uSunC.value.z + rz * spec);
+        this.hemi.intensity += fl * (2.6 + 2.0 * nt); this.exposure *= 1 + fl * (0.28 + 0.85 * nt);
+      }
+    } else if (this.bolt > 0.01) { this.exposure *= 1 + this.bolt * (0.5 + 2.2 * U.uNight.value); this.hemi.intensity += this.bolt * 3; this.bolt *= Math.exp(-dt * 7); }
+    if (!this.clouds || !this.pm) { this.hemi.intensity *= 1.7; return; } /* no light from a mirrored sky at the light level, so the plain sky light makes up for it */ this.clouds.update(this.r, e0.x, e0.z, this.fresh, rate); this.fresh = false;
     const now = performance.now(), deepNight = alt < -16 && this.envAlt < -16, pol = pmremPolicy(rate);
     const dHour = this.envHour < 0 ? 24 : Math.abs(((this.hour - this.envHour + 36) % 24) - 12);
     if ((!this.env || (!deepNight && dHour > pol.hourDelta) || Math.abs(this.murk - this.envMurk) > pol.murkDelta) && now - this.envAt > pol.minMs) { const old = this.env; this.env = this.pm.fromScene(this.envScene, 0.01, 0.1, 10); scene.environment = this.env.texture; old?.dispose(); this.envAt = now; this.envHour = this.hour; this.envMurk = this.murk; this.envAlt = alt; }
