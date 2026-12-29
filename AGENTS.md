@@ -82,11 +82,11 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | B-03c | P0 | Open, wave 1 | Unclaimed (size S) | **Patrols, tugs and work boats.** Same. Files: new `real/vessel-work.ts`. Needs: G-04e. | Stand up at 15 m. |
 | B-03d | P0 | Open, wave 1 | Unclaimed (size S) | **The beached cutter.** Real rust and torn plate. Files: `render/cutter.ts`. Needs: A-01. | Stands up at 20 m. |
 | B-03e | P0 | Open, wave 1 | Unclaimed (size S) | **Buoys and beacons.** Shape, paint, weed, numbers, lamp. Files: new `real/navaids.ts`. Needs: G-04e. | Stand up at 8 m. |
-| B-04a | P0 | Open, wave 1 | Unclaimed (size M) | **Docks and piers.** Planks, piles, barnacles, wet line. Files: new `real/land-piers.ts`. Needs: A-01, G-04c. | The dusk dock view, at 3 m. |
-| B-04b | P0 | Open, wave 1 | Unclaimed (size S) | **Marinas.** Canopy, lights, office, fuel. Files: `real/marina3d.ts`. Needs: A-01. | Same standard. |
-| B-04c | P0 | Open, wave 1 | Unclaimed (size M) | **Great bridges and road decks.** Rivets, cables, stone, lamps. Files: `render/spans.ts`, new `real/land-bridges.ts`. Needs: A-01, G-04c. | Stand up from right underneath. |
-| B-04d | P0 | Open, wave 1 | Unclaimed (size S) | **Drawbridges.** Machinery, gates, bridge house. Files: `render/drawbridge.ts`. Needs: A-01. | Same standard, opening and shut. |
-| B-04e | P0 | Open, wave 1 | Unclaimed (size S) | **Ropes and dock clutter.** Rope weave, cleats, crates, nets, hoses. Files: `real/moor.ts`, `real/docklife.ts`. Needs: A-01. | Same standard. |
+| B-04a | P0 | In progress | Claude (`feat/graphics-batch`, docks and bridges) (size M) | **Docks and piers.** Planks, piles, barnacles, wet line. Files: new `real/land-piers.ts`. Needs: A-01, G-04c. | The dusk dock view, at 3 m. |
+| B-04b | P0 | In progress | Claude (`feat/graphics-batch`, docks and bridges) (size S) | **Marinas.** Canopy, lights, office, fuel. Files: `real/marina3d.ts`. Needs: A-01. | Same standard. |
+| B-04c | P0 | In progress | Claude (`feat/graphics-batch`, docks and bridges) (size M) | **Great bridges and road decks.** Rivets, cables, stone, lamps. Files: `render/spans.ts`, new `real/land-bridges.ts`. Needs: A-01, G-04c. | Stand up from right underneath. |
+| B-04d | P0 | In progress | Claude (`feat/graphics-batch`, docks and bridges) (size S) | **Drawbridges.** Machinery, gates, bridge house. Files: `render/drawbridge.ts`. Needs: A-01. | Same standard, opening and shut. |
+| B-04e | P0 | In progress | Claude (`feat/graphics-batch`, docks and bridges) (size S) | **Ropes and dock clutter.** Rope weave, cleats, crates, nets, hoses. Files: `real/moor.ts`, `real/docklife.ts`. Needs: A-01. | Same standard. |
 | B-05a | P0 | Review | Codex (gfx/B-05a) (size M) | **Sock Boy's knit.** Visible stitches, soft edge light, no change of character. Files: `real/sockface.ts`, `real/figure.ts`. Needs: None. | The character page, close up, every outfit. |
 | B-05b | P0 | Review | Codex (gfx/B-05b) (size S) | **His clothes.** Cloth folds, seams, wind. Files: `real/wardrobe.ts`. Needs: None. | Every item on the character page. |
 | B-05c | P0 | Open, wave 1 | Unclaimed (size M) | **The helm.** Dials, stitching, screen glare, wear. Files: new `real/yacht-helm.ts`. Needs: G-04a. | The helm view in all four boats. |
