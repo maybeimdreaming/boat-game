@@ -54,7 +54,7 @@ export function cushion(k: Fused, f: Finish, w: number, h: number, l: number, x:
   if (o.pipe !== null && small()) { const m = full() ? 26 : 20; k.add(o.pipe ?? { ...f, c: new THREE.Color(f.c).multiplyScalar(0.62).getHex(), s: 0 }, put(sheet(m, 3, (a, v) => { const t = v * Math.PI, p = ring(a, 0.99, 0.70), q = ring(a, 0.99 + 0.0065 * Math.sin(t) / c, 0.70); return [q[0], p[1] + 0.0065 * Math.cos(t), q[2]]; }))); }
 }
 /** A cushion standing up, facing the bow, `lean` back from upright. */
-export const backrest = (k: Fused, f: Finish, w: number, tall: number, deep: number, x: number, y: number, z: number, lean = 0.16, ry = 0, o: Parameters<typeof cushion>[8] = {}) => cushion(k, f, w, deep, tall, x, y, z, { rx: -Math.PI / 2 - lean, ry, ...o });
+export const backrest = (k: Fused, f: Finish, w: number, tall: number, deep: number, x: number, y: number, z: number, lean = 0.16, ry = 0, o: Parameters<typeof cushion>[8] = {}) => { cushion(k, f, w, deep, tall, x, y, z, { rx: -Math.PI / 2 - lean, ry, ...o }); if (small()) k.add({ ...f, s: 0 }, at(at(new THREE.BoxGeometry(w * 0.955, tall * 0.955, 0.012), 0, 0, 0.004, lean), x, y, z, 0, ry)); };
 
 /** Rope laid through points, with its strands. */
 export function rope(pts: P3[], r = 0.011, n = 40): THREE.BufferGeometry {
@@ -105,12 +105,12 @@ export function helmSeat(k: Fused, P: Palette, x: number, fl: number, z: number,
 }
 
 /** A dash: a padded roll, a stitched face and a carbon pod round the screens, whose middle is at `x`, `y` + 0.27, `z`. With `more`, switches, a compass and the radio. */
-export function dash(k: Fused, P: Palette, F: ReturnType<typeof finishes>, hide: Finish, top: Finish, o: { x: number; y: number; z: number; w: number; deep: number; more: boolean; /** how much narrower the top gets toward the glass, 0 to 1 */ nose?: number }) {
-  const { y, z } = o, back = z - 0.075, n = small(), at0 = (dx: number, dy: number, dz: number, g: THREE.BufferGeometry, rx = 0) => at(g, o.x + dx, y + dy, z + dz, rx);
+export function dash(k: Fused, P: Palette, F: ReturnType<typeof finishes>, hide: Finish, top: Finish, o: { x: number; y: number; z: number; w: number; deep: number; more: boolean; /** how much narrower the top gets toward the glass, 0 to 1 */ nose?: number; /** how wide the pod round the screens is */ pod?: number; /** how far the padded roll stands out in front of the screens */ out?: number }) {
+  const { y, z } = o, back = z - 0.075 + (o.out ?? 0), n = small(), pod = o.pod ?? 1.74, at0 = (dx: number, dy: number, dz: number, g: THREE.BufferGeometry, rx = 0) => at(g, o.x + dx, y + dy, z + dz, rx);
   k.add(hide, sheet(n ? 30 : 10, n ? 9 : 4, (a, v) => { const t = v * Math.PI * 0.94; return [(a - 0.5) * o.w, y + 0.055 - 0.441 * (1 - Math.cos(t)) / 2, back + 0.085 * Math.pow(Math.sin(t), 0.45) - 0.03 * v - 0.05 * Math.pow(Math.abs(a - 0.5) * 2, 4)]; })); k.add(top, sheet(n ? 24 : 6, n ? 4 : 1, (a, v) => [(a - 0.5) * (o.w - 0.02) * (1 - (o.nose ?? 0) * v * v), y + 0.055 + 0.022 * Math.sin(v * Math.PI), back - v * o.deep]));
-  k.add(F.carbon, ...slab(1.74, 0.50, 0.085, 0, 0, 0, { n: 7, r: 0.03, round: 32 }).map((g) => at0(0, 0.262, -0.057, g, -0.35)), at0(0, 0.512, -0.060, bevel(1.80, 0.022, 0.26, 0.009), -0.12)); k.add(P.led, at(bevel(o.w - 0.22, 0.007, 0.007, 0), 0, y + 0.028, z + 0.009));
+  k.add(F.carbon, ...slab(pod, 0.50, 0.085, 0, 0, 0, { n: 7, r: 0.03, round: 32 }).map((g) => at0(0, 0.262, -0.057, g, -0.35)), at0(0, 0.512, -0.060, bevel(pod + 0.06, 0.022, 0.26, 0.009), -0.12)); k.add(P.led, at(bevel(o.w - 0.22, 0.007, 0.007, 0), 0, y + 0.028, z + 0.009 + (o.out ?? 0)));
   if (!o.more) return; for (let i = 0; i < 7; i++) k.add(P.steel, at0(-0.15 + i * 0.046, 0.025, 0.033, cyl(0.012, 0.012, 0.016, 10), Math.PI / 2 - 0.3)); k.add(F.carbon, at0(-0.012, 0.024, 0.023, bevel(0.36, 0.05, 0.014, 0.004), -0.3));
-  k.add(P.dark, at0(-0.13, 0.532, -0.115, cyl(0.070, 0.075, 0.025, 18))); k.add(P.glass, at0(-0.13, 0.543, -0.115, new THREE.SphereGeometry(0.056, 14, 6, 0, 6.2832, 0, 1.571))); k.add(P.dark, at0(1.04, 0.02, 0.025, bevel(0.055, 0.12, 0.035, 0.012), -0.2)); k.add(F.rubber, wire([[1.04, -0.04, 0.035], [1.06, -0.16, 0.065], [1.02, -0.20, 0.045], [1.00, -0.06, 0.015]].map(([a, b, c]): P3 => [o.x + a, y + b, z + c]), 0.005, 20));
+  k.add(P.dark, at0(-0.13, 0.532, -0.115, cyl(0.070, 0.075, 0.025, 18))); k.add(P.glass, at0(-0.13, 0.543, -0.115, new THREE.SphereGeometry(0.056, 14, 6, 0, 6.2832, 0, 1.571))); if (pod < 1.74) return; k.add(P.dark, at0(1.04, 0.02, 0.025, bevel(0.055, 0.12, 0.035, 0.012), -0.2)); k.add(F.rubber, wire([[1.04, -0.04, 0.035], [1.06, -0.16, 0.065], [1.02, -0.20, 0.045], [1.00, -0.06, 0.015]].map(([a, b, c]): P3 => [o.x + a, y + b, z + c]), 0.005, 20));
 }
 
 /** Pulls a flat surface's picture out to `l` metres along and `w` across. */

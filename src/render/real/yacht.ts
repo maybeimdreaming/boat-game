@@ -27,6 +27,7 @@ import { next, old } from '../look.ts';
 import { buildSkipjack, wetHull } from './skipjack.ts';
 import type { Skipjack } from './skipjack.ts';
 import { Grounded, boatFinish } from './boatfinish.ts';
+import { buildSkipjack30 } from './centreconsole.ts';
 import { buildIronclad } from './ironclad.ts';
 import { buildSolstice } from './solstice.ts';
 import { buildTwinfin } from './twinfin.ts';
@@ -73,7 +74,7 @@ export const BOAT_SEATS: Record<BoatId, [number, number, number, number][]> = {
 };
 
 /** The remodels still waiting for the owner's yes (B-02). */
-const NEW: Partial<Record<BoatId, (h: Shell, k: Fused, P: Palette, uber: THREE.Material) => Remodel>> = { yacht: buildSolstice, catamaran: buildTwinfin, launch: buildIronclad };
+const NEW: Partial<Record<BoatId, (h: Shell, k: Fused, P: Palette, uber: THREE.Material) => Remodel>> = { yacht: buildSolstice, runabout: buildSkipjack30, catamaran: buildTwinfin, launch: buildIronclad };
 
 export class Yacht {
   readonly spec: BoatSpec;
