@@ -217,6 +217,6 @@ export function fleshAndCloth(): THREE.MeshStandardMaterial {
           // Light goes a little way into skin and comes out red where the sun turns away; cloth and hair catch it on their fibres.
           if (blood > 0.5) { reflectedLight.directDiffuse += diffuseColor.rgb * uSunC * sunK * vec3(0.030, 0.008, 0.004) * smoothstep(-0.38, 0.05, nl) * (1.0 - smoothstep(0.05, 0.75, nl)); reflectedLight.indirectDiffuse *= vec3(1.06, 0.99, 0.96); }
           reflectedLight.indirectDiffuse += fuzz * pow(1.0 - face_, 3.0) * (diffuseColor.rgb * 0.8 + 0.012) * uAmb * 0.8; }`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * diffuseColor.rgb * vec3(1.0, 0.62, 0.32) * 0.10;');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += STREETLIT * diffuseColor.rgb * vec3(1.0, 0.62, 0.32) * 0.10;');
   }));
 }

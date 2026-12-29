@@ -53,7 +53,7 @@ export function crowdMaterial() {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vB, vC, vC2; flat varying vec3 vSkin; flat varying vec4 vCut; float ch2(float n) { return fract(sin(n * 12.9898) * 43758.5453); }').replace('#include <color_fragment>', CLOTHES_FRAGMENT).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gloss;')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         { float nl = dot(inverseTransformDirection(normal, viewMatrix), uKey), f = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0); if (skin_ > 0.5) reflectedLight.directDiffuse += diffuseColor.rgb * uSunC * sunK * vec3(0.030, 0.008, 0.004) * smoothstep(-0.38, 0.05, nl) * (1.0 - smoothstep(0.05, 0.75, nl)); else reflectedLight.indirectDiffuse += 0.45 * f * f * f * (diffuseColor.rgb * 0.8 + 0.012) * uAmb; }`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * (diffuseColor.rgb * vec3(1.0, 0.62, 0.32) * 0.20 + screen_ * vec3(0.35, 0.55, 0.9));');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += STREETLIT * diffuseColor.rgb * vec3(1.0, 0.62, 0.32) * 0.20 + uNight * screen_ * vec3(0.35, 0.55, 0.9);');
   });
 }
 

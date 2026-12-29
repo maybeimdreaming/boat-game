@@ -159,7 +159,7 @@ export function coachwork(kind = 1, far = false) {
       .replace('void main() {', `${GLSL}\n${NEAR}\nvoid main() {`)
       .replace('#include <color_fragment>', LOOK)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(gloss, 0.03, 1.0);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metal;')
-      .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += lamp + inside + uNight * diffuseColor.rgb * vec3(1.0, 0.60, 0.28) * 0.16;`);
+      .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += lamp + inside + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.60, 0.28) * 0.16;`);
     // Lines pressed into the metal: the panel leans up above each and down below it, so light breaks along the side.
     s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       if (vK < 0.5) { float S = vT.x, y = vLocal.y, k = 0.0; if (S > 0.0) { k = 0.34 * smoothstep(0.085, 0.070, S) - 0.20 * smoothstep(0.070, 0.085, S) * smoothstep(0.30, 0.09, S) + 0.15 * smoothstep(0.075, 0.0, abs(y - uSize.w - 0.20)) * step(y, uSize.w + 0.20) + 0.15 * smoothstep(0.16, 0.0, y - uSize.w - 0.20) * step(uSize.w + 0.20, y); k *= 1.0 - smoothstep(0.35, 0.95, abs(vT.z)); } normal = normalize(normal + normalize(vUp) * k); }`);

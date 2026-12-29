@@ -28,7 +28,7 @@ export function paveMaterial(plaza: Rect): THREE.MeshStandardMaterial {
         if (vP.y > 0.5 && vP.x > 0.3 && vP.x < 1.15) { vec2 d = fract(P / 0.075) - 0.5; c = mix(vec3(0.50, 0.33, 0.035), vec3(0.62, 0.43, 0.06), smoothstep(0.34, 0.24, length(d)) * near_) * (0.75 + 0.4 * n); } } // yellow studs where the kerb drops
       else { c = mix(vec3(0.16, 0.16, 0.155), vec3(0.24, 0.235, 0.22), m) * (0.75 + 0.5 * n); c *= 1.0 - 0.35 * SEAM(P, vec2(3.6), 0.012); c = mix(c, vec3(0.055), 0.6 * smoothstep(0.56, 0.70, n * 0.6 + fine * 0.4)); } // yards behind the houses
       gWet = smoothstep(0.002, 0.14, uRoadRain) * 0.52; c *= 1.0 - gWet * 0.28; diffuseColor.rgb = c;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.86, 0.48, gWet);').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * vec3(1.0, 0.62, 0.32) * diffuseColor.rgb * (0.20 + 0.55 * smoothstep(6.0, 1.0, vP.x));');
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.86, 0.48, gWet);').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += STREETLIT * vec3(1.0, 0.62, 0.32) * diffuseColor.rgb * (0.20 + 0.55 * smoothstep(6.0, 1.0, vP.x));');
   });
 }
 
