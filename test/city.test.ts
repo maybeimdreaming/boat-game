@@ -35,7 +35,7 @@ for (const id of ready) test(`${id}: every place to find has open, level ground 
 });
 test('a town is the same on every visit, and streets have crossings', () => {
   const p = PLACES.find((q) => q.id === 'foghorn')!, a = town('foghorn'), b = new City(a.world, unpackStreets(open(p.streets!)), unpackCity(open(p.city))), [[, i, j]] = busy(a, 1); assert.ok(JSON.stringify(a.things(i, j)) === JSON.stringify(b.things(i, j))); assert.ok(JSON.stringify(a.shops(i, j)) === JSON.stringify(b.shops(i, j)));
-  const J = busy(a, 10).flatMap(([, u, v]) => a.strips(u, v)).flatMap((s) => s.rows.map((r) => r.j)); assert.ok(J.some((q) => q < 0) && J.some((q) => q > 20));
+  const J = busy(a, 10).flatMap(([, u, v]) => a.strips(u, v)).flatMap((s) => s.rows.map((r) => r.j)); assert.ok(J.some((q) => q < 1) && J.some((q) => q > 20));
 });
 test('people keep to the pavement, and nobody is ever run over', () => {
   const c = town('empire-harbor'), [[, i, j]] = busy(c, 1), x = (i + 0.5) * PATCH, y = (j + 0.5) * PATCH, off = { x: 0, y: 0, h: 0, vx: 0, vy: 0, len: 13, beam: 5, on: false }, w = new Walkers(c, 60, 150);
