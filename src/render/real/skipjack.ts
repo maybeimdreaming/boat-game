@@ -27,13 +27,13 @@ const box = (w: number, h: number, l: number, r = 0.04) => rounded(w, h, l, Math
 const step = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** One level of a moulding: height, half width, half length, middle, and how square it is (2 is an ellipse). */
-type Slice = readonly [y: number, w: number, l: number, z: number, n: number];
+export type Slice = readonly [y: number, w: number, l: number, z: number, n: number];
 const slice = (s: readonly Slice[], v: number, smooth: boolean): Slice => {
   const q = v * (s.length - 1), i = Math.min(s.length - 2, Math.floor(q)), t = q - i, a = s[Math.max(0, i - 1)], b = s[i], c = s[i + 1], d = s[Math.min(s.length - 1, i + 2)];
   return b.map((_, j) => smooth ? 0.5 * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t * t + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t * t * t) : b[j] + (c[j] - b[j]) * t) as unknown as Slice;
 };
 /** A moulding stacked up from slices, with a lid. `crown` domes the lid. */
-function moulding(s: readonly Slice[], round: number, up: number, smooth = false, x = 0, crown = 0): THREE.BufferGeometry[] {
+export function moulding(s: readonly Slice[], round: number, up: number, smooth = false, x = 0, crown = 0): THREE.BufferGeometry[] {
   const rim = (a: number, q: Slice, k = 1): P3 => { const t = a * Math.PI * 2, c = Math.cos(t), z = Math.sin(t), e = 2 / q[4]; return [x + Math.sign(c) * Math.pow(Math.abs(c), e) * q[1] * k, q[0], q[3] + Math.sign(z) * Math.pow(Math.abs(z), e) * q[2] * k]; };
   const top = s[s.length - 1];
   return [surf(round, up, (a, v) => rim(a, slice(s, v, smooth)), true), surf(round, crown ? 4 : 1, (a, v) => { const p = rim(a, top, 1 - v); return [p[0], p[1] + crown * (1 - (1 - v) * (1 - v)), p[2]]; }, true)];

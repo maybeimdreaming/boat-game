@@ -23,9 +23,12 @@ import { buildRunabout } from './yacht-skipjack.ts';
 import { buildCatamaran } from './yacht-twinfin.ts';
 import { buildLaunch } from './yacht-ironclad.ts';
 import { addCamPod, addCleats, addHelmSeat, makeRadar, makeScreens, makeThrottles, makeWheel } from './yacht-kit.ts';
-import { old } from '../look.ts';
+import { next, old } from '../look.ts';
 import { buildSkipjack, wetHull } from './skipjack.ts';
 import type { Skipjack } from './skipjack.ts';
+import { Grounded, boatFinish } from './boatfinish.ts';
+import { buildSolstice } from './solstice.ts';
+import type { Remodel } from './yacht-parts.ts';
 
 const FM = new THREE.Matrix4(), FS = new THREE.Vector3();
 
@@ -67,6 +70,9 @@ export const BOAT_SEATS: Record<BoatId, [number, number, number, number][]> = {
   ],
 };
 
+/** The remodels still waiting for the owner's yes (B-02). */
+const NEW: Partial<Record<BoatId, (h: Shell, k: Fused, P: Palette, uber: THREE.Material) => Remodel>> = { yacht: buildSolstice };
+
 export class Yacht {
   readonly spec: BoatSpec;
   readonly hullColor: number;
@@ -79,7 +85,7 @@ export class Yacht {
   private glow = glowSet(); private screen: THREE.MeshBasicMaterial; private radar: THREE.Mesh; private cabin: THREE.PointLight; private wheel: THREE.Mesh; private throttles: THREE.Mesh; private flag: THREE.Group; private wind = { value: new THREE.Vector2(5, 0) };
   private fend: { x: number; y: number; z: number; s: number; k: number }[] = []; private fenders: THREE.InstancedMesh; /** Deck cleats on the starboard side, tip of the bow roller, and starboard shore-power inlet. */ readonly cleats: P3[] = []; bow: P3 = [0, 0, 0]; socket: P3 = [1.86, 1.12, 3.0]; private helm = document.createElement('canvas'); private helmTex: THREE.CanvasTexture;
   private teakTex: THREE.DataTexture; private nameCanvas = document.createElement('canvas'); private nameTex: THREE.CanvasTexture; private flagCanvas = document.createElement('canvas'); private flagTex: THREE.CanvasTexture; private uber: THREE.MeshPhysicalMaterial; private disposed = false;
-  /** Engines that turn with the wheel, on the remodelled boat. */ private skipjack: Skipjack | null = null;
+  /** What a remodelled boat brings besides: engines that turn with the wheel, and lettering. */ private remodel: Remodel | null = null;
   private titleText = ''; private portText = 'PEPPERWOOD'; private ensign: EnsignId = 'stars';
 
   constructor(boatId: BoatId = 'yacht', cosmetics?: BoatCosmetics | null) {
@@ -89,8 +95,8 @@ export class Yacht {
     this.accent = new THREE.Color(cosmetics?.accentColor ?? this.spec.accentColor);
 
     const teakT = this.teakTex = teakTexture(drawing.level);
-    const uber = this.uber = yachtFinish(this.glow, teakT);
-    const k = new Fused();
+    const fresh = next() && NEW[this.spec.id], uber = this.uber = fresh ? boatFinish(this.glow, teakT) : yachtFinish(this.glow, teakT);
+    const k = fresh ? new Grounded() : new Fused();
     const P: Palette = {
       gel: { c: this.hullColor, r: 0.30, m: 0.55, k: 1, s: S.gel },
       pearl: { c: 0xf3f3f0, r: 0.42, k: 0.8, s: S.gel },
@@ -115,8 +121,8 @@ export class Yacht {
     this.screen = new THREE.MeshBasicMaterial();
 
     let out: BuildOut; const shell: Shell = { pane: this.pane, screen: this.screen, glassAt: null };
-    switch (this.spec.id) {
-      case 'runabout': out = old() ? buildRunabout(shell, k, P, uber) : this.skipjack = this.buildSkipjack(shell, k, P); break;
+    if (fresh) out = this.remodel = fresh(shell, k, P, uber); else switch (this.spec.id) {
+      case 'runabout': out = old() ? buildRunabout(shell, k, P, uber) : this.remodel = this.buildSkipjack(shell, k, P); break;
       case 'catamaran': out = buildCatamaran(shell, k, P, uber); break;
       case 'launch': out = buildLaunch(shell, k, P, uber); break;
       case 'yacht':
@@ -141,7 +147,7 @@ export class Yacht {
     this.skipper.seat(...this.seats[0]);
     this.skipper.stance = 'sit';
     this.group.add(this.artifact.group, this.skipper.mesh, k.build(uber), out.wind, out.screens, this.radar, this.wheel, this.throttles);
-    if (this.skipjack) this.group.add(...this.skipjack.motors, ...this.skipjack.extra);
+    if (this.remodel) this.group.add(...this.remodel.motors, ...this.remodel.extra);
 
     // Transom name and hailing port, re-painted once Inter Variable finishes loading or cosmetics change.
     const nameCanvas = this.nameCanvas;
@@ -163,7 +169,7 @@ export class Yacht {
     flagT.wrapS = flagT.wrapT = THREE.RepeatWrapping;
     flagT.anisotropy = 8;
     this.applyCosmetics(cosmetics);
-    document.fonts?.load("500 40px 'Inter Variable'").then(() => { this.paintName(); if (!this.disposed) this.skipjack?.repaint(); }, () => {});
+    document.fonts?.load("500 40px 'Inter Variable'").then(() => { this.paintName(); if (!this.disposed) this.remodel?.repaint(); }, () => {});
     const fm = new THREE.MeshStandardMaterial({ map: flagT, side: THREE.DoubleSide, roughness: 0.85 });
     fm.onBeforeCompile = (q) => { q.uniforms.uT = U.uT; q.uniforms.uWind = this.wind; q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT; uniform vec2 uWind;').replace('#include <beginnormal_vertex>', 'float fu = uv.x, pw = clamp(uWind.x / 9.0, 0.0, 1.0), fr = 4.0 + 7.0 * pw, p1 = fu * 7.0 + uv.y * 0.9 - uT * fr, p2 = fu * 15.0 + uv.y * 2.6 - uT * fr * 1.7, am = fu * (0.05 + 0.06 * pw); vec3 objectNormal = normalize(vec3(-am * 8.0 * cos(p1) - am * 5.0 * cos(p2), 0.0, 1.0));').replace('#include <begin_vertex>', 'vec3 transformed = position; transformed.z += am * (sin(p1) + 0.4 * sin(p2)); transformed.x *= mix(0.34, 1.0 - 0.05 * pw, smoothstep(0.0, 0.45, pw)); transformed.y -= fu * mix(0.42, 0.04, smoothstep(0.0, 0.5, pw)) + fu * fu * 0.05;'); };
     const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.80, 0.43, 22, 6).translate(0.40, 0, 0), fm);
@@ -217,7 +223,7 @@ export class Yacht {
   /** Releases geometries, textures and materials owned by this craft. */
   dispose() {
     this.disposed = true;
-    this.skipjack?.discard();
+    this.remodel?.discard();
     this.group.remove(this.skipper.mesh);
     this.skipper.dispose();
     this.fenders.dispose();
@@ -360,7 +366,7 @@ export class Yacht {
   update(t: number, dt: number, night: number, accent: THREE.Color, helm: number, throttle = 0) {
     this.accent.lerp(accent, 1 - Math.exp(-dt * 9)); const br = 0.98 + 0.02 * Math.sin(t * 1.7), n = 0.25 + 0.75 * night, g = this.glow, a = this.accent; g[S.accent].set(a.r, a.g, a.b).multiplyScalar((0.75 + night * 1.9) * br); g[S.warm].set(1, 0.62, 0.30).multiplyScalar(0.25 + night * 2.2); g[S.red].set(1, 0.06, 0.03).multiplyScalar(0.6 + 6 * n); g[S.green].set(0.03, 1, 0.35).multiplyScalar(0.5 + 4 * n); g[S.white].setScalar(0.5 + 5 * night); this.screen.color.setScalar(1.7 - night * 0.7);
     duskFall(night, t); this.cabin.intensity = night * 7; this.radar.rotation.y -= dt * 2.4; const smooth = 1 - Math.exp(-dt * 6); this.wheel.rotation.z += (-helm * 1.6 - this.wheel.rotation.z) * smooth; this.throttles.rotation.x += (-THREE.MathUtils.clamp(throttle, -0.6, 1) * 0.65 - this.throttles.rotation.x) * smooth;
-    if (this.skipjack) for (const m of this.skipjack.motors) m.rotation.y += (THREE.MathUtils.clamp(helm, -1, 1) * 0.42 - m.rotation.y) * smooth;
+    if (this.remodel) for (const m of this.remodel.motors) m.rotation.y += (THREE.MathUtils.clamp(helm, -1, 1) * 0.42 - m.rotation.y) * smooth;
     { const a = THREE.MathUtils.clamp(this.wheel.rotation.z, -0.7, 0.7), g = this.skipper.grips!, w = this.wheel.position; for (const i of [0, 1]) { const th = a + (i ? 0.22 : Math.PI - 0.22), x = Math.cos(th) * 0.19, y = Math.sin(th) * 0.19; g[i].set(w.x + x, w.y + y * Math.cos(0.5), w.z - y * Math.sin(0.5) + 0.02); } }
   }
 }
