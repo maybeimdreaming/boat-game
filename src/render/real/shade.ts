@@ -3,8 +3,9 @@
 // so a street, a wall, the sea or a passing boat finds out whether it is in the sun with one look-up. Both jobs are spread
 // thinly over many frames, and it all follows the sun and then the moon.
 import * as THREE from 'three';
-import { SUNMAPS_GLSL, uSunMaps } from './sunmaps.ts';
+import { CLOSE, REACH, SUNMAPS_GLSL, uSunMaps } from './sunmaps.ts';
 
+const SOFT = 0.022; // how blurred the sun's edge is, in radians either way
 const NONE = new THREE.DataTexture(new Uint8Array(4), 1, 1); NONE.needsUpdate = true;
 /** uShadeO: middle of the map (x, z), one over its width, and one over its cells across, or 0 until there is a map. */
 export const uShade = { uShade: { value: NONE as THREE.Texture }, uTop: { value: NONE as THREE.Texture }, uShadeO: { value: new THREE.Vector4(0, 0, 1, 0) }, ...uSunMaps };
@@ -14,13 +15,20 @@ uniform sampler2D uShade, uTop; uniform vec4 uShadeO;
 ${SUNMAPS_GLSL}
 vec2 shadeUv(vec2 p) { return vec2(p.x - uShadeO.x, uShadeO.y - p.y) * uShadeO.z + 0.5; }
 // 1 in the sun, 0 in the shade of the land or something on it. The point looked up stands a little off the surface, so walls don't shade themselves.
-float landShade(vec3 p, vec3 n, float lift) {
-  if (uShadeO.w <= 0.0) return 1.0; vec2 u = shadeUv(p.xz + n.xz * 1.6 * uShadeO.w / uShadeO.z), e = abs(u - 0.5); float edge = smoothstep(0.5, 0.44, max(e.x, e.y)); if (edge <= 0.0) return 1.0;
-  vec2 s = textureLod(uShade, u, 0.0).rg; return mix(1.0, smoothstep(s.r - 0.6, max(s.g, s.r + 0.4) + 0.6, p.y + lift), edge);
+// In y: how many metres it is from there to what throws the shade, by how soft the shade's edge is.
+vec2 landShade2(vec3 p, vec3 n, float lift) {
+  if (uShadeO.w <= 0.0) return vec2(1.0, 0.0); vec2 u = shadeUv(p.xz + n.xz * 1.6 * uShadeO.w / uShadeO.z), e = abs(u - 0.5); float edge = smoothstep(0.5, 0.44, max(e.x, e.y)); if (edge <= 0.0) return vec2(1.0, 0.0);
+  vec2 s = textureLod(uShade, u, 0.0).rg; return vec2(mix(1.0, smoothstep(s.r - 0.6, max(s.g, s.r + 0.4) + 0.6, p.y + lift), edge), (s.g - s.r) / ${(2 * SOFT).toFixed(3)});
 }
-// The same with the sharp shadows close by, where they are drawn.
+float landShade(vec3 p, vec3 n, float lift) { return landShade2(p, n, lift).x; }
+// The same with sharp shadows, where they are drawn. Only what stands close to a spot throws them. The rest of the shade has the soft edge
+// it has in life, which the map above knows, and that map also has a say just outside a sharp one from far off, where the soft edge reaches out.
 #ifdef SUNMAPS
-float landSun(vec3 p, vec3 n, float lift) { vec2 m = sunMap(p, n); return m.y >= 1.0 ? m.x : mix(landShade(p, n, lift), m.x, m.y); }
+float landSun(vec3 p, vec3 n, float lift) {
+  vec3 m = sunMap(p, n); vec2 s = landShade2(p, n, lift); if (m.y <= 0.0) return s.x;
+  float high = uSunM[0][1].z * ${REACH.toFixed(1)}, away = smoothstep(${(CLOSE * 0.6).toFixed(1)}, ${CLOSE.toFixed(1)}, s.y * sqrt(max(1.0 - high * high, 0.0)));
+  return mix(s.x, m.x * mix(1.0, s.x, away) + (1.0 - m.z) * s.x, m.y);
+}
 #else
 float landSun(vec3 p, vec3 n, float lift) { return landShade(p, n, lift); }
 #endif
@@ -39,7 +47,7 @@ export function shaded(fragmentShader: string, sun: string, open: string): strin
     .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= skyK; reflectedLight.indirectSpecular *= skyK;');
 }
 
-const TILES = 4, SOFT = 0.022; // tiles to a side when drawing from above; how blurred the sun's edge is, in radians
+const TILES = 4; // tiles to a side when drawing from above
 export class Shade {
   readonly size: number; readonly n: number; private tops: THREE.WebGLRenderTarget[]; private maps: THREE.WebGLRenderTarget[]; private at = [new THREE.Vector2(1e9, 0), new THREE.Vector2(1e9, 0)]; private tile = -1; private step = -1; private steps: number; private fresh = false;
   private cam: THREE.OrthographicCamera; private scene = new THREE.Scene(); private quad: THREE.Mesh; private flat = new THREE.Scene(); private lens = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private sweep: THREE.ShaderMaterial; private dir = new THREE.Vector2(); private tan = new THREE.Vector2(); private done = new THREE.Vector3(0, -1, 0); /* where the sun was at the last sweep */ private sea = new THREE.Color(-6, 0, 0); /* well under the waves, so the open sea never shades itself */

@@ -39,8 +39,8 @@ export const uLamps = { uLampT: { value: blank() }, uLampO: { value: new THREE.V
 export const lampsHead = (): string => /* glsl */ `uniform highp sampler2D uLampT; uniform sampler2D uGlowT; uniform vec4 uLampO, uGlowO;
 float lampNear(vec3 p) { vec2 e = abs(${each() ? `(p.xz - uLampO.xy) * uLampO.z - ${(SIDE / 2).toFixed(1)}` : 'p.xz - uLampO.xy'}); return uLampO.z > 0.0 ? 1.0 - smoothstep(${each() ? `${(SIDE / 2 - 8).toFixed(1)}, ${(SIDE / 2 - 1.5).toFixed(1)}` : `${(POOL * 0.36).toFixed(1)}, ${(POOL * 0.49).toFixed(1)}`}, max(e.x, e.y)) : 0.0; }
 ${beamsHead()}`;
-/** Goes where three.js adds up its own lights. `own` is for roads that draw their own far pools, `leaf` for what light shines through. */
-export function lampLight(own: boolean, leaf: boolean): string {
+/** Goes where three.js adds up its own lights. `own` is for roads that draw their own far pools, `leaf` for what light shines through, `cars` for streets that cars throw their shade on. */
+export function lampLight(own: boolean, leaf: boolean, cars = false): string {
   return /* glsl */ `
   if (uLampO.w > 0.001) {
     vec3 lampN = inverseTransformDirection(normal, viewMatrix), lampBase = BRDF_Lambert(material.diffuseColor) * uLampO.w;
@@ -50,7 +50,7 @@ export function lampLight(own: boolean, leaf: boolean): string {
     float lampLow = exp(-max(lampUp - 5.0, 0.0) * 0.06);
     reflectedLight.directDiffuse += lampBase * glowE * lampLow * (0.15 + 0.13 * clamp(0.5 - 0.5 * lampN.y, 0.0, 1.0));
     ${own ? '' : 'reflectedLight.directDiffuse += lampBase * glowE * (1.0 - lampK) * exp(-max(lampUp - 4.0, 0.0) * 0.16) * mix(0.42, 0.95, max(lampN.y, 0.0)) * step(-0.3, lampN.y);'}
-    ${each() ? SINGLE.replace('LEAF', leaf ? THROUGH : '') : POOLS}
+    ${each() ? SINGLE.replace('LEAF', leaf ? THROUGH : '').replace('PAST', cars ? ' * pastCars(vWp, to, d, axis.w)' : '') : POOLS}
 ${beamLight()}
   }
 `;
@@ -73,7 +73,7 @@ const SINGLE = /* glsl */ `if (lampK > 0.0) {
         vec4 col = texelFetch(uLampT, ivec2(n, 1), 0), axis = texelFetch(uLampT, ivec2(n, 2), 0); float d = sqrt(d2); to /= d; w = 1.0 - w * w;
         float c = dot(to, axis.xyz), give = col.w < 0.5 ? smoothstep(0.05, 0.42, c) * (1.6 - 0.6 * c) + 0.075 * smoothstep(-0.9, 0.0, c) : col.w < 1.5 ? 0.55 + 0.45 * smoothstep(-0.2, 0.5, c) : smoothstep(0.0, 0.5, c);
         if (give < 0.001) continue;
-        directLight.color = col.rgb * (give * w * w * uLampO.w * lampK / (d2 + axis.w * axis.w)); directLight.direction = normalize((viewMatrix * vec4(to, 0.0)).xyz); directLight.visible = true;
+        directLight.color = col.rgb * (give * w * w * uLampO.w * lampK / (d2 + axis.w * axis.w))PAST; directLight.direction = normalize((viewMatrix * vec4(to, 0.0)).xyz); directLight.visible = true;
         LEAF
         // A lamp has a size, so its shine is wider and weaker the closer it is.
         float soft = min(1.0, rough0 * rough0 + axis.w * 0.32 / d); material.roughness = sqrt(soft); 

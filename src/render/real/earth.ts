@@ -9,8 +9,13 @@ import type { SurfaceName } from './surfaces.ts';
 export const EARTH = ['lawn', 'dryturf', 'forest', 'soil', 'rock', 'lichen', 'sand', 'gravel', 'concrete'] as const satisfies readonly SurfaceName[];
 const N = EARTH.length, list = (f: (n: SurfaceName) => string, kind: string) => `${kind}[${N}](${EARTH.map(f).join(', ')})`;
 
+/** Where the picture from above has a lawn, though a dull one: between houses and streets its green is mixed with their grey. Then what is left of it is that
+ * there is far less blue than green. Paving has nearly as much, and in sand and bare earth red comes first. */
+const LAWNISH = 'float lawnish(vec3 ph, float more) { float g = max(ph.g, 0.01); return smoothstep(0.17, 0.30, (ph.g - ph.b) / g + more) * smoothstep(0.07, 0.01, (ph.r - ph.g) / g); }';
+
 /** What it needs before main(). */
 export const EARTH_HEAD = /* glsl */ `
+${LAWNISH}
 uniform sampler2D uPhoto, uCover; uniform vec2 uSize; varying vec3 vGn; uniform sampler2DArray uEarthC, uEarthD; uniform float uEarthK;
 const float eSize[${N}] = ${list((n) => (1 / SURFACES[n].m[0]).toFixed(4), 'float')};
 const vec3 eMean[${N}] = ${list((n) => `vec3(${SURFACES[n].mean.map((v) => v.toFixed(4)).join(', ')})`, 'vec3')};
@@ -45,7 +50,7 @@ export const EARTH_BODY = /* glsl */ `
       float rag = (texture2D(uNoise, mat2(0.6, 0.8, -0.8, 0.6) * gp / 3.7).g - 0.5) * smoothstep(160.0, 40.0, gd) + (n2 - 0.5) * 0.5; eVary = texture2D(uNoise, gp / 23.0 + 0.4).r * 7.0;
       vec4 cv = texture2D(uCover, guv + (vec2(t1.r, n4) - 0.5) * 0.0011); float lum = dot(ph, vec3(0.30, 0.55, 0.15)), sat = (max(ph.r, max(ph.g, ph.b)) - min(ph.r, min(ph.g, ph.b))) / (lum + 0.02), wild = clamp(1.0 - cv.b * 1.25, 0.0, 1.0);
       // Streets and yards. What is green in the picture from above is a lawn; the rest is paved, in slabs and patches of different ages, with joints and parking bays.
-      vec3 town = mix(vec3(lum), ph, mix(0.75, 1.25, smoothstep(0.02, 0.12, ph.g - ph.b))) * vec3(0.95, 0.965, 0.90) * mix(0.34, 0.66, smoothstep(0.10, 0.62, lum)); float yard = smoothstep(0.004, 0.028, ph.g - max(ph.r, ph.b) + rag * 0.012);
+      vec3 town = mix(vec3(lum), ph, mix(0.75, 1.25, smoothstep(0.02, 0.12, ph.g - ph.b))) * vec3(0.95, 0.965, 0.90) * mix(0.34, 0.66, smoothstep(0.10, 0.62, lum)); float yard = max(smoothstep(0.004, 0.028, ph.g - max(ph.r, ph.b) + rag * 0.012), lawnish(ph, rag * 0.10));
       if (cv.b > 0.02 && gd < 1800.0) {
         vec2 bq = gp / vec2(23.0, 17.0) + (n4 - 0.5) * 0.35, bc = floor(bq); float age = texture2D(uNoise, (bc + 0.5) * vec2(0.137, 0.271)).a; vec3 lot = mix(vec3(0.075, 0.077, 0.082), vec3(0.205, 0.195, 0.175), smoothstep(0.25, 0.95, age)) * (0.80 + 0.40 * n2) * (0.85 + 0.30 * n1);
         vec2 fw = fwidth(gp), j = abs(fract(gp / 5.8) - 0.5) * 5.8; float joint = max(smoothstep(2.9 - 0.02 - fw.x, 2.9, j.x), smoothstep(2.9 - 0.02 - fw.y, 2.9, j.y)) * smoothstep(0.6, 0.1, max(fw.x, fw.y)); lot *= 1.0 - 0.45 * joint * step(0.45, age);
@@ -104,11 +109,12 @@ export function earth(s: Shader, low: boolean, glow: string) {
 /** The same rules for whatever grows here, asked once for each plant: how much of the ground at `p` is green turf, dry grass, woodland and brush, and what colour its grass has. Coarser than the ground's own, and it must be kept in step with it. For vertex shaders. */
 export const GROWS = /* glsl */ `
 uniform sampler2D uPhoto, uCover, uNoise; uniform vec2 uSize; uniform float uLook;
+${LAWNISH}
 vec4 grows(vec2 p, float hgt, float slope, out vec3 green, out vec3 straw, out float yard) {
   vec2 u = vec2(p.x / (2.0 * uSize.x) + 0.5, 0.5 - p.y / (2.0 * uSize.y)); vec3 ph = textureLod(uPhoto, u, 0.0).rgb; vec4 t1 = textureLod(uNoise, p / 31.0, 0.0); float n1 = t1.g, n2 = textureLod(uNoise, mat2(0.8, 0.6, -0.6, 0.8) * p / 11.3, 0.0).r, n3 = textureLod(uNoise, p / 260.0, 0.0).r, n4 = textureLod(uNoise, p / 90.0, 0.0).r;
   vec4 cv = textureLod(uCover, u + (vec2(t1.r, n4) - 0.5) * 0.0011, 0.0); float lum = dot(ph, vec3(0.30, 0.55, 0.15)), wild = clamp(1.0 - cv.b * 1.25, 0.0, 1.0), held = n1 * 0.30 + n2 * 0.22 + n4 * 0.26 + n3 * 0.22, cliff = smoothstep(0.235, 0.29, slope + (0.5 - held) * 0.62), wood = smoothstep(0.25, 0.65, cv.r) * wild, brush = smoothstep(0.05, 0.16, slope) * smoothstep(0.45, 0.56, n4 * 0.45 + n1 * 0.35 + n2 * 0.2) * smoothstep(3.0, 8.0, hgt) * (1.0 - uLook);
   float gold = smoothstep(-0.012, 0.055, ph.r - ph.g + (n3 - 0.5) * 0.05 + (n1 - 0.5) * 0.05) * (1.0 - brush), salt = smoothstep(0.42, 0.62, ph.b / (ph.r + 0.02)) * smoothstep(0.10, 0.2, lum) * wild * (1.0 - cv.r), sandy = uLook > 0.5 ? smoothstep(0.38, 0.46, lum) * wild : 0.0, dry = (1.0 - cliff) * (1.0 - smoothstep(0.0, 0.5, salt)) * (1.0 - smoothstep(0.24, 0.33, slope)) * (1.0 - sandy) * smoothstep(uLook > 0.5 ? 0.45 : 2.0, uLook > 0.5 ? 0.7 : 2.6, hgt), open = dry * wild * (1.0 - wood) * (1.0 - 0.8 * smoothstep(0.60, 0.80, (n1 + n2) * 0.5)); vec3 seen = ph * vec3(0.92, 0.95, 0.80);
-  yard = dry * (1.0 - wild) * smoothstep(0.012, 0.030, ph.g - max(ph.r, ph.b));
+  yard = dry * (1.0 - wild) * max(smoothstep(0.012, 0.030, ph.g - max(ph.r, ph.b)), lawnish(ph, -0.03));
   green = mix(mix(mix(vec3(0.052, 0.088, 0.024), vec3(0.108, 0.150, 0.046), smoothstep(0.3, 0.7, n4 * 0.6 + n1 * 0.4)), seen, 0.35 * (1.0 - wood)), vec3(0.066, 0.078, 0.032), brush * 0.8); straw = mix(mix(vec3(0.185, 0.150, 0.074), vec3(0.310, 0.245, 0.118), smoothstep(0.3, 0.7, n3 * 0.5 + n4 * 0.5)), seen, 0.40);
   return vec4(open * (1.0 - gold), open * gold, dry * wood, dry * brush * (1.0 - wood));
 }`;

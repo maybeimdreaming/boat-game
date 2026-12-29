@@ -2,6 +2,7 @@
 // Whoever has cars to show calls start(), add() for each, then finish(). Traffic and parked cars both do.
 import * as THREE from 'three';
 import { drawing } from '../level.ts';
+import { CAR_SHADE, carShade } from './carshade.ts';
 import { carBody, CARS, kindOf } from './cars3d.ts';
 import { coachwork } from './coachwork.ts';
 import { contacts } from './contact.ts';
@@ -22,9 +23,11 @@ export class Fleet {
     }));
     this.under = contacts(most, [0.93, 2.3, 1.5], dyn(16), sun); this.group.add(this.under);
   }
-  start(x: number, y: number) { this.x = x; this.y = y; this.under.count = 0; for (const l of this.batches) for (const b of l) b.mesh.count = 0; }
+  /** Those near the camera, seen or not, for the shade they throw in lamplight: see carshade.ts. */ readonly near: [number, number, number, number, number, number][] = [];
+  start(x: number, y: number) { this.x = x; this.y = y; this.near.length = 0; this.under.count = 0; for (const l of this.batches) for (const b of l) b.mesh.count = 0; }
   /** The matrix at `o` in `m`, a number from 0 to 1 that says which car it is, then how far its wheels have turned, whether it brakes, and its speed, or less than 0 with nobody in it. */
   add(m: ArrayLike<number>, o: number, look: number, spin: number, brake: number, speed: number) {
+    if (carShade() && Math.hypot(m[o + 12] - this.x, -m[o + 14] - this.y) < CAR_SHADE + 4) { const l = Math.hypot(m[o + 8], m[o + 10]) || 1; this.near.push([m[o + 12], m[o + 14], m[o + 13], m[o + 8] / l, m[o + 10] / l, kindOf(look)]); }
     if (this.under.count >= this.most || !inView(m[o + 12], -m[o + 14], 7)) return; const kind = kindOf(look), r = Math.hypot(m[o + 12] - this.x, -m[o + 14] - this.y), b = this.batches[this.steps.findIndex((s) => r < s.to)][kind], i = b.mesh.count++, u = this.under.count++;
     const own = (look * 97.31) % 1, to = b.mesh.instanceMatrix.array as Float32Array, flat = this.under.instanceMatrix.array as Float32Array; for (let k = 0; k < 16; k++) to[i * 16 + k] = flat[u * 16 + k] = m[o + k];
     b.look.setX(i, kind === 1 && (look * 211.7) % 1 < this.taxis ? 1 + own * 0.999 : own * 0.999); b.drive.setXYZ(i, spin, brake, speed);

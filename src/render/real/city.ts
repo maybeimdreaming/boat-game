@@ -204,6 +204,7 @@ export class Town {
       if (l.rest) continue; const car = t.kind === 'car', z = this.w.height(l.x, l.y); l.vz -= 9.8 * dt; l.x += l.vx * dt; l.y += l.vy * dt; l.z = Math.max(z, l.z + l.vz * dt); if (car) l.spin += (chance(Math.round(t.x), Math.round(t.y)) - 0.5) * Math.hypot(l.vx, l.vy) * dt * 0.5; else l.lean = Math.min(1.5, l.lean + dt * (t.kind === 'tree' ? 0.5 + 2.5 * l.lean : 5)); if (l.z <= z + 0.01) { l.vz = l.vz < -2 ? -l.vz * 0.3 : 0; const k = Math.exp(-dt * (car ? 2.6 : 3.4)); l.vx *= k; l.vy *= k; } if (Math.hypot(l.vx, l.vy) < 0.1 && l.z <= z + 0.01 && (car || l.lean >= 1.5)) l.rest = true; this.lie(t, l);
     }
   }
+  /** Parked cars near the camera. */ get parkedNear() { return this.parked?.near; }
   /** Shows the parked cars again when one has moved, or when near and far have changed. */
   private park(x: number, y: number) {
     const f = this.parked, q = this.pools.car; if (!f || (!q.mesh.userData.moved && this.pf === facing() && Math.hypot(x - this.px, y - this.py) < 3)) return; this.pf = facing(); q.mesh.userData.moved = false; this.px = x; this.py = y; f.start(x, y); for (let i = 0; i < q.n; i++) f.add(q.mesh.instanceMatrix.array, i * 16, (q.look.array as Float32Array)[i], 0.4, 0, -1); f.finish();

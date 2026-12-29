@@ -3,7 +3,7 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { drawing } from '../src/render/level.ts';
 import { air } from '../src/render/real/air.ts';
-import { SunMaps, sunMaps, uSunMaps } from '../src/render/real/sunmaps.ts';
+import { CLOSE, REACH as DEEP, SunMaps, sunMaps, uSunMaps } from '../src/render/real/sunmaps.ts';
 
 const g = globalThis as { location?: unknown };
 function shader() { const m = air(new THREE.MeshStandardMaterial(), 'plain'), s = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader }; m.onBeforeCompile(s as never, null as never); return { key: m.customProgramCacheKey(), on: s.fragmentShader.includes('#define SUNMAPS') }; }
@@ -25,4 +25,10 @@ test('both layers are drawn at once to start with, then one at a time and only w
   const q = new THREE.Vector3(1000, 4, -2026).addScaledVector(sun, 60).applyMatrix4(uSunMaps.uSunM.value[0]); assert.ok(Math.abs(q.x - p.x) < 1e-3 && Math.abs(q.y - p.y) < 1e-3 && q.z < p.z);
   eye.position.x += 40; eye.updateMatrixWorld(); assert.deepEqual(go(), [42]); assert.deepEqual(go(), [175]);
   sun.set(0.9, 0.01, 0.4).normalize(); go(); assert.equal(uSunMaps.uSunOn.value, 0); uSunMaps.uSunOn.value = 0;
+});
+
+test('only what stands close by throws a sharp shadow: the shade of far towers has the soft edge of the shade map', () => {
+  const was = drawing.level, loc = g.location; try { drawing.level = 'full'; g.location = { search: '' }; const m = air(new THREE.MeshStandardMaterial(), 'plain'), s = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader }; m.onBeforeCompile(s as never, null as never);
+    assert.ok(CLOSE > 40 && CLOSE < 120); assert.ok(s.fragmentShader.includes(`* ${(CLOSE / DEEP).toFixed(5)};`)); assert.match(s.fragmentShader, /m\.x \* mix\(1\.0, s\.x, away\) \+ \(1\.0 - m\.z\) \* s\.x/);
+  } finally { drawing.level = was; g.location = loc; }
 });
