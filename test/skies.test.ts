@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
-import { drawing } from '../src/render/level.ts';
 import { Clouds } from '../src/render/real/clouds.ts';
 import { unpackCity } from '../src/render/real/land.ts';
 import { mistiness } from '../src/render/real/mist.ts';
