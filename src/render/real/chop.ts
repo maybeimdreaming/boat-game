@@ -39,6 +39,8 @@ export class Chop {
         float fold = textureLod(uC2, vUv, 0.0).w * ${f(RISE[1])} * uK, ragged = textureLod(uNoise, vUv * 5.0, 0.0).r * 0.6 + textureLod(uNoise, vUv * 19.0, 0.0).g * 0.4, born = smoothstep(0.12, 0.24, fold + (ragged - 0.5) * 0.12);
         a += (max(a, born) - a) * (1.0 - exp(-uDt * 5.0)); float fresh = max(c.g * exp(-uDt * 1.7), born); o = vec4(a, fresh, 0.0, 1.0); }` }), this.wash);
   }
+  /** After the graphics card has lost everything: the sea starts without foam. */
+  renew() { this.last = NaN; }
   /** `sea` is how rough it is, `t` the clock the waves go by. */
   update(r: THREE.WebGLRenderer, t: number, sea: number) {
     const first = !Number.isFinite(this.last), gone = first ? 0 : t - this.last; this.last = t; const prev = r.getRenderTarget(); r.setRenderTarget(this.rt); r.render(this.scene, this.cam);

@@ -300,6 +300,8 @@ export class Ocean {
     if (!this.refl || (this.refl.width === W && this.refl.height === H)) return;
     this.turn = 0; this.refl.setSize(W, H);
   }
+  /** After the graphics card has lost everything. */
+  renew() { this.rip.renew(); this.chop?.renew(); this.turn = 0; }
   hideInReflection(...o: THREE.Object3D[]) { this.hide.push(...o); }
 
   update(x: number, y: number, h: number, t: number, wk: Wakes, wn: number, accent: THREE.Color, att: [number, number, number], speed: number, rain = 0) {
