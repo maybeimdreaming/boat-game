@@ -4,6 +4,11 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.22.0', date: '2026-12-28', name: 'Shadows, trees and a city square', changes: [
+    'Buildings, trees, docks and other boats throw sharp shadows across land and water, on Full graphics',
+    'Every tree is new, with bark, branches and leaves you can make out up close, from redwoods to palms',
+    'One square on Midtown Island in Empire Harbor has been rebuilt with shopfronts, furnished rooms behind the windows, fire escapes and raised pavements, on Full and Balanced graphics',
+  ] },
   { v: '0.21.0', date: '2026-12-27', name: 'A new Skipjack', changes: [
     'The Skipjack 30 has been remodeled from the waterline up, with a taller flared bow, a padded top, fishing rods, bow seats and two outboards that turn with the wheel',
     'Her paint is glossy, and darker where the sea has just washed over it',

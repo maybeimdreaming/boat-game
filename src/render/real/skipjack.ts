@@ -1,4 +1,4 @@
-// The remodelled Skipjack 30 (B-01), shown with ?look=next: a centre console with a flared bow, a T-top and real outboards.
+// The remodelled Skipjack 30 (B-01), the one everybody has since 0.21.0: a centre console with a flared bow, a T-top and real outboards.
 // Bow toward -Z, starboard +X, waterline at y = 0. The bottom, the chine, the side decks amidships, the seats and the way
 // aboard are where they always were, so the sea, the ropes, the riders and collisions need not know.
 import * as THREE from 'three';

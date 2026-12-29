@@ -17,7 +17,7 @@ import type { Square } from './square.ts';
 import { leafyMaterial } from './forest.ts';
 import { grow } from './treekit.ts';
 import { StreetFinish } from './wetstreet.ts';
-import { next } from '../look.ts';
+import { next, old } from '../look.ts';
 import { palmTree, plainSpecies, species, treeMaterial } from './trees.ts';
 
 /** How far off the streets are drawn, in metres, how much of that the small things get, and how many people are about. */
@@ -92,7 +92,7 @@ export function personMaterial(dressed = false) {
 }
 
 /** Tarmac and pavement. aR: metres right of the middle, metres along, half the width, metres to the next crossing. aT: 0 gardens, 1 town, 2 a path; 10 more for the pavement. */
-export function streetMaterial(finish: StreetFinish | null, names: THREE.Texture) {
+export function streetMaterial(finish: StreetFinish | null) {
   return air(new THREE.MeshStandardMaterial({ roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), finish ? 'town-wet' : 'town-street', (s) => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aR; attribute float aT; varying vec4 vR; varying float vT;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvR = aR; vT = aT;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vR; varying float vT;').replace('#include <map_fragment>', `
@@ -110,7 +110,7 @@ export function streetMaterial(finish: StreetFinish | null, names: THREE.Texture
         float zebra = town * smoothstep(0.7 - 0.05, 0.7 + 0.05, j) * smoothstep(3.75, 3.65, j) * step(u, half_ - 0.35), st = abs(fract(vR.x / 1.1) - 0.5) * 1.1; c = mix(c, white * (0.8 + 0.3 * n), zebra * mix(0.5, clamp((st - 0.275) / fu + 0.5, 0.0, 1.0), smoothstep(1.1, 0.4, fu)) * 0.92);
         vec2 mh = vec2(vR.x - 1.4, (fract(vR.y / 41.0) - 0.5) * 41.0); float mr = length(mh); c = mix(c, vec3(0.045) * (0.7 + 0.6 * step(0.5, fract(mh.x * 9.0)) * step(0.5, fract(mh.y * 9.0))), step(mr, 0.36) * smoothstep(0.5, 0.2, fu) * step(6.0, j)); } diffuseColor.rgb = c;`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * vec3(1.0, 0.60, 0.28) * diffuseColor.rgb * (0.22 + (kind > 1.5 && kind < 2.5 ? 0.2 : 1.5) * pow(0.5 + 0.5 * cos((vR.y - 6.0) * 6.28318 / (town > 0.5 ? 32.0 : 48.0)), 3.0));');
-    finish?.patch(s, names);
+    finish?.patch(s);
   });
 }
 
@@ -126,10 +126,10 @@ export class Town {
   private square: Square | null; private w: World; private far: number; private patches = new Map<string, THREE.Mesh | null>(); private finish = next() ? new StreetFinish() : null; private street: THREE.MeshStandardMaterial; private pools: Record<ThingKind, Pool>; private shops: Pool; private people: Pool; private sx = NaN; private sy = NaN; private stale = false; private slot = new Map<Thing, [Pool, number]>(); private loose = new Map<Thing, Loose>(); private m = new THREE.Matrix4(); private tint: Float32Array;
   private wardrobe: Wardrobe | null = null;
   constructor(w: World, city: City, low: boolean, square: Square | null = null, names = signs()) {
-    this.square = square; this.street = streetMaterial(this.finish, names); this.w = w; this.city = city; const T = TOWN[drawing.level]; this.far = T.far; const warm = w.meta.look === 'tropic', kit = kitMaterial(), S = shapes(), near = T.small / 200;
+    this.square = square; this.street = streetMaterial(this.finish); this.w = w; this.city = city; const T = TOWN[drawing.level]; this.far = T.far; const warm = w.meta.look === 'tropic', kit = kitMaterial(), S = shapes(), near = T.small / 200;
     const pool = (g: THREE.BufferGeometry, m: THREE.Material, most: number, reach: number, k = 1, name = 'aS', tinted = false): Pool => { const look = new THREE.InstancedBufferAttribute(new Float32Array(most * k), k); look.setUsage(THREE.DynamicDrawUsage); if (!tinted) g.setAttribute(name, look); const mesh = new THREE.InstancedMesh(g, m, most); if (tinted) mesh.instanceColor = look; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.count = 0; mesh.frustumCulled = false; mesh.receiveShadow = !light(); this.group.add(mesh); return { mesh, look, n: 0, reach }; };
     const small = (k: Exclude<ThingKind, 'car' | 'tree'>, most: number) => pool(S[k], kit, Math.ceil(most * Math.max(0.4, near)), T.small);
-    this.pools = { lamp: pool(S.lamp, kit, light() ? 90 : 420, T.far * 0.8), bench: small('bench', 90), bin: small('bin', 110), hydrant: small('hydrant', 110), post: small('post', 90), stand: small('stand', 40), cart: small('cart', 40), shelter: small('shelter', 24), pin: small('pin', 25), gnome: small('gnome', 35), pink: small('pink', 50), bucket: small('bucket', 13), car: pool(S.car, kit, T.cars, T.small * 1.4), tree: pool(next() ? grow(warm, light() ? 0 : 1)[warm ? 0 : 2] : warm ? palmTree() : light() ? plainSpecies(false)[2] : species(low)[2], next() ? leafyMaterial() : treeMaterial(false, low), light() ? 60 : low ? 150 : 420, T.far * 0.75, 3, '', true) };
+    this.pools = { lamp: pool(S.lamp, kit, light() ? 90 : 420, T.far * 0.8), bench: small('bench', 90), bin: small('bin', 110), hydrant: small('hydrant', 110), post: small('post', 90), stand: small('stand', 40), cart: small('cart', 40), shelter: small('shelter', 24), pin: small('pin', 25), gnome: small('gnome', 35), pink: small('pink', 50), bucket: small('bucket', 13), car: pool(S.car, kit, T.cars, T.small * 1.4), tree: pool(!old() ? grow(warm, light() ? 0 : 1)[warm ? 0 : 2] : warm ? palmTree() : light() ? plainSpecies(false)[2] : species(low)[2], old() ? treeMaterial(false, low) : leafyMaterial(), light() ? 60 : low ? 150 : 420, T.far * 0.75, 3, '', true) };
     this.shops = pool(shopGeometry(), shopMaterial(names), light() ? 80 : low ? 160 : 420, T.far * 0.75, 3);
     const dressed = next() && T.people > 0;
     this.people = pool(personGeometry(dressed), personMaterial(dressed), Math.max(1, T.people), 0, 3);
@@ -142,6 +142,10 @@ export class Town {
     this.finds = new Finds(w, city, kit, this.street, (x, y) => this.ground(x, y)); this.group.add(this.finds.group);
     const g = new THREE.BufferGeometry(); for (const [n, k] of [['position', 3], ['normal', 3], ['aR', 4], ['aT', 1]] as const) g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(3 * k), k)); const one = new THREE.Mesh(g, this.street); one.visible = false; this.group.add(one); // so that its shader is ready before the first street is
   }
+  /** Lets the shops this eye can see shine in a wet street. */
+  shine(eye: THREE.Vector3, way: THREE.Vector3) { this.finish?.aim(eye, way); }
+  /** How much higher the drawn pavement is at a spot than the ground she drives on. */
+  rise(x: number, y: number): number { return this.square?.rise(x, y) ?? 0; }
   private ground(x: number, y: number): number { return drawnGround(this.w, x, y); }
   private lay(i: number, j: number): THREE.Mesh | null {
     const S = this.city.strips(i, j); if (!S.length) return null; const p: number[] = [], a: number[] = [], t: number[] = [], ix: number[] = [];
@@ -153,7 +157,7 @@ export class Town {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('aR', new THREE.Float32BufferAttribute(a, 4)); g.setAttribute('aT', new THREE.Float32BufferAttribute(t, 1)); const n = new Float32Array(p.length); for (let k = 1; k < n.length; k += 3) n[k] = 1; g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); g.setIndex(ix); g.computeBoundingSphere(); const m = new THREE.Mesh(g, this.street); m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); return m;
   }
   /** Puts one instance down. `a` is the way it faces; `lean` tips it over towards `way`. */
-  private put(q: Pool, i: number, x: number, y: number, z: number, a: number, sx = 1, sy = 1, sz = 1) { if (this.square && q !== this.pools.car) z += this.square.rise(x, y); const s = Math.sin(a), c = Math.cos(a), m = q.mesh.instanceMatrix.array as Float32Array, o = i * 16; m[o] = -c * sx; m[o + 1] = 0; m[o + 2] = -s * sx; m[o + 3] = 0; m[o + 4] = 0; m[o + 5] = sy; m[o + 6] = 0; m[o + 7] = 0; m[o + 8] = s * sz; m[o + 9] = 0; m[o + 10] = -c * sz; m[o + 11] = 0; m[o + 12] = x; m[o + 13] = z; m[o + 14] = -y; m[o + 15] = 1; }
+  private put(q: Pool, i: number, x: number, y: number, z: number, a: number, sx = 1, sy = 1, sz = 1) { if (this.square && q !== this.pools.car) z += this.rise(x, y); const s = Math.sin(a), c = Math.cos(a), m = q.mesh.instanceMatrix.array as Float32Array, o = i * 16; m[o] = -c * sx; m[o + 1] = 0; m[o + 2] = -s * sx; m[o + 3] = 0; m[o + 4] = 0; m[o + 5] = sy; m[o + 6] = 0; m[o + 7] = 0; m[o + 8] = s * sz; m[o + 9] = 0; m[o + 10] = -c * sz; m[o + 11] = 0; m[o + 12] = x; m[o + 13] = z; m[o + 14] = -y; m[o + 15] = 1; }
   /** Sets a car down on a hill. */
   private slope(q: Pool, i: number, x: number, y: number, a: number) { const s = Math.sin(a) * 1.4, c = Math.cos(a) * 1.4, f = this.ground(x + s, y + c), b = this.ground(x - s, y - c), d = (f - b) / 2.8, k = 1 / Math.hypot(1, d), m = q.mesh.instanceMatrix.array as Float32Array, o = i * 16; m[o + 4] = -Math.sin(a) * d * k; m[o + 5] = k; m[o + 6] = Math.cos(a) * d * k; m[o + 8] *= k; m[o + 9] = d * k; m[o + 10] *= k; m[o + 13] = (f + b) / 2 + TOP; }
   private fill(x: number, y: number) {

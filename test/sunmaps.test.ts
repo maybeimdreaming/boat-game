@@ -8,10 +8,10 @@ import { SunMaps, sunMaps, uSunMaps } from '../src/render/real/sunmaps.ts';
 const g = globalThis as { location?: unknown };
 function shader() { const m = air(new THREE.MeshStandardMaterial(), 'plain'), s = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader }; m.onBeforeCompile(s as never, null as never); return { key: m.customProgramCacheKey(), on: s.fragmentShader.includes('#define SUNMAPS') }; }
 
-test('long shadows show only on Full, and only with look=next', () => {
+test('long shadows show only on Full, and not with look=old', () => {
   const was = drawing.level, loc = g.location; try {
-    drawing.level = 'full'; assert.equal(sunMaps(), false); assert.deepEqual(shader(), { key: 'air-plain', on: false });
-    g.location = { search: '?look=next' }; assert.equal(sunMaps(), true); assert.equal(shader().on, true); assert.notEqual(shader().key, 'air-plain');
+    drawing.level = 'full'; g.location = { search: '?look=old' }; assert.equal(sunMaps(), false); assert.deepEqual(shader(), { key: 'air-plain', on: false });
+    g.location = { search: '' }; assert.equal(sunMaps(), true); assert.equal(shader().on, true); assert.notEqual(shader().key, 'air-plain');
     for (const l of ['balanced', 'light'] as const) { drawing.level = l; assert.equal(sunMaps(), false); }
   } finally { drawing.level = was; g.location = loc; }
 });
