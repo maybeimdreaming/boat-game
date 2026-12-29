@@ -19,7 +19,9 @@ const SEE = /* glsl */ `
       if (uSee.w > 0.0) { vec3 sa = uSee.xyz - cameraPosition, sv = vWp - cameraPosition; float st = dot(sv, sa) / max(dot(sa, sa), 1.0); if (st < 0.97 && smoothstep(uSee.w * 0.55, uSee.w, length(sv - sa * max(st, 0.0))) <= dots) discard; }`;
 const SKIN = /* glsl */ `
 vec3 leafColour(vec3 c, float shade, float lum, float young) { return c * shade * 1.55 * (0.20 + 1.25 * lum) * mix(vec3(1.0), vec3(1.42, 1.22, 0.72), young * 0.55); }
-vec3 barkColour(float red, float grain) { return mix(mix(vec3(0.085, 0.066, 0.050), vec3(0.30, 0.265, 0.22), grain), mix(vec3(0.060, 0.026, 0.018), vec3(0.34, 0.165, 0.098), grain), red); }`;
+vec3 barkColour(float red, float grain) { return mix(mix(vec3(0.085, 0.066, 0.050), vec3(0.30, 0.265, 0.22), grain), mix(vec3(0.060, 0.026, 0.018), vec3(0.27, 0.150, 0.100), grain), red); }`;
+/** Leaves and bark don't shine. Without this their edges pick up the bright sky near the sun and turn cream. */
+const MATT = '#include <lights_physical_fragment>\nmaterial.specularColor *= 0.35; material.specularColorBlended *= 0.35; material.specularF90 = 0.12;';
 /** Sunlight glowing through the leaves. */
 const GLOW = 'totalEmissiveRadiance += leaf * diffuseColor.rgb * uSunC * vec3(1.0, 1.0, 0.30) * 0.075 * pow(max(dot(normalize(vWp - cameraPosition), uSun), 0.0), 4.0) * smoothstep(0.0, 0.15, uSun.y);';
 
@@ -39,7 +41,7 @@ export function leafyMaterial(band: THREE.Vector4 | null = null): THREE.MeshStan
       else { float a = texture2D(uNoise, vec2(vT.x * 2.0, vWp.y * 0.035)).g, b = texture2D(uNoise, vec2(vT.x + 0.37, vWp.y * 0.012)).r, ridge = smoothstep(0.30, 0.72, a * 0.7 + b * 0.3); diffuseColor.rgb = barkColour(vL.z, ridge) * vL.y * (0.55 + 0.6 * ridge); }`)
       // Leaves are lit as part of a round crown, whichever way their card happens to face.
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (leaf > 0.5) { normal *= faceDirection; normal = normalize(normal + (vec3(pic.r, pic.g, 0.5) - 0.5) * 0.35); }')
-      .replace('#include <emissivemap_fragment>', GLOW);
+      .replace('#include <lights_physical_fragment>', MATT).replace('#include <emissivemap_fragment>', GLOW);
   }, 5); return m;
 }
 /** The flat pictures. `wide` is how far each kind's picture reaches. */
@@ -58,7 +60,7 @@ function pictureMaterial(pics: THREE.Texture, wide: number[], near: number): THR
       float side = mod(floor(vAt.x + fract(dots * 7.0 + 0.31)), 8.0); vec2 cell = vec2(vQ.x * 0.5 + 0.5, (vQ.y + 0.05) / 1.1), k = vec2(0.125, 0.25); vec4 pic = textureGrad(uPics, (clamp(cell, 0.01, 0.99) + vec2(side, floor(vAt.y + 0.5))) * k, dFdx(cell) * k, dFdy(cell) * k);
       if (pic.a < 0.5) discard; float leaf = smoothstep(0.35, 0.65, pic.b); diffuseColor.rgb = mix(barkColour(smoothstep(0.35, 0.7, pic.g), 0.40) * pic.r * 1.25, leafColour(diffuseColor.rgb, 1.0, pic.r * 1.275, pic.g), leaf);`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n{ float up = (vQ.y - 0.5) * 1.5; normal = normalize((viewMatrix * vec4(vRight * vQ.x * 0.95 + vec3(0.0, up + 0.25, 0.0) + vToward * sqrt(max(0.06, 1.0 - vQ.x * vQ.x)) * 0.75, 0.0)).xyz + (pic.rgb - 0.5) * 0.25); }')
-      .replace('#include <emissivemap_fragment>', GLOW);
+      .replace('#include <lights_physical_fragment>', MATT).replace('#include <emissivemap_fragment>', GLOW);
   }, 5);
 }
 /** The foliage, painted once for each size asked for. */
