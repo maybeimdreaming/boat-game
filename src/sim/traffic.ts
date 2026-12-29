@@ -63,8 +63,8 @@ const LABEL: Record<Kind, string> = { ferry: 'ferry', ship: 'ship', sailboat: 's
 export const label = (v: { kind: Kind }) => LABEL[v.kind];
 
 /** Where a vessel will be in `t` seconds: she carries on round the turn she is in, which gradually straightens out. Writes x, y and her heading's sine and cosine. */
-export function foresee(v: Vessel, dt: number, n: number, out: Float64Array, at: number) {
-  const w = clamp(v.turn ?? 0, -0.4, 0.4), T = Math.min(25, 1 / Math.max(0.04, Math.abs(w))); let x = v.x, y = v.y, s = Math.sin(v.h), c = Math.cos(v.h);
+export function foresee(v: Vessel, dt: number, n: number, out: Float64Array, at: number, turn = v.turn ?? 0) {
+  const w = clamp(turn, -0.4, 0.4), T = Math.min(25, 1 / Math.max(0.04, Math.abs(w))); let x = v.x, y = v.y, s = Math.sin(v.h), c = Math.cos(v.h);
   if (Math.abs(w) < 0.002 || v.spd < 0.05) { for (let k = 0; k < n; k++, at += 4) { const t = (k + 1) * dt; out[at] = x + v.vx * t; out[at + 1] = y + v.vy * t; out[at + 2] = s; out[at + 3] = c; } return; }
   for (let k = 0; k < n; k++, at += 4) {
     const m = v.h + w * T * (1 - Math.exp((-(k + 0.5) * dt) / T)), h = v.h + w * T * (1 - Math.exp((-(k + 1) * dt) / T)); x += Math.sin(m) * v.spd * dt; y += Math.cos(m) * v.spd * dt; s = Math.sin(h); c = Math.cos(h);
@@ -205,7 +205,8 @@ export class Traffic {
       if (v.halt && v.halt > 0) { v.halt -= dt; want = 0; } if (v.held) want = 0;
       v.spd += clamp(want - v.spd, -acc * dt * 1.6, acc * dt);
       const turn = v.kind === 'ship' ? top : top * clamp(v.spd / 1.5, 0.15, 1); // hardly any steering without way on
-      this.move(v, v.h + clamp(err, -turn * dt, turn * dt), dt);
+      // The wheel comes off as she lines up, as on any boat, rather than hard over until she is dead on and then let go.
+      const r = clamp(err * (v.kind === 'ferry' ? 0.7 : 1.4), -turn, turn); this.move(v, v.h + clamp(r * dt, -Math.abs(err), Math.abs(err)), dt);
     }
   }
 
