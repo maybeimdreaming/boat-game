@@ -48,6 +48,8 @@ export class Wakes {
     });
     const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat); q.frustumCulled = false; this.scene.add(q);
   }
+  /** After the graphics card has lost everything: the water starts flat. */
+  renew() { this.ready = false; this.last.clear(); }
   get texture() { return this.a.texture; }
   /** Whether a point is well inside the simulated patch. */
   holds(x: number, y: number) { return Math.max(Math.abs(x - this.origin.x), Math.abs(y - this.origin.y)) < SIZE * 0.44; }

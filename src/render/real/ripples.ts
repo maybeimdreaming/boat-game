@@ -30,6 +30,8 @@ export class Ripples {
       fragmentShader: `precision highp float; in vec2 vUv; uniform vec4 uW[${N * 3}]; uniform vec3 uD[${N * 3}]; layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1; layout(location = 2) out vec4 o2; void main() { ${[0, 1, 2].map(one).join('\n')} }` });
     const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat); q.frustumCulled = false; this.scene.add(q);
   }
+  /** After the graphics card has lost everything: draws them again even if the clock stands still. */
+  renew() { this.lastT = NaN; }
   update(r: THREE.WebGLRenderer, t: number) {
     if (t === this.lastT) return; this.lastT = t;
     const u = this.mat.uniforms.uW.value as THREE.Vector4[], P2 = Math.PI * 2; this.w.forEach((w, i) => { u[i].w = (w.p - ((w.o * t) % P2)) % P2; });
