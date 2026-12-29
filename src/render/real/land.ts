@@ -19,6 +19,9 @@ import { Traffic, streets } from './streets.ts';
 import { builtMap, coverTexture, groundMaterial, uCover } from './ground.ts';
 import { WALL, boulders, seaWalls, trace } from './shore.ts';
 import type { Edge } from './shore.ts';
+import { grass, uHere, uTread } from './grass.ts';
+import type { Growth } from './grass.ts';
+import { undergrowth } from './undergrowth.ts';
 import { bed, outcrops, rockMaterial, rockShape } from './rocks.ts';
 import { Town, signs, drawnGround } from './city.ts';
 import { Square, hasSquare } from './square.ts';
@@ -51,10 +54,12 @@ export class Land {
   /** The new trees, unless `?look=old`. */ private forest: Forest | null = null; private swapped: Cell[] = []; private small: THREE.Object3D[] = [];
   /** Simplifies the shore while it is drawn in the water: plain trees for detailed ones, and nothing small when `few`. Call again with `on` false afterwards. */
   mirror(on: boolean, few: boolean) {
+    for (const g of this.growth) g.mesh.visible = !on;
     this.forest?.mirror(on);
     if (on) { for (const c of this.cells) if (c.near[0]?.visible && c.trees) { this.swapped.push(c); c.trees.visible = true; c.trees.count = c.nt; c.trees.layers.set(0); for (const m of c.near) m.visible = false; } if (!this.forest) for (const c of this.cells) if (c.trees) c.trees.geometry = this.speck; if (few) for (const [m] of this.props) if (m.visible) { m.visible = false; this.small.push(m); } }
     else { for (const c of this.swapped) { c.trees!.visible = false; for (const m of c.near) m.visible = true; } for (const m of this.small) m.visible = true; this.swapped.length = this.small.length = 0; if (!this.forest) for (const c of this.cells) if (c.trees) c.trees.geometry = c.far ? this.speck : this.crown; }
   }
+  /** Grass, ferns and bushes near the camera. */ private growth: Growth[] = [];
   /** Draws less in the distance from now on. */
   thin() { this.dirty = true; this.q = Math.min(this.q, light() ? 0.1 : 0.3); }
   /** The smaller things that a sharp shadow shows: pilings, lamps, and whatever stands in the streets. */
@@ -119,6 +124,9 @@ export class Land {
       const counts = l.map((t) => t.length / 3); if (!forest) e.plant = () => { let j = 0; counts.forEach((m, sp) => { if (!m) return; const im = new THREE.InstancedMesh(kinds[sp], nearM, m), M = im.instanceMatrix.array as Float32Array, C = new Float32Array(m * 3); for (let i = 0; i < m; i++, j++) { const q = (j * st) % n; M.set(FM.subarray(q * 16, q * 16 + 16), i * 16); C.set(FC.subarray(q * 3, q * 3 + 3), i * 3); } im.instanceColor = new THREE.InstancedBufferAttribute(C, 3); bounded(im); this.group.add(im); e.near.push(im); }); };
       far.instanceColor = new THREE.InstancedBufferAttribute(FC, 3); bounded(far, sorts ? 34 : 12); if (forest && sorts) { far.geometry = forest.cards(sorts); far.material = forest.picture; const s = far.boundingSphere!; forest.add({ x: s.center.x, y: -s.center.z, r: s.radius, at: far, kinds: sorts }); if (!light()) { e.cast = new THREE.InstancedMesh(this.speck, unseen, 0); e.cast.instanceMatrix = far.instanceMatrix; e.cast.boundingSphere = s; e.cast.matrixAutoUpdate = false; } } e.trees = far; e.nt = n; e.kinds = counts; e.step = st; this.group.add(far);
     }
+
+    // ---- grass, ferns and bushes ----
+    if (next() && !light()) { const free = (x: number, y: number) => !taken[clamp(w.row(y), 0, w.h - 1) * w.w + clamp(w.col(x), 0, w.w - 1)]; const wild = (x: number, y: number) => free(x, y) && !town(x, y); /* only the full level has blades on its lawns */ this.growth = [grass(w, low ? wild : free), ...undergrowth(w, wild)]; for (const g of this.growth) this.group.add(g.mesh); }
 
     // ---- street lights ----
     this.lamps = new THREE.ShaderMaterial({ uniforms: { ...U, uPx: { value: 900 } }, vertexShader: 'uniform float uPx; attribute float aC; varying float vC; varying float vA; void main() { vC = aC; vec4 p = viewMatrix * modelMatrix * vec4(position, 1.0); float d = -p.z, s = 1.5 * uPx / max(d, 1.0); vA = clamp(s / 1.6, 0.05, 1.0); gl_PointSize = clamp(s, 1.6, 34.0); gl_Position = projectionMatrix * p; }', fragmentShader: 'uniform float uNight; varying float vC; varying float vA; void main() { float r = length(gl_PointCoord - 0.5) * 2.0, a = exp(-r * r * 5.0) * smoothstep(1.0, 0.7, r); vec3 c = vC < 0.72 ? vec3(1.0, 0.58, 0.24) : vC < 0.94 ? vec3(1.0, 0.86, 0.66) : vec3(0.7, 0.88, 1.0); gl_FragColor = vec4(c * a * uNight * 2.4 * sqrt(vA), 0.0); }', blending: THREE.AdditiveBlending, premultipliedAlpha: true, transparent: true, depthWrite: false });
@@ -219,7 +227,7 @@ export class Land {
       this.dirty = true;
     }
     for (let i = 0, n = budget; i < this.later.length && n > 0; i++) { const l = this.later[i]; if (Math.hypot(l.x - x, l.y - y) < l.r) { l.make(); this.later.splice(i--, 1); n -= 4; this.dirty = true; } }
-    this.forest?.update(x, y);
+    this.forest?.update(x, y); if (this.growth.length) { uHere.value.set(x, -y); uTread.value.set(bx, -by, 4.5); for (const g of this.growth) g.update(x, y, budget * 2); }
     // What is in range only changes as she gets about, so it is gone through every few metres and not with every picture.
     if (this.frames > 4 && !this.dirty && night === this.wasNight && Math.hypot(x - this.sortX, y - this.sortY) < 8) return; this.sortX = x; this.sortY = y; this.wasNight = night;
     for (const [m, r] of this.props) { const s = (m as THREE.InstancedMesh).boundingSphere ?? m.geometry.boundingSphere!; m.visible = Math.hypot(s.center.x - x, -s.center.z - y) - s.radius < r; }
