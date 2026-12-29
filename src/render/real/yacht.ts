@@ -210,7 +210,7 @@ export class Yacht {
 
     this.cabin = new THREE.PointLight(0xffb36a, 0, 7, 1.7);
     this.cabin.position.set(...out.cabinPos);
-    this.group.add(this.cabin, halos(out.lamps));
+    this.group.add(this.cabin, halos(out.lamps)); this.group.userData.lamps = out.lamps;
   }
 
   /** The remodel (skipjack.ts), built with the same wheel, seats and fittings as the others. */

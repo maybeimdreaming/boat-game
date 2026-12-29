@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { drawing, light } from '../level.ts';
 import { next } from '../look.ts';
+import { beamLight, beamsHead, uBeams } from './beams.ts';
 
 /** Whether lamps light things here. Light graphics keep their painted glow. */
 export const lamplit = (): boolean => next() && !light();
@@ -32,12 +33,12 @@ const blank = () => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 2
 /** Balanced draws every pool of light into one picture of the ground, this many metres and points across. */
 const POOL = 320, POOL_N = 512;
 /** uLampO: the grid's corner (x, z), one over a cell, and how much of the night it is. uGlowO: one over the map's size, and how bright the glow's white is. */
-export const uLamps = { uLampT: { value: blank() }, uLampO: { value: new THREE.Vector4(0, 0, 0, 0) }, uGlowT: { value: blank() }, uGlowO: { value: new THREE.Vector4(1, 1, 0, 0) } };
+export const uLamps = { uLampT: { value: blank() }, uLampO: { value: new THREE.Vector4(0, 0, 0, 0) }, uGlowT: { value: blank() }, uGlowO: { value: new THREE.Vector4(1, 1, 0, 0) }, ...uBeams };
 
 /** For the head of a lit material's shader. `lampNear` is 1 where lamps are worked out from close by, and falls to 0 where the map of their glow takes over. */
 export const lampsHead = (): string => /* glsl */ `uniform highp sampler2D uLampT; uniform sampler2D uGlowT; uniform vec4 uLampO, uGlowO;
 float lampNear(vec3 p) { vec2 e = abs(${each() ? `(p.xz - uLampO.xy) * uLampO.z - ${(SIDE / 2).toFixed(1)}` : 'p.xz - uLampO.xy'}); return uLampO.z > 0.0 ? 1.0 - smoothstep(${each() ? `${(SIDE / 2 - 8).toFixed(1)}, ${(SIDE / 2 - 1.5).toFixed(1)}` : `${(POOL * 0.36).toFixed(1)}, ${(POOL * 0.49).toFixed(1)}`}, max(e.x, e.y)) : 0.0; }
-`;
+${beamsHead()}`;
 /** Goes where three.js adds up its own lights. `own` is for roads that draw their own far pools, `leaf` for what light shines through. */
 export function lampLight(own: boolean, leaf: boolean): string {
   return /* glsl */ `
@@ -50,6 +51,7 @@ export function lampLight(own: boolean, leaf: boolean): string {
     reflectedLight.directDiffuse += lampBase * glowE * lampLow * (0.15 + 0.13 * clamp(0.5 - 0.5 * lampN.y, 0.0, 1.0));
     ${own ? '' : 'reflectedLight.directDiffuse += lampBase * glowE * (1.0 - lampK) * exp(-max(lampUp - 4.0, 0.0) * 0.16) * mix(0.42, 0.95, max(lampN.y, 0.0)) * step(-0.3, lampN.y);'}
     ${each() ? SINGLE.replace('LEAF', leaf ? THROUGH : '') : POOLS}
+${beamLight()}
   }
 `;
 }
