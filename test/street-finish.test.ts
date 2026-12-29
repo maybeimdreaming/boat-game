@@ -15,7 +15,7 @@ test('town streets retain the original lighting and only mirror shops on the two
     const shader = { ...T.ShaderLib.standard, uniforms: {} as Record<string, T.IUniform> };
     mat.onBeforeCompile(shader as never, {} as T.WebGLRenderer);
     const src = shader.fragmentShader;
-    assert.ok(src.includes('totalEmissiveRadiance += uNight'));
+    assert.ok(src.includes('totalEmissiveRadiance += STREETLIT') && src.includes('#define STREETLIT uNight') && !src.includes('#define STREETLIT 0.0'), 'without the switch the painted light stays');
     assert.equal(src.includes('float wetRoad'), enabled);
     assert.equal(src.includes('uniform vec4 uFront'), enabled && level !== 'light');
     if (enabled) {
