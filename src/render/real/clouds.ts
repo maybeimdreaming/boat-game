@@ -1,7 +1,7 @@
 // Clouds with real depth. A slab of sky is marched through a little at a time into a map of the whole sky, which the dome,
 // the water and the haze then share, so deep sunlit clouds cost no more to look at than a painted backdrop.
 import * as THREE from 'three';
-import { next } from '../look.ts';
+import { old } from '../look.ts';
 import { LUMPS, marcher } from './cloudscape.ts';
 import { COVER_GLSL } from './cover.ts';
 
@@ -18,7 +18,7 @@ export function cloudTilesPerFrame(all: boolean, ready: boolean, jump: boolean, 
 
 const VS3 = 'out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 export class Clouds {
-  private maps: THREE.WebGLRenderTarget[] = []; private job = 0; private mat: THREE.ShaderMaterial; private scene = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private at = new THREE.Vector2(1e9, 0); private U: Record<string, THREE.IUniform>; private w: number; private h: number; private sunWas = new THREE.Vector3(); private low: boolean; private fine = next(); private rows = TY; private ready = false; private vol: THREE.WebGL3DRenderTarget; private quad = new THREE.Mesh<THREE.PlaneGeometry, THREE.Material>(new THREE.PlaneGeometry(2, 2));
+  private maps: THREE.WebGLRenderTarget[] = []; private job = 0; private mat: THREE.ShaderMaterial; private scene = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private at = new THREE.Vector2(1e9, 0); private U: Record<string, THREE.IUniform>; private w: number; private h: number; private sunWas = new THREE.Vector3(); private low: boolean; private fine = !old(); private rows = TY; private ready = false; private vol: THREE.WebGL3DRenderTarget; private quad = new THREE.Mesh<THREE.PlaneGeometry, THREE.Material>(new THREE.PlaneGeometry(2, 2));
 
   constructor(r: THREE.WebGLRenderer, U: Record<string, THREE.IUniform>, low: boolean) {
     this.U = U; this.low = low; this.w = low ? 2048 : this.fine ? 4096 : 3072; this.h = low ? 512 : this.fine ? 1024 : 768; if (this.fine && !low) this.rows = 16; /* a finer map, in many more and smaller pieces, so that no picture has more to do than before */

@@ -1,4 +1,4 @@
-// The shade where things meet (L-03b, ?look=next): under piers, cars and eaves, in door frames and along the foot of walls. For each
+// The shade where things meet (L-03b): under piers, cars and eaves, in door frames and along the foot of walls. For each
 // point it looks along the picture both ways for how high its surroundings stand, near and up to a few metres off, and so works
 // out how much open sky is left. Half the picture's size, then smoothed and laid on without crossing an edge.
 import * as THREE from 'three';

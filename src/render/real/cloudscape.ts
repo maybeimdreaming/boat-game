@@ -1,4 +1,4 @@
-// The cloud shapes waiting for the owner's yes (S-01a, ?look=next): heaped cumulus with flat bases, billowing tops, torn edges and
+// The cloud shapes (S-01a): heaped cumulus with flat bases, billowing tops, torn edges and
 // sunlight that comes through them. clouds.ts marches them into the map of the sky that the dome, the water and the haze share.
 import { COVER_GLSL } from './cover.ts';
 

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 
 import { U } from './skyglsl.ts';
 import { Corners, LAY } from './corners.ts';
-import { next } from '../look.ts';
+import { old } from '../look.ts';
 import type { Mist } from './mist.ts';
 
 const VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -11,7 +11,7 @@ export class Post {
   readonly main: THREE.WebGLRenderTarget; private mips: THREE.WebGLRenderTarget[] = []; private ups: THREE.WebGLRenderTarget[] = []; private scene = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private quad: THREE.Mesh; private down: THREE.ShaderMaterial; private up: THREE.ShaderMaterial; private out: THREE.ShaderMaterial; private ao: THREE.WebGLRenderTarget | null = null; private aoB: THREE.WebGLRenderTarget | null = null; private occ!: THREE.ShaderMaterial; private soft!: THREE.ShaderMaterial; private rays: THREE.WebGLRenderTarget | null = null; private beam!: THREE.ShaderMaterial; private sunAt = new THREE.Vector4(); /** The wider shade in corners, in place of the old. */ private shade: Corners | null = null; /** Hangs mist in the picture, where there is depth to go by. */ mist: Mist | null = null; private blank = new THREE.DataTexture(new Uint8Array(4), 1, 1);
 
   constructor(samples: number, levels: number, corners: boolean) {
-    const fine = corners && next(); // what ?look=next shows needs to know how far off things are
+    const fine = corners && !old(); // the new shade and mist need to know how far off things are
     const o = { type: THREE.HalfFloatType, depthBuffer: false } as const; this.main = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples, resolveDepthBuffer: corners, storeMultisampledDepthBuffer: corners }); for (let i = 0; i < levels; i++) { this.mips.push(new THREE.WebGLRenderTarget(4, 4, o)); if (i < levels - 1) this.ups.push(new THREE.WebGLRenderTarget(4, 4, o)); }
     const m = (u: Record<string, THREE.IUniform>, fs: string) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: VS, fragmentShader: `varying vec2 vUv; ${fs}`, depthTest: false, depthWrite: false });
     this.down = m({ t: { value: null }, px: { value: new THREE.Vector2() }, first: { value: 0 } }, `uniform sampler2D t; uniform vec2 px; uniform float first; vec3 s(float x, float y) { vec3 c = texture2D(t, vUv + px * vec2(x, y)).rgb; c = vec3(c.r == c.r ? c.r : 0.0, c.g == c.g ? c.g : 0.0, c.b == c.b ? c.b : 0.0); c = max(vec3(0.0), min(c, 60.0)); return first > 0.5 ? c / (1.0 + max(c.r, max(c.g, c.b)) * 0.12) : c; }

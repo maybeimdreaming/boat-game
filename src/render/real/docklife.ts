@@ -10,7 +10,7 @@ import { air } from './atmosphere.ts';
 import { Fused, S, glowSet, halos } from './finish.ts';
 import type { Finish, Lamp } from './finish.ts';
 import { at, cyl, limb, surf } from './shapes.ts';
-import { next } from '../look.ts';
+import { old } from '../look.ts';
 import { light } from '../level.ts';
 import { taken } from './yardwork.ts';
 import { mess } from './clutter.ts';
@@ -1071,8 +1071,8 @@ export class DockLife {
     }
 
     // With the new marinas, nobody stands or walks where their roof is held up or their things are.
-    const yards = next() && !light() ? stations(world).filter((st) => st.marina && st.berths[0]).flatMap((st) => taken(world, st)) : []; globalSpots.push(...yards);
-    const lying = next() && !light() ? mess(world) : [];
+    const yards = !old() && !light() ? stations(world).filter((st) => st.marina && st.berths[0]).flatMap((st) => taken(world, st)) : []; globalSpots.push(...yards);
+    const lying = !old() && !light() ? mess(world) : [];
     const blocked = (x: number, y: number, tx: number, ty: number, a: number, b: number) => yards.some((q) => { const u = Math.max(a, Math.min(b, (q.x - x) * tx + (q.y - y) * ty)); return Math.hypot(x + tx * u - q.x, y + ty * u - q.y) < q.r + 0.35; });
 
     for (let pi = 0; pi < places.length; pi++) {

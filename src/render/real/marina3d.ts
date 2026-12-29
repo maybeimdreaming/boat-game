@@ -15,7 +15,7 @@ import { dockMaterial } from './docklife.ts';
 import { Fused, S, glowSet, halos } from './finish.ts';
 import type { Finish, Lamp } from './finish.ts';
 import { at, box, cyl } from './shapes.ts';
-import { next } from '../look.ts';
+import { old } from '../look.ts';
 import { light } from '../level.ts';
 import { SKIN, skinned } from './steelwork.ts';
 import { Yard, corrugated, fittings, furnish, yardSet } from './yardwork.ts';
@@ -457,7 +457,7 @@ export class MarinaStructures {
   private style: MarinaStyle;
   private glow = glowSet();
   private canopyMat: THREE.Material;
-  /** The real materials, with `?look=next`. */
+  /** The real materials. */
   private yard: YardSet | null = null;
   private signs: THREE.Mesh[] = [];
   private skylightMat: THREE.Material;
@@ -482,7 +482,7 @@ export class MarinaStructures {
     // Shared canopy & boat materials
     if (style === 'real') {
       this.canopyMat = dockMaterial(this.glow);
-      if (next() && !light()) { this.yard = yardSet(this.canopyMat); this.ownedMats.push(...Object.values(this.yard)); }
+      if (!old() && !light()) { this.yard = yardSet(this.canopyMat); this.ownedMats.push(...Object.values(this.yard)); }
       this.skylightMat = air(
         new THREE.MeshStandardMaterial({
           color: 0xdbeafe,

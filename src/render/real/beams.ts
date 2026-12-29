@@ -1,4 +1,4 @@
-// Lamps that move (L-04c in docs/GRAPHICS-PLAN.md), waiting behind `?look=next`: headlights and tail lamps of cars, and the running lights of
+// Lamps that move (L-04c in docs/GRAPHICS-PLAN.md): headlights and tail lamps of cars, and the running lights of
 // boats. They shine on whatever the street lamps of `lamps.ts` light, in the same shaders, from one short list of numbers. So they need no
 // texture, no extra drawing and no second look at the scene. Whoever has lamps to show calls start(), then car() or boat(), then finish().
 import * as THREE from 'three';

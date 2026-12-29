@@ -1,4 +1,4 @@
-// The remodelled Solstice 41 (B-02a), shown with ?look=next: a day yacht with a sharp bow, a knuckle along her side, a dark
+// The remodelled Solstice 41 (B-02a): a day yacht with a sharp bow, a knuckle along her side, a dark
 // wraparound screen and a thin hardtop on carbon arms. Bow toward -Z, starboard +X, waterline at y = 0. Her size, seats,
 // way aboard, screens and helm are where they always were (yacht-solstice.ts), so the rest of the game need not know.
 import * as THREE from 'three';

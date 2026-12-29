@@ -7,7 +7,7 @@ import { Kit, at } from './shapes.ts';
 import { bounded } from './land-piers.ts';
 import type { Stem } from '../../sim/shore.ts';
 import { opened, shoulders } from '../../sim/fixtures.ts';
-import { next } from '../look.ts';
+import { old } from '../look.ts';
 import { drawing, light } from '../level.ts';
 import { SKIN, steel } from './steelwork.ts';
 import { standing } from './timber.ts';
@@ -17,7 +17,7 @@ export interface Standing extends Stem { parts: () => [THREE.InstancedMesh, numb
 
 export function greatBridge(on: { bridges: THREE.Group; points: (l: number[], c: () => number) => THREE.Points; plantStem: (s: Standing) => void; /** Takes something small that need not be drawn from far off. */ detail?: (m: THREE.Mesh, range: number) => void }, w: World, br: Bridge, road: number[], R: () => number) {
   const harp = br.k === 'harp', d = br.deck, tint = br.tint ?? 0x9aa3a8, top = br.towers.length ? Math.max(...br.towers.map((t) => t[2])) : Math.max(60, ...d.map((p) => p[2]));
-  const rich = next() && !light(), glow = `totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.9, 0.78) * uNight * (0.08 + 0.42 * smoothstep(${(top + 10).toFixed(1)}, 60.0, vWp.y) * smoothstep(36.0, 70.0, vWp.y));`;
+  const rich = !old() && !light(), glow = `totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.9, 0.78) * uNight * (0.08 + 0.42 * smoothstep(${(top + 10).toFixed(1)}, 60.0, vWp.y) * smoothstep(36.0, 70.0, vWp.y));`;
   const mat: THREE.MeshStandardMaterial = rich ? steel(tint, { age: harp ? 0.2 : 0.42, key: `br${harp}-${Math.round(top)}`, glow, rough: 0.5 }) : air(new THREE.MeshStandardMaterial({ color: tint, roughness: 0.55, metalness: 0.1 }), `br${harp}-${Math.round(top)}`, (s) => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', glow); }), asphalt = rich ? standing('tarmac', { by: 'ground' }, { color: 0x3a3d40 }, '', 'deck') : air(new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.9 }), 'plain'), stone = rich ? mat : air(new THREE.MeshStandardMaterial({ color: 0x8f8b82, roughness: 0.95 }), 'plain'), K = new Kit(), V = (x: number, y: number, h: number) => new THREE.Vector3(x, h, -y);
   // Thousands of struts, so their triangles are written straight into one buffer per material.
   interface Soup { p: number[]; n: number[]; u: number[]; a: number[] }

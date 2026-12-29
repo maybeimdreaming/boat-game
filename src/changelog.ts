@@ -4,10 +4,15 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
-  { v: '0.22.0', date: '2026-12-28', name: 'Shadows, trees and a city square', changes: [
+  { v: '0.22.0', date: '2026-12-28', name: 'A whole new look', changes: [
     'Buildings, trees, docks and other boats throw sharp shadows across land and water, on Full graphics',
     'Every tree is new, with bark, branches and leaves you can make out up close, from redwoods to palms',
     'One square on Midtown Island in Empire Harbor has been rebuilt with shopfronts, furnished rooms behind the windows, fire escapes and raised pavements, on Full and Balanced graphics',
+    'The Solstice 41, Twinfin 44 and Ironclad 38 have been remodeled from the waterline up, with new decks, seats, helms and fittings. They handle the same, and your paint, name and flag carry over',
+    'Street lamps, shops, headlights and the lamps on boats light up what is near them, and wet streets mirror the city at night',
+    'Clouds have flat bases and lit edges, nights have more stars and a brighter moon, towns glow on the horizon, and mist lies on the water at dawn',
+    'Docks are laid with real planks on weathered piles, marinas have a fuel pump and a harbor hut, and bridges have rivets, stone and machinery',
+    'Hills, forests and shores have real grass, soil and rock, with tall grass that sways, ferns, bushes and split boulders, on Full and Balanced graphics',
     'Cars and taxis have new bodies, with glass you can see through, drivers, and lamps, trim and dirt you can make out up close',
     'Passengers and people in the streets and on the docks have new faces, hands, hair and clothes, and walk with a real step',
     'Four fisheye cameras join the self-driving. Each sees more than half way round, right down to the water beside her, so she notices a swimmer or a kayak alongside',

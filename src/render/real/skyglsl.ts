@@ -1,7 +1,7 @@
 // The sky as the shaders know it: what they are told about sun, cloud and haze, and the one function that says what colour the sky is.
 import * as THREE from 'three';
 import { COVER_GLSL } from './clouds.ts';
-import { next } from '../look.ts';
+import { old } from '../look.ts';
 import { SHADE_GLSL, uShade } from './shade.ts';
 
 export const U = {
@@ -10,7 +10,7 @@ export const U = {
   uHaze: { value: 0 }, uStars: { value: 0 }, uGlowK: { value: 1 }, uNight: { value: 0 }, uT: { value: 0 }, uNoise: { value: null as THREE.Texture | null }, uSkyA: { value: null as THREE.Texture | null }, uSkyB: { value: null as THREE.Texture | null }, uSkyK: { value: 0 }, uCloudLod: { value: 0.4 }, uDisc: { value: 1 }, uKey: { value: new THREE.Vector3(0, 1, 0) }, uFog: { value: 0 }, uBank: { value: new THREE.Vector4() }, uMoon: { value: new THREE.Vector3(0, 1, 0) }, uTurn: { value: new THREE.Matrix3() }, uMurk: { value: 0 }, /** The town's lights seen together: where, how wide and how many (nightglow.ts). */ uTown: { value: new THREE.Vector4(0, 0, 3000, 0) }, /** Mist: how thick over the water, how thick among trees, how deep, and 1 where air() has to see to it (mist.ts). */ uMist: { value: new THREE.Vector4(0, 0, 11, 0) }, /** What the camera is looking at, and how wide a view of it trees near the line to it leave open. 0 for no such view. */ uSee: { value: new THREE.Vector4() }, /** 0 for a cool bay's colours and buildings, 1 for a warm coast's. */ uLook: { value: 0 },
 };
 
-export const SKY_GLSL = (next() ? '\n#define NEXTSKY\n' : '') + /* glsl */ `
+export const SKY_GLSL = (!old() ? '\n#define NEXTSKY\n' : '') + /* glsl */ `
 uniform vec3 uSun, uSunC, uZen, uHor, uHorS, uAmb, uCl, uCd, uKey, uMoon; uniform mat3 uTurn; uniform vec4 uBank; uniform float uLook, uFog, uHaze, uStars, uGlowK, uNight, uT, uDisc; uniform sampler2D uNoise, uSkyA, uSkyB; uniform float uSkyK, uCloudLod;
 ${COVER_GLSL}
 ${SHADE_GLSL}

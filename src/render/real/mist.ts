@@ -1,4 +1,4 @@
-// Mist (L-02a, ?look=next): low over the water at dawn, thicker in fog and among trees, and lit by the sun where the sun gets in.
+// Mist (L-02a): low over the water at dawn, thicker in fog and among trees, and lit by the sun where the sun gets in.
 // On Full it is marched at a quarter of the picture's size from what the finishing passes know of depth, so hills, trunks and piers
 // cut shafts in it. Balanced has no depth to go by and works out a plain layer of it in air() (skyglsl.ts) from the same numbers.
 import * as THREE from 'three';

@@ -18,11 +18,11 @@ const as = <V>(level: Level, look: string, go: () => V): V => { const was = draw
 const built = (m: T.Material) => { const s = { vertexShader: T.ShaderLib.standard.vertexShader, fragmentShader: T.ShaderLib.standard.fragmentShader, uniforms: {} as Record<string, T.IUniform> }; m.onBeforeCompile(s as never, {} as T.WebGLRenderer); return s; };
 const even = (s: string) => { for (const [a, b] of ['{}', '()', '[]']) assert.equal(s.split(a).length, s.split(b).length, a + b); assert.ok(!/undefined|NaN/.test(s)); };
 
-test('the real ground shows only behind the switch, and never on Light', () => {
-  for (const level of LEVELS) { const plain = as(level, '', () => built(groundMaterial({}, level !== 'full')).fragmentShader), real = as(level, '?look=next', () => built(groundMaterial({}, level !== 'full')).fragmentShader); assert.ok(!plain.includes('uEarthC')); if (level === 'light') assert.equal(real, plain); else { assert.match(real, /uEarthC/); even(real); assert.equal(/#define EARTH_FINE/.test(real), level === 'full'); } }
+test('the real ground is there unless ?look=old asks for the one before, and never on Light', () => {
+  for (const level of LEVELS) { const plain = as(level, '?look=old', () => built(groundMaterial({}, level !== 'full')).fragmentShader), real = as(level, '', () => built(groundMaterial({}, level !== 'full')).fragmentShader); assert.ok(!plain.includes('uEarthC')); if (level === 'light') assert.equal(real, plain); else { assert.match(real, /uEarthC/); even(real); assert.equal(/#define EARTH_FINE/.test(real), level === 'full'); } }
 });
 test('the two rules for what grows where read the same maps with the same limits', () => {
-  const s = as('full', '?look=next', () => built(groundMaterial({}, false)).fragmentShader); for (const t of ['smoothstep(3.0, 8.0, hgt)', 'smoothstep(-0.012, 0.055, ph.r - ph.g + (n3 - 0.5) * 0.05 + (n1 - 0.5) * 0.05', 'n1 * 0.30 + n2 * 0.22 + n4 * 0.26 + n3 * 0.22', 'vec3(0.052, 0.088, 0.024), vec3(0.108, 0.150, 0.046)', 'vec3(0.185, 0.150, 0.074), vec3(0.310, 0.245, 0.118)']) { assert.ok(s.includes(t), `ground: ${t}`); assert.ok(GROWS.includes(t), `plants: ${t}`); }
+  const s = as('full', '', () => built(groundMaterial({}, false)).fragmentShader); for (const t of ['smoothstep(3.0, 8.0, hgt)', 'smoothstep(-0.012, 0.055, ph.r - ph.g + (n3 - 0.5) * 0.05 + (n1 - 0.5) * 0.05', 'n1 * 0.30 + n2 * 0.22 + n4 * 0.26 + n3 * 0.22', 'vec3(0.052, 0.088, 0.024), vec3(0.108, 0.150, 0.046)', 'vec3(0.185, 0.150, 0.074), vec3(0.310, 0.245, 0.118)']) { assert.ok(s.includes(t), `ground: ${t}`); assert.ok(GROWS.includes(t), `plants: ${t}`); }
 });
 test('nine kinds of ground go into one pair of pictures, fetched once, and none on Light', async (t) => {
   const doc = Reflect.get(globalThis, 'document'), asked: string[] = []; t.after(() => { Reflect.set(globalThis, 'document', doc); Reflect.deleteProperty(globalThis, 'createImageBitmap'); dropSurfaces(); });
@@ -36,11 +36,11 @@ test('rocks are closed, about as big as asked, and outcrops keep to hillsides to
   const one = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 2, -7, 1], b = bed([...one], 3); assert.equal(b[12], 5); assert.equal(b[14], -7); assert.ok(b[13] < 2 && b[13] > 1.5, 'sunk in, not floating');
 });
 test('plants stand on the ground that is drawn, where nothing else stands, the same every time, and thin out within their share', () => {
-  const w = loadWorld('foghorn'), x = -10253, y = -1700; for (const [level, most] of [['full', 330_000], ['balanced', 34_000]] as const) as(level, '?look=next', () => {
+  const w = loadWorld('foghorn'), x = -10253, y = -1700; for (const [level, most] of [['full', 330_000], ['balanced', 34_000]] as const) as(level, '', () => {
     const free = (u: number) => u < x + 20, make = () => [grass(w, free), ...undergrowth(w, free)], a = make(), b = make(); let tris = 0;
     a.forEach((q, i) => { q.update(x, y, 1e4); b[i].update(x + 90, y, 1e4); b[i].update(x, y, 1e4); const geo = q.mesh.geometry as T.InstancedBufferGeometry, at = geo.attributes.aAt; assert.equal(q.count, b[i].count); assert.ok(q.count > 20); tris += (q.count * geo.index!.count) / 3; for (let k = 0; k < q.count; k += 7) { const px = at.getX(k), pz = at.getZ(k); assert.ok(px < x + 20); assert.ok(Math.abs(at.getY(k) - drawnGround(w, px, -pz)) < 0.01); assert.ok(Math.hypot(px - x, pz + y) < 125); }
       const s = built(q.mesh.material as T.Material); even(s.vertexShader); even(s.fragmentShader); assert.match(s.fragmentShader, i ? /pic\.a < 0\.5\) discard/ : /vBloom\) > 0\.3\) discard/); });
     assert.ok(tris < most, `${level}: ${Math.round(tris)} triangles`); console.error(`${level}: ${a.map((q) => q.count).join(' + ')} plants, ${Math.round(tris / 1000)}k triangles`);
   });
-  as('full', '?look=next', () => even(built(rockMaterial()).fragmentShader));
+  as('full', '', () => even(built(rockMaterial()).fragmentShader));
 });

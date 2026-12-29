@@ -23,7 +23,7 @@ import { buildRunabout } from './yacht-skipjack.ts';
 import { buildCatamaran } from './yacht-twinfin.ts';
 import { buildLaunch } from './yacht-ironclad.ts';
 import { addCamPod, addCleats, addHelmSeat, makeRadar, makeScreens, makeThrottles, makeWheel } from './yacht-kit.ts';
-import { next, old } from '../look.ts';
+import { old } from '../look.ts';
 import { buildSkipjack, wetHull } from './skipjack.ts';
 import type { Skipjack } from './skipjack.ts';
 import { Grounded, boatFinish } from './boatfinish.ts';
@@ -97,7 +97,7 @@ export class Yacht {
     this.accent = new THREE.Color(cosmetics?.accentColor ?? this.spec.accentColor);
 
     const teakT = this.teakTex = teakTexture(drawing.level);
-    const fresh = next() && NEW[this.spec.id], uber = this.uber = fresh ? boatFinish(this.glow, teakT) : yachtFinish(this.glow, teakT);
+    const fresh = !old() && NEW[this.spec.id], uber = this.uber = fresh ? boatFinish(this.glow, teakT) : yachtFinish(this.glow, teakT);
     const k = fresh ? new Grounded() : new Fused();
     const P: Palette = {
       gel: { c: this.hullColor, r: 0.30, m: 0.55, k: 1, s: S.gel },

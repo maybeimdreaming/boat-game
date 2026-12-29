@@ -6,7 +6,7 @@ import { sunMaps } from './sunmaps.ts';
 import { SKY_GLSL, U } from './atmosphere.ts';
 import { Ripples, TILES, TURN } from './ripples.ts';
 import { CHOP_GLSL, Chop, PINCH, RISE, spindrift } from './chop.ts';
-import { next } from '../look.ts';
+import { next, old } from '../look.ts';
 import { foamTexture } from './textures.ts';
 import { MAX_WORLD_TEX, downsampleU8, downsampleZHalf, fitStep } from '../texfit.ts';
 import type { Wakes } from './wakes.ts';
@@ -52,7 +52,7 @@ export const HULL_GLSL = /* glsl */ `float hull(vec2 l, float grow) {
           return smoothstep(1.0, 0.94, abs(t)) * smoothstep(w, w - 0.12 - max(grow, 0.0) * 0.8, abs(l.y));
         }`;
 /** How high over the waterline the swim step's underside is, for a twin hull and for one hull. Water is only left out above it: cutting deeper, as before, left a square hole behind the stern with the sea floor in it (B-02a). */
-const STEP = next() ? ['0.30', '0.15'] : ['-0.58', '-0.60'];
+const STEP = !old() ? ['0.30', '0.15'] : ['-0.58', '-0.60'];
 /** Leaves out the water that would be inside the hull. Sets sd, sn, cs, sl0, ls and hMax on the way. */
 export const CUT_GLSL = /* glsl */ `vec2 sd = vQ - uShip.xy; float sn = sin(uShip.z), cs = cos(uShip.z); vec2 sl0 = vec2(dot(sd, vec2(sn, cs)), dot(sd, vec2(cs, -sn))), ls = sl0 / uHullScale; float hMax = max(uHullScale.x, uHullScale.y);
           // Leave out water that would be inside the hull, but keep it under a bow that has lifted clear (and in a catamaran's tunnel).
