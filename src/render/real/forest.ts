@@ -65,6 +65,9 @@ function pictureMaterial(pics: THREE.Texture, wide: number[], near: number): THR
 const painted = new Map<number, { art: ReturnType<typeof foliage>; tex: THREE.Texture }>();
 const leaves = () => { const n = drawing.level === 'full' ? 512 : light() ? 128 : 256; let p = painted.get(n); if (!p) { const art = foliage(n); painted.set(n, (p = { art, tex: sheetTexture(art, light() ? 1 : 4) })); } return p; };
 
+/** The painted foliage, for whoever draws the shadows of the trees. */
+export const leafSheet = () => leaves().tex;
+
 /** A patch of trees, as its owner keeps them: where each stands, its colour, and which of the four kinds it is. */
 export interface Stand { x: number; y: number; r: number; at: THREE.InstancedMesh; kinds: Uint8Array }
 interface Ring { from: number; to: number; pools: THREE.InstancedMesh[]; n: number[] }

@@ -1,0 +1,30 @@
+// What makes an ordinary material belong in this world: haze, shade, and light off the water. Every new material goes through air() or byWater().
+import * as THREE from 'three';
+import { SHADE_GLSL, shaded, uShade } from './shade.ts';
+import { sunMaps } from './sunmaps.ts';
+import { light } from '../level.ts';
+import { lean } from './lean.ts';
+import { SKY_GLSL, U } from './skyglsl.ts';
+
+/** Adds the shared haze and the shade of clouds, land and buildings (and optionally more shader code) to a built-in material. `lift` is how far above the shade map, in metres, a surface must be thought of so that it doesn't shade itself. */
+export function air<T extends THREE.Material>(m: T, key = '', patch?: (s: { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> }) => void, lift = 1): T {
+  m.onBeforeCompile = (s) => {
+    if (light()) { lean(s as never); patch?.(s as never); return; }
+    Object.assign(s.uniforms, U);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 wA = vec4(transformed, 1.0);\n#ifdef USE_BATCHING\nwA = batchingMatrix * wA;\n#endif\n#ifdef USE_INSTANCING\nwA = instanceMatrix * wA;\n#endif\nvWp = (modelMatrix * wA).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `${sunMaps() ? '#define SUNMAPS\n' : ''}#include <common>\nvarying vec3 vWp;\n${SKY_GLSL}`).replace('#include <fog_fragment>', 'gl_FragColor.rgb = air(gl_FragColor.rgb, vWp);');
+    s.fragmentShader = shaded(s.fragmentShader, `sunThrough(vWp) * landSun(vWp, inverseTransformDirection(normal, viewMatrix), ${lift.toFixed(1)})`, 'skyOpen(vWp, inverseTransformDirection(normal, viewMatrix))');
+    patch?.(s as never);
+  };
+  m.customProgramCacheKey = () => `${light() ? 'lean' : sunMaps() ? 'sun' : 'air'}-${key}`; return m;
+}
+
+/** Sunlight bouncing off the water onto anything standing beside it, and a dark wet band at the waterline. */
+export function byWater<T extends THREE.Material>(m: T, k = 1): T {
+  if (light()) return air(m, 'water');
+  m.onBeforeCompile = (q) => { q.uniforms.uT = U.uT; q.uniforms.uKey = U.uKey; q.uniforms.uSunC = U.uSunC; q.uniforms.uNoise = U.uNoise; Object.assign(q.uniforms, uShade);
+    q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWat;').replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 wq = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nwq = instanceMatrix * wq;\n#endif\nvWat = (modelMatrix * wq).xyz; }');
+    q.fragmentShader = q.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWat; uniform float uT; uniform vec3 uKey, uSunC; uniform sampler2D uNoise;\n' + SHADE_GLSL).replace('#include <opaque_fragment>', `{ vec3 _wc = cross(dFdx(vWat), dFdy(vWat)); float _wl = length(_wc); vec3 wn = _wl > 1e-6 ? _wc / _wl : vec3(0.0, 1.0, 0.0); float up = max(vWat.y, 0.0), face = clamp(1.0 - abs(wn.y) * 1.1, 0.0, 1.0); vec2 p = vWat.xz * 0.10 + wn.xz * vWat.y * 0.11 + vec2(0.0, vWat.y * 0.05); float a = texture2D(uNoise, p + uT * vec2(0.011, 0.007)).r, b = texture2D(uNoise, p * 1.27 - uT * vec2(0.008, 0.012) + 0.37).r; float a2 = texture2D(uNoise, p * 2.3 + uT * vec2(-0.017, 0.012)).r, b2 = texture2D(uNoise, p * 2.9 + uT * vec2(0.013, -0.015) + 0.6).r; float c = pow(clamp(1.0 - abs(a - b) * 4.0, 0.0, 1.0), 2.0) * 0.6 + pow(clamp(1.0 - abs(a2 - b2) * 4.5, 0.0, 1.0), 2.0) * 0.6;
+      outgoingLight *= 1.0 - 0.34 * smoothstep(0.42, 0.10, vWat.y + (a - 0.5) * 0.35); outgoingLight += diffuseColor.rgb * uSunC * smoothstep(0.02, 0.30, uKey.y) * c * face * exp(-up * 0.85) * ${(0.095 * k).toFixed(3)}; }\n#include <opaque_fragment>`); q.fragmentShader = shaded(q.fragmentShader, 'landSun(vWat, vec3(0.0), 1.0)', '1.0'); };
+  m.customProgramCacheKey = () => `water${k}`; return m;
+}

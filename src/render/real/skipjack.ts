@@ -8,7 +8,7 @@ import { drawing, light } from '../level.ts';
 import { Fused, S, running } from './finish.ts';
 import type { Finish } from './finish.ts';
 import { Artifact } from './artifact.ts';
-import type { BuildOut, Palette } from './yacht.ts';
+import type { BuildOut, Palette } from './yacht-kit.ts';
 
 /** The fittings every boat shares, lent by the yacht that is being built. */
 export interface Fittings {

@@ -3,19 +3,27 @@
 // so a street, a wall, the sea or a passing boat finds out whether it is in the sun with one look-up. Both jobs are spread
 // thinly over many frames, and it all follows the sun and then the moon.
 import * as THREE from 'three';
+import { SUNMAPS_GLSL, uSunMaps } from './sunmaps.ts';
 
 const NONE = new THREE.DataTexture(new Uint8Array(4), 1, 1); NONE.needsUpdate = true;
 /** uShadeO: middle of the map (x, z), one over its width, and one over its cells across, or 0 until there is a map. */
-export const uShade = { uShade: { value: NONE as THREE.Texture }, uTop: { value: NONE as THREE.Texture }, uShadeO: { value: new THREE.Vector4(0, 0, 1, 0) } };
+export const uShade = { uShade: { value: NONE as THREE.Texture }, uTop: { value: NONE as THREE.Texture }, uShadeO: { value: new THREE.Vector4(0, 0, 1, 0) }, ...uSunMaps };
 
 export const SHADE_GLSL = /* glsl */ `
 uniform sampler2D uShade, uTop; uniform vec4 uShadeO;
+${SUNMAPS_GLSL}
 vec2 shadeUv(vec2 p) { return vec2(p.x - uShadeO.x, uShadeO.y - p.y) * uShadeO.z + 0.5; }
 // 1 in the sun, 0 in the shade of the land or something on it. The point looked up stands a little off the surface, so walls don't shade themselves.
-float landSun(vec3 p, vec3 n, float lift) {
+float landShade(vec3 p, vec3 n, float lift) {
   if (uShadeO.w <= 0.0) return 1.0; vec2 u = shadeUv(p.xz + n.xz * 1.6 * uShadeO.w / uShadeO.z), e = abs(u - 0.5); float edge = smoothstep(0.5, 0.44, max(e.x, e.y)); if (edge <= 0.0) return 1.0;
   vec2 s = textureLod(uShade, u, 0.0).rg; return mix(1.0, smoothstep(s.r - 0.6, max(s.g, s.r + 0.4) + 0.6, p.y + lift), edge);
 }
+// The same with the sharp shadows close by, where they are drawn.
+#ifdef SUNMAPS
+float landSun(vec3 p, vec3 n, float lift) { vec2 m = sunMap(p, n); return m.y >= 1.0 ? m.x : mix(landShade(p, n, lift), m.x, m.y); }
+#else
+float landSun(vec3 p, vec3 n, float lift) { return landShade(p, n, lift); }
+#endif
 // How much of the sky a point sees past what stands around it: streets and courtyards are dimmer than rooftops.
 float skyOpen(vec3 p, vec3 n) {
   if (uShadeO.w <= 0.0) return 1.0; vec2 a = shadeUv(p.xz + n.xz * 13.0), b = shadeUv(p.xz + n.xz * 62.0), e = abs(a - 0.5); float edge = smoothstep(0.5, 0.44, max(e.x, e.y)), l = log2(uShadeO.z / uShadeO.w); // both looked for far enough out to miss the wall itself
