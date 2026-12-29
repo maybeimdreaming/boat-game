@@ -1,6 +1,7 @@
 import '@fontsource-variable/inter';
 import './style.css';
 import './ui/screen.css';
+import './ui/revive.css';
 import './ui/driving.css';
 import * as THREE from 'three';
 import { boatDiagram, tier } from './ui/condition.ts';
@@ -81,6 +82,7 @@ import { knit } from './ui/knit.ts';
 import { HuntPages } from './ui/hunt.ts';
 import { SALESMAN } from './sim/hunt.ts';
 import { BoatScreen, roomForMap } from './ui/screen.ts';
+import { pictureGone, watchPicture } from './ui/revive.ts';
 import { beat, depthTone, See } from './ui/see.ts';
 import { Schlooper } from './ui/schlooper.ts';
 import { Lockdown } from './ui/lockdown.ts';
@@ -992,8 +994,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (mode === 'map') { const portrait = innerWidth < innerHeight && innerWidth <= 700; map.pad = clamp(r.bottom - (portrait ? $('corner') : $('side')).getBoundingClientRect().top + 8, 0, r.height * 0.6); map.resize(r.width, r.height, D); }
     fitSplit(); fitMini();
   };
-  vizC.addEventListener('webglcontextlost', (e) => { e.preventDefault(); });
-  vizC.addEventListener('webglcontextrestored', () => { vizDirty = true; });
+  const picture = watchPicture(vizC, { away: () => document.hidden, hold: () => { const was = paused; setPause(true); keepTrip(); return () => { vizDirty = true; if (!was) setPause(false); }; }, tell: (w) => { pictureGone(w === false, () => { keepTrip(); location.reload(); }); alerts.hold('picture', w === true, 'Getting the picture back', 'The graphics card stopped for a moment', 'blue'); } });
   const roStage = new ResizeObserver(fit), roMini = new ResizeObserver(fitMini);
   roStage.observe(stage); roMini.observe(miniC.parentElement!); showFlags(); map.setPhoto((land?.photo.image as CanvasImageSource | undefined) ?? null, flag('sat')); $('sat').hidden = !land; $('sat').classList.toggle('on', map.sat); await showView(real ? 'real' : 'simple'); setCam(CAMS.find((c) => c[0] === q.get('cam'))?.[0] ?? 'chase'); if (q.get('mode') === 'map' || q.get('mode') === 'calm') setMode(q.get('mode') as Mode);
 
@@ -1006,7 +1007,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const speedBy = (d: number) => { step(d); if (!together()) alerts.show(`Game speed ${rate}\u00d7`, '', 'plain', 1000); }, capBy = (d: number) => { setCap(capKn() + d); alerts.show(`Top speed ${$('capv').textContent} ${unit()}`, '', 'plain', 900); };
   const DOES: Record<Action, () => void> = { drive: () => { if (!paused) toggle(); }, horn: () => { if (!paused) sim.horn(); }, tie: tieUp, cam: () => { if (!paused) nextCam(); }, map: () => $('bmap').click(), find: openSearch, hud: () => { hudRing = !hudRing; }, slower: () => speedBy(-1), faster: () => speedBy(1), capup: () => capBy(1), capdown: () => capBy(-1), rides: () => $('bsch').click(), controls: () => { if (screen.stage === 'on') $('bboat').click(); else screen.enter(); }, calm: () => $('bcalm').click(), sky: nextTime, stop: playPause, photo: () => { if (sim.over) return; if (mode !== 'reality') setMode('reality'); void screen.snap().then(() => photo.enter()); }, mute: () => $('bvol').click() };
   const padScope = (): Scope | null => {
-      const tablet = document.getElementById('tablet'), open = (id: string) => !$(id).hidden; if (open('bye')) return { root: $('bye'), whole: true }; if (tablet) return { root: tablet, whole: true }; if (open('places2')) return { root: $('places2'), whole: true, back: () => { $('places2').hidden = true; }, scroll: $('places2').querySelector<HTMLElement>('.sheet') ?? $('places2') }; if (open('debt')) return { root: $('debt'), whole: true }; if (posing) return { root: $('me'), whole: true, back: backMe, scroll: $('mebody') };
+      const dark = document.getElementById('dark'); if (dark) return { root: dark, whole: true }; const tablet = document.getElementById('tablet'), open = (id: string) => !$(id).hidden; if (open('bye')) return { root: $('bye'), whole: true }; if (tablet) return { root: tablet, whole: true }; if (open('places2')) return { root: $('places2'), whole: true, back: () => { $('places2').hidden = true; }, scroll: $('places2').querySelector<HTMLElement>('.sheet') ?? $('places2') }; if (open('debt')) return { root: $('debt'), whole: true }; if (posing) return { root: $('me'), whole: true, back: backMe, scroll: $('mebody') };
       if (pauseMenu.isOpen) return { root: $('pause-menu'), whole: true, back: () => pauseMenu.back(), scroll: pauseMenu.scrollEl };
       if (document.body.classList.contains('titled')) return { root: $(open('story') ? 'story' : 'tbox'), whole: true }; if (open('over')) return { root: $('over'), whole: true };
       if (photo.active) return { root: document.getElementById('photobar') ?? stage, whole: true, back: () => photo.exit() };
@@ -1436,7 +1437,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         }
       }
       drawTow();
-      screen.tick(dt); if (!swapping && (screen.stage !== 'off' || !tooMuch(dt))) { syncVizSize(); see.draw(pose, (a - 1) * DT, dt, paused ? 0 : rate * sim.pace); viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate * sim.pace); screen.place(dt); placeRattle(); }
+      screen.tick(dt); if (!swapping && !picture.dark && (screen.stage !== 'off' || !tooMuch(dt))) { syncVizSize(); see.draw(pose, (a - 1) * DT, dt, paused ? 0 : rate * sim.pace); viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate * sim.pace); screen.place(dt); placeRattle(); }
       drawTags();
       if (thinking && ap.engaged && ap.phase === 'cruise' && ap.decision.learned) mind.draw(ap.decision, pose, viz.cam, paused ? 0 : dt);
       else mind.clear();

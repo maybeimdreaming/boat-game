@@ -101,6 +101,8 @@ class Pools {
     const step = POOL / POOL_N, X = Math.round(x / step) * step, Z = Math.round(-y / step) * step; this.at = [X, Z]; this.stale = true; this.mesh.count = list.length;
     list.forEach((l, i) => { const shop = l.sort === 2; this.a.set([((l.x - X) * 2) / POOL, ((-l.y - Z) * 2) / POOL, l.r, shop ? 2 : l.sort === 0 ? HEAD : l.r > 40 ? 7.4 : l.r < 20 ? 3.2 : 4.6], i * 4); this.c.set([...l.c, shop ? l.a ?? 0 : 9], i * 4); });
   }
+  get picture(): THREE.Texture { return this.rt.texture; }
+  renew() { if (this.mesh.count) this.stale = true; }
   draw(r: THREE.WebGLRenderer) {
     if (!this.stale) return; this.stale = false; const g = this.mesh.geometry; g.attributes.aA.needsUpdate = g.attributes.aC.needsUpdate = true;
     const was = r.getRenderTarget(); r.setRenderTarget(this.rt); r.setClearColor(0, 0); r.clear(); r.render(this.scene, this.cam); r.setRenderTarget(was); uLamps.uLampT.value = this.rt.texture; uLamps.uLampO.value.set(this.at[0], this.at[1], 1 / POOL, uLamps.uLampO.value.w);
@@ -145,7 +147,9 @@ export class Lamps {
   }
   /** Draws the pools again if the list has changed. */
   draw(r: THREE.WebGLRenderer) { this.pools?.draw(r); }
-  dispose() { this.tex?.dispose(); this.pools?.dispose(); uLamps.uLampO.value.set(0, 0, 0, 0); }
+  renew() { this.pools?.renew(); }
+  /** A new place may have brought its own lamps by now, and those stay lit. */
+  dispose() { const mine = uLamps.uLampT.value === (this.tex ?? this.pools?.picture); this.tex?.dispose(); this.pools?.dispose(); if (mine) { uLamps.uLampO.value.set(0, 0, 0, 0); uLamps.uLampT.value = blank(); } }
 }
 
 /** A lamp of a small street, from where its post stands and the way its arm points. */

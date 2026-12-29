@@ -143,6 +143,9 @@ export class Land {
   /** Works out the light of every lamp on the map, for everything too far off to be lit by single ones. */
   /** Draws what the lamps throw on the ground, where that is one picture. */
   shine(r: THREE.WebGLRenderer) { this.night?.draw(r); }
+  /** After the graphics card has lost everything, and when the place is left. */
+  relight() { this.night?.renew(); }
+  unlit() { this.night?.dispose(); }
   private bake(w: World, rows: Float32Array | null, low: boolean) { const g = bakeGlow(w, rows ?? new Float32Array(0), this.night!.all(), low ? 512 : 1024); uLamps.uGlowT.value.dispose(); uLamps.uGlowT.value = glowTexture(g); uLamps.uGlowO.value.set(1 / (2 * w.halfX), 1 / (2 * w.halfY), g.white, 0); }
   /** What lights the place at night, and which lamps belong to which picture of lights. */ private night = lamplit() ? new Lamps() : null; private bulbs = new Map<THREE.BufferAttribute, Lamp[]>(); private felled = 0;
   private points(l: number[], c: () => number, power: number | ((i: number) => number) = POWER.globe) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(l, 3)); g.setAttribute('aC', new THREE.Float32BufferAttribute(Array.from({ length: l.length / 3 }, c), 1)); if (this.night) { const list: Lamp[] = [], hue = g.attributes.aC; for (let i = 0; i < hue.count; i++) { const x = l[3 * i], y = -l[3 * i + 2], k = hueOf(x, y), q = globe(x, y, l[3 * i + 1], k, typeof power === 'number' ? power : power(i)); hue.setX(i, k); list.push(q); this.night.add(q); } this.bulbs.set(g.attributes.position as THREE.BufferAttribute, list); } const p = new THREE.Points(g, this.lamps); p.frustumCulled = false; p.renderOrder = 60; return p; }

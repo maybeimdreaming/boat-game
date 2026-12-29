@@ -34,6 +34,9 @@ import { settle, sinking, under } from '../../sim/wreck.ts';
 import { Floats } from '../flotsam.ts';
 import { FAR, Land, boulderMaterial, pierMaterial, setLook, uLand } from './land.ts';
 import { groundMaterial } from './ground.ts';
+import { DEEP, Mist, mistiness } from './mist.ts';
+import { next } from '../look.ts';
+import { townGlow } from './nightglow.ts';
 import { wallMaterial } from './shore.ts';
 import { rideOf, wheelAt } from '../../sim/shore.ts';
 import { roadRain } from './wetstreet.ts';
@@ -78,7 +81,7 @@ export class Prep {
   readonly scene = new THREE.Scene(); readonly atmo: Atmosphere; readonly yacht: Yacht; readonly post: Post | null; readonly wakes: Wakes | null; readonly lite = light(); readonly wn: 768 | 384; readonly r: THREE.WebGLRenderer;
   private cam = new THREE.PerspectiveCamera(60, 1, 0.5, 26_000); private target: THREE.WebGLRenderTarget | null = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType }); private aid = new Map<string, THREE.Group>(); private samples = new THREE.Group(); private sampleAids: THREE.Group[] = []; private warmed = false; private warming: Promise<void> | null = null;
   constructor(r: THREE.WebGLRenderer, hour: number, low: boolean, boatId: BoatId = 'yacht') {
-    if (this.lite) goLean(); this.r = r; r.debug.checkShaderErrors = import.meta.env?.DEV ?? false; /* asking for the log makes the page wait for each shader in turn */ r.shadowMap.enabled = !this.lite; r.shadowMap.type = THREE.PCFShadowMap; this.atmo = new Atmosphere(r, low); this.yacht = new Yacht(boatId); this.wn = low ? 384 : 768; this.wakes = this.lite ? null : new Wakes(r, this.wn); this.post = this.lite ? null : new Post(low ? 2 : 4, low ? 5 : 7, !low);
+    if (this.lite) goLean(); this.r = r; r.debug.checkShaderErrors = import.meta.env?.DEV ?? false; /* asking for the log makes the page wait for each shader in turn */ r.shadowMap.enabled = !this.lite; r.shadowMap.type = THREE.PCFShadowMap; this.atmo = new Atmosphere(r, low); this.yacht = new Yacht(boatId); this.wn = low ? 384 : 768; this.wakes = this.lite ? null : new Wakes(r, this.wn); this.post = this.lite ? null : new Post(low ? 2 : 4, low ? 5 : 7, !low); if (next() && this.post?.main.depthTexture && this.atmo.lumps) this.post.mist = new Mist(this.post.main.depthTexture, this.atmo.lumps);
     const s = this.atmo.sun; s.castShadow = !this.lite; s.shadow.mapSize.setScalar(low ? 1024 : 2048); const sc = s.shadow.camera; sc.left = sc.bottom = -11; sc.right = sc.top = 11; sc.near = 1; sc.far = 90; s.shadow.bias = -0.0006; s.shadow.normalBias = 0.02; s.shadow.radius = 3;
     // One of everything that will be drawn, each in view of the camera.
     const wall = facade(uLand, low), cube = new THREE.BoxGeometry(1, 1, 1); cube.deleteAttribute('uv'); cube.setAttribute('aB', new THREE.InstancedBufferAttribute(new Float32Array(4), 4)); const one = new THREE.InstancedMesh(cube, wall, 1), many = batch([new THREE.BoxGeometry(1, 1, 1).deleteAttribute('uv').setAttribute('aB', new THREE.BufferAttribute(new Float32Array(96), 4))], wall);
@@ -86,7 +89,7 @@ export class Prep {
     this.samples.add(solid(wallMaterial()), solid(roadMaterial()), new THREE.InstancedMesh(box, carMaterial(), 1), new THREE.InstancedMesh(box, boulderMaterial(), 1), pier, batch([box.clone()], groundMaterial(uLand, low)), tree(treeMaterial(true, low)), tree(treeMaterial(false, low)), dlStatic, dlBatch);
     const a1 = this.aidOf('red', true), a2 = this.aidOf('white', false); this.sampleAids.push(a1, a2);
     this.samples.add(a1, a2, realVessel('sailboat', 11, 3.4, 1), one, many); this.scene.add(this.atmo.dome, s, s.target, this.atmo.hemi, this.yacht.group, this.samples); this.cam.layers.enable(FAR); this.cam.position.set(0, 9, 26); this.cam.lookAt(0, 0, 0); this.cam.updateMatrixWorld(); s.position.set(20, 40, 20);
-    this.atmo.setHour(hour, true); this.atmo.update(0, 0, this.scene); this.post?.warm(r); if (this.wakes) void r.compileAsync(this.wakes['scene'], this.cam); void this.compile();
+    r.domElement.addEventListener('webglcontextrestored', this.renew); this.atmo.setHour(hour, true); this.atmo.update(0, 0, this.scene); this.post?.warm(r); if (this.wakes) void r.compileAsync(this.wakes['scene'], this.cam); void this.compile();
   }
   ocean: Sea | null = null;
   /** Builds the sea as soon as the map is in, so its shader, the largest, is ready before the land is. */
@@ -148,6 +151,10 @@ export class Prep {
   async settled(): Promise<void> { const gl = this.r.getContext() as WebGL2RenderingContext, f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); for (let i = 0; f && i < 400 && gl.clientWaitSync(f, 0, 0) === gl.TIMEOUT_EXPIRED; i++) await new Promise((ok) => setTimeout(ok, 8)); if (f) gl.deleteSync(f); }
   /** Buoys and beacons of one kind look the same, so they share geometry. */
   aidOf(kind: string, buoy: boolean): THREE.Group { const k = kind + buoy; let g = this.aid.get(k); if (!g) this.aid.set(k, (g = realNavaid(kind, buoy))); return g.clone(); }
+  /** The browser can take the graphics card away and give it back empty. Shapes, textures and shaders go back up by themselves; what was drawn there and kept has to be drawn again. */
+  private renew = () => { this.atmo.renew(); this.wakes?.renew(); if (this.ocean instanceof Ocean) this.ocean.renew(); };
+  /** Leaves the canvas to whoever draws on it next. */
+  dispose() { this.r.domElement.removeEventListener('webglcontextrestored', this.renew); }
   photo(t: THREE.Texture, low: boolean) { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = Math.min(low ? 4 : 16, this.r.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; this.r.initTexture(t); }
 }
 
@@ -168,7 +175,7 @@ export class RealView implements View {
     this.r = r; this.prep = prep; this.scene = prep.scene; this.atmo = prep.atmo; this.yacht = prep.yacht; this.sim = sim; const w = sim.world; this.low = low; this.scale = Math.min(devicePixelRatio, low ? 1.6 : 1.75); this.sharp = new Sharpness(low ? Math.min(devicePixelRatio, 2) : Math.max(1.4, Math.min(devicePixelRatio * 1.4, 2)), this.scale, low ? MOBILE_SHARPNESS_FLOOR : DESKTOP_SHARPNESS_FLOOR); this.sharp.relief = (last) => this.lighten(last); /* a fast machine draws more finely than the screen can show, which steadies edges and far windows */ this.cam.layers.enable(FAR); this.scene.matrixWorldAutoUpdate = false; /* done once a frame, below */
     if (sim.moored) this.orbit = Math.sign(facing(sim)) * 0.6; /* round from the bow, on the side of the water */
     this.his = seat(w); if (this.his && !sim.moored && Math.hypot(sim.boat.x - this.his.x, sim.boat.y - this.his.y) < EARSHOT) this.orbit = 0; /* straight at the man on the shore */
-    this.wn = prep.wn; this.wakes = prep.wakes; this.post = prep.post; this.ocean = prep.sea(w); this.ocean.setHull(this.yacht.spec); this.splash.setBoat(this.yacht.spec); setLook(w); this.land = new Land(w, city, photo, low, town); this.land.update(sim.boat.x, sim.boat.y, 5000, 900); this.shade = prep.lite ? null : new Shade(low);
+    { const g = townGlow(city); U.uTown.value.set(g.x, -g.y, g.r, g.k); } this.wn = prep.wn; this.wakes = prep.wakes; this.post = prep.post; this.ocean = prep.sea(w); this.ocean.setHull(this.yacht.spec); this.splash.setBoat(this.yacht.spec); setLook(w); this.land = new Land(w, city, photo, low, town); this.land.update(sim.boat.x, sim.boat.y, 5000, 900); this.shade = prep.lite ? null : new Shade(low);
     this.dockLife = new DockLife(w);
     this.marinas = new MarinaStructures(w, this.yacht.spec.id, 'real');
     this.coastal = new CoastalLife(w);
@@ -185,7 +192,10 @@ export class RealView implements View {
     this.ocean.hideInReflection(this.atmo.dome, this.far.mesh, this.near.mesh, this.decals.mesh, this.lidar.pts, this.spray.pts, this.splash.mesh, this.beam, this.sign, this.rain.mesh, this.coastal.group); if (this.land.town) this.ocean.hideInReflection(this.land.town.group);
     const few = this.wn === 384;
     if (few && !prep.lite) this.ocean.hideInReflection(this.dockLife.group, this.marinas.group);
+    r.domElement.addEventListener('webglcontextrestored', this.renew);
   }
+  /** Set until the first picture after the graphics card came back empty, which draws all the shade in one go. */ private bare = false;
+  private renew = () => { this.shade?.renew(); this.sunMaps?.renew(); this.land.relight(); this.bare = true; };
   /** Made the first time she needs them. */ private legs: WheelSet | null = null; /** How far the camera has been carried up with her. */ private lift = 0; /** How much of the way back from her the camera may go before a wall. */ private room = 1;
   private dust: Dots | null = null; private grit: number[][] = [];
   private rolling(dt: number) {
@@ -300,7 +310,7 @@ export class RealView implements View {
     // Pictures drawn along the way belong to the parts that draw them.
     const dig = (o: unknown, deep: number) => { if (!o || typeof o !== 'object' || seen.has(o)) return; if (o instanceof THREE.WebGLRenderTarget) return free(o); if (Array.isArray(o)) { for (const v of o) dig(v, deep); return; } if (deep && !(o instanceof THREE.Object3D) && !(o instanceof THREE.WebGLRenderer)) for (const v of Object.values(o)) dig(v, deep - 1); };
     for (const part of [this.sunMaps, this.post, this.wakes, this.shade, this.ocean, this.atmo]) if (part) { for (const v of Object.values(part)) dig(v, 1); }
-    this.wetMirror?.dispose(); this.scene.environment = null; this.scene.clear();
+    this.wetMirror?.dispose(); this.land.unlit(); this.scene.environment = null; this.scene.clear(); this.prep.dispose(); this.r.domElement.removeEventListener('webglcontextrestored', this.renew);
   }
   private fit(w: number, h: number) { const P = PIXELS[drawing.level], at = (millions: number) => Math.min(devicePixelRatio, P.ratio, Math.sqrt((millions * 1e6) / (w * h))), floor = at(P.least); if (!this.seen) this.sharp.bounds(at(P.start), floor); this.sharp.bounds(at(P.best), floor); this.scale = this.fixed() ?? this.sharp.scale; }
   private tuning: Tuning = plain(); private usual: { edges: number; shadows: number } | null = null; private fixed() { return fixedScale(this.tuning, devicePixelRatio, ...this.size); }
@@ -409,7 +419,7 @@ export class RealView implements View {
     const active = rate > 0 || this.posing, wdt = active ? dt : 0; this.lastDt = dt;
     this.clock += wdt; if (sim.shared) { const off = sim.shared.t / sim.pace - this.clock; if (Math.abs(off) > 0.5) { this.clock += off; this.touch += off; } } /* dolphins, beams and clouds keep the room's time */ this.marinas.setActiveBoat(sim.shared ? ROOM_FLEET : sim.spec.id); this.quick = rate; const fast = rate / sim.pace; /* time sped up on top of the normal pace */ setWaves(t, sea);
     const at = this.atmo, sky = sim.weather?.here; if (sky) { const k = this.first ? 1 : 1 - Math.exp(-wdt * 0.9); at.murk += (Math.max(sky.cloud > 0.35 ? (sky.cloud - 0.35) / 0.65 : 0, sky.fog * 0.8) - at.murk) * k; at.sight = 1 / (1 / at.sight + (1 / sky.sight - 1 / at.sight) * k); if (sim.weather!.flashes !== this.bolts) { this.bolts = sim.weather!.flashes; if (!this.first) at.bolt = sim.weather!.strike; } } else { at.murk = 0; at.sight = Infinity; }
-    at.update(this.first ? 0 : wdt, this.clock, this.scene, fast); this.scene.environmentIntensity = at.envK * 0.62; const night = U.uNight.value, stopping = ap.engaged && ap.phase === 'cruise' && (ap.target < 0.3 || ap.braking); uOver.uEx.value = at.exposure; uOver.uTime.value = this.clock;
+    at.update(this.first ? 0 : wdt, this.clock, this.scene, fast); if (next()) { const q = mistiness(at.hour, at.alt, sky?.fog ?? 0, sky?.rain ?? 0, Math.hypot(env.wx, env.wy)); U.uMist.value.set(q.low, q.wood, DEEP, this.post?.mist ? 0 : 1); } this.scene.environmentIntensity = at.envK * 0.62; const night = U.uNight.value, stopping = ap.engaged && ap.phase === 'cruise' && (ap.target < 0.3 || ap.braking); uOver.uEx.value = at.exposure; uOver.uTime.value = this.clock;
     const o = this.yacht.group; o.position.set(p.x, p.z + 0.02, -p.y); o.rotation.set(p.pitch, -p.h, -p.roll, 'YXZ'); o.updateMatrixWorld(); this.yacht.update(this.clock, wdt, night, stopping ? AMBER : ap.engaged ? BLUE : (this.customAccent ?? WARM), b.rudder, b.throttle); this.yacht.artifact.update(this.clock, this.yacht.artifact.revealing ? dt : wdt);
     // Texel-snap the sun shadow frustum in light space so shadows never crawl across decks while cruising.
     { const key = U.uKey.value, sc = at.sun.shadow.camera, texel = (sc.right - sc.left) / Math.max(1, at.sun.shadow.mapSize.x);
@@ -510,7 +520,7 @@ export class RealView implements View {
     }
 
     // ---- draw ----
-    const r = this.r; { const k = 95 * clamp(wash / 9, 0, 1); this.back.lerp(this.v2.set(-sh * k, -ch * k), this.first ? 1 : 1 - Math.exp(-wdt * 0.6)); } /* most of the patch trails behind, where the wake is */ this.shade?.update(r, () => this.land.casters(), p.x, -p.y, U.uKey.value, this.first); this.wakes?.step(r, rate > 0 ? Math.min(dt * Math.min(rate, 4), 0.1) : 0, p.x + this.back.x, p.y + this.back.y, dry ? hulls.filter((h) => h.id) : hulls); this.ocean.dry = dry && p.z > spec.draft * 0.8; this.ocean.update(p.x, p.y, p.h, t, this.wakes!, this.wn, this._acc.copy(this.yacht.accent).multiplyScalar(0.05 + 0.85 * night), [dry ? 0.02 : p.z + 0.02, dry ? 0 : p.pitch, dry ? 0 : p.roll], wash, sky?.rain ?? 0);
+    const r = this.r; { const k = 95 * clamp(wash / 9, 0, 1); this.back.lerp(this.v2.set(-sh * k, -ch * k), this.first ? 1 : 1 - Math.exp(-wdt * 0.6)); } /* most of the patch trails behind, where the wake is */ this.shade?.update(r, () => this.land.casters(), p.x, -p.y, U.uKey.value, this.first || this.bare); this.wakes?.step(r, rate > 0 ? Math.min(dt * Math.min(rate, 4), 0.1) : 0, p.x + this.back.x, p.y + this.back.y, dry ? hulls.filter((h) => h.id) : hulls); this.ocean.dry = dry && p.z > spec.draft * 0.8; this.ocean.update(p.x, p.y, p.h, t, this.wakes!, this.wn, this._acc.copy(this.yacht.accent).multiplyScalar(0.05 + 0.85 * night), [dry ? 0.02 : p.z + 0.02, dry ? 0 : p.pitch, dry ? 0 : p.roll], wash, sky?.rain ?? 0);
     for (const o of this.scene.children) {
       if (!o.visible) continue;
       if (o === this.land.group) { if (this.land.dirty) { o.updateMatrixWorld(); this.land.dirty = false; } }
@@ -519,8 +529,9 @@ export class RealView implements View {
     this.land.shine(r);
     if (this.sunMaps) { // the wide layer makes do with the plain trees the water shows
       const still = (crowns = true) => [...this.land.casters(crowns), this.marinas.group, ...this.spans.flatMap((s) => (s.m ? [s.m.group] : []))], q = U.uKey.value; let plain = false;
-      this.sunMaps.update(r, this.cam, q, () => [...still(false), ...this.land.leafy(), ...this.land.furnishings(), ...this.vessels.values()], () => { plain = true; this.land.mirror(true, false); return still(); }, this.first); if (plain) this.land.mirror(false, false);
+      this.sunMaps.update(r, this.cam, q, () => [...still(false), ...this.land.leafy(), ...this.land.furnishings(), ...this.vessels.values()], () => { plain = true; this.land.mirror(true, false); return still(); }, this.first || this.bare); if (plain) this.land.mirror(false, false);
     }
+    this.bare = false;
     if (this.free) this.marinas.open(p.x, p.y); else this.marinas.open(); const hid = this.free ? this.clearView() : this.unseen;
     if (!this.post) { for (const o of tiny) o.visible = true; r.shadowMap.enabled = false; r.setRenderTarget(null); curve(r, at.exposure); r.render(this.scene, this.cam); curve(r, null); for (const o of hid) o.visible = true; hid.length = 0; this.first = false; if (active && ++this.seen > 0 && document.visibilityState === 'visible' && this.tuning.sharp === 'auto' && this.sharp.tick(dt)) this.pendingScale = this.sharp.scale; return; }
     r.shadowMap.enabled = true;
