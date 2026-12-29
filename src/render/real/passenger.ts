@@ -4,13 +4,14 @@
 import * as THREE from 'three';
 import { air } from './atmosphere.ts';
 import { drawing } from '../level.ts';
-import { B, ELBOW, KNEE, SX, ease } from './figure.ts';
+import { B, SX, ease } from './figure.ts';
 import type { Bone } from './figure.ts';
-import { EYE, HEAD_Y, collar, everyBody, faceFrom, headField, lookout, outward, sculpt } from './human.ts';
+import { EYE, HEAD_Y, collar, everyBody, faceFrom, front, headField, lookout, outward, sculpt } from './human.ts';
 import type { Cut, Face, Frame, Piece, Sculpt } from './human.ts';
 import { limb, surf } from './shapes.ts';
 import type { P3 } from './shapes.ts';
 import type { Look } from '../../sim/look.ts';
+import { LOOK as HOODED } from '../../sim/deckster.ts';
 
 /** What a corner is made of (aM.x). The other three numbers mean something different to each. */
 const K = { plain: 0, skin: 1, face: 2, eye: 3, hair: 4, jersey: 5, woven: 6, lash: 7 } as const;
@@ -101,7 +102,7 @@ function head(b: Assembly, o: Look, seed: number, curve: number) {
     if (o.style === 'bun' && !hat) { const g2 = surf(12, 18, (u, v) => { const t = u * Math.PI, a = v * TAU, r = 0.036 + 0.0025 * Math.sin(a * 3 + t * 5); return [Math.cos(a) * Math.sin(t) * r * 1.05, HEAD_Y + 0.066 + Math.sin(a) * Math.sin(t) * r, 0.112 + Math.cos(t) * r * -0.85]; }); b.part(g2, [K.hair, 1, hash(o, 8), 0], rgb(o.hair), 'head'); }
   } else if (o.hat === 'hood') { const { g, edge } = hairOf(h, 'short', true, curve); b.part(g, [K.hair, 1, hash(o, 8), 0], rgb(o.hair), 'head').last(edge.length, 1, (i) => edge[i]); }
   if (o.beard) { // short and close, thicker at the chin
-    const edge: number[] = [], g = surf(14, 40, (u, v): P3 => { const a = (v * 2 - 1) * 1.72, k = Math.abs(a), from = 1.86 - 0.42 * ease((k - 0.42) / 0.9) + (k < 0.42 ? 0.10 * (1 - (k / 0.42) ** 4) : 0), t = from + (2.72 - from) * u, dx = Math.sin(a) * Math.sin(t), dy = Math.cos(t), dz = -Math.cos(a) * Math.sin(t), r = h.reach(dx, dy, dz) + 0.0012 + 0.0072 * Math.sin(Math.min(1, u * 2.4) * 1.57) * (1 - 0.55 * ease((k - 0.5) / 1.0)) * (1 - ease((u - 0.8) / 0.2)); return [dx * r, dy * r - 0.008 + HEAD_Y, dz * r - 0.006]; }, false), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) { const u = uv.getX(i), v = uv.getY(i); edge.push(Math.min(1, u / 0.22, v / 0.08, (1 - v) / 0.08)); uv.setXY(i, u * 1.4 + 20, v * 0.8); } b.part(g, [K.hair, 1, 0.5, 0], rgb(o.hair, 0.85), 'head').last(edge.length, 1, (i) => edge[i]);
+    const edge: number[] = [], g = surf(14, 40, (u, v): P3 => { const a = (v * 2 - 1) * 1.72, k = Math.abs(a), from = 1.92 - 0.46 * ease((k - 0.40) / 0.85) + 0.24 * (1 - ease((k - 0.24) / 0.13)), t = from + (2.72 - from) * u, dx = Math.sin(a) * Math.sin(t), dy = Math.cos(t), dz = -Math.cos(a) * Math.sin(t), r = h.reach(dx, dy, dz) + 0.0012 + 0.0072 * Math.sin(Math.min(1, u * 2.4) * 1.57) * (1 - 0.55 * ease((k - 0.5) / 1.0)) * (1 - ease((u - 0.8) / 0.2)); return [dx * r, dy * r - 0.008 + HEAD_Y, dz * r - 0.006]; }, false), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) { const u = uv.getX(i), v = uv.getY(i); edge.push(Math.min(1, u / 0.22, v / 0.08, (1 - v) / 0.08)); uv.setXY(i, u * 1.4 + 20, v * 0.8); } b.part(g, [K.hair, 1, 0.5, 0], rgb(o.hair, 0.85), 'head').last(edge.length, 1, (i) => edge[i]);
   }
   if (o.glasses) glasses(b, o, q, h);
 }
@@ -116,32 +117,42 @@ function glasses(b: Assembly, o: Look, q: Face, h: Head) {
   b.part(limb([[-0.0095, cy + 0.004, -0.1005], [0, cy + 0.0075, -0.1035], [0.0095, cy + 0.004, -0.1005]], [r, r, r], 1, 6, 6), m, c, 'head');
 }
 
+/** Marks along a finger, across it and round to the back of it, for the nail and the creases to be drawn by. */
+function tagged(g: THREE.BufferGeometry, s: number, j: P3[]): THREE.BufferGeometry { const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv, tip = j[j.length - 1], last = j[j.length - 2], dx = tip[0] - last[0], dy = tip[1] - last[1], l = Math.hypot(dx, dy), bx = (-dy / l) * s, by = (dx / l) * s, k = Math.sign(bx * s) || 1; for (let i = 0; i < p.count; i++) uv.setXY(i, 1 + uv.getX(i), n.getZ(i) * ((n.getX(i) * bx + n.getY(i) * by) * k > 0 ? 1 : 9)); return g; }
 /** A hand, relaxed: a palm, four fingers with their joints and a thumb. */
 export function handShape(s: number): THREE.BufferGeometry[] {
   const x = s * (SX + 0.0362), out: THREE.BufferGeometry[] = []; out.push(limb([[x, 0.895, -0.010], [x, 0.868, -0.011], [x - s * 0.001, 0.835, -0.013], [x - s * 0.002, 0.795, -0.014], [x - s * 0.003, 0.777, -0.014]], [0.0165, 0.0185, 0.0265, 0.0285, 0.0225], 0.55, 14, 14).applyMatrix4(new THREE.Matrix4().makeTranslation(-x, 0, 0.013)).applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI / 2)).applyMatrix4(new THREE.Matrix4().makeTranslation(x, 0, -0.013)));
-  [[-0.0365, 0.072, 0.0079], [-0.0195, 0.080, 0.0083], [-0.0025, 0.075, 0.0080], [0.0130, 0.060, 0.0069]].forEach(([z, len, r], i) => { const c = 0.010 + 0.006 * i, y = 0.788 - 0.002 * i * i * 0.4; out.push(limb([[x - s * 0.002, y + 0.012, z + 0.003], [x - s * 0.003, y - len * 0.42, z], [x - s * (0.003 + c * 0.55), y - len * 0.74, z + 0.001], [x - s * (0.003 + c * 1.35), y - len, z + 0.002]], [r * 1.02, r, r * 0.93, r * 0.72], 1, 12, 8)); });
+  [[-0.0345, 0.074, 0.0080], [-0.0180, 0.082, 0.0084], [-0.0022, 0.077, 0.0081], [0.0125, 0.061, 0.0070]].forEach(([z, len, r], i) => { // each joint bends the next bone further in, the little finger most
+    const c = 0.78 + 0.13 * i, y = 0.790 - 0.0016 * i * i * 0.4, joints: P3[] = [[x - s * 0.001, y + 0.014, z + 0.002]]; let a = 0.20 * c, px = x - s * 0.002, py = y; for (const [bone, bend] of [[0.47, 0.42], [0.31, 0.24], [0.22, 0]] as const) { joints.push([px, py, z + 0.001 * i]); px -= s * Math.sin(a) * bone * len; py -= Math.cos(a) * bone * len; a += bend * c; } joints.push([px, py, z + 0.0015 * i]);
+    out.push(tagged(limb(joints, [r * 0.96, r * 1.10, r * 1.05, r * 0.98, r * 0.70], 1, 16, 10), s, joints)); });
   out.push(limb([[x - s * 0.004, 0.858, -0.028], [x - s * 0.010, 0.832, -0.048], [x - s * 0.017, 0.806, -0.060], [x - s * 0.021, 0.782, -0.063]], [0.0125, 0.0112, 0.0095, 0.0070], 1, 11, 8)); return out;
 }
 
 /** Corners this far apart, in metres: tops and trousers, then skin and shoes. */
 const FINE = { full: [0.0150, 0.0105], balanced: [0.026, 0.017], light: [0.045, 0.030] };
+/** The same for a hood, which is thin. */
+const FOLD = { full: 0.0072, balanced: 0.011, light: 0.014 };
 /** What strangers wear, from their number: a tee, a long sleeve or a jacket over one. */
-const cutOf = (o: Look): Cut => (hash(o, 3) < 0.42 ? 'tee' : hash(o, 3) < 0.72 ? 'long' : 'jacket');
+const cutOf = (o: Look): Cut => (hash(o, 3) < 0.42 ? 'tee' : hash(o, 3) < 0.72 ? 'long' : hash(o, 4) < 0.6 ? 'open' : 'jacket');
 /** Builds the whole person. `extra` is a hat or a hoodie made with the ordinary kit. */
 export function passenger(o: Look, extra: THREE.BufferGeometry | null): THREE.BufferGeometry {
-  const { frame, face, curve } = frameOf(o), b = new Assembly(), [big, small] = FINE[drawing.level], skin = rgb(o.skin), hood = o.hat === 'hood', cut: Cut = hood ? 'long' : cutOf(o), add = (p: Piece, m: [number, number, number, number], c: Rgb, step = big, bare?: number) => b.body(sculpt(p, frame, step, bare), m, c), seed = hash(o, 4);
-  const jeans = hash(o, 12) < 0.5, pattern = cut === 'tee' ? (seed < 0.6 ? 0 : seed < 0.85 ? 1 : 2) : cut === 'long' ? (seed < 0.35 ? 0 : seed < 0.55 ? 1 : seed < 0.8 ? 3 : 4) : 5;
-  if (!hood) { const edge = collar(cut, frame), r = cut === 'jacket' ? 0.0105 : 0.0085, tall = cut === 'jacket' ? 1.9 : cut === 'long' && pattern > 2 ? 2.1 : 1.1; b.part(surf(36, 8, (u, v) => { const [x, y, z] = edge(u * TAU), a = v * TAU, k = Math.cos(a) * r; return [x + Math.cos(u * TAU) * k, y + Math.sin(a) * r * tall + 0.003 * (tall - 1), z + Math.sin(u * TAU) * k]; }), [K.jersey, 9, 0, 0], rgb(o.top, 0.86), 'chest'); }
-  if (!hood) add(cut, [cut === 'jacket' ? K.woven : K.jersey, pattern, seed, cut === 'tee' ? 1 : 0], rgb(o.top)); add('legs', [K.woven, jeans ? 8 : 7, seed, 0], rgb(o.legs));
+  const { frame, face, curve } = frameOf(o), b = new Assembly(), [big, small] = FINE[drawing.level], skin = rgb(o.skin), hood = o.hat === 'hood', cut: Cut = hood ? 'hoodie' : cutOf(o), coat = cut === 'jacket' || cut === 'open', add = (p: Piece, m: [number, number, number, number], c: Rgb, step = big, bare?: number) => b.body(sculpt(p, frame, step, bare), m, c), seed = hash(o, 4);
+  const jeans = hash(o, 12) < 0.5, pattern = hood ? 6 : cut === 'tee' ? (seed < 0.6 ? 0 : seed < 0.85 ? 1 : 2) : cut === 'long' ? (seed < 0.35 ? 0 : seed < 0.55 ? 1 : seed < 0.8 ? 3 : 4) : 5;
+  if (!hood) { const edge = collar(cut, frame), r = coat ? 0.0105 : 0.0085, tall = coat ? 1.9 : cut === 'long' && pattern > 2 ? 2.1 : 1.1; b.part(surf(36, 8, (u, v) => { const [x, y, z] = edge(u * TAU), a = v * TAU, k = Math.cos(a) * r; return [x + Math.cos(u * TAU) * k, y + Math.sin(a) * r * tall + 0.003 * (tall - 1), z + Math.sin(u * TAU) * k]; }), [K.jersey, 9, 0, 0], rgb(o.top, 0.86), 'chest'); }
+  add(cut, [coat ? K.woven : K.jersey, pattern, seed, cut === 'tee' ? 1 : 0], rgb(o.top));
+  if (hood) { // the hood itself, and two cords with metal ends
+    add('hood', [K.jersey, 9, 0, 0], rgb(o.top), FOLD[drawing.level]); const z = front('hoodie', frame); for (const s of [1, -1]) { const x = s * 0.030, y0 = 1.425, long = s > 0 ? 0.135 : 0.115; b.part(limb([0, 0.33, 0.66, 1].map((t): P3 => [x + s * 0.006 * Math.sin(t * 2.4), y0 - long * t, z(x, y0 - long * t) - 0.0045 - (t === 0 ? -0.004 : 0)]), [0.0026, 0.0026, 0.0026, 0.0026], 1, 14, 6), [K.jersey, 9, 0, 0], [0.62, 0.60, 0.55], 'chest'); b.part(limb([[x + s * 0.004, y0 - long + 0.004, z(x, y0 - long) - 0.0045], [x + s * 0.004, y0 - long - 0.012, z(x, y0 - long - 0.012) - 0.0045]], [0.0033, 0.0033], 1, 4, 6), [K.plain, 0.28, 0.9, 0], [0.55, 0.56, 0.58], 'chest'); }
+  }
+  add('legs', [K.woven, jeans ? 8 : 7, seed, 0], rgb(o.legs));
   add('neck', [K.skin, 0, 0, 0], skin, small); if (cut === 'tee') add('arms', [K.skin, 0, 0, 0], skin, small, 0.12); for (const s of [1, -1]) b.part(handShape(s), [K.skin, 0.25, 0, 0], skin, s > 0 ? 'foreR' : 'foreL');
   const smart = hash(o, 13) < 0.3, shoeC = smart ? rgb(0x1a110b) : hash(o, 13) < 0.55 ? rgb(0xd9d7d0) : hash(o, 13) < 0.8 ? rgb(0x17181b) : rgb(o.stripe, 0.6); add('shoe', [smart ? K.plain : K.woven, smart ? 0.35 : 9, 0, 0], shoeC, small); add('sole', [K.plain, 0.75, 0, 0], smart ? [0.012, 0.010, 0.009] : [0.62, 0.61, 0.57], small);
-  void ELBOW; void KNEE; head(b, o, face, curve); if (extra) b.graft(extra); return b.geometry();
+  head(b, o, face, curve); if (extra) b.graft(extra); return b.geometry();
 }
 
 /** Makes the shapes that people are put together from, a little at a time, until there are none left to make. Call it for each frame with the milliseconds it may take. */
 let ahead: Generator<void, void> | null = null, aheadFor = '';
 export function readyPeople(ms: number): boolean {
-  if (aheadFor !== drawing.level) { aheadFor = drawing.level; ahead = (function* () { const [big, small] = FINE[drawing.level]; yield* everyBody(big, small, 0.12); for (const curve of [0, 1, 0.5]) for (let face = 0; face < 9; face++) if (!heads.has(headName(face, curve))) yield* heading(face, curve); })(); }
+  if (aheadFor !== drawing.level) { aheadFor = drawing.level; ahead = (function* () { const [big, small] = FINE[drawing.level]; yield* everyBody(big, small, 0.12, FOLD[drawing.level], frameOf(HOODED).frame); for (const curve of [0, 1, 0.5]) for (let face = 0; face < 9; face++) if (!heads.has(headName(face, curve))) yield* heading(face, curve); })(); }
   if (!ahead) return true; const end = performance.now() + ms; do if (ahead.next().done) { ahead = null; return true; } while (performance.now() < end); return false;
 }
 
@@ -157,16 +168,19 @@ export function fleshAndCloth(): THREE.MeshStandardMaterial {
       if (what == 0) { gloss = vM.y; metal = vM.z; }
       else if (what < 3) {
         blood = 1.0; vec2 m = vT; float n1 = texture2D(uNoise, vB.xy * 9.0 + vB.z * 7.0).r - 0.5, n2 = texture2D(uNoise, vB.yz * 60.0 + vB.x * 41.0).g - 0.5, lum = dot(c, vec3(0.3, 0.6, 0.1)), flush = 0.0; c *= 1.0 + 0.16 * n1 + 0.10 * n2 * fine; gloss = 0.57 + 0.14 * n2; relief = n2 * 0.00022 * fine;
-        if (what == 1) flush = vM.y * 0.8;
+        if (what == 1) { flush = vM.y * 0.8; if (vT.x > 1.0) { // a finger: creases over the joints, and a nail
+          float u = vT.x - 1.0, w = abs(vT.y), back = step(w, 1.0); float line = exp(-pow((u - 0.52) / 0.012, 2.0)) + exp(-pow((u - 0.55) / 0.010, 2.0)) + 0.8 * exp(-pow((u - 0.70) / 0.010, 2.0)); c *= 1.0 - 0.22 * line * back; flush = max(flush, 0.5 * back * (exp(-pow((u - 0.53) / 0.06, 2.0)) + smoothstep(0.75, 0.95, u)));
+          float nail = max(abs(u - 0.875) / 0.085, w / 0.66), k = back * smoothstep(1.06, 0.94, pow(pow(abs(u - 0.875) / 0.085, 3.0) + pow(w / 0.66, 3.0), 0.333)); c = mix(c, c * 0.55, back * smoothstep(1.35, 1.0, nail) * 0.5); c = mix(c, mix(c * vec3(1.15, 1.02, 0.98), vec3(0.62, 0.40, 0.34), 0.35), k); gloss = mix(gloss, 0.30, k); } }
         else if (m.x > 4.0 && m.x < 6.0) { float v = m.y < 1.5 ? m.y : m.y - 2.0; flush = 0.10; c *= 0.74 + 0.26 * smoothstep(0.0, 0.8, v); c *= 1.0 - 0.45 * smoothstep(0.10, 0.0, v); if (m.y < 1.5) c *= 1.0 - 0.22 * smoothstep(0.10, 0.0, abs(v - 0.62)); gloss = 0.42; }
         else if (m.x < 4.0) {
           float x = abs(m.x), y = m.y; vec3 hair = vec3(1.0, 0.74, 0.54) * vM.z * vM.z * 0.7 + 0.004;
-          flush = 0.42 * exp(-dot(vec2(x - 0.043, y + 0.026), vec2(x - 0.043, y + 0.026)) / 0.00034) + 0.45 * exp(-dot(vec2(x, y + 0.031), vec2(x, y + 0.031)) / 0.00016) + 0.2 * exp(-dot(vec2(x, y + 0.098), vec2(x, y + 0.098)) / 0.0003);
+          flush = 0.26 * exp(-dot(vec2(x - 0.043, y + 0.026), vec2(x - 0.043, y + 0.026)) / 0.00034) + 0.45 * exp(-dot(vec2(x, y + 0.031), vec2(x, y + 0.031)) / 0.00016) + 0.2 * exp(-dot(vec2(x, y + 0.098), vec2(x, y + 0.098)) / 0.0003);
           c *= 1.0 - 0.12 * exp(-(pow((x - 0.030) / 0.013, 2.0) + pow((y + 0.0065) / 0.0045, 2.0))); // under the eyes
           c *= 1.0 - 0.28 * exp(-(pow((x - 0.0125) / 0.005, 2.0) + pow((y - 0.010) / 0.008, 2.0))); c *= 1.0 - 0.16 * exp(-pow((x - 0.0175 - (y + 0.036) * -0.55) / 0.0024, 2.0)) * smoothstep(-0.056, -0.040, y) * smoothstep(-0.026, -0.034, y);
           c = mix(c, c * vec3(0.26, 0.16, 0.13), edgeOf((length(vec2((x - 0.0066) * 1.0, (y + 0.0408) * 1.9)) - 0.0034), max(px, 0.0012)) * 0.9); // nostrils
           // Stubble over jaw, chin and lip.
           float jaw = smoothstep(-0.034, -0.050, y + 0.35 * max(0.0, x - 0.045)) * (1.0 - smoothstep(0.0, 0.004, 0.0)) ; float grain = 0.6 + 0.8 * step(0.45, texture2D(uNoise, vec2(m.x, y) * 210.0).g); c = mix(c, c * 0.55 + hair * 0.20, vM.y * jaw * 0.62 * mix(0.9, grain, fine));
+          if (vM.y > 0.99) { float mid = y + 0.0465 + 0.26 * x * step(0.010, x) * (x - 0.010) * 40.0, lipHair = smoothstep(0.0062, 0.0030, abs(mid)) * smoothstep(0.034, 0.026, x) * smoothstep(0.0, 0.0022, x + 0.0012), tuft = smoothstep(0.0060, 0.0030, length(vec2(x * 0.8, y + 0.0755))), hairs = texture2D(uNoise, vec2((m.x + sign(m.x) * (y + 0.046) * 0.7) * 95.0, y * 14.0)).g; c = mix(c, hair * (0.45 + 0.5 * hairs), clamp(max(lipHair, tuft) * (0.55 + 0.8 * mix(0.5, hairs, fine)), 0.0, 0.94)); relief += max(lipHair, tuft) * hairs * 0.0005 * fine; }
           // Lips.
           float w = 0.0238, bow = 0.0015 * exp(-pow((x - 0.0055) / 0.004, 2.0)) - 0.0010 * exp(-pow(x / 0.0028, 2.0)), k = clamp(1.0 - x / w, 0.0, 1.0), up = -0.0606 + (0.0066 + bow) * pow(k, 0.62), low = -0.0606 - 0.0088 * pow(k, 0.55), lips = edgeOf(max(y - up, low - y), max(px, 0.0011)) * step(x, w), seam = exp(-pow((y + 0.0606 - 0.0012 * x / w) / 0.00085, 2.0)) * smoothstep(w + 0.002, w - 0.002, x);
           vec3 lip = mix(c, vec3(0.42, 0.11, 0.095), 0.42) * mix(0.9, 0.80, step(-0.0606, y)); c = mix(c, lip * (0.92 + 0.12 * texture2D(uNoise, vec2(m.x * 160.0, y * 12.0)).r), lips * (0.75 + 0.2 * vM.w)); c *= 1.0 - 0.72 * seam; gloss = mix(gloss, 0.34, lips);
@@ -176,15 +190,16 @@ export function fleshAndCloth(): THREE.MeshStandardMaterial {
       else if (what == 3) { // the eye: white, iris with its rays and dark rim, pupil
         float r = length(vT), a = atan(vT.y, vT.x), w = max(fwidth(r), 0.01), ray = texture2D(uNoise, vec2(a * 1.9, r * 0.6)).r; vec3 white = vec3(0.60, 0.56, 0.52) * (1.0 - 0.5 * smoothstep(0.55, 1.0, abs(vT.x))); white = mix(white, vec3(0.50, 0.24, 0.20), 0.6 * smoothstep(0.80, 1.0, -vT.x)); vec3 iris = c * (0.55 + 1.3 * ray) * mix(1.5, 0.8, smoothstep(0.2, 0.42, r)); iris *= 1.0 - 0.75 * smoothstep(0.40, 0.49, r); c = mix(white, iris, edgeOf(r - 0.485, w * 1.5)); c = mix(c, vec3(0.002), edgeOf(r - 0.19, w * 1.5)); c *= 1.0 - 0.62 * smoothstep(0.02, 0.48, vT.y) - 0.15 * smoothstep(-0.15, -0.4, vT.y); gloss = 0.06; }
       else if (what == 4) { // hair: strands, darker at the roots, ragged where it ends
-        float curl = step(10.0, vT.x), along = vT.x - 20.0 * curl, across = vT.y; float wavy = across + 0.004 * sin(along * 14.0) + curl * 0.012 * sin(along * 55.0 + across * 60.0), s1 = texture2D(uNoise, vec2(wavy * 62.0, along * 0.8)).r, s2 = texture2D(uNoise, vec2(wavy * 9.0, along * 0.35 + 0.3)).g, keep = mix(0.5, s1, 1.0 - smoothstep(0.002, 0.008, px)); if (vM.y < 1.0 && vM.y * 1.25 < keep * 0.95 + 0.02) discard;
-        c *= (0.50 + 0.75 * s1) * (0.72 + 0.55 * s2); c *= 0.75 + 0.25 * smoothstep(0.0, 0.5, vM.y); relief = (s1 * 0.0007 + s2 * 0.0016) * (1.0 - smoothstep(0.002, 0.008, px)); gloss = 0.46 + 0.16 * s2; fuzz = 0.25; }
+        float curl = step(10.0, vT.x), along = vT.x - 20.0 * curl, across = vT.y; float wavy = across + 0.004 * sin(along * 14.0) + curl * 0.012 * sin(along * 55.0 + across * 60.0), s0 = texture2D(uNoise, vec2(wavy * 62.0, along * 0.8)).r, s1 = mix(s0, texture2D(uNoise, vec2(wavy * 171.0, along * 1.3 + 0.7)).r, 0.6 * (1.0 - smoothstep(0.0006, 0.002, px))), s2 = texture2D(uNoise, vec2(wavy * 9.0, along * 0.35 + 0.3)).g, keep = mix(0.5, s0, 1.0 - smoothstep(0.002, 0.008, px)); if (vM.y < 1.0 && vM.y * 1.25 < keep * 0.95 + 0.02) discard;
+        c *= mix(0.56 + 0.70 * s1, 0.80 + 0.30 * s1, smoothstep(0.1, 0.6, c.r)) * (0.72 + 0.55 * s2); c *= 0.75 + 0.25 * smoothstep(0.0, 0.5, vM.y); relief = (s1 * 0.00035 + s2 * 0.0014) * (1.0 - smoothstep(0.002, 0.008, px)); gloss = 0.46 + 0.16 * s2; fuzz = 0.25; }
       else if (what < 7) { // cloth
         vec2 q = vec2(abs(vB.x) > 0.17 && vB.y < 1.40 ? vB.z : atan(vB.x, -vB.z) * 0.15, vB.y); float big = texture2D(uNoise, vB.xy * vec2(1.1, 0.7) + vB.z * 0.8).r + 0.4 * texture2D(uNoise, vB.zy * vec2(1.9, 1.3) + 0.4).r, pt = vM.y; gloss = 0.92; fuzz = 0.55; relief = big * 0.0045; float torso = step(abs(vB.x), 0.30);
         if (what == 5) { // knitted: tees and jumpers
           vec2 k = vec2(q.x, vB.y) * vec2(620.0, 480.0); float rib = abs(fract(k.x) - 0.5) * 2.0; c *= 1.0 - 0.16 * rib * (1.0 - smoothstep(0.0004, 0.0011, px)); if (pt < 8.5) { bool arm_ = abs(vB.x) > 0.165 && vB.y < 1.36; float y = vB.y;
             if (pt > 0.5 && pt < 1.5) { float st = abs(fract(y / 0.052) - 0.5) * 2.0; c = mix(c, vM.z < 0.72 ? vec3(0.62, 0.60, 0.55) : c * 0.22, edgeOf(st - 0.42, fwidth(y) / 0.026)); } else if (pt > 1.5 && pt < 2.5) { float d = max(abs(vB.x) - 0.075, abs(y - 1.285) - 0.036), k2 = vB.z < 0.0 ? edgeOf(max(d, 0.010 - abs(length(vec2(vB.x, y - 1.285)) - 0.022)), px * 1.5) : 0.0; c = mix(c, vec3(0.62, 0.58, 0.5) * step(0.2, dot(vec3(0.6), vec3(0.3)) + 0.03), k2 * 0.8); }
             else if (pt > 2.5 && pt < 3.5) { vec2 g = vec2(q.x, y) / 0.058; vec2 f = abs(fract(g) - 0.5) * 2.0, l = abs(fract(g + 0.5) - 0.5) * 2.0; c *= mix(1.0, 0.45, 0.5 * step(0.45, f.x) + 0.5 * step(0.45, f.y)); c = mix(c, vec3(0.55, 0.5, 0.42), 0.5 * max(step(0.93, l.x), step(0.93, l.y)) * (1.0 - smoothstep(0.002, 0.006, px))); }
-            if (pt > 2.5 && vB.z < 0.0 && !arm_) { float pl = abs(abs(vB.x) - 0.016); c *= 1.0 - 0.45 * edgeOf(pl - 0.0008, px); float by = (fract(y / 0.085) - 0.5) * 0.085, bt = length(vec2(vB.x, by)); c = mix(c, vec3(0.55, 0.53, 0.48), edgeOf(bt - 0.0055, px)); c *= 1.0 - 0.5 * edgeOf(abs(bt - 0.0062) - 0.0008, px); }
+            if (pt > 5.5 && vB.z < 0.0) { float pk = max(max(abs(vB.x) - 0.104 + 0.0, 0.945 - y), y - 1.075 + 1.5 * max(0.0, abs(vB.x) - 0.062)); c *= 1.0 - 0.40 * edgeOf(abs(pk + 0.004) - 0.0010, px) * (arm_ ? 0.0 : 1.0) - 0.22 * smoothstep(0.012, 0.0, pk) * step(0.0, pk) * (arm_ ? 0.0 : 1.0); }
+            if (pt > 2.5 && pt < 5.5 && vB.z < 0.0 && !arm_) { float pl = abs(abs(vB.x) - 0.016); c *= 1.0 - 0.45 * edgeOf(pl - 0.0008, px); float by = (fract(y / 0.085) - 0.5) * 0.085, bt = length(vec2(vB.x, by)); c = mix(c, vec3(0.55, 0.53, 0.48), edgeOf(bt - 0.0055, px)); c *= 1.0 - 0.5 * edgeOf(abs(bt - 0.0062) - 0.0008, px); }
             // ribbing at the cuffs and the hem
             float band = step(y, 0.915) * step(abs(vB.x), 0.19); if (vM.w < 0.5) band = max(band, step(y, 0.905) * step(0.19, abs(vB.x))); c *= 1.0 - 0.18 * band; c *= 1.0 - 0.35 * band * (1.0 - fine * 0.4) * step(0.5, fract(q.x * 210.0)) * fine; } }
         else { vec2 k = vec2((vB.x + vB.z) * 520.0 + vB.y * 300.0, vB.y * 700.0); float tw = abs(fract(k.x) - 0.5) * 2.0; c *= 1.0 - 0.20 * tw * (1.0 - smoothstep(0.0004, 0.0012, px));

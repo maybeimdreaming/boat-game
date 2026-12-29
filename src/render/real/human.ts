@@ -19,7 +19,10 @@ const rod = (x: number, y: number, z: number, ax: number, ay: number, az: number
 const HELD = 0.80, HANG = Math.atan2(0.03, SHOULDER - ELBOW), UPPER = Math.hypot(0.03, SHOULDER - ELBOW), FORE = 0.262, sh = Math.sin(HELD), ch = Math.cos(HELD);
 /** Broader or slighter, 1 being ordinary, and 0 to 1 from narrow hips and wide shoulders to the other way about. */
 export interface Frame { build: number; curve: number }
-export type Cut = 'tee' | 'long' | 'jacket' | 'hoodie';
+/** `open` is a jacket that hangs open over a shirt. */
+export type Cut = 'tee' | 'long' | 'jacket' | 'open' | 'hoodie';
+/** Half the width of the gap down the front of an open jacket. */
+export const gapAt = (y: number) => 0.018 + Math.max(0, y - 0.88) * 0.095;
 
 function trunk(f: Frame): Field {
   const w = f.build, c = f.curve;
@@ -48,12 +51,14 @@ const leg = (f: Frame): Field => { const w = 0.55 + 0.45 * f.build; return (x, y
 const crumple = (x: number, y: number, z: number, at: number, reach: number, wave: number, seed: number) => Math.exp(-((at / reach) ** 2)) * Math.sin(at * wave + 2.2 * Math.sin(x * 23 + seed) + 1.7 * Math.sin(z * 27 + seed * 1.7) + y * 3);
 
 function garment(cut: Cut, f: Frame): Field {
-  const t = trunk(f), a = arm(f), loose = cut === 'tee' ? 0.008 : cut === 'long' ? 0.009 : 0.016, hem = cut === 'tee' ? 0.895 : cut === 'long' ? 0.885 : 0.865, end = cut === 'tee' ? 0.150 : UPPER + FORE - 0.018, w = f.build, c = f.curve;
+  const t = trunk(f), a = arm(f), loose = cut === 'tee' ? 0.008 : cut === 'long' ? 0.009 : cut === 'hoodie' ? 0.015 : 0.016, hem = cut === 'tee' ? 0.895 : cut === 'long' ? 0.885 : 0.865, end = cut === 'tee' ? 0.150 : UPPER + FORE - 0.018, w = f.build, c = f.curve;
   return (x, y, z) => {
     // It hangs from chest and shoulder blades, not close round the waist.
     let d = t(x, y, z) - loose; const fall = Math.max(egg(x, 0, z - 0.002, (0.148 + 0.012 * c) * w + loose * 0.4, 1, (0.108 + 0.010 * c) * w + loose * 0.5), Math.abs(y - 1.05) - 0.23); d = blend(d, fall, 0.05);
     const along = armward(x, y), sleeve = a(x, y, z) - loose * (cut === 'tee' ? 1.25 : 0.95) - (cut === 'tee' ? 0.006 : 0) * Math.min(1, Math.max(0, along / 0.15)) - (along > UPPER + FORE - 0.05 && cut !== 'tee' ? 0.004 : 0); d = blend(d, Math.max(sleeve, along - end), 0.045);
     d -= 0.0042 * crumple(x, y, z, y - 0.955, 0.075, 95, 1) + 0.0030 * crumple(x, y, z, along - UPPER, 0.07, 100, 4) * (cut === 'tee' ? 0 : 1.5) + 0.0036 * Math.exp(-(((x - 0.13) / 0.05) ** 2 + ((y - 1.28) / 0.09) ** 2)) * Math.sin((x + y) * 80 + z * 20) + 0.0022 * Math.sin(x * 26 + 2.5 * Math.sin(y * 9)) * Math.max(0, Math.min(1, (1.15 - y) * 5));
+    if (cut === 'open' && z < 0) { const k = gapAt(y) - x; d += 0.0135 * ease(k / 0.020 + 0.35) - 0.0035 * Math.exp(-(((k + 0.012) / 0.016) ** 2)); } // the shirt lies lower, and the edges stand up a little
+    if (cut === 'hoodie' && z < 0) d -= 0.0075 * ease((0.104 - x) / 0.007 + 0.5) * ease((1.075 - y - Math.max(0, x - 0.062) * 1.5) / 0.007 + 0.5) * ease((y - 0.945) / 0.007 + 0.5); // the pocket
     return Math.max(d, hem + 0.012 * Math.cos(z * 9) - y);
   };
 }
@@ -65,8 +70,17 @@ const trousers = (f: Frame, gap: number): Field => { const t = trunk(f), l = leg
 const shoe: Field = (x, y, z) => { const u = x - 0.099 - 0.10 * Math.max(0, -z - 0.02) * 0.5; let d = egg(u, y - 0.045, z + 0.082, 0.043, 0.046, 0.115); d = blend(d, egg(u, y - 0.056, z - 0.022, 0.036, 0.050, 0.058), 0.045); d = blend(d, rod(u, y, z, 0, 0.07, 0.012, 0, 0.105, 0.016, 0.038, 0.037), 0.03); return Math.max(d, 0.022 - y); };
 const sole: Field = (x, y, z) => { const u = x - 0.099 - 0.10 * Math.max(0, -z - 0.02) * 0.5, wide = 0.040 + 0.006 * Math.cos((z + 0.09) * 17); return Math.max(Math.hypot(u / wide, Math.max(0, Math.abs(z + 0.050) - 0.088) / 0.044) * 0.04 - 0.04, Math.abs(y - 0.015) - 0.015); };
 
+/** A hood pulled up: a thick shell round the head, open at the face, that comes down on the shoulders. */
+const hood: Field = (x, y, z) => {
+  const Y = y - HEAD_Y; let d = blend(egg(x, Y - 0.010, z - 0.020, 0.101, 0.136, 0.122), egg(x, Y - 0.050, z - 0.082, 0.062, 0.066, 0.058), 0.06); d = blend(d, rod(x, y, z, 0, 1.485, 0.020, 0.045, 1.425, 0.022, 0.082, 0.088), 0.07);
+  d -= 0.0040 * Math.sin(Y * 46 + 2.2 * Math.sin(z * 26) + x * 20) * Math.max(0, Math.min(1, (z + 0.02) * 12)) + 0.0045 * crumple(x, y, z, y - 1.475, 0.035, 120, 3); const face = egg(x, Y + 0.006, z + 0.110, 0.0765 - 0.10 * Math.max(0, -Y - 0.05), 0.120, 0.082); d -= 0.0045 * Math.exp(-((face / 0.007) ** 2));
+  return carve(Math.max(d, -(d + 0.013), 1.425 + 0.05 * Math.max(0, x - 0.04) + (z < 0 ? 0.02 : 0) - y), face, 0.006);
+};
+/** How far forward the cloth is, straight ahead of a point. */
+export function front(cut: Cut, f: Frame): (x: number, y: number) => number { const d = garment(cut, tidy(f)); return (x, y) => { let z = -0.25; while (z < 0 && d(Math.abs(x), y, z) > 0) z += 0.001; return z; }; }
+
 /** Where the neck comes out of the cloth, `a` round it from the right, for a collar to lie on. */
-export function collar(cut: Cut, f: Frame, r = 0.0605): (a: number) => [number, number, number] { const d = garment(cut, f), at = Array.from({ length: 37 }, (_, i): [number, number, number] => { const a = (i / 36) * Math.PI * 2, x = Math.cos(a) * r, z = 0.009 + Math.sin(a) * r; let y = 1.56; while (y > 1.36 && d(Math.abs(x), y, z) > 0) y -= 0.001; return [x, y, z]; }); return (a) => at[Math.round((a / (Math.PI * 2)) * 36) % 36]; }
+export function collar(cut: Cut, f: Frame, r = 0.0605): (a: number) => [number, number, number] { const d = garment(cut, tidy(f)), at = Array.from({ length: 37 }, (_, i): [number, number, number] => { const a = (i / 36) * Math.PI * 2, x = Math.cos(a) * r, z = 0.009 + Math.sin(a) * r; let y = 1.56; while (y > 1.36 && d(Math.abs(x), y, z) > 0) y -= 0.001; return [x, y, z]; }); return (a) => at[Math.round((a / (Math.PI * 2)) * 36) % 36]; }
 
 // ---- turning a volume into a mesh ----
 /** A volume's surface as a mesh with one corner to each small cube it passes through. Works on one side of the body and mirrors it, sharing the corners in the middle. */
@@ -90,19 +104,19 @@ function* skinned(field: Field, lo: [number, number, number], hi: [number, numbe
 
 /** Where a corner lies on the body, for whoever moves it: which side, and how much it goes with the arm and the forearm. */
 export interface Sculpt { p: Float32Array; n: Float32Array; ix: Uint16Array; /** Four joints and their shares for each corner. */ si: Uint16Array; sw: Float32Array; /** How much it goes with the arm, less than 0 on the left, and metres along it from the shoulder. */ arm: Float32Array }
-export type Piece = Cut | 'legs' | 'arms' | 'neck' | 'shoe' | 'sole';
+export type Piece = Cut | 'legs' | 'arms' | 'neck' | 'shoe' | 'sole' | 'hood';
 const kept = new Map<string, Sculpt>();
 /** The few builds that bodies come in, so that nearly everybody can be put together from shapes made before. */
 const BUILDS = [0.97, 1.08], tidy = (f: Frame): Frame => ({ build: f.build < 1.025 ? BUILDS[0] : BUILDS[1], curve: Math.round(f.curve * 2) / 2 }), name = (piece: Piece, q: Frame, step: number, bare: number) => [piece, piece === 'shoe' || piece === 'sole' ? 0 : q.build, piece === 'shoe' || piece === 'sole' ? 0 : q.curve, step, piece === 'arms' ? bare : 0].join();
 /** One piece of a person, at `step` metres between corners. Shapes are kept, since only colours differ between most people. */
 export function sculpt(piece: Piece, f: Frame, step: number, bare = 0.12): Sculpt { const key = name(piece, tidy(f), step, bare), had = kept.get(key); if (had) { kept.delete(key); kept.set(key, had); return had; } const work = sculpting(piece, f, step, bare); for (;;) { const r = work.next(); if (r.done) return r.value; } }
-/** Every body there can be, one at a time and in small bites, for quiet moments before anybody needs them. */
-export function* everyBody(big: number, small: number, bare: number): Generator<void, void> { for (const curve of [0, 1, 0.5]) for (const build of BUILDS) for (const [p, step] of [['legs', big], ['tee', big], ['long', big], ['jacket', big], ['neck', small], ['arms', small], ['shoe', small], ['sole', small]] as const) if (!kept.has(name(p, { build, curve }, step, bare))) yield* sculpting(p, { build, curve }, step, bare); }
+/** Every body there can be, and a hoodie for `him`, one at a time and in small bites, for quiet moments before anybody needs them. */
+export function* everyBody(big: number, small: number, bare: number, fine: number, him: Frame): Generator<void, void> { for (const [p, step] of [['hoodie', big], ['hood', fine]] as const) if (!kept.has(name(p, tidy(him), step, bare))) yield* sculpting(p, him, step, bare);  for (const curve of [0, 1, 0.5]) for (const build of BUILDS) for (const [p, step] of [['legs', big], ['tee', big], ['long', big], ['jacket', big], ['open', big], ['neck', small], ['arms', small], ['shoe', small], ['sole', small]] as const) if (!kept.has(name(p, { build, curve }, step, bare))) yield* sculpting(p, { build, curve }, step, bare); }
 function* sculpting(piece: Piece, f: Frame, step: number, bare: number): Generator<void, Sculpt> {
   const q = tidy(f), key = name(piece, q, step, bare);
-  const field: Field = piece === 'legs' ? trousers(q, step * 0.56) : piece === 'shoe' ? shoe : piece === 'sole' ? sole : piece === 'neck' ? (x, y, z) => Math.max(blend(throat(x, y, z), trunk(q)(x, y, z) + 0.012, 0.03), y - 1.55, 1.36 - y, x - 0.09) : piece === 'arms' ? ((a) => (x, y, z) => Math.max(a(x, y, z), bare - armward(x, y), armward(x, y) - UPPER - FORE - 0.01))(arm(q)) : garment(piece, q);
-  const reach = SX + (UPPER + FORE) * sh + 0.08, box: [[number, number, number], [number, number, number]] = piece === 'legs' ? [[0, 0.03, -0.18], [0.24, 1.02, 0.19]] : piece === 'shoe' || piece === 'sole' ? [[0.03, -0.01, -0.22], [0.17, 0.14, 0.09]] : piece === 'neck' ? [[0, 1.33, -0.14], [0.13, 1.58, 0.13]] : piece === 'arms' ? [[SX, SHOULDER - (UPPER + FORE) * ch - 0.09, -0.08], [reach, SHOULDER + 0.03, 0.08]] : [[0, 0.82, -0.2], [piece === 'tee' ? 0.40 : reach, 1.53, 0.2]];
-  const m = yield* skinned(field, box[0], box[1], step, !(piece === 'shoe' || piece === 'sole' || piece === 'arms')), n = m.p.length / 3, p = new Float32Array(m.p), nn = new Float32Array(m.n), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), am = new Float32Array(n * 2), body = trunk(q), limb = arm(q), upperBody = piece !== 'legs' && piece !== 'shoe' && piece !== 'sole' && piece !== 'neck';
+  const field: Field = piece === 'legs' ? trousers(q, step * 0.56) : piece === 'shoe' ? shoe : piece === 'sole' ? sole : piece === 'hood' ? hood : piece === 'neck' ? (x, y, z) => Math.max(blend(throat(x, y, z), trunk(q)(x, y, z) + 0.012, 0.03), y - 1.55, 1.36 - y, x - 0.09) : piece === 'arms' ? ((a) => (x, y, z) => Math.max(a(x, y, z), bare - armward(x, y), armward(x, y) - UPPER - FORE - 0.01))(arm(q)) : garment(piece, q);
+  const reach = SX + (UPPER + FORE) * sh + 0.08, box: [[number, number, number], [number, number, number]] = piece === 'legs' ? [[0, 0.03, -0.18], [0.24, 1.02, 0.19]] : piece === 'shoe' || piece === 'sole' ? [[0.03, -0.01, -0.22], [0.17, 0.14, 0.09]] : piece === 'neck' ? [[0, 1.33, -0.14], [0.13, 1.58, 0.13]] : piece === 'hood' ? [[0, 1.40, -0.16], [0.16, 1.79, 0.18]] : piece === 'arms' ? [[SX, SHOULDER - (UPPER + FORE) * ch - 0.09, -0.08], [reach, SHOULDER + 0.03, 0.08]] : [[0, 0.82, -0.2], [piece === 'tee' ? 0.40 : reach, 1.53, 0.2]];
+  const m = yield* skinned(field, box[0], box[1], step, !(piece === 'shoe' || piece === 'sole' || piece === 'arms')), n = m.p.length / 3, p = new Float32Array(m.p), nn = new Float32Array(m.n), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), am = new Float32Array(n * 2), body = trunk(q), limb = arm(q), upperBody = piece !== 'legs' && piece !== 'shoe' && piece !== 'sole' && piece !== 'neck' && piece !== 'hood';
   for (let i = 0; i < n; i++) {
     if (i % 400 === 0) yield; const s = p[3 * i] < 0 ? -1 : 1, x = Math.abs(p[3 * i]), y = p[3 * i + 1], z = p[3 * i + 2], put: [number, number][] = []; if (upperBody) {
       const along = armward(x, y), a = piece === 'arms' ? 1 : ease((along + 0.045) / 0.11) * ease((body(x, y, z) - limb(x, y, z)) / 0.05 + 0.55), fore = ease((along - UPPER) / 0.08 + 0.5), low = 1 - ease((y - 1.04) / 0.16 + 0.5); am[2 * i] = s * a; am[2 * i + 1] = along;
@@ -110,7 +124,7 @@ function* sculpting(piece: Piece, f: Frame, step: number, bare: number): Generat
       // Let the arm down from where it was held: about the shoulder, and a little more at the elbow.
       const turn = (px: number, py: number, by: number, k: number) => { const c = Math.cos(by * k), v = Math.sin(by * k), dx = Math.abs(p[3 * i]) - px, dy = p[3 * i + 1] - py, ex = nn[3 * i] * s, ey = nn[3 * i + 1]; p[3 * i] = s * (px + dx * c + dy * v); p[3 * i + 1] = py - dx * v + dy * c; nn[3 * i] = s * (ex * c + ey * v); nn[3 * i + 1] = -ex * v + ey * c; };
       if (a > 0) { turn(SX, SHOULDER, HELD - HANG, a); if (fore > 0) turn(SX + 0.03, ELBOW, HANG - 0.02, a * fore); }
-    } else if (piece === 'neck') { const k = ease((y - 1.47) / 0.07 + 0.5); put.push([B.head, k], [B.chest, 1 - k]); }
+    } else if (piece === 'neck' || piece === 'hood') { const k = ease((y - (piece === 'hood' ? 1.495 : 1.47)) / 0.07 + 0.5); put.push([B.head, k], [B.chest, 1 - k]); }
     else if (piece === 'legs') { const side = ease(p[3 * i] / 0.05 + 0.5), down = ease((HIP - 0.01 - y) / 0.15 + 0.5), shin = ease((KNEE - y) / 0.12 + 0.5); if (shin > 0.001) put.push([s > 0 ? B.shinR : B.shinL, shin], [s > 0 ? B.thighR : B.thighL, 1 - shin]); else put.push([B.hips, 1 - down], [B.thighR, down * side], [B.thighL, down * (1 - side)]); }
     else put.push([s > 0 ? B.shinR : B.shinL, 1]);
     let sum = 0; for (const [, k] of put) sum += k; put.forEach(([bone, k], j) => { si[4 * i + j] = bone; sw[4 * i + j] = k / (sum || 1); });

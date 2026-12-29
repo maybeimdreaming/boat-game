@@ -331,7 +331,7 @@ function dressed(b: Body, o: Look, W: Wear, torso: Torso, sk: Finish, detail: bo
 }
 
 function build(o: Look): THREE.BufferGeometry {
-  if (modelled(o)) { let extra: THREE.BufferGeometry | null = null; if (o.hat !== 'none') { const b = new Body(); hat(b, o); extra = b.geometry(); } return passenger(o, extra); }
+  if (modelled(o)) { let extra: THREE.BufferGeometry | null = null; if (o.hat !== 'none' && o.hat !== 'hood') { const b = new Body(); hat(b, o); extra = b.geometry(); } return passenger(o, extra); }
   const detail = next();
   const b = new Body(), sk: Finish = { c: o.skin, r: 0.54 }, tp: Finish = { c: o.top, r: 0.86 }, trim: Finish = { c: shade(o.top, 0.78), r: 0.90 }, lg: Finish = { c: o.legs, r: 0.90 }, w = o.build;
   // Smoother sculpted torso with natural shoulder taper, chest contour, waist definition & clean hem.

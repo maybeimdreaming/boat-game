@@ -9,6 +9,7 @@ import type { Walker } from '../walkers.ts';
 import { air } from './atmosphere.ts';
 import { CLOTHES_FRAGMENT, CLOTHES_HEAD, CLOTHES_VERTEX, Wardrobe } from './clothes.ts';
 import { contacts } from './contact.ts';
+import { inView } from './inview.ts';
 import { HEAD_Y, collar, faceFrom, headField, lookout, outward, piece, sculpt } from './human.ts';
 import type { Piece } from './human.ts';
 import { limb, surf } from './shapes.ts';
@@ -68,6 +69,7 @@ export class Crowd {
   update(list: readonly Walker[], x: number, y: number, lift: number) {
     this.wardrobe.update(list); for (const h of this.halves) h.mesh.count = 0; this.under.count = 0;
     list.forEach((p, n) => {
+      if (!inView(p.x, p.y, 4)) return;
       const h = this.halves[Math.hypot(p.x - x, p.y - y) < this.to ? 0 : 1], i = h.mesh.count++, k = 0.92 + 0.14 * chance(Math.floor(p.look * 1e6), 1), s = Math.sin(p.a) * k, c = Math.cos(p.a) * k, m = [-c, 0, -s, 0, 0, k, 0, 0, s, 0, -c, 0, p.x, p.z + lift + this.rise(p.x, p.y), -p.y, 1];
       (h.mesh.instanceMatrix.array as Float32Array).set(m, i * 16); (this.under.instanceMatrix.array as Float32Array).set(m, this.under.count++ * 16); h.look.setXYZ(i, p.look, p.gait / k, p.pose ?? p.fright); h.dress.setX(i, this.wardrobe.style.getX(n));
     });

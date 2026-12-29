@@ -19,6 +19,7 @@ import { grow } from './treekit.ts';
 import { StreetFinish } from './wetstreet.ts';
 import { next, old } from '../look.ts';
 import { Fleet, taxiShare } from './fleet.ts';
+import { facing } from './inview.ts';
 import { modelled } from './streets.ts';
 import { palmTree, plainSpecies, species, treeMaterial } from './trees.ts';
 
@@ -125,7 +126,7 @@ interface Loose { x: number; y: number; z: number; vx: number; vy: number; vz: n
 export class Town {
   readonly group = new THREE.Group(); readonly city: City; readonly walkers: Walkers; /** Things knocked over so far. */ hits = 0; /** All ten pins down, until somebody has been told. */ strike = false; private pins = 0; readonly finds: Finds;
   private square: Square | null; private w: World; private far: number; private patches = new Map<string, THREE.Mesh | null>(); private finish = next() ? new StreetFinish() : null; private street: THREE.MeshStandardMaterial; private pools: Record<ThingKind, Pool>; private shops: Pool; private people: Pool; private sx = NaN; private sy = NaN; private stale = false; private slot = new Map<Thing, [Pool, number]>(); private loose = new Map<Thing, Loose>(); private m = new THREE.Matrix4(); private tint: Float32Array;
-  private crowd: Crowd | null = null; /** Parked cars, when they are the modelled ones. The pool then only says where they are. */ private parked: Fleet | null = null; private px = NaN; private py = NaN;
+  private crowd: Crowd | null = null; /** Parked cars, when they are the modelled ones. The pool then only says where they are. */ private parked: Fleet | null = null; private px = NaN; private py = NaN; private pf = NaN;
   constructor(w: World, city: City, low: boolean, square: Square | null = null, names = signs()) {
     this.square = square; this.street = streetMaterial(this.finish); this.w = w; this.city = city; const T = TOWN[drawing.level]; this.far = T.far; const warm = w.meta.look === 'tropic', kit = kitMaterial(), S = shapes(), near = T.small / 200;
     const pool = (g: THREE.BufferGeometry, m: THREE.Material, most: number, reach: number, k = 1, name = 'aS', tinted = false): Pool => { const look = new THREE.InstancedBufferAttribute(new Float32Array(most * k), k); look.setUsage(THREE.DynamicDrawUsage); if (!tinted) g.setAttribute(name, look); const mesh = new THREE.InstancedMesh(g, m, most); if (tinted) mesh.instanceColor = look; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.count = 0; mesh.frustumCulled = false; mesh.receiveShadow = !light(); this.group.add(mesh); return { mesh, look, n: 0, reach }; };
@@ -182,7 +183,7 @@ export class Town {
   }
   /** Shows the parked cars again when one has moved, or when near and far have changed. */
   private park(x: number, y: number) {
-    const f = this.parked, q = this.pools.car; if (!f || (!q.mesh.userData.moved && Math.hypot(x - this.px, y - this.py) < 3)) return; q.mesh.userData.moved = false; this.px = x; this.py = y; f.start(x, y); for (let i = 0; i < q.n; i++) f.add(q.mesh.instanceMatrix.array, i * 16, (q.look.array as Float32Array)[i], 0.4, 0, -1); f.finish();
+    const f = this.parked, q = this.pools.car; if (!f || (!q.mesh.userData.moved && this.pf === facing() && Math.hypot(x - this.px, y - this.py) < 3)) return; this.pf = facing(); q.mesh.userData.moved = false; this.px = x; this.py = y; f.start(x, y); for (let i = 0; i < q.n; i++) f.add(q.mesh.instanceMatrix.array, i * 16, (q.look.array as Float32Array)[i], 0.4, 0, -1); f.finish();
   }
   /** `x`, `y` is where the camera is. `now` builds everything in reach at once, for the first picture. */
   update(dt: number, x: number, y: number, boat: Danger, now = false) {
