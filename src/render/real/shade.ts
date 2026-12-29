@@ -56,6 +56,8 @@ export class Shade {
         void main() { vec2 c = last > 0.5 ? (far(vUv + px * vec2(0.35, 0.75)) + far(vUv + px * vec2(-0.75, 0.35)) + far(vUv + px * vec2(-0.35, -0.75)) + far(vUv + px * vec2(0.75, -0.35))) * 0.25 : far(vUv); gl_FragColor = vec4(c, 0.0, 1.0); }` });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.sweep); this.quad.frustumCulled = false; this.flat.add(this.quad);
   }
+  /** After the graphics card has lost everything: starts again from nothing. */
+  renew() { for (const p of this.at) p.set(1e9, 0); this.tile = this.step = -1; this.fresh = false; this.done.set(0, -1, 0); }
   /** Does the next small piece of work, or all of it when `all` is set. `sun` points to the light. */
   update(r: THREE.WebGLRenderer, casters: () => THREE.Object3D[], x: number, z: number, sun: THREE.Vector3, all: boolean) {
     const prev = r.getRenderTarget(); if (this.tile < 0 && this.step < 0 && !this.fresh && (all || Math.hypot(x - this.at[0].x, z - this.at[0].y) > this.size * 0.06)) { const q = (this.size / this.n) * 8; this.at[1].set(Math.round(x / q) * q, Math.round(z / q) * q); this.tile = 0; }

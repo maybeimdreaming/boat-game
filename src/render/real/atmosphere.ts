@@ -69,6 +69,8 @@ export class Atmosphere {
       const h = U.uHor.value, l = h.x * 0.25 + h.y * 0.5 + h.z * 0.25; for (const [u, k] of [[U.uHor, 0.82], [U.uHorS, 0.86], [U.uZen, 0.60]] as const) u.value.lerp(this.grey.set(l * 0.96, l, l * 1.05).multiplyScalar(k), g * 0.9);
       U.uCl.value.multiplyScalar(1 - 0.5 * g); U.uCd.value.multiplyScalar(1 - 0.3 * g); U.uSunC.value.multiplyScalar(1 - 0.62 * g); U.uAmb.value.multiplyScalar(1 - 0.12 * g); U.uGlowK.value *= 1 - g; U.uDisc.value *= Math.max(0, 1 - g * 1.4); U.uStars.value *= Math.max(0, 1 - g * 1.4); this.exposure *= 1 + 0.12 * g; }
   }
+  /** After the graphics card has lost everything: clouds and the light mirrored in shiny things are made again with the next picture. */
+  renew() { if (!this.clouds) return; this.clouds.renew(this.r); this.fresh = true; this.pm?.dispose(); this.pm = new THREE.PMREMGenerator(this.r); this.env?.dispose(); this.env = null; this.envAt = -1e9; }
   setHour(h: number, instant = false) { this.to = h; if (instant) this.hour = h; }
   get target() { return this.to; }
 

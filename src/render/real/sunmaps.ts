@@ -47,6 +47,8 @@ export class SunMaps {
     // Leaves are pictures on cards, so what is see-through has to let the sun by.
     this.leafy.matrixWorldAutoUpdate = false; this.leafy.overrideMaterial = new THREE.ShaderMaterial({ ...plain, uniforms: { uLeaf: this.sheet }, vertexShader: vert('attribute vec4 aL; varying vec2 vT; varying float vLeaf;', 'vT = uv; vLeaf = aL.x;'), fragmentShader: 'uniform sampler2D uLeaf; varying vec2 vT; varying float vLeaf; void main() { if (vLeaf > 0.5 && texture2D(uLeaf, vT).a < 0.45) discard; gl_FragColor = vec4(1.0); }' });
   }
+  /** After the graphics card has lost everything: both layers are out of date. */
+  renew() { for (const p of this.at) p.set(1e9, 0, 0); this.age.fill(0); }
   /** Draws whichever layer is out of date, one at a time unless `all`. `near` is what stands close by, `far` a plainer list for the wide layer. */
   update(r: THREE.WebGLRenderer, eye: THREE.PerspectiveCamera, sun: THREE.Vector3, near: () => THREE.Object3D[], far: () => THREE.Object3D[], all: boolean) {
     uSunMaps.uSunOn.value = this.age[0] && this.age[1] ? THREE.MathUtils.smoothstep(sun.y, 0.035, 0.09) : 0; if (sun.y < 0.03) return;
