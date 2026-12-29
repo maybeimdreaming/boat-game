@@ -1,5 +1,5 @@
 // What wet streets mirror (L-03d in docs/GRAPHICS-PLAN.md), waiting behind `?look=next`. A small copy of the last picture is kept, with how
-// far off everything in it is. A wet road follows the mirrored ray through it until it meets something: a parked car, a lamp, a lit
+// far off everything in it is. A wet road follows mirrored rays through it until each meets something: a parked car, a lamp, a lit
 // window ten floors up. What the picture doesn't show can't be mirrored this way, and there the shop lights of `wetstreet.ts` stand in.
 import * as THREE from 'three';
 import { drawing } from '../level.ts';
