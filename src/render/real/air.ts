@@ -18,7 +18,7 @@ export function air<T extends THREE.Material>(m: T, key = '', patch?: (s: { vert
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 wA = vec4(transformed, 1.0);\n#ifdef USE_BATCHING\nwA = batchingMatrix * wA;\n#endif\n#ifdef USE_INSTANCING\nwA = instanceMatrix * wA;\n#endif\nvWp = (modelMatrix * wA).xyz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `${sunMaps() ? '#define SUNMAPS\n' : ''}${lamps ? `#define STREETLIT ${own ? FAR_POOLS : '0.0'}\n` : ''}#include <common>\nvarying vec3 vWp;\n${lamps ? lampsHead() : ''}${SKY_GLSL}`).replace('#include <fog_fragment>', 'gl_FragColor.rgb = air(gl_FragColor.rgb, vWp);');
     s.fragmentShader = shaded(s.fragmentShader, `sunThrough(vWp) * landSun(vWp, inverseTransformDirection(normal, viewMatrix), ${lift.toFixed(1)})`, 'skyOpen(vWp, inverseTransformDirection(normal, viewMatrix))');
-    if (lamps) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `${lampLight(own, /^(leafy|tree)/.test(key))}#include <lights_fragment_end>`);
+    if (lamps) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `${lampLight(own, /^(leafy|tree|growing)/.test(key))}#include <lights_fragment_end>`);
     patch?.(s as never);
   };
   m.customProgramCacheKey = () => `${light() ? 'lean' : sunMaps() ? 'sun' : 'air'}${lamplit() ? '-lamps' : ''}-${key}`; return m;

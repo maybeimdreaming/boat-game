@@ -20,6 +20,10 @@ import { Traffic, streets } from './streets.ts';
 import { builtMap, coverTexture, groundMaterial, uCover } from './ground.ts';
 import { WALL, boulders, seaWalls, trace } from './shore.ts';
 import type { Edge } from './shore.ts';
+import { grass, uHere, uTread } from './grass.ts';
+import type { Growth } from './grass.ts';
+import { undergrowth } from './undergrowth.ts';
+import { bed, outcrops, rockMaterial, rockShape } from './rocks.ts';
 import { Town, signs, drawnGround } from './city.ts';
 import { Square, hasSquare } from './square.ts';
 import { HUES_GLSL, Lamps, POWER, globe, hueOf, lamplit, uLamps } from './lamps.ts';
@@ -57,10 +61,12 @@ export class Land {
   /** The new trees, unless `?look=old`. */ private forest: Forest | null = null; private swapped: Cell[] = []; private small: THREE.Object3D[] = [];
   /** Simplifies the shore while it is drawn in the water: plain trees for detailed ones, and nothing small when `few`. Call again with `on` false afterwards. */
   mirror(on: boolean, few: boolean) {
+    for (const g of this.growth) g.mesh.visible = !on;
     this.forest?.mirror(on);
     if (on) { for (const c of this.cells) if (c.near[0]?.visible && c.trees) { this.swapped.push(c); c.trees.visible = true; c.trees.count = c.nt; c.trees.layers.set(0); for (const m of c.near) m.visible = false; } if (!this.forest) for (const c of this.cells) if (c.trees) c.trees.geometry = this.speck; if (few) for (const [m] of this.props) if (m.visible) { m.visible = false; this.small.push(m); } }
     else { for (const c of this.swapped) { c.trees!.visible = false; for (const m of c.near) m.visible = true; } for (const m of this.small) m.visible = true; this.swapped.length = this.small.length = 0; if (!this.forest) for (const c of this.cells) if (c.trees) c.trees.geometry = c.far ? this.speck : this.crown; }
   }
+  /** Grass, ferns and bushes near the camera. */ private growth: Growth[] = [];
   /** Draws less in the distance from now on. */
   thin() { this.dirty = true; this.q = Math.min(this.q, light() ? 0.1 : 0.3); }
   /** The smaller things that a sharp shadow shows: pilings, lamps, and whatever stands in the streets. */
@@ -126,6 +132,9 @@ export class Land {
       far.instanceColor = new THREE.InstancedBufferAttribute(FC, 3); bounded(far, sorts ? 34 : 12); if (forest && sorts) { far.geometry = forest.cards(sorts); far.material = forest.picture; const s = far.boundingSphere!; forest.add({ x: s.center.x, y: -s.center.z, r: s.radius, at: far, kinds: sorts }); if (!light()) { e.cast = new THREE.InstancedMesh(this.speck, unseen, 0); e.cast.instanceMatrix = far.instanceMatrix; e.cast.boundingSphere = s; e.cast.matrixAutoUpdate = false; } } e.trees = far; e.nt = n; e.kinds = counts; e.step = st; this.group.add(far);
     }
 
+    // ---- grass, ferns and bushes ----
+    if (next() && !light()) { const free = (x: number, y: number) => !taken[clamp(w.row(y), 0, w.h - 1) * w.w + clamp(w.col(x), 0, w.w - 1)]; const wild = (x: number, y: number) => free(x, y) && !town(x, y); /* only the full level has blades on its lawns */ this.growth = [grass(w, low ? wild : free), ...undergrowth(w, wild)]; for (const g of this.growth) this.group.add(g.mesh); }
+
     // ---- street lights ----
     this.lamps = new THREE.ShaderMaterial({ uniforms: { ...U, uPx: { value: 900 } }, vertexShader: 'uniform float uPx; attribute float aC; varying float vC; varying float vA; void main() { vC = mod(aC, 10.0); vec4 p = viewMatrix * modelMatrix * vec4(position, 1.0); float d = -p.z, s = 1.5 * uPx / max(d, 1.0); vA = clamp(s / 1.6, 0.05, 1.0); if (aC > 9.0) vA *= smoothstep(240.0, 330.0, d) * min(1.0, 900.0 / d + 0.10); /* close by, the lamps of the streets are there themselves */ gl_PointSize = clamp(s, 1.6, 34.0); gl_Position = projectionMatrix * p; }', fragmentShader: `${lamplit() ? HUES_GLSL : ''} uniform float uNight; varying float vC; varying float vA; void main() { float r = length(gl_PointCoord - 0.5) * 2.0, a = exp(-r * r * 5.0) * smoothstep(1.0, 0.7, r); vec3 c = vC < 0.72 ? vec3(1.0, 0.58, 0.24) : vC < 0.94 ? vec3(1.0, 0.86, 0.66) : vec3(0.7, 0.88, 1.0); ${lamplit() ? 'c = lampHue(vC);' : ''} gl_FragColor = vec4(c * a * uNight * 2.4 * sqrt(vA), 0.0); }`, blending: THREE.AdditiveBlending, premultipliedAlpha: true, transparent: true, depthWrite: false });
     // The lamps of the small streets, where they stand. Without streets, or with painted light, a few by the houses do.
@@ -136,7 +145,7 @@ export class Land {
     const rich = next() && !light(), pier = rich ? standing('rubble', { size: 1.6 }) : pierMaterial(); if (rich) { this.docks = dockwork(w); for (const o of this.docks.base) this.group.add(o); this.solid.push(...this.docks.base.filter((o) => o.castShadow)); }
     const stone = concrete(), deck = batch(spanDecks(w), stone); deck.receiveShadow = true; this.group.add(deck); { const c = buildStructures(w, stone, (s) => s.k === 'pylon'); c.traverse((o) => { o.receiveShadow = true; }); this.group.add(c); } const st = buildStructures(w, pier, (s) => s.k !== 'pylon' && !(rich && (s.k === 'pier' || s.k === 'lowbridge' /* spanDecks draws those */))); st.traverse((o) => { o.receiveShadow = true; o.castShadow = true; }); this.group.add(st); this.solid.push(st, deck); this.group.add(this.furniture(w, R)); const dl: number[] = []; for (const g of w.segs) if (g.s.k === 'pier') { const L = Math.hypot(g.bx - g.ax, g.by - g.ay); if (L > 16) for (let s = 8; s < L; s += 24) dl.push(g.ax + ((g.bx - g.ax) * s) / L, g.s.h + 3.2, -(g.ay + ((g.by - g.ay) * s) / L)); } { const p = this.points(dl, () => R() * 0.93, POWER.pier); this.pierLights = p.geometry.attributes.position as THREE.BufferAttribute; this.group.add(p); }
 
-    this.shoreline(w, trace(w, c, built), R, low, city);
+    this.shoreline(w, trace(w, c, built), R, low, city, (x, y) => !taken[clamp(w.row(y), 0, w.h - 1) * w.w + clamp(w.col(x), 0, w.w - 1)] && !town(x, y));
     if (w.meta.sights?.length) { const p = (color: number, roughness = 0.6) => air(new THREE.MeshStandardMaterial({ color, roughness }), 'plain'), l = sights(w, { white: p(0xeeeae0), dark: p(0x23282c, 0.4), red: p(0xa8402c), steel: p(0x3f78a8), wood: p(0xb59a72, 0.8), blue: p(0x1d4fa3, 0.45), teal: p(0x58c2b8), pink: p(0xf08a96), yellow: p(0xf6cf5c) }); this.group.add(l.group, this.points(l.lights, () => 0.99, POWER.pier)); this.solid.push(l.group); for (const o of l.group.children) { const m = o as THREE.Mesh; m.matrixAutoUpdate = false; m.geometry.computeBoundingSphere(); this.marks.push(m); } }
     { const l = cutters(w, (o) => air(new THREE.MeshStandardMaterial({ roughness: 0.82, ...o }), 'plain')); this.group.add(l); this.solid.push(l); for (const m of l.children) this.marks.push(m as THREE.Mesh); }
     for (const m of wharf(w, R)) this.prop(m, 1500);
@@ -208,11 +217,12 @@ export class Land {
   private warm(m: THREE.Material, instanced: boolean, tinted = false) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9).fill(0.5), 3)); const q = instanced ? new THREE.InstancedMesh(g, m, 1) : new THREE.Mesh(g, m); if (tinted) (q as THREE.InstancedMesh).instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(3), 3); q.frustumCulled = false; this.warming.push(q); this.group.add(q); }
 
   /** Sea walls, promenade lamps and boulders. */
-  private shoreline(w: World, edges: Edge[], R: () => number, low: boolean, city: City | null) {
+  private shoreline(w: World, edges: Edge[], R: () => number, low: boolean, city: City | null, wild: (x: number, y: number) => boolean) {
     const walls = seaWalls(w, edges); this.warm(walls.mat, false); for (const c of walls.cells) this.later.push({ x: c.x, y: c.y, r: (low ? 2200 : 4200) + 1060, make: () => { const m = c.make(); if (m) this.prop(m, low ? 2200 : 4200); } });
     const rg = new THREE.IcosahedronGeometry(1, 1); { const p = rg.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 0.86 + 0.26 * Math.sin(x * 4.1 + y * 2.3) * Math.cos(z * 3.7 + x) + 0.1 * Math.sin(y * 7 + z * 5); p.setXYZ(i, x * k, Math.max(-0.7, Math.min(0.72, y * k)), z * k); } rg.computeVertexNormals(); }
-    const rm = boulderMaterial();
-    for (const c of boulders(w, edges, R, low ? 0.4 : 1)) this.later.push({ x: c.x, y: c.y, r: (low ? 500 : 1100) + 640, make: () => { const a = c.make(); if (!a.length) return; const im = new THREE.InstancedMesh(rg, rm, a.length / 16); (im.instanceMatrix.array as Float32Array).set(a); this.prop(bounded(im), low ? 500 : 1100); } });
+    const real = next() && !light(), rm = real ? rockMaterial() : boulderMaterial(), rocks = real ? [11, 23, 37].map((n) => rockShape(n)) : [rg]; let nr = 0;
+    for (const c of boulders(w, edges, R, low ? 0.4 : 1)) this.later.push({ x: c.x, y: c.y, r: (low ? 500 : 1100) + 640, make: () => { const a = c.make(); if (!a.length) return; const im = new THREE.InstancedMesh(rocks[nr++ % rocks.length], rm, a.length / 16); (im.instanceMatrix.array as Float32Array).set(real ? bed(a, nr) : a); this.prop(bounded(im), low ? 500 : 1100); } });
+    if (real) for (const c of outcrops(w, wild, low ? 0.35 : 1)) this.later.push({ x: c.x, y: c.y, r: (low ? 700 : 1500) + 640, make: () => { const a = c.make(); if (!a.length) return; const im = new THREE.InstancedMesh(rocks[nr++ % rocks.length], rm, a.length / 16); (im.instanceMatrix.array as Float32Array).set(a); this.prop(bounded(im), low ? 700 : 1500); } });
     this.warm(rm, true);
     // Lamp posts and lights along the promenade.
     const palms: number[] = [], posts: number[] = [], lights: number[] = []; for (const g of edges) { if (g.kind !== 2) continue; const l = Math.hypot(g.bx - g.ax, g.by - g.ay), n = Math.ceil(g.s / 28) * 28; if (n >= g.s + l) continue; const u = (n - g.s) / l, x = g.ax + (g.bx - g.ax) * u + g.anx * 1.6, y = g.ay + (g.by - g.ay) * u + g.any * 1.6; if (w.structDist(x, y, 6) < 2) continue; if (this.palmy && R() < 0.5) { const s = 9 + R() * 5, a = R() * 6.28, ca = Math.cos(a) * s, sa = Math.sin(a) * s, px = x + g.anx * 5.4, py = y + g.any * 5.4; palms.push(ca, 0, -sa, 0, 0, s, 0, 0, sa, 0, ca, 0, px, Math.max(WALL, w.height(px, py)), -py, 1); } posts.push(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, WALL, -y, 1); lights.push(x, WALL + 4.6, -y); } const prom = lights.length / 3;
@@ -236,7 +246,7 @@ export class Land {
       this.dirty = true;
     }
     for (let i = 0, n = budget; i < this.later.length && n > 0; i++) { const l = this.later[i]; if (Math.hypot(l.x - x, l.y - y) < l.r) { l.make(); this.later.splice(i--, 1); n -= 4; this.dirty = true; } }
-    this.forest?.update(x, y);
+    this.forest?.update(x, y); if (this.growth.length) { uHere.value.set(x, -y); uTread.value.set(bx, -by, 4.5); for (const g of this.growth) g.update(x, y, budget * 2); }
     // What is in range only changes as she gets about, so it is gone through every few metres and not with every picture.
     if (this.frames > 4 && !this.dirty && night === this.wasNight && Math.hypot(x - this.sortX, y - this.sortY) < 8) return; this.sortX = x; this.sortY = y; this.wasNight = night;
     for (const [m, r] of this.props) { const s = (m as THREE.InstancedMesh).boundingSphere ?? m.geometry.boundingSphere!; m.visible = Math.hypot(s.center.x - x, -s.center.z - y) - s.radius < r; }
