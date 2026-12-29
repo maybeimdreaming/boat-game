@@ -15,6 +15,11 @@ import { dockMaterial } from './docklife.ts';
 import { Fused, S, glowSet, halos } from './finish.ts';
 import type { Finish, Lamp } from './finish.ts';
 import { at, box, cyl } from './shapes.ts';
+import { next } from '../look.ts';
+import { light } from '../level.ts';
+import { SKIN, skinned } from './steelwork.ts';
+import { Yard, corrugated, fittings, furnish, yardSet } from './yardwork.ts';
+import type { Fitting, YardFinish, YardSet } from './yardwork.ts';
 
 export const MARINA_CULL_DIST = 1800;
 export const FLEET_BOB_DIST = 600;
@@ -175,8 +180,10 @@ function buildCanopyMain(
   pierH: number,
   lamps: Lamp[],
   berth: Berth,
-): THREE.BufferGeometry {
-  const f = new Fused();
+  f: Fused | Yard = new Fused(),
+  extras: Fitting[] = [],
+): Fused | Yard {
+  const rich = f instanceof Yard;
 
   const xPier = -outSign * PIER_COL_OFF;
   const xOuter = outSign * OUTER_COL_OFF;
@@ -184,17 +191,17 @@ function buildCanopyMain(
   const colZ = SLIP_HALF_L - 0.7; // ±8.3 m -> 16.6 m center-to-center (15.6 m clear opening on water side!)
 
   // Boatyard palette
-  const roofSlate: Finish = { c: 0x334155, r: 0.62, m: 0.32 };
-  const roofRib: Finish = { c: 0x263244, r: 0.58, m: 0.36 };
-  const trimSilver: Finish = { c: 0xcbd5e1, r: 0.38, m: 0.68 };
-  const steelDark: Finish = { c: 0x3b4858, r: 0.48, m: 0.62 };
-  const steelBeam: Finish = { c: 0x4b5a6b, r: 0.44, m: 0.65 };
-  const concrete: Finish = { c: 0x8b929a, r: 0.90, m: 0.05 };
-  const pilingWood: Finish = { c: 0x4a3b2c, r: 0.88 };
+  const roofSlate: YardFinish = { c: 0x334155, r: 0.62, m: 0.32, w: 'steel' };
+  const roofRib: YardFinish = { c: 0x263244, r: 0.58, m: 0.36, w: 'steel' };
+  const trimSilver: YardFinish = { c: 0xcbd5e1, r: 0.38, m: 0.68, w: 'steel' };
+  const steelDark: YardFinish = { c: 0x3b4858, r: 0.48, m: 0.62, w: 'steel' };
+  const steelBeam: YardFinish = { c: 0x4b5a6b, r: 0.44, m: 0.65, w: 'steel' };
+  const concrete: YardFinish = { c: 0x8b929a, r: 0.90, m: 0.05, w: 'cast' };
+  const pilingWood: YardFinish = { c: 0x4a3b2c, r: 0.88, w: 'wood' };
   const bumperBlack: Finish = { c: 0x1a1e24, r: 0.78 };
-  const hazardYellow: Finish = { c: 0xeab308, r: 0.45 };
-  const signBack: Finish = { c: 0x1e293b, r: 0.55, m: 0.35 };
-  const lightHousing: Finish = { c: 0x1f2937, r: 0.5, m: 0.5 };
+  const hazardYellow: YardFinish = { c: 0xeab308, r: 0.45, w: 'steel' };
+  const signBack: YardFinish = { c: 0x1e293b, r: 0.55, m: 0.35, w: 'steel' };
+  const lightHousing: YardFinish = { c: 0x1f2937, r: 0.5, m: 0.5, w: 'steel' };
   const workLight: Finish = { c: 0xffe8b6, r: 0.25, s: S.warm };
 
   // 1. Pier-side structural columns (4 columns along xPier, grounded into pier & seabed)
@@ -213,7 +220,7 @@ function buildCanopyMain(
   }
 
   // Pier-side low safety rail/kickbeam between outer columns (leaves wide walkway at pier edge)
-  f.add(trimSilver, at(box(0.12, 0.14, colZ * 2, 0), xPier - outSign * 0.24, pierH + 1.05, 0));
+  f.add(trimSilver, at(skinned(box(0.12, 0.14, colZ * 2, 0), SKIN.plain), xPier - outSign * 0.24, pierH + 1.05, 0));
 
   // 2. Outer water-side dolphin piling clusters ONLY at the two slip ends (z = ±8.3 m)
   // Keeping the entire middle waterfront opening (15.6 m wide) and approach vector (b0.ox, b0.oy) unobstructed!
@@ -315,10 +322,11 @@ function buildCanopyMain(
     const px = xMid + s * metalMidRun;
     const py = RIDGE_Y - metalMidRun * Math.tan(slopeAng) + 0.08;
     // Main slate corrugated roof deck
+    if (rich) { f.add(roofSlate, at(corrugated(metalSlopeW, roofLen), px, py + 0.04, 0, 0, 0, -s * slopeAng)); } else
     f.add(roofSlate, at(box(metalSlopeW, 0.10, roofLen, 0), px, py, 0, 0, 0, -s * slopeAng));
 
     // Corrugated standing-seam ribs along Z
-    for (let rz = -SLIP_HALF_L + 0.45; rz <= SLIP_HALF_L - 0.4; rz += 1.15) {
+    if (!rich) for (let rz = -SLIP_HALF_L + 0.45; rz <= SLIP_HALF_L - 0.4; rz += 1.15) {
       f.add(roofRib, at(box(metalSlopeW + 0.02, 0.07, 0.10, 0), px, py + 0.06, rz, 0, 0, -s * slopeAng));
     }
 
@@ -377,7 +385,15 @@ function buildCanopyMain(
     }
   }
 
-  return f.geometry();
+  if (rich) {
+    // Base plates and their bolts, bearers under the sheets, gutters with downpipes, a cable along the beam, and what stands on the dock.
+    for (const z of pierZs) { f.add(trimSilver, at(skinned(box(0.62, 0.045, 0.62, 0), SKIN.plain), xPier, pierH + 0.47, z)); for (const a of [-1, 1]) for (const b of [-1, 1]) f.add(steelDark, at(cyl(0.028, 0.028, 0.1, 6), xPier + a * 0.24, pierH + 0.52, z + b * 0.24)); f.add(steelBeam, at(box(0.52, 0.03, 0.5, 0), xPier, TRUSS_BOTTOM_Y - 0.02, z)); }
+    for (const s of [-1, 1]) for (const run of [0.2, 0.38, 0.56, 0.74, 0.92]) { const d = fullHalfSpan * run; f.add(steelDark, at(skinned(box(0.1, 0.13, roofLen - 0.1, 0), SKIN.welded), xMid + s * d, RIDGE_Y - d * Math.tan(slopeAng) - 0.02, 0, 0, 0, -s * slopeAng)); }
+    for (const z of [-colZ, colZ]) f.add(trimSilver, at(cyl(0.05, 0.05, EAVE_Y - pierH - 0.4, 8), xPier - outSign * 0.27, (EAVE_Y + pierH) / 2 + 0.1, z + 0.1), at(cyl(0.05, 0.05, 1.1, 8), xPier - outSign * 0.5, EAVE_Y - 0.12, z + 0.1, 0, 0, outSign * 1.2));
+    f.add(lightHousing, at(cyl(0.03, 0.03, colZ * 2, 6), xPier + outSign * 0.17, TRUSS_BOTTOM_Y + 0.24, 0, Math.PI / 2)); for (const lx of lampXs) f.add(lightHousing, at(cyl(0.02, 0.02, 13, 5), lx, 7.66, 0, Math.PI / 2));
+    furnish(f, extras, pierH, outSign, workLight);
+  }
+  return f;
 }
 
 /** Builds a lightweight accent trim geometry (sheer boot stripe + mast pennant + dock bumpers) tinted with spec.accentColor. */
@@ -441,6 +457,8 @@ export class MarinaStructures {
   private style: MarinaStyle;
   private glow = glowSet();
   private canopyMat: THREE.Material;
+  /** The real materials, with `?look=next`. */
+  private yard: YardSet | null = null;
   private signs: THREE.Mesh[] = [];
   private skylightMat: THREE.Material;
   private glassMat: THREE.Material;
@@ -464,6 +482,7 @@ export class MarinaStructures {
     // Shared canopy & boat materials
     if (style === 'real') {
       this.canopyMat = dockMaterial(this.glow);
+      if (next() && !light()) { this.yard = yardSet(this.canopyMat); this.ownedMats.push(...Object.values(this.yard)); }
       this.skylightMat = air(
         new THREE.MeshStandardMaterial({
           color: 0xdbeafe,
@@ -549,12 +568,13 @@ export class MarinaStructures {
 
       // 1. Main steel-truss garage & corrugated roof mesh
       const lamps: Lamp[] = [];
-      const mainGeo = buildCanopyMain(outSign, pierH, lamps, b0);
-      this.ownedGeos.push(mainGeo);
-      const mainMesh = new THREE.Mesh(mainGeo, this.canopyMat);
-      mainMesh.castShadow = style === 'real';
-      mainMesh.receiveShadow = style === 'real';
-      canopyGroup.add(mainMesh);
+      const parts = buildCanopyMain(outSign, pierH, lamps, b0, this.yard ? new Yard(this.yard) : new Fused(), this.yard ? fittings(world, st, outSign) : []);
+      for (const mainMesh of parts instanceof Yard ? parts.meshes() : [new THREE.Mesh(parts.geometry(), this.canopyMat)]) {
+        this.ownedGeos.push(mainMesh.geometry);
+        mainMesh.castShadow = style === 'real';
+        mainMesh.receiveShadow = style === 'real';
+        canopyGroup.add(mainMesh);
+      }
 
       // 2. Translucent skylight ridge strip mesh
       const skyGeo = buildSkylightGeometry(outSign);
