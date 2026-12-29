@@ -146,7 +146,7 @@ export function roadMaterial() {
       c = mix(c, vec3(0.62, 0.61, 0.57), LINE(lane, 0.08) * dash * four); c = mix(c, vec3(0.62, 0.61, 0.57), LINE((edge - 0.3), 0.08) * lined); c = mix(c, vec3(0.66, 0.47, 0.08), LINE(mix(0.15, 1.0, mid), 0.07) * (1.0 - wide) * lined);
       c = mix(c, vec3(0.62, 0.61, 0.57), clamp((0.24 - abs(ahead - 0.7)) / fs + 0.5, 0.0, 1.0) * min(1.0, 0.48 / fs) * step(0.0, vR.x * vJ.z) * step(wide > 0.5 ? 2.7 : 0.3, u) * step(u, edge - 0.4) * lined);
       c = mix(c, mix(vec3(0.27, 0.15, 0.10), vec3(0.075, 0.11, 0.035), step(u, tip - 0.9) * step(0.3, fract(vR.y / 24.0))) * (0.7 + 0.6 * n), wide * smoothstep(tip + fw, tip - fw, u) * step(0.01, tip)); if (u > edge) c = slabsOf(uNoise, u - edge, vR.y, fw, fs, n, m); diffuseColor.rgb = c;`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * vec3(1.0, 0.60, 0.28) * diffuseColor.rgb * (0.22 + 1.25 * mix(0.375, pow(0.5 + 0.5 * cos(vR.y * 6.28318 / 30.0), 2.0), smoothstep(0.0, 18.0, vJ.x)));'); });
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += STREETLIT * vec3(1.0, 0.60, 0.28) * diffuseColor.rgb * (0.22 + 1.25 * mix(0.375, pow(0.5 + 0.5 * cos(vR.y * 6.28318 / 30.0), 2.0), smoothstep(0.0, 18.0, vJ.x)));'); });
 }
 /** A car seen from the water: body, glasshouse, lamps. aK: 0 paint, 1 glass, 2 headlamp, 3 tail lamp, 4 tyre. Faces +z. */
 function carGeometry(): THREE.BufferGeometry {

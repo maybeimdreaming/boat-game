@@ -1,6 +1,7 @@
 import * as T from 'three';
 import type { Shop } from '../../sim/city.ts';
 import { light, drawing } from '../level.ts';
+import { MIRROR_GLSL, mirrors, uMirror } from './mirror.ts';
 
 export const roadRain = { value: 0 };
 /** A lit shop front. `glow` is the colour its sign gives off; without it the colour is worked out as the town's plain shops do. */
@@ -50,13 +51,16 @@ export class StreetFinish {
       Object.assign(shader.uniforms, { uFront: { value: this.centres }, uFace: { value: this.faces }, uGlow: { value: this.glows } });
       header += `uniform vec4 uFront[${this.count}]; uniform vec3 uFace[${this.count}]; uniform vec3 uGlow[${this.count}];\n`;
     }
+    if (mirrors()) { Object.assign(shader.uniforms, uMirror); header += MIRROR_GLSL; }
     shader.fragmentShader = header + shader.fragmentShader
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>${mirrors() ? '\n        reflectedLight.indirectSpecular *= 1.0 - mirK;' : ''}`)
       .replace('diffuseColor.rgb = c;', surface + '\ndiffuseColor.rgb = c;')
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, mix(0.48, 0.095, poolMask), wetRoad);`)
-      .replace('totalEmissiveRadiance += uNight', `
+      .replace('totalEmissiveRadiance += STREETLIT', `
+        ${mirrors() ? nearby : 'const float mirK = 0.0;'}
         ${this.count ? reflection(this.count) : ''}
-        totalEmissiveRadiance += uNight`);
+        totalEmissiveRadiance += STREETLIT`);
   }
 }
 
@@ -78,6 +82,16 @@ const surface = /* glsl */ `
   c = mix(c, vec3(0.095,0.079,0.064)*(1.0-0.94*slots), asphalt*detail*step(5.0,j)*(1.0-smoothstep(-fu,fu,rim)));
   c *= 1.0 - wetRoad*(0.28+0.28*poolMask);
 `;
+
+/** Cars, lamps, windows and everything else in the last picture, mirrored in the wet. */
+const nearby = /* glsl */ `
+    float mirK = 0.0;
+    if (wetRoad > 0.005 && distance(cameraPosition,vWp) < 140.0) {
+      vec3 eyeM = normalize(vWp-cameraPosition); vec2 bump = (texture2D(uNoise,vWp.xz*0.8).rg-0.5)*mix(0.06,0.012,poolMask);
+      vec3 rayM = reflect(eyeM,normalize(vec3(bump.x,1.0,bump.y))); rayM.y = max(rayM.y,0.01);
+      vec4 seen = mirrored(vWp+vec3(0.0,0.03,0.0),rayM,mix(0.10,0.018,poolMask)); float edgeOn = pow(1.0-clamp(-eyeM.y,0.0,1.0),4.0);
+      mirK = seen.w*wetRoad; totalEmissiveRadiance += seen.rgb*mirK*(0.03+0.85*edgeOn)*mix(0.42,0.95,poolMask);
+    }`;
 
 /** Shop lights in wet tarmac. Rough ground scatters them into soft streaks that run towards you, and standing water keeps a
  * little more of their shape. Every edge fades out, so that no sign lies on the road like a picture of itself. */
@@ -108,6 +122,6 @@ function reflection(count: number) {
       }
       // Water mirrors most when you look along it.
       float skim = pow(1.0-clamp(-eyeRoad.y,0.0,1.0),3.0);
-      totalEmissiveRadiance += glowRoad*wetRoad*uNight*(0.12+0.30*poolMask)*(0.2+0.8*skim);
+      totalEmissiveRadiance += (1.0-mirK)*glowRoad*wetRoad*uNight*(0.12+0.30*poolMask)*(0.2+0.8*skim);
     }`;
 }

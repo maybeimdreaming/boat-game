@@ -39,7 +39,7 @@ export function wallMaterial(): THREE.MeshStandardMaterial {
       if (vE.y < 0.5) { float jo = smoothstep(0.02, 0.05, abs(fract(vE.x / 4.0) - 0.5) * 2.0 - 0.0), run = texture2D(uNoise, vec2(vE.x / 3.1, vWp.y / 26.0)).g; c = mix(vec3(0.30, 0.285, 0.255), vec3(0.42, 0.40, 0.36), m) * (0.62 + 0.62 * run) * mix(1.0, 0.7 + 0.3 * jo, dn); c = mix(c, c * vec3(1.1, 0.78, 0.55), smoothstep(0.60, 0.75, run) * 0.6); c = mix(vec3(0.030, 0.042, 0.022) * (0.7 + 0.9 * n), c, smoothstep(0.35, 1.25, vWp.y + (run - 0.5) * 0.9)); }
       else if (vE.y < 1.5) c = vec3(0.50, 0.475, 0.43) * (0.80 + 0.36 * n);
       else { vec2 q = abs(fract(gp / 1.5) - 0.5); float g = smoothstep(0.44, 0.485, max(q.x, q.y)); c = mix(vec3(0.27, 0.255, 0.235), vec3(0.36, 0.325, 0.28), m) * (0.76 + 0.48 * n) * (1.0 - 0.45 * g * dn); }
-      diffuseColor.rgb = c;`).replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * diffuseColor.rgb * vec3(1.0, 0.62, 0.32) * 0.55 * step(0.5, vE.y) * pow(0.5 + 0.5 * cos(vE.x * 6.28318 / 28.0), 3.0);'); });
+      diffuseColor.rgb = c;`).replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += STREETLIT * diffuseColor.rgb * vec3(1.0, 0.62, 0.32) * 0.55 * step(0.5, vE.y) * pow(0.5 + 0.5 * cos(vE.x * 6.28318 / 28.0), 3.0);'); });
 }
 export const WALL = 2.0;
 /** Sea walls with a parapet and a paved walk behind, one mesh per map cell, made when the boat first comes near. */

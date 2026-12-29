@@ -46,5 +46,5 @@ test('the raised pavements lie between the streets, right side up, and nothing s
 
 test('the raised pavements get wet where the streets do', () => {
   const shader = () => { const s = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader }; paveMaterial(SQUARE.plaza).onBeforeCompile(s as never, null as never); return s; };
-  assert.deepEqual(shader().uniforms.uRoadRain, { value: 0 }); const s = look('?look=next', shader); assert.equal(s.uniforms.uRoadRain, roadRain); for (const bit of ['gWet = smoothstep', 'mix(0.86, 0.48, gWet)', 'totalEmissiveRadiance += uNight']) assert.ok(s.fragmentShader.includes(bit), bit); for (const gone of ['#include <roughnessmap_fragment>', '#include <emissivemap_fragment>']) assert.ok(!s.fragmentShader.includes(gone), gone);
+  assert.deepEqual(shader().uniforms.uRoadRain, { value: 0 }); const s = look('?look=next', shader); assert.equal(s.uniforms.uRoadRain, roadRain); for (const bit of ['gWet = smoothstep', 'mix(0.86, 0.48, gWet)', 'totalEmissiveRadiance += STREETLIT']) assert.ok(s.fragmentShader.includes(bit), bit); for (const gone of ['#include <roughnessmap_fragment>', '#include <emissivemap_fragment>']) assert.ok(!s.fragmentShader.includes(gone), gone);
 });
