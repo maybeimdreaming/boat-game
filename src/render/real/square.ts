@@ -2,7 +2,8 @@
 // you see from it. Its buildings come from the kit instead of `facade.ts`. With `?look=old` the plain ones are back.
 import * as THREE from 'three';
 import { NAMES } from '../../sim/city.ts';
-import type { City, Shop } from '../../sim/city.ts';
+import type { City } from '../../sim/city.ts';
+import type { Front } from './wetstreet.ts';
 import type { World } from '../../sim/world.ts';
 import { light } from '../level.ts';
 import { old } from '../look.ts';
@@ -30,7 +31,7 @@ export function plots(w: World, city: City, reach: number = SQUARE.reach): Plot[
 }
 
 export class Square {
-  readonly group = new THREE.Group(); /** The buildings it stands in for, by their number in the city. */ readonly ids = new Set<number>(); /** Its shop signs, for the wet streets to mirror. */ readonly fronts: Shop[] = []; private near: { x: number; y: number; parts: THREE.Object3D[]; small: THREE.Object3D[]; floor?: THREE.Object3D }[] = []; private feet: Plot[]; private small: number;
+  readonly group = new THREE.Group(); /** The buildings it stands in for, by their number in the city. */ readonly ids = new Set<number>(); /** Its shop signs, for the wet streets to mirror. */ readonly fronts: Front[] = []; private near: { x: number; y: number; parts: THREE.Object3D[]; small: THREE.Object3D[]; floor?: THREE.Object3D }[] = []; private feet: Plot[]; private small: number;
   constructor(w: World, city: City, signs: THREE.Texture, low: boolean, ground: (x: number, y: number) => number) {
     this.small = low ? SMALL_LOW : SMALL; const wall = wallMaterial(signs, low), part = partMaterial(low), blocks = new Map<string, Block>(); this.feet = plots(w, city, low ? REACH_LOW : SQUARE.reach);
     for (const p of this.feet) { this.ids.add(p.id); const k = `${Math.floor((p.foot[0][0] - SQUARE.x) / CELL)},${Math.floor((p.foot[0][1] - SQUARE.y) / CELL)}`; let b = blocks.get(k); if (!b) blocks.set(k, (b = new Block(low))); b.add(p); }
