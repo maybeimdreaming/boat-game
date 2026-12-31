@@ -1,15 +1,19 @@
-// Coastal atmosphere & marine life:
+// Coastal atmosphere & marine life (GFX-03 & N-05):
 // 1. Sweeping volumetric Fresnel lighthouse beams at dusk, night, and fog (additive soft cones, 0 extra lights).
-// 2. Wave-synced jumping dolphin pods swimming in open coastal waters (1 instanced draw call + breach/reentry splashes).
+// 2. Coastal gulls: legacy 4-tri birds by default; sculpted cambered-wing gulls with two-stage flapping behind ?look=next.
+// 3. Wave-synced jumping dolphin pods (upgraded countershaded wet-sheen geometry behind ?look=next).
+// 4. Coastal harbor seals basking on shorelines and bottling in calm coves behind ?look=next.
 import * as THREE from 'three';
 import { rng } from '../../sim/traffic.ts';
 import type { World } from '../../sim/world.ts';
-import { air } from './atmosphere.ts';
-import { at, box, limb } from './shapes.ts';
+import { next } from '../look.ts';
+import { air, U } from './atmosphere.ts';
+import { at, both, box, limb, surf } from './shapes.ts';
 
 export const LIGHTHOUSE_BEAM_DIST = 4800;
 export const DOLPHIN_CULL_DIST = 680;
 export const DOLPHIN_SPLASH_DIST = 280;
+export const SEAL_CULL_DIST = 340;
 
 interface LighthouseBeamEntry {
   x: number;
@@ -37,55 +41,366 @@ export interface DolphinPod {
   members: DolphinMember[];
 }
 
-/** Builds a sleek, stylized curved bottle-nose dolphin geometry (nose toward -Z, dorsal fin up). */
-function buildDolphinGeometry(): THREE.BufferGeometry {
-  // Smooth fusiform body spine from tail flukes (+Z) to rostrum (-Z)
-  const body = limb(
-    [
-      [0, -0.02, 1.15],
-      [0, 0.04, 0.65],
-      [0, 0.08, 0.10],
-      [0, 0.06, -0.45],
-      [0, -0.02, -0.92],
-      [0, -0.05, -1.22],
-    ],
-    [0.05, 0.14, 0.25, 0.24, 0.12, 0.045],
-    1.15,
-    18,
-    10,
-  );
-  // Dorsal fin, paired pectoral flippers, and horizontal tail flukes
-  const dorsal = at(box(0.05, 0.34, 0.36, 0.02), 0, 0.34, 0.10, -0.42);
-  const pecL = at(box(0.42, 0.04, 0.22, 0.015), -0.28, -0.08, -0.26, 0.08, 0.32, 0.28);
-  const pecR = at(box(0.42, 0.04, 0.22, 0.015), 0.28, -0.08, -0.26, 0.08, -0.32, -0.28);
-  const flukeL = at(box(0.36, 0.035, 0.20, 0.015), -0.18, -0.02, 1.22, 0, -0.35, 0.05);
-  const flukeR = at(box(0.36, 0.035, 0.20, 0.015), 0.18, -0.02, 1.22, 0, 0.35, -0.05);
+export interface SealHabitat {
+  x: number;
+  y: number;
+  h: number;
+  waterX: number;
+  waterY: number;
+  facing: number;
+}
 
-  const parts = [body, dorsal, pecL, pecR, flukeL, flukeR].map((g) => (g.index ? g.toNonIndexed() : g));
+interface SealMember {
+  idx: number;
+  x: number;
+  y: number;
+  h: number;
+  facing: number;
+  phase: number;
+  scale: number;
+  mode: 'bask' | 'swim';
+}
+
+export interface SealColony {
+  cx: number;
+  cy: number;
+  members: SealMember[];
+}
+
+/** Merges non-indexed geometry parts, assigning optional per-vertex RGB colors. */
+function mergeColored(
+  parts: { geo: THREE.BufferGeometry; color: (x: number, y: number, z: number) => [number, number, number] }[],
+): THREE.BufferGeometry {
+  const unpacked = parts.map((p) => {
+    const g = p.geo.index ? p.geo.toNonIndexed() : p.geo;
+    if (!g.attributes.normal) g.computeVertexNormals();
+    return { g, color: p.color };
+  });
   let totalVerts = 0;
-  for (const p of parts) totalVerts += p.attributes.position.count;
+  for (const p of unpacked) totalVerts += p.g.attributes.position.count;
   const pos = new Float32Array(totalVerts * 3);
   const nor = new Float32Array(totalVerts * 3);
+  const col = new Float32Array(totalVerts * 3);
   let off = 0;
-  for (const p of parts) {
-    if (!p.attributes.normal) p.computeVertexNormals();
-    pos.set(p.attributes.position.array as Float32Array, off);
-    nor.set(p.attributes.normal.array as Float32Array, off);
-    off += p.attributes.position.count * 3;
-    p.dispose();
+  for (const p of unpacked) {
+    const pArr = p.g.attributes.position.array as Float32Array;
+    const nArr = p.g.attributes.normal.array as Float32Array;
+    const n = p.g.attributes.position.count;
+    pos.set(pArr, off);
+    nor.set(nArr, off);
+    for (let i = 0; i < n; i++) {
+      const k = i * 3;
+      const [r, g, b] = p.color(pArr[k], pArr[k + 1], pArr[k + 2]);
+      col[off + k] = r;
+      col[off + k + 1] = g;
+      col[off + k + 2] = b;
+    }
+    off += n * 3;
+    p.g.dispose();
   }
   const merged = new THREE.BufferGeometry();
   merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   merged.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  merged.setAttribute('color', new THREE.BufferAttribute(col, 3));
   merged.computeBoundingSphere();
   return merged;
+}
+
+/** Legacy 4-triangle gull geometry preserved verbatim when ?look=next is off. */
+function buildLegacyGullGeometry(): THREE.BufferGeometry {
+  const gg = new THREE.BufferGeometry();
+  gg.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(
+      [
+        0, 0, -0.32, 0.62, 0.1, 0, 0, 0, 0.22,
+        0.62, 0.1, 0, 1.15, 0, 0.18, 0, 0, 0.22,
+        0, 0, -0.32, 0, 0, 0.22, -0.62, 0.1, 0,
+        -0.62, 0.1, 0, 0, 0, 0.22, -1.15, 0, 0.18,
+      ],
+      3,
+    ),
+  );
+  gg.computeVertexNormals();
+  return gg;
+}
+
+/** Sculpted coastal herring gull (~1.38 m wingspan, nose toward -Z) designed to hold up cleanly at 10 m. */
+export function buildSculptedGullGeometry(): THREE.BufferGeometry {
+  // Streamlined body from tail base (+Z) through chest to head (-Z)
+  const body = limb(
+    [
+      [0, 0.01, 0.30],
+      [0, 0.0, 0.14],
+      [0, -0.015, -0.02],
+      [0, 0.02, -0.17],
+      [0, 0.065, -0.27],
+      [0, 0.072, -0.34],
+    ],
+    [0.028, 0.056, 0.076, 0.064, 0.044, 0.036],
+    0.88,
+    10,
+    8,
+  );
+  // Hooked golden-yellow gull bill
+  const bill = limb(
+    [
+      [0, 0.070, -0.34],
+      [0, 0.064, -0.41],
+      [0, 0.050, -0.455],
+    ],
+    [0.018, 0.012, 0.004],
+    1.1,
+    5,
+    6,
+  );
+  // White feathered fan tail
+  const tail = surf(
+    4,
+    3,
+    (u, v) => {
+      const side = (u - 0.5) * (0.07 + 0.14 * v);
+      const z = 0.24 + v * 0.22;
+      const y = 0.015 + Math.cos((u - 0.5) * Math.PI) * 0.012 - v * 0.012;
+      return [side, y, z];
+    },
+    false,
+  );
+  // Cambered swept gull wings (both sides): slight upward arch to wrist, graceful swept primary tip
+  const wings = both(
+    7,
+    3,
+    (u, v) => {
+      // u = 0 at shoulder, 0.48 at wrist, 1.0 at primary tip; v = 0 leading edge, 1 trailing edge
+      const span = 0.05 + u * 0.65;
+      const chord = u < 0.48 ? 0.24 - u * 0.08 : 0.20 * Math.pow(1 - (u - 0.48) / 0.52, 0.72) + 0.025;
+      const leadZ = u < 0.48 ? -0.14 - u * 0.09 : -0.183 + Math.pow((u - 0.48) / 0.52, 1.25) * 0.30;
+      const z = leadZ + v * chord;
+      const arch = u < 0.48 ? Math.sin((u / 0.48) * Math.PI * 0.5) * 0.095 : 0.095 - ((u - 0.48) / 0.52) * 0.075;
+      const camber = Math.sin(v * Math.PI) * 0.028 * (1 - u * 0.55);
+      return [span, 0.025 + arch + camber, z];
+    },
+    false,
+  );
+
+  return mergeColored([
+    {
+      geo: body,
+      color: (_x, y, z) => {
+        if (z < -0.22 && y > 0.04) return [0.95, 0.95, 0.93]; // clean white head
+        return y < -0.02 ? [0.83, 0.85, 0.88] : [0.94, 0.94, 0.92];
+      },
+    },
+    {
+      geo: bill,
+      color: (_x, _y, z) => (z < -0.415 ? [0.85, 0.26, 0.14] : [0.92, 0.72, 0.14]),
+    },
+    {
+      geo: tail,
+      color: () => [0.96, 0.96, 0.94],
+    },
+    ...wings.map((w) => ({
+      geo: w,
+      color: (x: number, _y: number, z: number): [number, number, number] => {
+        const ax = Math.abs(x);
+        // Classic coastal gull plumage: pearl-grey mantle, crisp black primary wingtips with trailing white edge
+        if (ax > 0.50) return z > 0.13 && ax < 0.61 ? [0.92, 0.92, 0.92] : [0.12, 0.14, 0.17];
+        if (ax > 0.43) return [0.36, 0.40, 0.45];
+        return z > 0.05 ? [0.88, 0.90, 0.92] : [0.54, 0.59, 0.64];
+      },
+    })),
+  ]);
+}
+
+/** Builds a sleek, stylized curved bottle-nose dolphin geometry (nose toward -Z, dorsal fin up). */
+export function buildDolphinGeometry(detailed = false): THREE.BufferGeometry {
+  if (!detailed) {
+    // Legacy dolphin geometry preserved verbatim when ?look=next is off
+    const body = limb(
+      [
+        [0, -0.02, 1.15],
+        [0, 0.04, 0.65],
+        [0, 0.08, 0.10],
+        [0, 0.06, -0.45],
+        [0, -0.02, -0.92],
+        [0, -0.05, -1.22],
+      ],
+      [0.05, 0.14, 0.25, 0.24, 0.12, 0.045],
+      1.15,
+      18,
+      10,
+    );
+    const dorsal = at(box(0.05, 0.34, 0.36, 0.02), 0, 0.34, 0.10, -0.42);
+    const pecL = at(box(0.42, 0.04, 0.22, 0.015), -0.28, -0.08, -0.26, 0.08, 0.32, 0.28);
+    const pecR = at(box(0.42, 0.04, 0.22, 0.015), 0.28, -0.08, -0.26, 0.08, -0.32, -0.28);
+    const flukeL = at(box(0.36, 0.035, 0.20, 0.015), -0.18, -0.02, 1.22, 0, -0.35, 0.05);
+    const flukeR = at(box(0.36, 0.035, 0.20, 0.015), 0.18, -0.02, 1.22, 0, 0.35, -0.05);
+
+    const parts = [body, dorsal, pecL, pecR, flukeL, flukeR].map((g) => (g.index ? g.toNonIndexed() : g));
+    let totalVerts = 0;
+    for (const p of parts) totalVerts += p.attributes.position.count;
+    const pos = new Float32Array(totalVerts * 3);
+    const nor = new Float32Array(totalVerts * 3);
+    let off = 0;
+    for (const p of parts) {
+      if (!p.attributes.normal) p.computeVertexNormals();
+      pos.set(p.attributes.position.array as Float32Array, off);
+      nor.set(p.attributes.normal.array as Float32Array, off);
+      off += p.attributes.position.count * 3;
+      p.dispose();
+    }
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    merged.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    merged.computeBoundingSphere();
+    return merged;
+  }
+
+  // Sculpted countershaded bottlenose dolphin (N-05): rounded melon, slim rostrum, falcate dorsal, swept flukes
+  const body = limb(
+    [
+      [0, -0.04, 1.22],
+      [0, 0.03, 0.72],
+      [0, 0.09, 0.16],
+      [0, 0.08, -0.40],
+      [0, 0.03, -0.84],
+      [0, -0.02, -1.04],
+      [0, -0.045, -1.28],
+    ],
+    [0.045, 0.135, 0.265, 0.26, 0.19, 0.085, 0.038],
+    1.12,
+    14,
+    10,
+  );
+  // Falcate (sickle-curved) dorsal fin
+  const dorsal = both(
+    4,
+    4,
+    (u, v) => {
+      // v = 0 base, 1 tip; u = 0 leading edge, 1 trailing edge
+      const h = 0.24 + v * 0.34;
+      const chord = (1 - v * 0.76) * 0.34;
+      const sweep = Math.pow(v, 1.45) * 0.24;
+      const z = -0.06 + sweep + u * chord;
+      const thick = Math.sin(u * Math.PI) * 0.028 * (1 - v * 0.75);
+      return [thick, h, z];
+    },
+    false,
+  );
+  // Swept pectoral flippers
+  const pecs = both(
+    4,
+    3,
+    (u, v) => {
+      const span = 0.16 + u * 0.38;
+      const chord = (1 - u * 0.65) * 0.22;
+      const z = -0.34 + u * 0.22 + v * chord;
+      const y = -0.06 - u * 0.14 + Math.sin(v * Math.PI) * 0.016;
+      return [span, y, z];
+    },
+    false,
+  );
+  // Swept crescent tail flukes
+  const flukes = both(
+    5,
+    3,
+    (u, v) => {
+      const span = 0.02 + u * 0.38;
+      const chord = (1 - Math.pow(u, 1.2) * 0.72) * 0.22;
+      const z = 1.12 + Math.pow(u, 1.25) * 0.20 + v * chord;
+      const y = -0.04 + Math.sin(v * Math.PI) * 0.014 * (1 - u * 0.6);
+      return [span, y, z];
+    },
+    false,
+  );
+
+  const dorsalCol = (): [number, number, number] => [0.16, 0.23, 0.31];
+  return mergeColored([
+    {
+      geo: body,
+      color: (_x, y, z) => {
+        // Natural pelagic countershading: dark slate-blue cape, silver-grey flank, pale cream-white belly
+        if (z < -1.04) return [0.22, 0.28, 0.35]; // darker rostrum tip
+        const k = THREE.MathUtils.clamp((y + 0.18) / 0.34, 0, 1);
+        const r = THREE.MathUtils.lerp(0.84, 0.16, k * k);
+        const g = THREE.MathUtils.lerp(0.87, 0.24, k * k);
+        const b = THREE.MathUtils.lerp(0.89, 0.33, k * k);
+        return [r, g, b];
+      },
+    },
+    ...dorsal.map((g) => ({ geo: g, color: dorsalCol })),
+    ...pecs.map((g) => ({ geo: g, color: () => [0.21, 0.29, 0.37] as [number, number, number] })),
+    ...flukes.map((g) => ({ geo: g, color: dorsalCol })),
+  ]);
+}
+
+/** Builds a sculpted coastal harbor seal geometry (nose toward -Z, resting belly at y = 0). */
+export function buildSealGeometry(): THREE.BufferGeometry {
+  // Plump torpedo body with slightly lifted curious head
+  const body = limb(
+    [
+      [0, 0.11, 0.78],
+      [0, 0.18, 0.42],
+      [0, 0.23, 0.02],
+      [0, 0.25, -0.34],
+      [0, 0.34, -0.60],
+      [0, 0.38, -0.76],
+      [0, 0.35, -0.88],
+    ],
+    [0.08, 0.17, 0.24, 0.23, 0.15, 0.125, 0.065],
+    0.88,
+    12,
+    9,
+  );
+  // Side fore-flippers tucked close to the chest
+  const fore = both(
+    3,
+    3,
+    (u, v) => {
+      const span = 0.16 + u * 0.18;
+      const z = -0.32 + u * 0.16 + v * (0.20 * (1 - u * 0.45));
+      const y = 0.12 - u * 0.08 + Math.sin(v * Math.PI) * 0.018;
+      return [span, y, z];
+    },
+    false,
+  );
+  // Paired webbed rear flippers fanned behind
+  const hind = both(
+    4,
+    3,
+    (u, v) => {
+      const spread = 0.03 + u * 0.18;
+      const z = 0.74 + u * 0.28 + (v - 0.5) * 0.06;
+      const y = 0.09 + (v - 0.5) * (0.14 + u * 0.08);
+      return [spread, y, z];
+    },
+    false,
+  );
+
+  return mergeColored([
+    {
+      geo: body,
+      color: (x, y, z) => {
+        if (z < -0.80) return [0.14, 0.15, 0.16]; // dark wet muzzle
+        // Subtle mottled coastal harbor-seal dappling
+        const spot = Math.sin(x * 24 + z * 19) * Math.cos(y * 22 - z * 13);
+        const k = THREE.MathUtils.clamp((y - 0.08) / 0.28, 0, 1);
+        const dapple = spot > 0.38 ? -0.07 : spot < -0.45 ? 0.05 : 0;
+        const r = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.56, 0.26, k) + dapple, 0.12, 0.78);
+        const g = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.58, 0.28, k) + dapple, 0.13, 0.80);
+        const b = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.54, 0.27, k) + dapple, 0.12, 0.78);
+        return [r, g, b];
+      },
+    },
+    ...fore.map((g) => ({ geo: g, color: () => [0.22, 0.23, 0.22] as [number, number, number] })),
+    ...hind.map((g) => ({ geo: g, color: () => [0.20, 0.21, 0.21] as [number, number, number] })),
+  ]);
 }
 
 /** Builds twin opposing volumetric light cones for a rotating lighthouse Fresnel optic. */
 function buildTwinBeamGeometry(length = 270, farRadius = 26): THREE.BufferGeometry {
   const makeHalf = (dir: 1 | -1) => {
     const g = new THREE.CylinderGeometry(1.1, farRadius, length, 20, 1, true);
-    // Align cylinder axis along +Z or -Z starting at origin, pitched slightly downward (-3.5 deg) toward the sea.
     g.translate(0, -length * 0.5, 0);
     g.rotateX(dir > 0 ? Math.PI * 0.5 + 0.055 : -(Math.PI * 0.5 + 0.055));
     return g.toNonIndexed();
@@ -136,7 +451,6 @@ export function pickDolphinHabitats(world: World, maxPods = 6): { x: number; y: 
     if (world.clearance(x, y) < 60) continue;
     if (world.structDist(x, y, 70) < 65) continue;
     if (out.some((o) => Math.hypot(o.x - x, o.y - y) < 850)) continue;
-    // Verify a 38 m swimming circle stays in safe water too.
     const rad = 26 + R() * 18;
     let ok = true;
     for (let k = 0; k < 6; k++) {
@@ -154,16 +468,97 @@ export function pickDolphinHabitats(world: World, maxPods = 6): { x: number; y: 
   return out;
 }
 
+/**
+ * Deterministically selects quiet natural shoreline haul-out spots for harbor seal colonies
+ * (low gentle rocks/sand right beside navigable water, clear of piers and structures).
+ * Walks radially from coastal places to locate exact waterline crossings cleanly on every map.
+ */
+export function pickSealHabitats(world: World, maxColonies = 4): SealHabitat[] {
+  const R = rng(Math.round(world.halfX * 0.9 + world.halfY * 1.7 + world.meta.places.length * 131 + 19));
+  const out: SealHabitat[] = [];
+  const anchors = world.meta.places.slice(0, 16);
+
+  const tryRay = (ox: number, oy: number, ang: number, maxDist: number) => {
+    const dx = Math.sin(ang);
+    const dy = Math.cos(ang);
+    let prevX = ox;
+    let prevY = oy;
+    let prevH = world.height(ox, oy);
+    for (let d = 16; d <= maxDist; d += 12) {
+      const cx = ox + dx * d;
+      const cy = oy + dy * d;
+      if (!world.inside(cx, cy)) break;
+      const ch = world.height(cx, cy);
+      // Detect crossing from water (<= 0) to low land (> 0) or vice versa
+      if ((prevH <= 0 && ch > 0) || (prevH > 0 && ch <= 0)) {
+        // Binary search exact shoreline crossing, then step slightly onto the 0.14..0.95 m shelf
+        let wx = prevH <= 0 ? prevX : cx;
+        let wy = prevH <= 0 ? prevY : cy;
+        let lx = prevH <= 0 ? cx : prevX;
+        let ly = prevH <= 0 ? cy : prevY;
+        for (let b = 0; b < 5; b++) {
+          const mx = (wx + lx) * 0.5;
+          const my = (wy + ly) * 0.5;
+          if (world.height(mx, my) > 0.28) {
+            lx = mx;
+            ly = my;
+          } else {
+            wx = mx;
+            wy = my;
+          }
+        }
+        const h = world.height(lx, ly);
+        if (h >= 0.14 && h <= 0.95 && world.structDist(lx, ly, 36) >= 26) {
+          if (!out.some((o) => Math.hypot(o.x - lx, o.y - ly) < 380)) {
+            const toSeaX = wx - lx;
+            const toSeaY = wy - ly;
+            const len = Math.hypot(toSeaX, toSeaY) || 1;
+            const facing = Math.atan2(toSeaX / len, toSeaY / len);
+            const swX = lx + (toSeaX / len) * 14;
+            const swY = ly + (toSeaY / len) * 14;
+            if (world.inside(swX, swY) && world.depth(swX, swY) >= 1.1 && world.structDist(swX, swY, 24) >= 16) {
+              out.push({ x: lx, y: ly, h, waterX: swX, waterY: swY, facing });
+              return true;
+            }
+          }
+        }
+      }
+      prevX = cx;
+      prevY = cy;
+      prevH = ch;
+    }
+    return false;
+  };
+
+  for (let i = 0; i < anchors.length && out.length < maxColonies; i++) {
+    const p = anchors[i];
+    const baseAng = R() * Math.PI * 2;
+    for (let k = 0; k < 10 && out.length < maxColonies; k++) {
+      if (tryRay(p.x, p.y, baseAng + (k / 10) * Math.PI * 2, 720)) break;
+    }
+  }
+  return out;
+}
+
 export class CoastalLife {
   readonly group = new THREE.Group();
   readonly beams: LighthouseBeamEntry[] = [];
   readonly pods: DolphinPod[] = [];
+  readonly seals: SealColony[] = [];
+  readonly gullCount: number;
+  readonly detailed: boolean;
 
   private beamGeo: THREE.BufferGeometry | null = null;
   private beamMat: THREE.ShaderMaterial | null = null;
+  private gulls: THREE.InstancedMesh;
+  private gullGeo: THREE.BufferGeometry;
+  private gullMat: THREE.Material;
   private dolphins: THREE.InstancedMesh | null = null;
   private dolphinGeo: THREE.BufferGeometry | null = null;
   private dolphinMat: THREE.Material | null = null;
+  private sealMesh: THREE.InstancedMesh | null = null;
+  private sealGeo: THREE.BufferGeometry | null = null;
+  private sealMat: THREE.Material | null = null;
   private disposed = false;
 
   // Reusable scratch transforms so update() allocates zero objects per frame
@@ -173,7 +568,9 @@ export class CoastalLife {
   private _p = new THREE.Vector3();
   private _s = new THREE.Vector3();
 
-  constructor(world: World) {
+  constructor(world: World, fresh = next()) {
+    this.detailed = fresh;
+
     // 1. Rotating Fresnel lighthouse beams at every lighthouse sight
     const lights = (world.meta.sights ?? []).filter((s) => s.k === 'lighthouse');
     if (lights.length) {
@@ -197,7 +594,6 @@ export class CoastalLife {
           }`,
         fragmentShader: `uniform float uPower; uniform vec3 uColor; varying vec2 vUv; varying vec3 vN, vV;
           void main() {
-            // vUv.y = 1 near lantern room, 0 at far cone tip
             float axial = pow(clamp(vUv.y, 0.0, 1.0), 1.85) * smoothstep(1.0, 0.96, vUv.y);
             float rim = pow(abs(dot(normalize(vN), normalize(vV))), 1.75);
             float a = axial * rim * uPower * 0.42;
@@ -225,18 +621,75 @@ export class CoastalLife {
       });
     }
 
-    // 2. Jumping coastal dolphin pods (all dolphins batched into 1 InstancedMesh)
+    // 2. Coastal gulls (1 InstancedMesh, migrated out of real.ts into CoastalLife)
+    if (fresh) {
+      this.gullCount = 24;
+      this.gullGeo = buildSculptedGullGeometry();
+      this.gullMat = air(
+        new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.72,
+          metalness: 0.02,
+          side: THREE.DoubleSide,
+        }),
+        'gull-next',
+        (s) => {
+          s.uniforms.uT = U.uT;
+          s.vertexShader = s.vertexShader
+            .replace('#include <common>', '#include <common>\nuniform float uT;')
+            .replace(
+              '#include <begin_vertex>',
+              `#include <begin_vertex>
+              {
+                float ph = float(gl_InstanceID);
+                float span = abs(position.x);
+                if (span > 0.05) {
+                  // Alternate between graceful thermal soaring and elastic two-stage wingbeats.
+                  float flapCycle = smoothstep(-0.18, 0.48, sin(uT * (0.34 + mod(ph, 4.0) * 0.06) + ph * 2.13));
+                  float beat = uT * (5.8 + mod(ph, 3.0) * 0.75) + ph * 1.7;
+                  float inner = sin(beat);
+                  float outer = sin(beat - 0.78);
+                  float wOut = smoothstep(0.30, 0.68, span);
+                  float stroke = mix(inner, outer, wOut) * flapCycle;
+                  float glideDihedral = (1.0 - flapCycle) * (0.045 * span - 0.06 * wOut * span);
+                  transformed.y += span * 0.44 * stroke + glideDihedral;
+                  transformed.z += wOut * 0.045 * cos(beat - 0.4) * flapCycle;
+                }
+              }`,
+            );
+        },
+      );
+    } else {
+      this.gullCount = 16;
+      this.gullGeo = buildLegacyGullGeometry();
+      const gm = new THREE.MeshLambertMaterial({ color: 0xf2f2f0, side: THREE.DoubleSide });
+      gm.onBeforeCompile = (q) => {
+        q.uniforms.uT = U.uT;
+        q.vertexShader = q.vertexShader
+          .replace('#include <common>', '#include <common>\nuniform float uT;')
+          .replace(
+            '#include <begin_vertex>',
+            '#include <begin_vertex>\nfloat ph = float(gl_InstanceID); transformed.y += abs(position.x) * 0.5 * sin(uT * (6.0 + mod(ph, 3.0)) + ph) * smoothstep(-0.3, 0.5, sin(uT * 0.4 + ph * 2.0));',
+          );
+      };
+      this.gullMat = gm;
+    }
+    this.gulls = new THREE.InstancedMesh(this.gullGeo, this.gullMat, this.gullCount);
+    this.gulls.frustumCulled = false;
+    this.group.add(this.gulls);
+
+    // 3. Jumping coastal dolphin pods (all dolphins batched into 1 InstancedMesh)
     const habitats = pickDolphinHabitats(world, 6);
     if (habitats.length) {
       const total = habitats.length * 3;
-      this.dolphinGeo = buildDolphinGeometry();
+      this.dolphinGeo = buildDolphinGeometry(fresh);
       this.dolphinMat = air(
-        new THREE.MeshStandardMaterial({
-          color: 0x4b5c6e,
-          roughness: 0.24,
-          metalness: 0.14,
-        }),
-        'plain',
+        new THREE.MeshStandardMaterial(
+          fresh
+            ? { vertexColors: true, roughness: 0.16, metalness: 0.12 }
+            : { color: 0x4b5c6e, roughness: 0.24, metalness: 0.14 },
+        ),
+        fresh ? 'dolphin-next' : 'plain',
       );
       this.dolphins = new THREE.InstancedMesh(this.dolphinGeo, this.dolphinMat, total);
       this.dolphins.frustumCulled = false;
@@ -251,7 +704,7 @@ export class CoastalLife {
           members.push({
             idx: idx++,
             offsetAlong: (m - 1) * 0.14,
-            offsetSide: (m === 1 ? 0 : m === 0 ? -3.4 : 3.4),
+            offsetSide: m === 1 ? 0 : m === 0 ? -3.4 : 3.4,
             phase: pIdx * 1.7 + m * 0.42,
             period: 5.2 + (pIdx % 3) * 0.7 + m * 0.25,
             wasOut: false,
@@ -267,10 +720,56 @@ export class CoastalLife {
         });
       });
     }
+
+    // 4. Coastal harbor seals (behind ?look=next: basking shoreline haul-outs + bottling coves, 1 InstancedMesh)
+    if (fresh) {
+      const sealHabs = pickSealHabitats(world, 4);
+      if (sealHabs.length) {
+        const total = sealHabs.length * 3;
+        this.sealGeo = buildSealGeometry();
+        this.sealMat = air(
+          new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.28,
+            metalness: 0.06,
+          }),
+          'seal-next',
+        );
+        this.sealMesh = new THREE.InstancedMesh(this.sealGeo, this.sealMat, total);
+        this.sealMesh.frustumCulled = false;
+        this.sealMesh.visible = false;
+        this.group.add(this.sealMesh);
+
+        let idx = 0;
+        sealHabs.forEach((hab, cIdx) => {
+          const sideX = Math.cos(hab.facing);
+          const sideY = -Math.sin(hab.facing);
+          const members: SealMember[] = [];
+          for (let m = 0; m < 3; m++) {
+            const swim = m === 2;
+            const lat = (m - 0.5) * 2.6;
+            const mx = swim ? hab.waterX : hab.x + sideX * lat;
+            const my = swim ? hab.waterY : hab.y + sideY * lat;
+            const mh = swim ? 0 : Math.max(0.08, world.height(mx, my));
+            members.push({
+              idx: idx++,
+              x: mx,
+              y: my,
+              h: mh,
+              facing: hab.facing + (m - 1) * 0.45,
+              phase: cIdx * 2.3 + m * 1.4,
+              scale: 0.92 + ((cIdx + m) % 3) * 0.10,
+              mode: swim ? 'swim' : 'bask',
+            });
+          }
+          this.seals.push({ cx: hab.x, cy: hab.y, members });
+        });
+      }
+    }
   }
 
   /**
-   * Updates rotating lighthouse beams and leaping dolphin pods.
+   * Updates rotating lighthouse beams, coastal gulls, leaping dolphin pods, and harbor seal colonies.
    * Uses `clock` (frozen when paused) and skips splash bursts when `dt === 0`.
    */
   update(
@@ -285,11 +784,19 @@ export class CoastalLife {
   ) {
     if (this.disposed) return;
 
+    const m4 = this._m4;
+    const q = this._q;
+    const e = this._e;
+    const p = this._p;
+    const s = this._s;
+
     // 1. Lighthouse beams: fade in cleanly at dusk/night or heavy fog
-    const beamPower = Math.max(
-      THREE.MathUtils.smoothstep(night, 0.06, 0.45),
-      THREE.MathUtils.smoothstep(murk, 0.45, 0.85) * 0.55,
-    ) * (1 + murk * 0.55);
+    const beamPower =
+      Math.max(
+        THREE.MathUtils.smoothstep(night, 0.06, 0.45),
+        THREE.MathUtils.smoothstep(murk, 0.45, 0.85) * 0.55,
+      ) *
+      (1 + murk * 0.55);
 
     if (this.beamMat) this.beamMat.uniforms.uPower.value = beamPower;
     for (let i = 0; i < this.beams.length; i++) {
@@ -299,76 +806,156 @@ export class CoastalLife {
       if (vis) b.pivot.rotation.y = b.phase + clock * b.speed;
     }
 
-    // 2. Jumping dolphin pods
-    if (!this.dolphins) return;
-    let anyPod = false;
-    const m4 = this._m4;
-    const q = this._q;
-    const e = this._e;
-    const p = this._p;
-    const s = this._s;
-
-    for (let i = 0; i < this.pods.length; i++) {
-      const pod = this.pods[i];
-      const dist = Math.hypot(pod.cx - px, pod.cy - py);
-      if (dist > DOLPHIN_CULL_DIST) {
-        for (const m of pod.members) {
-          m4.makeScale(0, 0, 0);
-          this.dolphins.setMatrixAt(m.idx, m4);
-          m.wasOut = false;
-        }
-        continue;
-      }
-      anyPod = true;
-      const baseAng = pod.phase + clock * pod.omega;
-      const dirSign = pod.omega >= 0 ? 1 : -1;
-
-      for (const m of pod.members) {
-        const a = baseAng + m.offsetAlong;
-        const r = pod.radius + m.offsetSide;
-        const wx = pod.cx + Math.cos(a) * r;
-        const wy = pod.cy + Math.sin(a) * r;
-        // Tangent heading in game coordinates (x = east, y = north; h = 0 is north)
-        const tx = -Math.sin(a) * dirSign;
-        const ty = Math.cos(a) * dirSign;
-        const heading = Math.atan2(tx, ty);
-
-        // Periodic graceful leap out of the waves (~28% of cycle spent arcing above water)
-        const cyc = (((clock + m.phase) % m.period) + m.period) % m.period;
-        const leapDur = 1.45;
-        const u = cyc / leapDur;
-        const leaping = u >= 0 && u <= 1;
-        const surfY = waveAt(wx, wy);
-
-        if (leaping) {
-          const arc = Math.sin(u * Math.PI);
-          const height = -0.35 + arc * 2.15; // crests ~1.8 m clear of waves
-          const slope = Math.cos(u * Math.PI) * 0.72; // nose-up on breach, nose-down on reentry
-          const out = height > 0.05;
-          if (dt > 0 && out !== m.wasOut && dist < DOLPHIN_SPLASH_DIST) {
-            splash?.(wx, wy, out ? 0.10 : 0.16);
-          }
-          m.wasOut = out;
-          p.set(wx, surfY + height, -wy);
-          e.set(slope, -heading, Math.sin(u * Math.PI) * 0.14 * dirSign, 'YXZ');
+    // 2. Coastal gulls
+    const showGulls = night < (this.detailed ? 0.65 : 0.6);
+    this.gulls.visible = showGulls;
+    if (showGulls) {
+      if (this.detailed) {
+        for (let i = 0; i < this.gullCount; i++) {
+          const close = i >= 16;
+          const dir = i % 2 === 0 ? 1 : -1;
+          const omega = (close ? 0.24 + (i % 4) * 0.045 : 0.14 + (i % 5) * 0.028) * dir;
+          const a = clock * omega + i * 2.17;
+          const R = close ? 16 + (i - 16) * 4.2 : 24 + (i % 4) * 16;
+          const cx = close
+            ? px + Math.sin(clock * 0.06 + i * 1.3) * 14
+            : Math.round(px / 260) * 260 + Math.sin(i * 7.1) * 145;
+          const cy = close
+            ? py + Math.cos(clock * 0.05 + i * 1.9) * 14
+            : Math.round(py / 260) * 260 + Math.cos(i * 4.3) * 145;
+          const gx = cx + Math.cos(a) * R;
+          const gy = cy + Math.sin(a) * R;
+          const alt = (close ? 8.5 + (i % 5) * 2.8 : 14 + (i % 7) * 5.2) + Math.sin(clock * 0.32 + i * 1.7) * 2.4;
+          const pitch = Math.cos(clock * 0.32 + i * 1.7) * 0.09;
+          const bank = -dir * (0.28 + Math.min(0.22, Math.abs(omega) * 0.9));
+          // Nose points along -Z, so tangent (-sin(a)*dir, cos(a)*dir) in game (x,y) maps to yaw
+          const heading = Math.atan2(-Math.sin(a) * dir, Math.cos(a) * dir);
+          p.set(gx, alt, -gy);
+          e.set(pitch, -heading, bank, 'YXZ');
           q.setFromEuler(e);
-          s.setScalar(1.0);
+          s.setScalar(0.92 + (i % 4) * 0.07);
           m4.compose(p, q, s);
-          this.dolphins.setMatrixAt(m.idx, m4);
-        } else {
-          if (dt > 0 && m.wasOut && dist < DOLPHIN_SPLASH_DIST) {
-            splash?.(wx, wy, 0.14);
-          }
-          m.wasOut = false;
-          // Porpoising just below the surface between leaps (hide instance cleanly)
-          m4.makeScale(0, 0, 0);
-          this.dolphins.setMatrixAt(m.idx, m4);
+          this.gulls.setMatrixAt(i, m4);
+        }
+      } else {
+        for (let i = 0; i < 16; i++) {
+          const cx = Math.round(px / 260) * 260 + Math.sin(i * 7.1) * 150;
+          const cy = Math.round(py / 260) * 260 + Math.cos(i * 4.3) * 150;
+          const a = clock * (0.16 + (i % 5) * 0.03) + i * 2.1;
+          const R = 22 + (i % 4) * 14;
+          m4.makeRotationFromEuler(e.set(0, -a - Math.PI / 2 + Math.PI, 0.35, 'YXZ')).setPosition(
+            cx + Math.cos(a) * R,
+            13 + (i % 7) * 5 + Math.sin(clock * 0.3 + i) * 3,
+            cy * -1 + Math.sin(a) * R,
+          );
+          this.gulls.setMatrixAt(i, m4);
         }
       }
+      this.gulls.instanceMatrix.needsUpdate = true;
     }
 
-    this.dolphins.visible = anyPod;
-    if (anyPod) this.dolphins.instanceMatrix.needsUpdate = true;
+    // 3. Jumping dolphin pods
+    if (this.dolphins) {
+      let anyPod = false;
+      for (let i = 0; i < this.pods.length; i++) {
+        const pod = this.pods[i];
+        const dist = Math.hypot(pod.cx - px, pod.cy - py);
+        if (dist > DOLPHIN_CULL_DIST) {
+          for (const m of pod.members) {
+            m4.makeScale(0, 0, 0);
+            this.dolphins.setMatrixAt(m.idx, m4);
+            m.wasOut = false;
+          }
+          continue;
+        }
+        anyPod = true;
+        const baseAng = pod.phase + clock * pod.omega;
+        const dirSign = pod.omega >= 0 ? 1 : -1;
+
+        for (const m of pod.members) {
+          const a = baseAng + m.offsetAlong;
+          const r = pod.radius + m.offsetSide;
+          const wx = pod.cx + Math.cos(a) * r;
+          const wy = pod.cy + Math.sin(a) * r;
+          const tx = -Math.sin(a) * dirSign;
+          const ty = Math.cos(a) * dirSign;
+          const heading = Math.atan2(tx, ty);
+
+          const cyc = (((clock + m.phase) % m.period) + m.period) % m.period;
+          const leapDur = 1.45;
+          const u = cyc / leapDur;
+          const leaping = u >= 0 && u <= 1;
+          const surfY = waveAt(wx, wy);
+
+          if (leaping) {
+            const arc = Math.sin(u * Math.PI);
+            const height = -0.35 + arc * 2.15;
+            const slope = Math.cos(u * Math.PI) * 0.72;
+            const out = height > 0.05;
+            if (dt > 0 && out !== m.wasOut && dist < DOLPHIN_SPLASH_DIST) {
+              splash?.(wx, wy, out ? 0.10 : 0.16);
+            }
+            m.wasOut = out;
+            p.set(wx, surfY + height, -wy);
+            e.set(slope, -heading, Math.sin(u * Math.PI) * 0.14 * dirSign, 'YXZ');
+            q.setFromEuler(e);
+            s.setScalar(1.0);
+            m4.compose(p, q, s);
+            this.dolphins.setMatrixAt(m.idx, m4);
+          } else {
+            if (dt > 0 && m.wasOut && dist < DOLPHIN_SPLASH_DIST) {
+              splash?.(wx, wy, 0.14);
+            }
+            m.wasOut = false;
+            m4.makeScale(0, 0, 0);
+            this.dolphins.setMatrixAt(m.idx, m4);
+          }
+        }
+      }
+      this.dolphins.visible = anyPod;
+      if (anyPod) this.dolphins.instanceMatrix.needsUpdate = true;
+    }
+
+    // 4. Coastal harbor seals (behind ?look=next)
+    if (this.sealMesh) {
+      let anySeal = false;
+      for (let i = 0; i < this.seals.length; i++) {
+        const col = this.seals[i];
+        const dist = Math.hypot(col.cx - px, col.cy - py);
+        if (dist > SEAL_CULL_DIST) {
+          for (const m of col.members) {
+            m4.makeScale(0, 0, 0);
+            this.sealMesh.setMatrixAt(m.idx, m4);
+          }
+          continue;
+        }
+        anySeal = true;
+        for (const m of col.members) {
+          if (m.mode === 'bask') {
+            // Hauled-out basking seal: gentle idle breathing & curious head turn toward passing boats
+            const sway = Math.sin(clock * 0.65 + m.phase) * 0.14;
+            const tilt = Math.sin(clock * 1.1 + m.phase * 1.7) * 0.04;
+            p.set(m.x, m.h - 0.03, -m.y);
+            e.set(tilt, -m.facing + sway, Math.sin(m.phase) * 0.12, 'YXZ');
+            q.setFromEuler(e);
+            s.setScalar(m.scale);
+          } else {
+            // Swimming / bottling seal: bobs upright with snout above the swells looking toward the boat
+            const bob = Math.sin(clock * 1.45 + m.phase) * 0.11;
+            const surfY = waveAt(m.x, m.y);
+            const lookAng = Math.atan2(px - m.x, py - m.y);
+            p.set(m.x, surfY - 0.12 + bob, -m.y);
+            e.set(0.68 + Math.sin(clock * 0.9 + m.phase) * 0.08, -lookAng, Math.sin(clock * 0.7 + m.phase) * 0.06, 'YXZ');
+            q.setFromEuler(e);
+            s.setScalar(m.scale);
+          }
+          m4.compose(p, q, s);
+          this.sealMesh.setMatrixAt(m.idx, m4);
+        }
+      }
+      this.sealMesh.visible = anySeal;
+      if (anySeal) this.sealMesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   dispose() {
@@ -376,11 +963,18 @@ export class CoastalLife {
     this.disposed = true;
     this.beamGeo?.dispose();
     this.beamMat?.dispose();
+    this.gullGeo.dispose();
+    this.gullMat.dispose();
+    this.gulls.dispose();
     this.dolphinGeo?.dispose();
     this.dolphinMat?.dispose();
     this.dolphins?.dispose();
+    this.sealGeo?.dispose();
+    this.sealMat?.dispose();
+    this.sealMesh?.dispose();
     this.beams.length = 0;
     this.pods.length = 0;
+    this.seals.length = 0;
     this.group.clear();
   }
 }

@@ -9,7 +9,78 @@ import { CHOP_GLSL, Chop, PINCH, RISE, spindrift } from './chop.ts';
 import { next, old } from '../look.ts';
 import { foamTexture } from './textures.ts';
 import { MAX_WORLD_TEX, downsampleU8, downsampleZHalf, fitStep } from '../texfit.ts';
+import { placeInfo } from '../../places.ts';
 import type { Wakes } from './wakes.ts';
+
+/** Per-map optical water palette (W-04e, active behind ?look=next). */
+export interface WaterPalette {
+  id: 'pacific' | 'tropical' | 'freshwater' | 'estuary';
+  shallow: readonly [number, number, number];
+  silt: readonly [number, number, number];
+  deep: readonly [number, number, number];
+  absorb: readonly [number, number, number];
+  glow: readonly [number, number, number];
+  bedLimit: number;
+  harborDark: number;
+}
+
+/** Four signature regional water palettes by depth, optical clarity, and scatter hue. */
+export const WATER_PALETTES: Record<WaterPalette['id'], WaterPalette> = {
+  // Foghorn Bay: cool Pacific emerald-teal shallows into deep coastal indigo.
+  pacific: {
+    id: 'pacific',
+    shallow: [0.011, 0.068, 0.074],
+    silt: [0.024, 0.080, 0.072],
+    deep: [0.0032, 0.029, 0.056],
+    absorb: [1.05, 0.52, 0.62],
+    glow: [0.012, 0.195, 0.175],
+    bedLimit: 5.5,
+    harborDark: 0.66,
+  },
+  // Flamingo Coast: vivid tropical aquamarine over bright sandbars into clear cerulean.
+  tropical: {
+    id: 'tropical',
+    shallow: [0.008, 0.132, 0.138],
+    silt: [0.020, 0.145, 0.136],
+    deep: [0.0020, 0.048, 0.088],
+    absorb: [0.54, 0.105, 0.118],
+    glow: [0.024, 0.245, 0.212],
+    bedLimit: 14.5,
+    harborDark: 0.74,
+  },
+  // The Great Leaks: crisp inland freshwater sapphire into clear granite-shoal turquoise.
+  freshwater: {
+    id: 'freshwater',
+    shallow: [0.012, 0.080, 0.092],
+    silt: [0.022, 0.092, 0.096],
+    deep: [0.0030, 0.036, 0.076],
+    absorb: [0.80, 0.34, 0.36],
+    glow: [0.010, 0.168, 0.198],
+    bedLimit: 9.5,
+    harborDark: 0.70,
+  },
+  // Empire Harbor: moody North Atlantic estuary olive-teal into deep steel-blue harbor channels.
+  estuary: {
+    id: 'estuary',
+    shallow: [0.018, 0.052, 0.049],
+    silt: [0.032, 0.062, 0.050],
+    deep: [0.0048, 0.024, 0.044],
+    absorb: [1.36, 0.78, 0.88],
+    glow: [0.008, 0.128, 0.122],
+    bedLimit: 3.4,
+    harborDark: 0.62,
+  },
+};
+
+/** Resolves a world's signature water palette from its place ID or `places.json` water tag. */
+export function waterPaletteFor(placeId?: string, kind?: string): WaterPalette {
+  const tag = (kind ?? (placeId ? placeInfo(placeId).water : undefined)) as WaterPalette['id'] | undefined;
+  if (tag && tag in WATER_PALETTES) return WATER_PALETTES[tag];
+  if (placeId === 'flamingo') return WATER_PALETTES.tropical;
+  if (placeId === 'great-leaks') return WATER_PALETTES.freshwater;
+  if (placeId === 'empire-harbor') return WATER_PALETTES.estuary;
+  return WATER_PALETTES.pacific;
+}
 
 const f = (v: number) => v.toFixed(6);
 /** Small waves shorter than this many gaps of the grid are left to the shading. */
@@ -98,27 +169,32 @@ export function seaGeometry(rings: number, seg: number, even = false) {
 /** The sea: moves with the same waves the hull feels, reflects the scene and sky, and carries foam and wakes. */
 export class Ocean {
   /** She is up on land, so the water keeps its place where she would be. */ dry = false;
-  private rip: Ripples; private chop: Chop | null = null; private spent = { value: null as THREE.Texture | null }; /** How many pixels a metre covers, a metre away. */ private px = { value: 900 }; private t = 0; readonly mesh: THREE.Mesh; readonly refl: THREE.WebGLRenderTarget | null; private mat: THREE.ShaderMaterial; private rcam = new THREE.PerspectiveCamera(); private hide: THREE.Object3D[] = [];
+  readonly depthTex: THREE.DataTexture;
+  readonly palette: WaterPalette;
+  private rip: Ripples; private chop: Chop | null = null; private spent = { value: null as THREE.Texture | null }; /** How many pixels a metre covers, a metre away. */ private px = { value: 900 }; private t = 0; private rain = 0; readonly mesh: THREE.Mesh; readonly refl: THREE.WebGLRenderTarget | null; private mat: THREE.ShaderMaterial; private rcam = new THREE.PerspectiveCamera(); private hide: THREE.Object3D[] = [];
   private _p = new THREE.Vector3(); private _f = new THREE.Vector3(); private _up = new THREE.Vector3(); private _pl = new THREE.Plane(); private _cp = new THREE.Vector4(); private _q = new THREE.Vector4(); private _was: boolean[] = [];
 
   constructor(w: World, o: { reflect: number; rings: number; seg: number; full: boolean; maxTex?: number; next?: boolean }) {
     const fresh = o.next ?? next();
-    this.rip = new Ripples(o.full ? 512 : 256, o.full ? 44 : 36, o.full ? 8 : 4); const foamT = foamTexture(o.full ? 8 : 4), rot = (i: number) => { const c = Math.cos(TURN[i]).toFixed(6), s = Math.sin(TURN[i]); return `${c}, ${s.toFixed(6)}, ${(-s).toFixed(6)}, ${c}`; };
-    const tex = seaMaps(w, o.full ? 1 : 2, o.maxTex);
+    this.palette = waterPaletteFor(w.meta?.id);
+    this.rip = new Ripples(o.full ? 512 : 256, o.full ? 44 : 36, o.full ? 8 : 4, fresh); const foamT = foamTexture(o.full ? 8 : 4), rot = (i: number) => { const c = Math.cos(TURN[i]).toFixed(6), s = Math.sin(TURN[i]); return `${c}, ${s.toFixed(6)}, ${(-s).toFixed(6)}, ${c}`; };
+    const tex = (this.depthTex = seaMaps(w, o.full ? 1 : 2, o.maxTex));
     this.refl = o.reflect ? new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }) : null;
     if (fresh) this.chop = new Chop(this.rip.w, o.full ? 44 : 36, o.full ? 512 : 256, o.full ? 8 : 4, this.rip.phases);
     const g = fresh ? seaGeometry(Math.round(o.rings * 1.6), Math.round(o.seg * 1.25), true) : seaGeometry(o.rings, o.seg); const sum = 2.7 * Math.sqrt(WAVES.reduce((s, v) => s + (v[2] * v[2]) / 2, 0)); // about as high as crests get
+    const wp = this.palette;
     this.mat = new THREE.ShaderMaterial({
       defines: { ...(o.reflect ? { REFLECT: o.reflect } : {}), ...(o.full ? { FINE_SEA: 1 } : {}), ...(fresh ? { NEXT: 1 } : {}), ...(sunMaps() ? { SUNMAPS: 1 } : {}) },
-      uniforms: { ...U, ...uWave4, uSimT: { value: 0 }, uRain: { value: 0 }, uGustOff: { value: new THREE.Vector4() }, uO: { value: new THREE.Vector2() }, uZ: { value: tex }, uRefl: { value: this.refl?.texture ?? null }, uRM: { value: new THREE.Matrix4() }, uR0: { value: this.rip.rt.textures[0] }, uR1: { value: this.rip.rt.textures[1] }, uR2: { value: this.rip.rt.textures[2] }, uOff: { value: TURN.map(() => new THREE.Vector2()) }, uFoamT: { value: foamT }, uRip: { value: null }, uRipO: { value: new THREE.Vector2() }, uRipS: { value: 400 }, uRipN: { value: 512 }, uShip: { value: new THREE.Vector4() }, uAcc: { value: new THREE.Vector3() }, uAtt: { value: new THREE.Vector3() }, uHullScale: { value: new THREE.Vector2(1, 1) }, uHullMode: { value: 0 }, ...(this.chop ? { uC1: { value: this.chop.rt.textures[0] }, uC2: { value: this.chop.rt.textures[1] }, uSpent: this.spent, uCo: { value: [new THREE.Vector2(), new THREE.Vector2()] } } : {}) },
+      uniforms: { ...U, ...uWave4, uSimT: { value: 0 }, uRain: { value: 0 }, uGustOff: { value: new THREE.Vector4() }, uO: { value: new THREE.Vector2() }, uZ: { value: tex }, uRefl: { value: this.refl?.texture ?? null }, uRM: { value: new THREE.Matrix4() }, uR0: { value: this.rip.rt.textures[0] }, uR1: { value: this.rip.rt.textures[1] }, uR2: { value: this.rip.rt.textures[2] }, uOff: { value: TURN.map(() => new THREE.Vector2()) }, uFoamT: { value: foamT }, uRip: { value: null }, uRipO: { value: new THREE.Vector2() }, uRipS: { value: 400 }, uRipN: { value: 512 }, uShip: { value: new THREE.Vector4() }, uAcc: { value: new THREE.Vector3() }, uAtt: { value: new THREE.Vector3() }, uHullScale: { value: new THREE.Vector2(1, 1) }, uHullMode: { value: 0 }, ...(fresh ? { uWShallow: { value: new THREE.Vector3(...wp.shallow) }, uWSilt: { value: new THREE.Vector3(...wp.silt) }, uWDeep: { value: new THREE.Vector3(...wp.deep) }, uWAbsorb: { value: new THREE.Vector3(...wp.absorb) }, uWGlow: { value: new THREE.Vector3(...wp.glow) }, uWBed: { value: wp.bedLimit }, uWHarbor: { value: wp.harborDark } } : {}), ...(this.chop ? { uC1: { value: this.chop.rt.textures[0] }, uC2: { value: this.chop.rt.textures[1] }, uSpent: this.spent, uCo: { value: [new THREE.Vector2(), new THREE.Vector2()] } } : {}) },
       vertexShader: `${WAVE_HEAD} uniform vec2 uO, uRipO; uniform float uRipS; uniform sampler2D uRip; uniform vec4 uShip; varying vec2 vQ; varying float vD; varying float vH; varying float vW; varying vec3 vP; ${BOW_GLSL}
         #ifdef NEXT
-        varying vec2 vG; ${CHOP_GLSL}
+        varying vec2 vG; varying float vShel; ${CHOP_GLSL}
         #endif
         void main() { vec2 q = uO + vec2(position.x, -position.z); float dist = length(position.xz), h = 0.0; vec2 n = vec2(0.0); vec4 ch = vec4(0.0);
           #ifdef NEXT
           // Small waves first: they carry the water sideways, and the waves the hull feels are then read where it ends up, so she floats on them exactly.
-          vG = q; ch = chop(q - uO, ${f(SPREAD)} * (0.28 + 0.012 * dist), windOn(uSea * shel(q)) * smoothstep(1100.0, 500.0, dist)); ch *= mix(0.30, 1.0, smoothstep(5.0, 17.0, dist - 5.0 * (max(uHullScale.x, 1.0) - 1.0))); q += ch.xy;
+          float sh0 = shel(q); vShel = sh0;
+          vG = q; ch = chop(q - uO, ${f(SPREAD)} * (0.28 + 0.012 * dist), windOn(uSea * sh0) * smoothstep(1100.0, 500.0, dist)); ch *= mix(0.30, 1.0, smoothstep(5.0, 17.0, dist - 5.0 * (max(uHullScale.x, 1.0) - 1.0))); q += ch.xy;
           #endif
           ${WAVE_GLSL}
           vQ = q; vD = dist; vW = sea; 
@@ -130,7 +206,7 @@ export class Ocean {
         uniform sampler2D uZ, uRefl, uRip, uR0, uR1, uR2, uFoamT; uniform vec2 uHalf, uRipO, uO, uOff[4]; uniform float uRipS, uRipN, uSimT, uRain, uPh[${WAVES.length}]; uniform mat4 uRM; uniform vec4 uShip, uGustOff; uniform vec3 uAcc, uAtt;
         ${SKY_GLSL}
         #ifdef NEXT
-        varying vec2 vG; uniform sampler2D uSpent; ${CHOP_GLSL}
+        varying vec2 vG; varying float vShel; uniform sampler2D uSpent; uniform vec3 uWShallow, uWSilt, uWDeep, uWAbsorb, uWGlow; uniform float uWBed, uWHarbor; ${CHOP_GLSL}
         #endif
         ${BOW_GLSL}
         ${HULL_GLSL}
@@ -145,7 +221,8 @@ export class Ocean {
           float gust = texture2D(uNoise, vQ * vec2(0.00135, 0.00062) - uGustOff.xy).r * 0.6 + texture2D(uNoise, vQ * vec2(0.0052, 0.0027) - uGustOff.zw + 0.3).r * 0.4; gust = smoothstep(0.22, 0.78, gust); float slick = texture2D(uNoise, vQ * vec2(0.00062, 0.00175) + vec2(0.0, fract(t * 0.00005))).r; slick = smoothstep(0.60, 0.74, slick);
           float wind = min(vW, 1.3) * 0.72 + 0.20, k0 = wind * mix(0.55, 1.45, gust) * (1.0 - 0.55 * slick), k1 = wind * mix(0.75, 1.25, gust) * (1.0 - 0.35 * slick);
           #ifdef NEXT
-          float kw = windOn(vW); k1 = kw * mix(0.85, 1.15, gust) * (1.0 - 0.25 * slick);
+          float harbor = smoothstep(0.36, 0.10, vShel);
+          float kw = windOn(vW); k0 *= mix(1.0, 0.44, harbor); k1 = kw * mix(0.85, 1.15, gust) * (1.0 - 0.25 * slick) * mix(1.0, 0.40, harbor);
           #endif
           // Wakes.
           vec2 ru = (vQ - uRipO) / uRipS + 0.5; float foam = 0.0; vec2 rs = vec2(0.0);
@@ -173,10 +250,27 @@ export class Ocean {
             #endif
           }
           sl += clamp(rs, -0.7, 0.7);
-          // Close-range raindrop impact rings when raining.
-          if (uRain > 0.02 && vD < 45.0) {
-            float rf = uRain * (1.0 - smoothstep(10.0, 45.0, vD)) * (1.0 - smoothstep(0.035, 0.14, pm));
+          // Close-range raindrop impact rings & crown micro-splashes when raining.
+          float rainCrown = 0.0;
+          if (uRain > 0.02 && vD < 65.0) {
+            float rf = uRain * (1.0 - smoothstep(12.0, 65.0, vD)) * (1.0 - smoothstep(0.035, 0.16, pm));
             vec2 rsl = vec2(0.0);
+            #ifdef NEXT
+            for (int ri = 0; ri < 3; ri++) {
+              float sc = ri == 0 ? 1.35 : ri == 1 ? 0.85 : 0.52;
+              vec2 gp = vQ * sc + float(ri) * 7.3, cid = floor(gp), fr = fract(gp) - 0.5;
+              vec4 rnd = textureLod(uNoise, (cid + 0.5) / 256.0, 0.0);
+              float age = fract(t * (1.35 + rnd.g * 0.75) + rnd.r * 5.7), rad = age * 0.46;
+              vec2 dp = fr - (rnd.ba - 0.5) * 0.34;
+              float distR = length(dp), dr = distR - rad;
+              float edge = 1.0 - smoothstep(0.41, 0.50, max(abs(fr.x), abs(fr.y)));
+              float ring = exp(-dr * dr * 230.0) * sin(dr * 40.0) * (1.0 - age) * smoothstep(0.0, 0.07, age) * edge;
+              rsl += (dp / max(distR, 0.02)) * ring * (0.16 * rf);
+              // Fresh impact splash crown pinpoint in the center of brand-new drops.
+              rainCrown += exp(-distR * distR * 950.0) * smoothstep(0.16, 0.0, age) * smoothstep(0.0, 0.03, age) * edge * rf;
+            }
+            sl += rsl; vr += vec2(0.005 * rf);
+            #else
             for (int ri = 0; ri < 2; ri++) {
               float sc = ri == 0 ? 1.15 : 0.72;
               // Keep the drop on the water as the boat moves.
@@ -189,7 +283,12 @@ export class Ocean {
               rsl += (dp / max(distR, 0.02)) * ring * (0.14 * rf);
             }
             sl += rsl; vr += vec2(0.003 * rf);
+            #endif
           }
+          #ifdef NEXT
+          // Rain-beaten satin sheen: heavy rainfall roughens micro-facets across the whole sea, dulling mirror glare.
+          vr = vr * mix(1.0, 0.46, harbor) + vec2(0.011 * uRain * uRain);
+          #endif
           float tx, soft = smoothstep(0.02, 0.45, pm);
           vec3 N = normalize(vec3(-sl.x, 1.0, sl.y)); vec2 vh2 = normalize(vec2(V.x, -V.z) + 1e-5); float sv = sqrt(dot(vr, vh2 * vh2)), sg = sqrt((vr.x + vr.y) * 0.5);
           // Facets that face away are hidden at low angles, so what is seen leans toward the eye.
@@ -197,11 +296,17 @@ export class Ocean {
           float F = 0.02 + 0.98 * pow(1.0 - nv, 5.0 * exp(-2.69 * sv)) / (1.0 + 22.7 * pow(sv, 1.5));
           vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.012 + sv * 0.35; R = normalize(R); float lod = 2.2 + log2(1.0 + sg * 30.0); 
           #ifdef NEXT
-          lod += 1.3; // steep little facets would otherwise cut the clouds into jigsaw pieces
+          lod = mix(lod + 1.3, max(1.0, lod * 0.48), harbor); // crisp sky & pier reflections in calm harbors, smooth clouds on rough chop
           #endif
           vec4 ck = clouds(R, lod); ck *= 0.85 * clearSky(R); vec3 sky = skyBase(R) * (1.0 - ck.a) + ck.rgb;
           #ifdef REFLECT
-          { float far = mix(7.0, 900.0, smoothstep(20.0, 420.0, L)); vec3 P0 = vec3(vP.x, 0.0, vP.z), Rl = reflect(-V, N); Rl.y = max(Rl.y, 0.004); vec4 pa = uRM * vec4(P0 + normalize(Rl - vec3(0.0, min(sv * 1.3, Rl.y * 0.95), 0.0)) * far, 1.0), pb = uRM * vec4(P0 + normalize(Rl + vec3(0.0, sv * 1.5, 0.0)) * far, 1.0);
+          { float far = mix(7.0, 900.0, smoothstep(20.0, 420.0, L));
+            #ifdef NEXT
+            float svRefl = sv * mix(1.0, 0.38, harbor);
+            #else
+            float svRefl = sv;
+            #endif
+            vec3 P0 = vec3(vP.x, 0.0, vP.z), Rl = reflect(-V, N); Rl.y = max(Rl.y, 0.004); vec4 pa = uRM * vec4(P0 + normalize(Rl - vec3(0.0, min(svRefl * 1.3, Rl.y * 0.95), 0.0)) * far, 1.0), pb = uRM * vec4(P0 + normalize(Rl + vec3(0.0, svRefl * 1.5, 0.0)) * far, 1.0);
             if (pa.w > 0.0 && pb.w > 0.0) { vec2 ua = pa.xy / pa.w, ub = pb.xy / pb.w; ub = ua + (ub - ua) * min(1.0, 0.30 / max(length(ub - ua), 1e-4)); float j = texture2D(uNoise, gl_FragCoord.xy / 256.0).a, lr = clamp(log2(max(length(ub - ua) * float(textureSize(uRefl, 0).y) / float(REFLECT + 1), 1.0)), 0.0, 4.0); vec4 a = vec4(0.0);
               for (int i = 0; i < REFLECT; i++) { float x = (float(i) + j) / float(REFLECT); vec2 q = mix(ua, ub, x * sqrt(x)), e = smoothstep(vec2(0.0), vec2(0.03), q) * smoothstep(vec2(1.0), vec2(0.97), q); a += textureLod(uRefl, clamp(q, 0.002, 0.998), lr) * e.x * e.y; } a /= float(REFLECT); sky = sky * (1.0 - a.a) + a.rgb * (1.0 + 2.0 * uNight); } }
           #endif
@@ -210,12 +315,19 @@ export class Ocean {
           // Colour from within: bay green where it is shallow and stirred up, deeper blue in the channels.
           float silt = texture2D(uNoise, vQ / 5200.0 + t * 0.0002).r * 0.6 + texture2D(uNoise, vQ / 1300.0 - t * 0.0004).r * 0.4; vec3 green = mix(vec3(0.015, 0.042, 0.046), vec3(0.031, 0.056, 0.047), silt), blue = vec3(0.0070, 0.0215, 0.0375); if (uLook > 0.5) { green = mix(vec3(0.010, 0.088, 0.092), vec3(0.020, 0.102, 0.094), silt); blue = vec3(0.0035, 0.030, 0.062); } // warm water over pale sand
           #ifdef NEXT
-          green = mix(green, uLook > 0.5 ? vec3(0.008, 0.118, 0.126) : vec3(0.010, 0.066, 0.074), 0.75); blue = uLook > 0.5 ? vec3(0.0022, 0.044, 0.080) : vec3(0.0030, 0.035, 0.056);
+          green = mix(uWShallow, uWSilt, silt); blue = uWDeep;
           #endif
           vec3 body = mix(green, blue, (1.0 - exp(-dep * 0.085)) * (1.0 - 0.22 * silt)); float rel = dot(N, Lk) / max(Lk.y, 0.30); body *= light * clamp(mix(1.0, rel, 0.65), 0.35, 1.9);
+          #ifdef NEXT
+          body *= mix(1.0, uWHarbor, harbor); // calm, richer dark harbor basin water
+          #endif
           // Snell refraction into the bed. Keep optical depth separate from map depth:
           // shallow crests deepen and troughs briefly expose the sand under the same ray.
+          #ifdef NEXT
+          float bedLimit = uWBed;
+          #else
           float bedLimit = mix(4.0, 13.0, uLook);
+          #endif
           if (dep < bedLimit) {
             vec3 ray = refract(-V, N, 0.751);
             float travel = dep / max(-ray.y, 0.36);
@@ -236,14 +348,18 @@ export class Ocean {
               float ridges = sin(dot(bq, vec2(11.5, 4.3)) + 9.0 * s1 + 0.6 * s2);
               sand *= 1.0 + ridges * 0.105 * (1.0 - smoothstep(0.025, 0.18, pm)) * (1.0 - grass);
             #endif
+            #ifdef NEXT
+            vec3 T = exp(-(dep + 0.6 * travel) * uWAbsorb);
+            #else
             vec3 T = exp(-(dep + 0.6 * travel) * mix(vec3(1.15, 0.60, 0.72), vec3(0.62, 0.115, 0.125), uLook));
+            #endif
             T *= 1.0 - smoothstep(bedLimit * 0.72, bedLimit, dep);
             body = mix(body, sand * (light + sun * ca * 0.92), T);
           }
           #ifdef NEXT
           // Light comes through where the water is thin: all the way through a crest that stands between the eye and the sun, a little through every other one, and hardly at all through a hollow.
           { float high = clamp(h / (1.15 * max(vW, 0.12)) + 0.30 + max(fold.w, 0.0) * 1.5, 0.0, 1.5), lean = clamp(dot(sl, vh2) * 1.6 + 0.35, 0.0, 1.3), back = pow(max(dot(-V.xz, normalize(Lk.xz + 1e-4)), 0.0), 2.0), thin = high * high * lean;
-            vec3 glow = mix(vec3(0.006, 0.120, 0.130), vec3(0.020, 0.215, 0.185), clamp(thin * 0.7, 0.0, 1.0)); body = body * mix(0.72, 1.0, clamp(high * 1.4, 0.0, 1.0)) + glow * (light * 0.30 + sun * smoothstep(0.0, 0.12, ny) * (0.12 + 0.55 * back * (1.0 - 0.5 * ny))) * thin * (1.0 - 0.6 * V.y * V.y); }
+            vec3 glow = mix(uWGlow * 0.55, uWGlow, clamp(thin * 0.7, 0.0, 1.0)); body = body * mix(0.72, 1.0, clamp(high * 1.4, 0.0, 1.0)) + glow * (light * 0.30 + sun * smoothstep(0.0, 0.12, ny) * (0.12 + 0.55 * back * (1.0 - 0.5 * ny))) * thin * (1.0 - 0.6 * V.y * V.y); }
           #else
           // Light glowing through the thin tops of waves that stand against the sun.
           { float back = pow(max(dot(-V.xz, normalize(Lk.xz + 1e-4)), 0.0), 2.0), top = clamp(h / (0.55 * max(vW, 0.12)) * 0.5 + 0.42 + dot(sl, vh2) * 1.1, 0.0, 1.6); body += vec3(0.012, 0.125, 0.105) * sun * (0.035 + back * 0.30 * (1.0 - ny * 0.6)) * top * top * smoothstep(0.0, 0.12, ny) * 0.62 * (1.0 - 0.75 * V.y * V.y); }
@@ -260,10 +376,13 @@ export class Ocean {
             D *= mix(1.0, mix(0.5665, tw, weight), smoothstep(0.02, 0.10, pm) * 0.80 * (1.0 - smoothstep(6.0, 40.0, px)));
             spec = sun * min(D * 1.1, 30.0) * smoothstep(-0.02, 0.05, Lk.y) * mix(1.0, 0.45, uNight); }
           #ifdef NEXT
-          // Close by, the sun shows as small hard chips of light, each one a facet that happens to tilt just right.
-          { vec3 H = normalize(V + Lk); vec2 ze = vec2(-H.x, H.z) / max(H.y, 0.05) - (sl + fine * 2.4); float off = length(ze), e = max(fwidth(off), 0.012), size = mix(0.055, 0.105, smoothstep(0.008, 0.05, pm)) /* right under the camera a facet covers many pixels, and would look like a scrap of paper */, chip = smoothstep(size + e, size - e, off) * smoothstep(0.32, 0.06, pm) * smoothstep(0.02, 0.10, Lk.y); spec = spec * mix(1.0, 0.22, smoothstep(0.32, 0.06, pm)) + sun * chip * mix(1.5, 0.35, uNight); }
+          // Close by, the sun shows as small hard chips of light, dulled smoothly under rainfall.
+          { vec3 H = normalize(V + Lk); vec2 ze = vec2(-H.x, H.z) / max(H.y, 0.05) - (sl + fine * 2.4); float off = length(ze), e = max(fwidth(off), 0.012), size = mix(0.055, 0.105, smoothstep(0.008, 0.05, pm)) /* right under the camera a facet covers many pixels, and would look like a scrap of paper */, chip = smoothstep(size + e, size - e, off) * smoothstep(0.32, 0.06, pm) * smoothstep(0.02, 0.10, Lk.y) * (1.0 - 0.88 * uRain); spec = spec * mix(1.0, 0.22, smoothstep(0.32, 0.06, pm)) * (1.0 - 0.55 * uRain) + sun * chip * mix(1.5, 0.35, uNight); }
           #endif
           vec3 c = mix(body, sky, F) + spec;
+          #ifdef NEXT
+          if (rainCrown > 0.01) c += (uAmb * 0.55 + sun * 0.18) * min(rainCrown, 1.0) * 0.45;
+          #endif
           // Foam: wakes, breaking crests, and small waves lapping along the shore.
           if (foam > 0.003 || dep < 2.2 
           #ifdef NEXT
@@ -312,13 +431,13 @@ export class Ocean {
 
   update(x: number, y: number, h: number, t: number, wk: Wakes, wn: number, accent: THREE.Color, att: [number, number, number], speed: number, rain = 0) {
     const u = this.mat.uniforms, wrap1 = (v: number) => ((v % 1) + 1) % 1;
-    this.mesh.position.set(x, 0, -y); u.uO.value.set(x, y); u.uSimT.value = t; u.uRain.value = rain;
+    this.mesh.position.set(x, 0, -y); u.uO.value.set(x, y); u.uSimT.value = t; u.uRain.value = rain; this.rain = rain;
     (u.uGustOff.value as THREE.Vector4).set(wrap1(t * 6.5 * 0.00135), wrap1(t * 0.6 * 0.00062), wrap1(t * 6.5 * 0.0052), wrap1(t * 0.6 * 0.0027));
     u.uRip.value = wk.texture; u.uRipO.value.copy(wk.origin); u.uRipS.value = wk.size; u.uRipN.value = wn; u.uShip.value.set(this.dry ? x + 1e5 : x, y, h, speed); u.uAtt.value.set(...att); this.t = t; TURN.forEach((a, i) => { const L = i === 3 ? TILES[2] * 0.43 : TILES[i], c = Math.cos(a), s = Math.sin(a); (u.uOff.value as THREE.Vector2[])[i].set((((c * x - s * y) / L) % 1 + 1) % 1, (((s * x + c * y) / L) % 1 + 1) % 1); }); if (this.chop) { const c = u.uCo.value as THREE.Vector2[], o = u.uOff.value as THREE.Vector2[]; c[0].copy(o[1]); c[1].copy(o[2]); } u.uAcc.value.set(accent.r, accent.g, accent.b);
   }
   /** Renders the scene mirrored in the plane of the sea. */
   reflect(r: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera) {
-    this.rip.update(r, this.t); if (this.chop) { this.chop.update(r, this.t, uWave4.uSea.value); this.spent.value = this.chop.foam.texture; this.px.value = (r.domElement.height / 2) * cam.projectionMatrix.elements[5]; } if (!this.refl) return; if (this.still) { if (!this.blank) { this.blank = true; (this.mat.uniforms.uRM.value as THREE.Matrix4).multiplyScalar(0); /* nothing is ever in view of an all-zero camera, so the water skips the look-up as well */ } return; } this.blank = false; if (this.turn++ % this.every) return;
+    this.rip.update(r, this.t, this.rain); if (this.chop) { this.chop.update(r, this.t, uWave4.uSea.value); this.spent.value = this.chop.foam.texture; this.px.value = (r.domElement.height / 2) * cam.projectionMatrix.elements[5]; } if (!this.refl) return; if (this.still) { if (!this.blank) { this.blank = true; (this.mat.uniforms.uRM.value as THREE.Matrix4).multiplyScalar(0); /* nothing is ever in view of an all-zero camera, so the water skips the look-up as well */ } return; } this.blank = false; if (this.turn++ % this.every) return;
     const c = this.rcam, e = cam.matrixWorld.elements, p = this._p.setFromMatrixPosition(cam.matrixWorld), f = this._f.set(-e[8], -e[9], -e[10]), up = this._up.set(e[4], e[5], e[6]);
     c.position.set(p.x, -p.y, p.z); c.up.set(up.x, -up.y, up.z).multiplyScalar(-1); c.lookAt(p.x + f.x, -p.y - f.y, p.z + f.z); c.projectionMatrix.copy(cam.projectionMatrix); c.projectionMatrixInverse.copy(cam.projectionMatrixInverse); c.near = cam.near; c.far = cam.far; c.updateMatrixWorld();
     (this.mat.uniforms.uRM.value as THREE.Matrix4).set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);

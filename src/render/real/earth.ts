@@ -4,6 +4,8 @@
 import type * as THREE from 'three';
 import { SURFACES, stack } from './surfaces.ts';
 import type { SurfaceName } from './surfaces.ts';
+import { next } from '../look.ts';
+import { WETSAND_BODY, WETSAND_HEAD, uWetSand } from './wetsand.ts';
 
 /** In the order the shader knows them by. */
 export const EARTH = ['lawn', 'dryturf', 'forest', 'soil', 'rock', 'lichen', 'sand', 'gravel', 'concrete'] as const satisfies readonly SurfaceName[];
@@ -96,11 +98,22 @@ export const EARTH_BODY = /* glsl */ `
 
 type Shader = { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> };
 /** Turns the ground's shader into this one. The lamps' glow on the streets at night stays as it was. */
-export function earth(s: Shader, low: boolean, glow: string) {
+export function earth(s: Shader, low: boolean, glow: string, fresh = next()) {
   const e = stack(EARTH); s.uniforms.uEarthC = e.map; s.uniforms.uEarthD = e.detail; s.uniforms.uEarthK = e.have;
-  s.fragmentShader = s.fragmentShader.replace('varying vec3 vWp;', `varying vec3 vWp;${low ? '' : '\n#define EARTH_FINE'}${EARTH_HEAD}`).replace('#include <map_fragment>', EARTH_BODY)
-    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(eRough, 0.38, gWet);')
-    .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + mat3(viewMatrix) * eBump * mix(1.0, 0.55, gWet));')
+  if (fresh) Object.assign(s.uniforms, uWetSand);
+  const body = fresh
+    ? EARTH_BODY.replace(
+        'col *= mix(vec3(1.0), vec3(0.42, 0.45, 0.42), gWet); diffuseColor.rgb = max(col, 0.0);',
+        `${WETSAND_BODY}
+      col *= mix(vec3(1.0), vec3(0.42, 0.45, 0.42), gWet);
+      col *= mix(vec3(1.0), vec3(0.76, 0.78, 0.80), wsSand);
+      col = mix(col, vec3(0.86, 0.90, 0.93), wsFoam);
+      diffuseColor.rgb = max(col, 0.0);`,
+      )
+    : EARTH_BODY;
+  s.fragmentShader = s.fragmentShader.replace('varying vec3 vWp;', `varying vec3 vWp;${low ? '' : '\n#define EARTH_FINE'}${EARTH_HEAD}${fresh ? WETSAND_HEAD : ''}`).replace('#include <map_fragment>', body)
+    .replace('#include <roughnessmap_fragment>', fresh ? 'float roughnessFactor = mix(mix(eRough, mix(0.38, 0.10, wsSand), gWet), 0.78, wsFoam);' : 'float roughnessFactor = mix(eRough, 0.38, gWet);')
+    .replace('#include <normal_fragment_maps>', fresh ? 'normal = normalize(normal + mat3(viewMatrix) * eBump * mix(1.0, mix(0.55, 0.18, wsSand), gWet));' : 'normal = normalize(normal + mat3(viewMatrix) * eBump * mix(1.0, 0.55, gWet));')
     // Blades and pebbles hide each other when seen along the ground, so it doesn't mirror the sky unless it is wet.
     .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularF90 = mix(0.12, 1.0, gWet);')
     .replace('#include <emissivemap_fragment>', glow);
