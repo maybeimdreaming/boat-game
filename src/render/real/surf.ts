@@ -55,8 +55,8 @@ export class CoastalSurf {
       transparent: true,
       depthWrite: false,
       polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
       uniforms: {
         ...U,
         ...uWave4,
@@ -96,17 +96,16 @@ export class CoastalSurf {
           float sh = shel(q);
           float dep = h - z;
 
-          float gentle = 1.0 - smoothstep(0.05, 0.22, slope);
-          float exposed = smoothstep(0.14, 0.55, sh);
-          // Shoaling breaker crest lift: pitches slightly up as depth falls through 2.4..0.55 m.
-          float sCoord = dot(q, shoreDir);
-          float bPhase = uSwashT * 0.78 - sCoord * 0.34;
-          float bWave = pow(max(0.0, sin(bPhase)), 3.0);
-          float bBand = smoothstep(0.32, 0.95, dep) * (1.0 - smoothstep(1.85, 2.95, dep));
-          float lift = bWave * bBand * gentle * exposed * clamp(uSwashSea, 0.25, 2.0) * 0.22;
+          float gentle = 1.0 - smoothstep(0.06, 0.24, slope);
+          float exposed = smoothstep(0.08, 0.42, sh);
+          // Shoaling breaker crest lift driven by depth contours (vDep) so rollers wrap naturally around curved bays without world-coord aliasing.
+          float bPhase = uSwashT * 1.15 - dep * 3.8;
+          float bWave = pow(max(0.0, sin(bPhase)), 2.5);
+          float bBand = smoothstep(0.20, 0.85, dep) * (1.0 - smoothstep(1.85, 2.85, dep));
+          float lift = bWave * bBand * gentle * (0.35 + 0.65 * exposed) * clamp(uSwashSea, 0.35, 2.0) * 0.26;
 
-          // Seamless vertical placement: exact WAVE_GLSL height offshore, gliding just above sand in swash.
-          float y = dep > 0.10 ? h + lift + 0.022 : max(h + 0.022, z + 0.038);
+          // Seamless vertical placement: clears Ocean chop in breaking band, glides cleanly above sand in swash.
+          float y = dep > 0.12 ? h + lift + 0.10 : max(h + 0.06, z + 0.048);
           vec4 wp = modelMatrix * vec4(position.x, y, position.z, 1.0);
           vQ = q;
           vP = wp.xyz;
@@ -129,41 +128,37 @@ export class CoastalSurf {
         ${SKY_GLSL}
 
         void main() {
-          if (vFade < 0.004 || vSlope > 0.23 || vDep > 3.35 || vDep < -0.78) discard;
-          float gentle = 1.0 - smoothstep(0.05, 0.21, vSlope);
-          float exposed = smoothstep(0.14, 0.52, vShel);
-          float seaK = clamp(uSwashSea, 0.25, 2.1);
+          if (vFade < 0.004 || vSlope > 0.24 || vDep > 3.10 || vDep < -0.78) discard;
+          float gentle = 1.0 - smoothstep(0.06, 0.23, vSlope);
+          float exposed = smoothstep(0.08, 0.42, vShel);
+          float seaK = clamp(uSwashSea, 0.35, 2.1);
 
           vec2 sDir = normalize(vShoreDir + 1e-5);
-          vec2 aDir = vec2(-sDir.y, sDir.x);
-          float sCoord = dot(vQ, sDir);
-          float aCoord = dot(vQ, aDir);
-
-          // Curved along-shore wave phase so rollers peel along beaches rather than breaking as straight bars.
-          float alongN = texture2D(uNoise, vQ / 58.0 + vec2(0.13, 0.29)).r * 6.28318;
-          float fineN = texture2D(uNoise, vQ / 13.5).g;
+          // Curved along-shore wave phase so rollers peel organically along beaches rather than breaking in rigid lines.
+          float alongN = texture2D(uNoise, vQ / 64.0 + vec2(0.13, 0.29)).r * 6.28318;
+          float fineN = texture2D(uNoise, vQ / 14.0).g;
           vec2 scroll = sDir * (uSurfT * 1.15);
 
           // Cellular bubble lace from shared foam sheet (two rotated scales).
-          vec2 f1 = texture2D(uFoamT, (vQ - scroll * 0.55) / 8.8).rg;
-          vec2 f2 = texture2D(uFoamT, (mat2(0.42, 0.91, -0.91, 0.42) * (vQ - scroll * 0.85)) / 3.1 + 0.23).rg;
-          float lace = clamp((f1.r * 0.58 + f2.r * 0.42 - 0.14) * 1.42, 0.0, 1.0);
+          vec2 f1 = texture2D(uFoamT, (vQ - scroll * 0.45) / 8.8).rg;
+          vec2 f2 = texture2D(uFoamT, (mat2(0.42, 0.91, -0.91, 0.42) * (vQ - scroll * 0.75)) / 3.1 + 0.23).rg;
+          float lace = clamp((f1.r * 0.58 + f2.r * 0.42 - 0.14) * 1.48, 0.0, 1.0);
           float fineLace = clamp(f2.g * 0.65 + f1.g * 0.35, 0.0, 1.0);
 
-          // 1. Outer & mid breaking rollers (dep 0.35..2.85 m on exposed beaches).
-          float ph1 = uSwashT * 0.78 - sCoord * 0.34 + alongN * 0.72 + (fineN - 0.5) * 1.4;
-          float ph2 = uSwashT * 0.49 - sCoord * 0.23 + alongN * 0.48 + 2.1;
-          float crest1 = pow(max(0.0, sin(ph1)), 4.0);
-          float trail1 = smoothstep(0.10, 0.85, sin(ph1 - 0.65)) * (0.45 + 0.55 * lace);
-          float crest2 = pow(max(0.0, sin(ph2)), 4.5);
-          float breakerBand = smoothstep(0.24, 0.75, vDep) * (1.0 - smoothstep(1.85, 3.05, vDep));
-          float breakerFoam = (crest1 * (0.65 + 0.55 * lace) + trail1 * 0.42 + crest2 * 0.55 * lace)
-            * breakerBand * exposed * smoothstep(0.18, 0.85, seaK);
+          // 1. Outer & mid breaking rollers (phase driven by smooth depth contour vDep — zero Moire aliasing!).
+          float ph1 = uSwashT * 1.15 - vDep * 4.2 + alongN * 0.55 + (fineN - 0.5) * 0.95;
+          float ph2 = uSwashT * 0.72 - vDep * 2.7 + alongN * 0.42 + 2.1;
+          float crest1 = pow(max(0.0, sin(ph1)), 5.0);
+          float trail1 = smoothstep(0.28, 0.90, sin(ph1 - 0.55)) * smoothstep(0.25, 0.78, lace);
+          float crest2 = pow(max(0.0, sin(ph2)), 5.5);
+          float breakerBand = smoothstep(0.22, 0.75, vDep) * (1.0 - smoothstep(1.85, 2.95, vDep));
+          float breakerFoam = (crest1 * (0.78 + 0.52 * lace) + trail1 * 0.44 + crest2 * 0.62 * lace)
+            * breakerBand * (0.35 + 0.65 * exposed) * smoothstep(0.15, 0.75, seaK);
 
-          // 2. Inner surf bore washing through 0.05..0.95 m shallows.
-          float boreBand = smoothstep(-0.04, 0.28, vDep) * (1.0 - smoothstep(0.62, 1.35, vDep));
-          float boreWave = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(ph1 + 0.9), 2.0);
-          float boreFoam = boreBand * boreWave * smoothstep(0.24, 0.78, lace + 0.22 * fineN) * (0.30 + 0.70 * exposed);
+          // 2. Inner surf bore washing through 0.02..1.15 m shallows.
+          float boreBand = smoothstep(-0.06, 0.22, vDep) * (1.0 - smoothstep(0.68, 1.32, vDep));
+          float boreWave = pow(0.5 + 0.5 * sin(ph1 + 0.9), 2.2);
+          float boreFoam = boreBand * boreWave * smoothstep(0.24, 0.78, lace + 0.22 * fineN) * (0.42 + 0.58 * exposed);
 
           // 3. Thin translucent swash sheet running up onto wet sand (synced to wetsand.ts).
           float hgt = -vDep;
@@ -172,13 +167,14 @@ export class CoastalSurf {
           float surge = max(pow(0.5 + 0.5 * sin(swPhA), 1.55), pow(0.5 + 0.5 * sin(swPhB), 1.85) * 0.84);
           float maxReach = (0.28 + 0.32 * seaK) * (0.84 + 0.32 * fineN);
           float curEdge = maxReach * (0.14 + 0.86 * surge);
-          float sheetMask = (1.0 - smoothstep(curEdge - 0.04, curEdge + 0.07, hgt)) * smoothstep(0.55, 0.04, vDep);
-          float lipLine = exp(-pow((hgt - curEdge) / 0.065, 2.0)) * (0.45 + 0.55 * surge) * (0.48 + 0.52 * fineLace);
-          float swashSheet = sheetMask * (0.16 + 0.34 * lace) * (0.35 + 0.65 * surge);
-          float swashFoam = (swashSheet + lipLine * 0.92) * (0.35 + 0.65 * exposed);
+          float sheetMask = (1.0 - smoothstep(curEdge - 0.04, curEdge + 0.08, hgt)) * smoothstep(0.58, 0.02, vDep);
+          float lipLine = exp(-pow((hgt - curEdge) / 0.070, 2.0)) * (0.48 + 0.52 * surge) * (0.48 + 0.52 * fineLace);
+          float swashSheet = sheetMask * smoothstep(0.26, 0.82, lace) * (0.24 + 0.48 * surge);
+          float swashFoam = (swashSheet + lipLine * 0.95) * (0.48 + 0.52 * exposed);
 
-          // Combine aerated whitewater and soft translucent bore film.
-          float foamA = clamp((breakerFoam * 0.95 + boreFoam * 0.72 + swashFoam * 0.88) * gentle * vFade, 0.0, 0.94);
+          // Combine aerated whitewater and soft translucent bore film (clean transparent water between rollers).
+          float rawFoam = breakerFoam * 1.05 + boreFoam * 0.78 + swashFoam * 0.92;
+          float foamA = clamp(rawFoam * smoothstep(0.04, 0.22, rawFoam) * gentle * vFade, 0.0, 0.95);
           if (foamA < 0.008) discard;
 
           // Physically grounded lighting: soft ambient sky + warm sun key + crest highlight, fogged by air().

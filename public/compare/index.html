@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Boat Game — AAA Graphics Upgrade Comparisons</title>
+  <style>
+    :root {
+      --bg: #08111b;
+      --panel: #0f1c2b;
+      --panel-hi: #142538;
+      --border: rgba(154, 198, 238, 0.16);
+      --text: #edf4fb;
+      --muted: #93acc4;
+      --accent: #38bdf8;
+      --accent-2: #2dd4bf;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(1200px 600px at 50% -10%, #132c45 0%, var(--bg) 62%);
+      color: var(--text);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    header {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 40px 20px 24px;
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent-2);
+      background: rgba(45, 212, 191, 0.1);
+      border: 1px solid rgba(45, 212, 191, 0.28);
+      padding: 5px 11px;
+      border-radius: 999px;
+    }
+    h1 {
+      margin: 14px 0 8px;
+      font-size: clamp(28px, 4vw, 42px);
+      line-height: 1.12;
+      letter-spacing: -0.02em;
+    }
+    .subtitle {
+      margin: 0;
+      max-width: 760px;
+      color: var(--muted);
+      font-size: 16px;
+    }
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 20px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 10px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      color: var(--text);
+      background: var(--panel);
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+    .btn:hover { background: var(--panel-hi); border-color: rgba(154, 198, 238, 0.36); }
+    .btn.primary {
+      background: linear-gradient(135deg, #0ea5e9, #14b8a6);
+      border-color: transparent;
+      color: #03131d;
+    }
+    .btn.primary:hover { filter: brightness(1.06); }
+
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: blur(14px);
+      background: rgba(8, 17, 27, 0.84);
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+    .toolbar-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .pill {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 13px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .pill:hover { color: var(--text); border-color: rgba(154, 198, 238, 0.35); }
+    .pill.active {
+      color: #04131e;
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+    .mode-switch {
+      display: inline-flex;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+    }
+    .mode-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    .mode-btn.active {
+      background: var(--panel-hi);
+      color: var(--text);
+      box-shadow: inset 0 0 0 1px rgba(154, 198, 238, 0.25);
+    }
+
+    main {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+      display: grid;
+      gap: 28px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.32);
+    }
+    .card-head {
+      padding: 18px 20px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .card-title {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .card-desc {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 14px;
+      max-width: 760px;
+    }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .tag {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: rgba(56, 189, 248, 0.12);
+      color: #7dd3fc;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+    }
+    .tag.perf {
+      background: rgba(45, 212, 191, 0.1);
+      color: #5eead4;
+      border-color: rgba(45, 212, 191, 0.24);
+    }
+    .try-link {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      text-decoration: none;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+    }
+    .try-link:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* Interactive Wipe Slider */
+    .stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #050b12;
+      overflow: hidden;
+      user-select: none;
+      touch-action: pan-y;
+      cursor: ew-resize;
+    }
+    .stage img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      pointer-events: none;
+      display: block;
+    }
+    .stage .after-wrap {
+      position: absolute;
+      inset: 0;
+      clip-path: inset(0 0 0 var(--pos, 50%));
+    }
+    .divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: var(--pos, 50%);
+      width: 2px;
+      background: rgba(255, 255, 255, 0.92);
+      box-shadow: 0 0 12px rgba(0, 0, 0, 0.8);
+      pointer-events: none;
+    }
+    .handle {
+      position: absolute;
+      top: 50%;
+      left: var(--pos, 50%);
+      transform: translate(-50%, -50%);
+      width: 40px;
+      height: 40px;
+      border-radius: 999px;
+      background: rgba(8, 17, 27, 0.88);
+      border: 2px solid #ffffff;
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      font-size: 14px;
+      font-weight: 700;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+      pointer-events: none;
+    }
+    .badge {
+      position: absolute;
+      top: 14px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      border-radius: 8px;
+      background: rgba(6, 13, 21, 0.76);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      pointer-events: none;
+    }
+    .badge.left { left: 14px; color: #cbd5e1; }
+    .badge.right { right: 14px; color: #5eead4; border-color: rgba(94, 234, 212, 0.4); }
+
+    /* Side-by-Side Mode */
+    .split-grid {
+      display: none;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 2px;
+      background: #04090f;
+    }
+    .split-cell {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      overflow: hidden;
+    }
+    .split-cell img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    body.side-by-side .stage { display: none; }
+    body.side-by-side .split-grid { display: grid; }
+    @media (max-width: 780px) {
+      .split-grid { grid-template-columns: 1fr; }
+    }
+
+    footer {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 0 20px 48px;
+      color: var(--muted);
+      font-size: 13px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      border-top: 1px solid var(--border);
+      padding-top: 20px;
+    }
+    footer a { color: var(--accent); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="eyebrow">Hardware GPU Captures · RTX 3060 Ti · 1280×720</span>
+    <h1>Boat Game — AAA Graphics Comparisons</h1>
+    <p class="subtitle">
+      Matched in-engine captures comparing the shipping baseline (left) against the <code>?look=next</code> AAA graphics preview (right) at identical camera coordinates, seeds, and simulation frames.
+    </p>
+    <div class="hero-actions">
+      <a class="btn primary" href="../?look=next">Launch Live Preview (?look=next)</a>
+      <a class="btn" href="https://github.com/maybeimdreaming/boat-game/blob/feat/first-playable/docs/comparisons/README.md">View on GitHub</a>
+      <a class="btn" href="../">Play Default Build</a>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <div class="toolbar-inner">
+      <div class="pills" role="tablist" aria-label="Filter comparisons">
+        <button class="pill active" data-cat="all">All (10)</button>
+        <button class="pill" data-cat="surf">Surf &amp; Beaches</button>
+        <button class="pill" data-cat="harbor">Harbors &amp; Rain</button>
+        <button class="pill" data-cat="wildlife">Wildlife</button>
+        <button class="pill" data-cat="palettes">Regional Water</button>
+      </div>
+      <div class="mode-switch" role="group" aria-label="Comparison view mode">
+        <button class="mode-btn active" data-mode="slider">Wipe Slider</button>
+        <button class="mode-btn" data-mode="side">Side by Side</button>
+      </div>
+    </div>
+  </div>
+
+  <main id="gallery"></main>
+
+  <footer>
+    <span>Captured deterministically via <code>tools/look/look.mjs</code> and <code>tools/look/compare-shots.mjs</code> on NVIDIA RTX 3060 Ti (Vulkan).</span>
+    <span><a href="../?look=next">boatgame.maybe.rip/?look=next</a> · <a href="https://github.com/maybeimdreaming/boat-game/tree/feat/first-playable">GitHub repo</a></span>
+  </footer>
+
+  <script>
+    const ITEMS = [
+      {
+        id: 'beach-surf',
+        title: 'Coastal Surf, Swash & Wet Sand',
+        desc: 'Depth-contour breaking whitewater rollers, cellular lace trails, frothy swash sheets, and dark glossy wet sand seamlessly joined to clear Pacific shallows.',
+        cats: ['surf', 'palettes'],
+        tags: ['W-04a', 'W-04b', 'W-04e', 'N-05'],
+        perf: 'Foghorn Bay · 1 draw call',
+        live: '../?look=next&place=foghorn&hour=16.4&weather=changing',
+      },
+      {
+        id: 'seals-gulls',
+        title: 'Harbor Seals & Mirror-Gloss Wet Sand',
+        desc: 'Basking coastal harbor seals oriented along the shoreline beside a dynamic curling shore foam line, dark mirror-gloss wet sand, and calm pier reflections.',
+        cats: ['wildlife', 'surf'],
+        tags: ['N-05', 'W-04b', 'W-04c'],
+        perf: 'Foghorn Bay · 10 m close-up',
+        live: '../?look=next&place=foghorn&hour=10.2',
+      },
+      {
+        id: 'dolphin-leap',
+        title: 'Countershaded Bottlenose Dolphins',
+        desc: 'Rebuilt with rounded melon, narrow rostrum, solid 3D falcate dorsal fin, swept pectorals and flukes, pelagic countershading, and glossy wet sheen over Pacific emerald water.',
+        cats: ['wildlife', 'palettes'],
+        tags: ['N-05', 'W-04e'],
+        perf: 'Foghorn Bay · leaping pod',
+        live: '../?look=next&place=foghorn&hour=10.8',
+      },
+      {
+        id: 'rain-water',
+        title: 'Raindrop Rings, Splash Crowns & Satin Sheen',
+        desc: '3-layer expanding raindrop impact rings folded into Ripples, close-range crown pinpoints, GPU water-surface micro-splashes, and storm-dulled specular sheen.',
+        cats: ['harbor'],
+        tags: ['W-04d', 'W-04e'],
+        perf: 'Foghorn Bay · active rainfall',
+        live: '../?look=next&place=foghorn&hour=15.8&weather=squalls',
+      },
+      {
+        id: 'dusk-dock',
+        title: 'Sheltered Harbor Water & Dusk Reflections',
+        desc: 'Harbor basins automatically damp wind chop, deepen water tone, and sharpen sky and planar reflections of marina canopies, yellow/black pilings, lamps, and docked boats.',
+        cats: ['harbor', 'palettes'],
+        tags: ['W-04c', 'W-04e', 'B-02e'],
+        perf: '9.8 ms → 10.2 ms (+0.4 ms)',
+        live: '../?look=next&place=foghorn&hour=18.6',
+      },
+      {
+        id: 'leaks-harbor',
+        title: 'Freshwater Sapphire Basin (The Great Leaks)',
+        desc: 'Inland freshwater palette brings vivid sapphire-turquoise clarity, calm harbor reflections of the skyline and piers, and sculpted gulls banking overhead.',
+        cats: ['palettes', 'harbor', 'wildlife'],
+        tags: ['W-04e', 'W-04c', 'N-05'],
+        perf: '10.0 ms → 10.4 ms (+0.4 ms)',
+        live: '../?look=next&place=great-leaks&hour=13',
+      },
+      {
+        id: 'skyline',
+        title: 'North Atlantic Estuary & Marina Reflections (Empire Harbor)',
+        desc: 'Estuary palette transitions from olive-teal shallows into deep steel-blue channels with crisp cloud reflections, sculpted gulls, and high-detail marina boats.',
+        cats: ['palettes', 'harbor', 'wildlife'],
+        tags: ['W-04e', 'W-04c', 'N-05', 'B-02e'],
+        perf: '11.0 ms → 11.3 ms (+0.3 ms)',
+        live: '../?look=next&place=empire-harbor&hour=17.6',
+      },
+      {
+        id: 'flamingo-shore',
+        title: 'Tropical Aquamarine Sandbars (Flamingo Coast)',
+        desc: 'High-clarity tropical optical palette reveals sunlit sandbars and caustics down to 14.5 m with crisp cumulus reflections and sculpted coastal gulls.',
+        cats: ['palettes', 'wildlife'],
+        tags: ['W-04e', 'N-05'],
+        perf: '9.4 ms → 9.6 ms (+0.2 ms)',
+        live: '../?look=next&place=flamingo&hour=11&boat=catamaran',
+      },
+      {
+        id: 'open-sea',
+        title: 'Open-Sea Chop, Foam & Sculpted Gulls',
+        desc: 'Multi-scale wave crests, subsurface turquoise scatter, richer wake foam, and sculpted cambered-wing Herring Gulls replacing flat 4-triangle silhouettes.',
+        cats: ['palettes', 'wildlife'],
+        tags: ['W-01–W-03', 'W-04e', 'N-05'],
+        perf: '7.5 ms → 7.9 ms (+0.4 ms)',
+        live: '../?look=next&place=flamingo&hour=10.5&boat=runabout',
+      },
+      {
+        id: 'storm',
+        title: 'Breezy Pacific Swell, Whitewater & Emerald Scatter',
+        desc: 'Sharper open-ocean wave chop, subsurface emerald glow through thin wave crests, whitecap foam streaks, and soaring sculpted gulls.',
+        cats: ['palettes', 'harbor'],
+        tags: ['W-01–W-03', 'W-04e', 'N-05'],
+        perf: '5.8 ms → 6.0 ms (+0.2 ms)',
+        live: '../?look=next&place=foghorn&hour=16&weather=squalls&boat=launch',
+      },
+    ];
+
+    const gallery = document.getElementById('gallery');
+
+    function render(filter) {
+      gallery.innerHTML = '';
+      const list = filter === 'all' ? ITEMS : ITEMS.filter((it) => it.cats.includes(filter));
+      for (const it of list) {
+        const card = document.createElement('article');
+        card.className = 'card';
+        const before = `./shots/${it.id}-before.jpg`;
+        const after = `./shots/${it.id}-after.jpg`;
+        card.innerHTML = `
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">${it.title}</h2>
+              <p class="card-desc">${it.desc}</p>
+            </div>
+            <div class="meta">
+              ${it.tags.map((t) => `<span class="tag">${t}</span>`).join('')}
+              <span class="tag perf">${it.perf}</span>
+              <a class="try-link" href="${it.live}">Try live ↗</a>
+            </div>
+          </div>
+          <div class="stage" tabindex="0" role="slider" aria-label="Before and after slider for ${it.title}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" style="--pos: 50%">
+            <img src="${before}" alt="${it.title} — Before (default)" loading="lazy" />
+            <div class="after-wrap">
+              <img src="${after}" alt="${it.title} — After (?look=next)" loading="lazy" />
+            </div>
+            <div class="divider"></div>
+            <div class="handle" aria-hidden="true">↔</div>
+            <span class="badge left">Before</span>
+            <span class="badge right">After (?look=next)</span>
+          </div>
+          <div class="split-grid">
+            <div class="split-cell">
+              <img src="${before}" alt="${it.title} — Before" loading="lazy" />
+              <span class="badge left">Before</span>
+            </div>
+            <div class="split-cell">
+              <img src="${after}" alt="${it.title} — After (?look=next)" loading="lazy" />
+              <span class="badge right">After (?look=next)</span>
+            </div>
+          </div>
+        `;
+        const stage = card.querySelector('.stage');
+        let pct = 50;
+        const setPos = (nextPct) => {
+          pct = Math.max(0, Math.min(100, nextPct));
+          stage.style.setProperty('--pos', pct.toFixed(2) + '%');
+          stage.setAttribute('aria-valuenow', String(Math.round(pct)));
+        };
+        const updateFromClientX = (clientX) => {
+          const r = stage.getBoundingClientRect();
+          setPos(((clientX - r.left) / r.width) * 100);
+        };
+        let dragging = false;
+        stage.addEventListener('pointerdown', (e) => {
+          dragging = true;
+          stage.setPointerCapture(e.pointerId);
+          updateFromClientX(e.clientX);
+        });
+        stage.addEventListener('pointermove', (e) => {
+          if (dragging) updateFromClientX(e.clientX);
+        });
+        stage.addEventListener('pointerup', () => { dragging = false; });
+        stage.addEventListener('pointercancel', () => { dragging = false; });
+        stage.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowLeft') { e.preventDefault(); setPos(pct - 4); }
+          if (e.key === 'ArrowRight') { e.preventDefault(); setPos(pct + 4); }
+        });
+        gallery.appendChild(card);
+      }
+    }
+
+    document.querySelectorAll('.pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.pill').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        render(btn.dataset.cat);
+      });
+    });
+
+    document.querySelectorAll('.mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.mode-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        document.body.classList.toggle('side-by-side', btn.dataset.mode === 'side');
+      });
+    });
+
+    render('all');
+  </script>
+</body>
+</html>

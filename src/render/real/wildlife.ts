@@ -256,144 +256,189 @@ export function buildDolphinGeometry(detailed = false): THREE.BufferGeometry {
     return merged;
   }
 
-  // Sculpted countershaded bottlenose dolphin (N-05): rounded melon, slim rostrum, falcate dorsal, swept flukes
+  // Sculpted countershaded bottlenose dolphin (N-05): rounded melon, slim rostrum, solid 3D falcate dorsal, pectorals & flukes
   const body = limb(
     [
-      [0, -0.04, 1.22],
-      [0, 0.03, 0.72],
+      [0, -0.04, 1.24],
+      [0, 0.02, 0.74],
       [0, 0.09, 0.16],
       [0, 0.08, -0.40],
-      [0, 0.03, -0.84],
-      [0, -0.02, -1.04],
-      [0, -0.045, -1.28],
+      [0, 0.05, -0.82],
+      [0, -0.01, -1.03],
+      [0, -0.045, -1.32],
     ],
-    [0.045, 0.135, 0.265, 0.26, 0.19, 0.085, 0.038],
+    [0.042, 0.135, 0.27, 0.265, 0.195, 0.082, 0.036],
     1.12,
     14,
     10,
   );
-  // Falcate (sickle-curved) dorsal fin
-  const dorsal = both(
-    4,
-    4,
-    (u, v) => {
-      // v = 0 base, 1 tip; u = 0 leading edge, 1 trailing edge
-      const h = 0.24 + v * 0.34;
-      const chord = (1 - v * 0.76) * 0.34;
-      const sweep = Math.pow(v, 1.45) * 0.24;
-      const z = -0.06 + sweep + u * chord;
-      const thick = Math.sin(u * Math.PI) * 0.028 * (1 - v * 0.75);
-      return [thick, h, z];
-    },
-    false,
+  // Solid 3D curved falcate dorsal fin (visible from every angle, zero backface culling)
+  const dorsal = limb(
+    [
+      [0, 0.22, -0.02],
+      [0, 0.38, 0.08],
+      [0, 0.54, 0.24],
+      [0, 0.59, 0.34],
+    ],
+    [0.16, 0.11, 0.055, 0.018],
+    0.26,
+    8,
+    7,
   );
-  // Swept pectoral flippers
-  const pecs = both(
-    4,
-    3,
-    (u, v) => {
-      const span = 0.16 + u * 0.38;
-      const chord = (1 - u * 0.65) * 0.22;
-      const z = -0.34 + u * 0.22 + v * chord;
-      const y = -0.06 - u * 0.14 + Math.sin(v * Math.PI) * 0.016;
-      return [span, y, z];
-    },
-    false,
+  // Solid 3D swept pectoral flippers (left & right)
+  const pecL = limb(
+    [
+      [-0.16, -0.07, -0.34],
+      [-0.34, -0.14, -0.22],
+      [-0.50, -0.22, -0.06],
+    ],
+    [0.10, 0.075, 0.024],
+    0.30,
+    6,
+    7,
   );
-  // Swept crescent tail flukes
-  const flukes = both(
-    5,
-    3,
-    (u, v) => {
-      const span = 0.02 + u * 0.38;
-      const chord = (1 - Math.pow(u, 1.2) * 0.72) * 0.22;
-      const z = 1.12 + Math.pow(u, 1.25) * 0.20 + v * chord;
-      const y = -0.04 + Math.sin(v * Math.PI) * 0.014 * (1 - u * 0.6);
-      return [span, y, z];
-    },
-    false,
+  const pecR = limb(
+    [
+      [0.16, -0.07, -0.34],
+      [0.34, -0.14, -0.22],
+      [0.50, -0.22, -0.06],
+    ],
+    [0.10, 0.075, 0.024],
+    0.30,
+    6,
+    7,
+  );
+  // Solid 3D horizontal crescent tail flukes (left & right)
+  const flukeL = limb(
+    [
+      [-0.02, -0.04, 1.18],
+      [-0.20, -0.04, 1.26],
+      [-0.40, -0.04, 1.40],
+    ],
+    [0.09, 0.075, 0.022],
+    0.28,
+    6,
+    7,
+  );
+  const flukeR = limb(
+    [
+      [0.02, -0.04, 1.18],
+      [0.20, -0.04, 1.26],
+      [0.40, -0.04, 1.40],
+    ],
+    [0.09, 0.075, 0.022],
+    0.28,
+    6,
+    7,
   );
 
-  const dorsalCol = (): [number, number, number] => [0.16, 0.23, 0.31];
+  const dorsalCol = (): [number, number, number] => [0.12, 0.19, 0.27];
   return mergeColored([
     {
       geo: body,
       color: (_x, y, z) => {
-        // Natural pelagic countershading: dark slate-blue cape, silver-grey flank, pale cream-white belly
-        if (z < -1.04) return [0.22, 0.28, 0.35]; // darker rostrum tip
-        const k = THREE.MathUtils.clamp((y + 0.18) / 0.34, 0, 1);
-        const r = THREE.MathUtils.lerp(0.84, 0.16, k * k);
-        const g = THREE.MathUtils.lerp(0.87, 0.24, k * k);
-        const b = THREE.MathUtils.lerp(0.89, 0.33, k * k);
+        // Rich natural bottlenose countershading: dark slate-blue dorsal cape across upper 60%, crisp pale cream belly underneath
+        if (z < -1.04) return [0.18, 0.24, 0.31];
+        const k = THREE.MathUtils.smoothstep(y, -0.14, 0.06);
+        const r = THREE.MathUtils.lerp(0.84, 0.13, k);
+        const g = THREE.MathUtils.lerp(0.87, 0.21, k);
+        const b = THREE.MathUtils.lerp(0.89, 0.30, k);
         return [r, g, b];
       },
     },
-    ...dorsal.map((g) => ({ geo: g, color: dorsalCol })),
-    ...pecs.map((g) => ({ geo: g, color: () => [0.21, 0.29, 0.37] as [number, number, number] })),
-    ...flukes.map((g) => ({ geo: g, color: dorsalCol })),
+    { geo: dorsal, color: dorsalCol },
+    { geo: pecL, color: () => [0.16, 0.24, 0.32] },
+    { geo: pecR, color: () => [0.16, 0.24, 0.32] },
+    { geo: flukeL, color: dorsalCol },
+    { geo: flukeR, color: dorsalCol },
   ]);
 }
 
-/** Builds a sculpted coastal harbor seal geometry (nose toward -Z, resting belly at y = 0). */
+/** Builds a sculpted coastal harbor seal geometry (nose toward -Z, resting belly at y = 0, solid 3D flippers). */
 export function buildSealGeometry(): THREE.BufferGeometry {
-  // Plump torpedo body with slightly lifted curious head
+  // Classic banana-arched basking harbor seal: plump torpedo body, lifted neck, rounded head, dark whiskered snout
   const body = limb(
     [
-      [0, 0.11, 0.78],
-      [0, 0.18, 0.42],
+      [0, 0.16, 0.86],
+      [0, 0.18, 0.44],
       [0, 0.23, 0.02],
-      [0, 0.25, -0.34],
-      [0, 0.34, -0.60],
-      [0, 0.38, -0.76],
-      [0, 0.35, -0.88],
+      [0, 0.27, -0.34],
+      [0, 0.44, -0.58],
+      [0, 0.56, -0.72],
+      [0, 0.55, -0.86],
+      [0, 0.50, -0.96],
     ],
-    [0.08, 0.17, 0.24, 0.23, 0.15, 0.125, 0.065],
+    [0.08, 0.18, 0.26, 0.25, 0.16, 0.145, 0.105, 0.055],
     0.88,
-    12,
+    14,
     9,
   );
-  // Side fore-flippers tucked close to the chest
-  const fore = both(
-    3,
-    3,
-    (u, v) => {
-      const span = 0.16 + u * 0.18;
-      const z = -0.32 + u * 0.16 + v * (0.20 * (1 - u * 0.45));
-      const y = 0.12 - u * 0.08 + Math.sin(v * Math.PI) * 0.018;
-      return [span, y, z];
-    },
-    false,
+  // Solid 3D side fore-flippers braced against the sand
+  const foreL = limb(
+    [
+      [-0.18, 0.18, -0.32],
+      [-0.32, 0.11, -0.24],
+      [-0.40, 0.05, -0.10],
+    ],
+    [0.085, 0.07, 0.028],
+    0.38,
+    5,
+    6,
   );
-  // Paired webbed rear flippers fanned behind
-  const hind = both(
-    4,
-    3,
-    (u, v) => {
-      const spread = 0.03 + u * 0.18;
-      const z = 0.74 + u * 0.28 + (v - 0.5) * 0.06;
-      const y = 0.09 + (v - 0.5) * (0.14 + u * 0.08);
-      return [spread, y, z];
-    },
-    false,
+  const foreR = limb(
+    [
+      [0.18, 0.18, -0.32],
+      [0.32, 0.11, -0.24],
+      [0.40, 0.05, -0.10],
+    ],
+    [0.085, 0.07, 0.028],
+    0.38,
+    5,
+    6,
+  );
+  // Solid 3D paired rear flippers fanned up slightly behind the tail
+  const hindL = limb(
+    [
+      [-0.04, 0.16, 0.82],
+      [-0.15, 0.20, 1.00],
+      [-0.24, 0.24, 1.16],
+    ],
+    [0.075, 0.085, 0.032],
+    0.32,
+    5,
+    6,
+  );
+  const hindR = limb(
+    [
+      [0.04, 0.16, 0.82],
+      [0.15, 0.20, 1.00],
+      [0.24, 0.24, 1.16],
+    ],
+    [0.075, 0.085, 0.032],
+    0.32,
+    5,
+    6,
   );
 
   return mergeColored([
     {
       geo: body,
       color: (x, y, z) => {
-        if (z < -0.80) return [0.14, 0.15, 0.16]; // dark wet muzzle
-        // Subtle mottled coastal harbor-seal dappling
-        const spot = Math.sin(x * 24 + z * 19) * Math.cos(y * 22 - z * 13);
-        const k = THREE.MathUtils.clamp((y - 0.08) / 0.28, 0, 1);
-        const dapple = spot > 0.38 ? -0.07 : spot < -0.45 ? 0.05 : 0;
-        const r = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.56, 0.26, k) + dapple, 0.12, 0.78);
-        const g = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.58, 0.28, k) + dapple, 0.13, 0.80);
-        const b = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.54, 0.27, k) + dapple, 0.12, 0.78);
+        if (z < -0.85) return [0.11, 0.12, 0.13]; // dark wet muzzle & nose
+        // Expressive mottled coastal harbor-seal dappling (warm silver-taupe belly, dark charcoal-olive spots above)
+        const spot = Math.sin(x * 26 + z * 21) * Math.cos(y * 24 - z * 15);
+        const k = THREE.MathUtils.clamp((y - 0.10) / 0.36, 0, 1);
+        const dapple = spot > 0.32 ? -0.11 : spot < -0.40 ? 0.08 : 0;
+        const r = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.60, 0.24, k) + dapple, 0.10, 0.78);
+        const g = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.61, 0.26, k) + dapple, 0.11, 0.79);
+        const b = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.56, 0.25, k) + dapple, 0.10, 0.76);
         return [r, g, b];
       },
     },
-    ...fore.map((g) => ({ geo: g, color: () => [0.22, 0.23, 0.22] as [number, number, number] })),
-    ...hind.map((g) => ({ geo: g, color: () => [0.20, 0.21, 0.21] as [number, number, number] })),
+    { geo: foreL, color: () => [0.18, 0.19, 0.19] },
+    { geo: foreR, color: () => [0.18, 0.19, 0.19] },
+    { geo: hindL, color: () => [0.16, 0.17, 0.18] },
+    { geo: hindR, color: () => [0.16, 0.17, 0.18] },
   ]);
 }
 
@@ -756,9 +801,10 @@ export class CoastalLife {
               x: mx,
               y: my,
               h: mh,
-              facing: hab.facing + (m - 1) * 0.45,
+              // Angle basking seals broadside/three-quarters along the shoreline so their silhouette reads clearly from the water
+              facing: hab.facing + (m === 0 ? 1.05 : m === 1 ? -1.15 : 0),
               phase: cIdx * 2.3 + m * 1.4,
-              scale: 0.92 + ((cIdx + m) % 3) * 0.10,
+              scale: 1.05 + ((cIdx + m) % 3) * 0.12,
               mode: swim ? 'swim' : 'bask',
             });
           }

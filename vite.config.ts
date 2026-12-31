@@ -9,7 +9,7 @@ function offline(): Plugin {
   return {
     name: 'offline', apply: 'build',
     generateBundle(_, bundle) {
-      const pub = fs.readdirSync('public', { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => `${f.parentPath}/${f.name}`.replace(/\\/g, '/').replace(/^public\//, ''));
+      const pub = fs.readdirSync('public', { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => `${f.parentPath}/${f.name}`.replace(/\\/g, '/').replace(/^public\//, '')).filter((f) => !f.startsWith('compare/'));
       const data = pub.filter((f) => f.startsWith('data/') || f.startsWith('sounds/') || f.startsWith('models/') || f.startsWith('textures/')), film = pub.filter((f) => /^title\/.*\.(webm|mp4)$/.test(f)) /* the title's film is only for show and large, so it is never kept; its still is */, sum = (d: string | Uint8Array) => createHash('sha256').update(d).digest('hex').slice(0, 12), D = Object.fromEntries(data.map((f) => [f, sum(fs.readFileSync(`public/${f}`))]));
       D['models.html'] = sum(fs.readFileSync('models.html'));
       for (const [file, entry] of Object.entries(bundle)) {
