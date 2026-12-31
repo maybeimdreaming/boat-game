@@ -66,7 +66,8 @@ for (const s of VIEWS.filter((q) => !only.length || only.includes(q.id))) {
   const p = await br.newPage({ viewport: { width: 1280, height: 720 } }); p.on('pageerror', (e) => console.log(s.id, 'error', String(e).slice(0, 300))); p.on('console', (m) => { if (m.type() === 'error') console.log(s.id, m.text().slice(0, 600)); });
   await p.addInitScript(() => { const r = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (f) => r((t) => { if (!window.__held) f(t); }); });
   try {
-    await p.goto(`${URL0}?title=0&graphics=${level}&learn=0&seed=7&place=${s.place}&boat=${s.boat}&hour=${s.hour}&weather=${s.weather}${process.env.NEXT ? '&look=next' : ''}`); await p.waitForFunction(() => window.game?.rides && document.getElementById('load').classList.contains('done'), null, { timeout: 240_000, polling: 500 });
+    const look = process.env.LOOK ?? (process.env.NEXT ? 'next' : '');
+    await p.goto(`${URL0}?title=0&graphics=${level}&learn=0&seed=7&place=${s.place}&boat=${s.boat}&hour=${s.hour}&weather=${s.weather}${look ? `&look=${look}` : ''}`); await p.waitForFunction(() => window.game?.rides && document.getElementById('load').classList.contains('done'), null, { timeout: 240_000, polling: 500 });
     const info = await p.evaluate(setUp, { s, W, H }); if (!Object.keys(times).length) console.log(info.gpu);
     for (let i = 0; i < (soft ? 6 : 24); i++) await p.evaluate(() => window.__step(5)); // foam, wakes and the shade settle
     if (process.env.SHOTS !== '0') fs.writeFileSync(`${out}/${s.id}.jpg`, Buffer.from(await p.evaluate(() => window.__shot()), 'base64'));

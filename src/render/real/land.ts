@@ -11,11 +11,11 @@ import { Kit, at, cyl } from './shapes.ts';
 import { facade, houseGeometry } from './facade.ts';
 import { Forest, leafyMaterial } from './forest.ts';
 import { palm } from './treekit.ts';
-import { old } from '../look.ts';
+import { next, old } from '../look.ts';
 import { dotTree, farTree, palmTree, plainSpecies, species, treeMaterial, warmSpecies } from './trees.ts';
 import { cutters } from '../cutter.ts';
 import { sights } from '../sights.ts';
-import { wharf } from './landmarks.ts';
+import { landmarkPaint, wharf } from './landmarks.ts';
 import { Traffic, streets } from './streets.ts';
 import { builtMap, coverTexture, groundMaterial, uCover } from './ground.ts';
 import { WALL, boulders, seaWalls, trace } from './shore.ts';
@@ -24,6 +24,7 @@ import { grass, uHere, uTread } from './grass.ts';
 import type { Growth } from './grass.ts';
 import { undergrowth } from './undergrowth.ts';
 import { bed, outcrops, rockMaterial, rockShape } from './rocks.ts';
+import { beachClutter, driftwoodMaterial, driftwoodShape, duneGrassMaterial, duneGrassShape, wrackMaterial, wrackShape } from './beach.ts';
 import { Town, signs, drawnGround } from './city.ts';
 import { Square, hasSquare } from './square.ts';
 import { HUES_GLSL, Lamps, POWER, globe, hueOf, lamplit, uLamps } from './lamps.ts';
@@ -146,7 +147,7 @@ export class Land {
     const stone = concrete(), deck = batch(spanDecks(w), stone); deck.receiveShadow = true; this.group.add(deck); { const c = buildStructures(w, stone, (s) => s.k === 'pylon'); c.traverse((o) => { o.receiveShadow = true; }); this.group.add(c); } const st = buildStructures(w, pier, (s) => s.k !== 'pylon' && !(rich && (s.k === 'pier' || s.k === 'lowbridge' /* spanDecks draws those */))); st.traverse((o) => { o.receiveShadow = true; o.castShadow = true; }); this.group.add(st); this.solid.push(st, deck); this.group.add(this.furniture(w, R)); const dl: number[] = []; for (const g of w.segs) if (g.s.k === 'pier') { const L = Math.hypot(g.bx - g.ax, g.by - g.ay); if (L > 16) for (let s = 8; s < L; s += 24) dl.push(g.ax + ((g.bx - g.ax) * s) / L, g.s.h + 3.2, -(g.ay + ((g.by - g.ay) * s) / L)); } { const p = this.points(dl, () => R() * 0.93, POWER.pier); this.pierLights = p.geometry.attributes.position as THREE.BufferAttribute; this.group.add(p); }
 
     this.shoreline(w, trace(w, c, built), R, low, city, (x, y) => !taken[clamp(w.row(y), 0, w.h - 1) * w.w + clamp(w.col(x), 0, w.w - 1)] && !town(x, y));
-    if (w.meta.sights?.length) { const p = (color: number, roughness = 0.6) => air(new THREE.MeshStandardMaterial({ color, roughness }), 'plain'), l = sights(w, { white: p(0xeeeae0), dark: p(0x23282c, 0.4), red: p(0xa8402c), steel: p(0x3f78a8), wood: p(0xb59a72, 0.8), blue: p(0x1d4fa3, 0.45), teal: p(0x58c2b8), pink: p(0xf08a96), yellow: p(0xf6cf5c) }); this.group.add(l.group, this.points(l.lights, () => 0.99, POWER.pier)); this.solid.push(l.group); for (const o of l.group.children) { const m = o as THREE.Mesh; m.matrixAutoUpdate = false; m.geometry.computeBoundingSphere(); this.marks.push(m); } }
+    if (w.meta.sights?.length) { const p = (color: number, roughness = 0.6) => air(new THREE.MeshStandardMaterial({ color, roughness }), 'plain'), paint = next() && !light() ? landmarkPaint() : { white: p(0xeeeae0), dark: p(0x23282c, 0.4), red: p(0xa8402c), steel: p(0x3f78a8), wood: p(0xb59a72, 0.8), blue: p(0x1d4fa3, 0.45), teal: p(0x58c2b8), pink: p(0xf08a96), yellow: p(0xf6cf5c) }, l = sights(w, paint); this.group.add(l.group, this.points(l.lights, () => 0.99, POWER.pier)); this.solid.push(l.group); for (const o of l.group.children) { const m = o as THREE.Mesh; m.matrixAutoUpdate = false; m.geometry.computeBoundingSphere(); this.marks.push(m); } }
     { const l = cutters(w, (o) => air(new THREE.MeshStandardMaterial({ roughness: 0.82, ...o }), 'plain')); this.group.add(l); this.solid.push(l); for (const m of l.children) this.marks.push(m as THREE.Mesh); }
     for (const m of wharf(w, R)) this.prop(m, 1500);
     this.bridges = new THREE.Group(); this.group.add(this.bridges); const road: number[] = []; const parts = { bridges: this.bridges, points: (l: number[], c: () => number) => this.points(l, c, POWER.road), plantStem: (q: Standing) => this.plantStem(q), detail: (m: THREE.Mesh, r: number) => this.prop(m, r) }; for (const b of w.meta.bridges) greatBridge(parts, w, b, road, R); if (rich) for (const o of this.bridges.children) if ((o as THREE.Mesh).isMesh && !(o as THREE.InstancedMesh).isInstancedMesh) this.solid.push(o); const tg2 = new THREE.BufferGeometry(); tg2.setAttribute('position', new THREE.Float32BufferAttribute(road.length ? road.filter((_, i) => i % 8 < 3) : [0, 0, 0], 3)); tg2.setAttribute('aTo', new THREE.Float32BufferAttribute(road.filter((_, i) => i % 8 > 2 && i % 8 < 6), 3)); tg2.setAttribute('aS', new THREE.Float32BufferAttribute(road.filter((_, i) => i % 8 > 5), 2));
@@ -223,6 +224,19 @@ export class Land {
     const real = !old() && !light(), rm = real ? rockMaterial() : boulderMaterial(), rocks = real ? [11, 23, 37].map((n) => rockShape(n)) : [rg]; let nr = 0;
     for (const c of boulders(w, edges, R, low ? 0.4 : 1)) this.later.push({ x: c.x, y: c.y, r: (low ? 500 : 1100) + 640, make: () => { const a = c.make(); if (!a.length) return; const im = new THREE.InstancedMesh(rocks[nr++ % rocks.length], rm, a.length / 16); (im.instanceMatrix.array as Float32Array).set(real ? bed(a, nr) : a); this.prop(bounded(im), low ? 500 : 1100); } });
     if (real) for (const c of outcrops(w, wild, low ? 0.35 : 1)) this.later.push({ x: c.x, y: c.y, r: (low ? 700 : 1500) + 640, make: () => { const a = c.make(); if (!a.length) return; const im = new THREE.InstancedMesh(rocks[nr++ % rocks.length], rm, a.length / 16); (im.instanceMatrix.array as Float32Array).set(a); this.prop(bounded(im), low ? 700 : 1500); } });
+    if (next() && !light()) {
+      const dm = driftwoodMaterial(), dg = driftwoodShape(), tm = duneGrassMaterial(), tg = duneGrassShape(), wm = wrackMaterial(), wg = wrackShape();
+      this.warm(dm, true); this.warm(tm, true); this.warm(wm, true);
+      const range = low ? 420 : 820;
+      for (const c of beachClutter(w, wild, low ? 0.32 : 1)) {
+        this.later.push({ x: c.x, y: c.y, r: range + 640, make: () => {
+          const { drift, tufts, wrack } = c.make();
+          if (drift.length) { const im = new THREE.InstancedMesh(dg, dm, drift.length / 16); (im.instanceMatrix.array as Float32Array).set(drift); im.castShadow = !low; this.prop(bounded(im), range); }
+          if (tufts.length) { const im = new THREE.InstancedMesh(tg, tm, tufts.length / 16); (im.instanceMatrix.array as Float32Array).set(tufts); this.prop(bounded(im), range); }
+          if (wrack.length) { const im = new THREE.InstancedMesh(wg, wm, wrack.length / 16); (im.instanceMatrix.array as Float32Array).set(wrack); this.prop(bounded(im), range); }
+        } });
+      }
+    }
     this.warm(rm, true);
     // Lamp posts and lights along the promenade.
     const palms: number[] = [], posts: number[] = [], lights: number[] = []; for (const g of edges) { if (g.kind !== 2) continue; const l = Math.hypot(g.bx - g.ax, g.by - g.ay), n = Math.ceil(g.s / 28) * 28; if (n >= g.s + l) continue; const u = (n - g.s) / l, x = g.ax + (g.bx - g.ax) * u + g.anx * 1.6, y = g.ay + (g.by - g.ay) * u + g.any * 1.6; if (w.structDist(x, y, 6) < 2) continue; if (this.palmy && R() < 0.5) { const s = 9 + R() * 5, a = R() * 6.28, ca = Math.cos(a) * s, sa = Math.sin(a) * s, px = x + g.anx * 5.4, py = y + g.any * 5.4; palms.push(ca, 0, -sa, 0, 0, s, 0, 0, sa, 0, ca, 0, px, Math.max(WALL, w.height(px, py)), -py, 1); } posts.push(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, WALL, -y, 1); lights.push(x, WALL + 4.6, -y); } const prom = lights.length / 3;

@@ -3,6 +3,49 @@ import * as THREE from 'three';
 import type { World } from '../../sim/world.ts';
 import { air } from './atmosphere.ts';
 import { Kit, at, cyl, limb } from './shapes.ts';
+import { dress } from './surfaces.ts';
+import type { Paint } from '../sights.ts';
+
+/** Photo-dressed architectural materials for coastal landmarks (C-04f, behind ?look=next on Balanced & Full). */
+export function landmarkPaint(): Paint {
+  const stucco = (color: number, key: string, roughness = 0.78) =>
+    dress(air(new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 }), key), 'stucco', {
+      tint: 0.92,
+      size: 2.2,
+      vary: true,
+    });
+  const painted = (color: number, key: string, roughness = 0.54, metalness = 0.22) =>
+    dress(air(new THREE.MeshStandardMaterial({ color, roughness, metalness }), key), 'paint', {
+      tint: 0.9,
+      size: 2.0,
+    });
+  return {
+    white: stucco(0xece6db, 'lm-stucco', 0.8),
+    dark: air(new THREE.MeshStandardMaterial({ color: 0x16202a, roughness: 0.14, metalness: 0.38 }), 'lm-glass'),
+    red: painted(0xa43a26, 'lm-red', 0.6, 0.12),
+    steel: painted(0x4a7294, 'lm-steel', 0.5, 0.42),
+    wood: dress(air(new THREE.MeshStandardMaterial({ color: 0xa68961, roughness: 0.82 }), 'lm-wood'), 'decking', {
+      tint: 0.75,
+      size: 1.8,
+    }),
+    blue: painted(0x1b4b99, 'lm-blue', 0.46, 0.14),
+    teal: dress(air(new THREE.MeshStandardMaterial({ color: 0x459f96, roughness: 0.52, metalness: 0.22 }), 'lm-teal'), 'zinc', {
+      tint: 0.86,
+      size: 2.0,
+    }),
+    pink: stucco(0xe88a95, 'lm-pink', 0.76),
+    yellow: air(
+      new THREE.MeshStandardMaterial({
+        color: 0xf6d05e,
+        roughness: 0.24,
+        metalness: 0.35,
+        emissive: 0x6b4d10,
+        emissiveIntensity: 0.32,
+      }),
+      'lm-brass',
+    ),
+  };
+}
 
 /** Flags streaming from masts, and sea lions hauled out on the floats: the `flags` and `lions` in a map's sights. */
 export function wharf(w: World, R: () => number): THREE.Mesh[] {

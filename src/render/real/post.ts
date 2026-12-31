@@ -3,7 +3,8 @@ import * as THREE from 'three';
 
 import { U } from './skyglsl.ts';
 import { Corners, LAY } from './corners.ts';
-import { old } from '../look.ts';
+import { next, old } from '../look.ts';
+import { uGrade } from './grade.ts';
 import type { Mist } from './mist.ts';
 
 const VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -17,7 +18,8 @@ export class Post {
     this.down = m({ t: { value: null }, px: { value: new THREE.Vector2() }, first: { value: 0 } }, `uniform sampler2D t; uniform vec2 px; uniform float first; vec3 s(float x, float y) { vec3 c = texture2D(t, vUv + px * vec2(x, y)).rgb; c = vec3(c.r == c.r ? c.r : 0.0, c.g == c.g ? c.g : 0.0, c.b == c.b ? c.b : 0.0); c = max(vec3(0.0), min(c, 60.0)); return first > 0.5 ? c / (1.0 + max(c.r, max(c.g, c.b)) * 0.12) : c; }
       void main() { vec3 a = (s(-1.0, -1.0) + s(1.0, -1.0) + s(-1.0, 1.0) + s(1.0, 1.0)) * 0.125 + s(0.0, 0.0) * 0.125 + (s(-2.0, 0.0) + s(2.0, 0.0) + s(0.0, -2.0) + s(0.0, 2.0)) * 0.0625 + (s(-2.0, -2.0) + s(2.0, -2.0) + s(-2.0, 2.0) + s(2.0, 2.0)) * 0.03125; if (first > 0.5) { float l = max(a.r, max(a.g, a.b)); a *= smoothstep(0.75, 1.9, l); } gl_FragColor = vec4(a, 1.0); }`);
     this.up = m({ t: { value: null }, b: { value: null }, px: { value: new THREE.Vector2() } }, `uniform sampler2D t, b; uniform vec2 px; vec3 s(float x, float y) { return texture2D(b, vUv + px * vec2(x, y)).rgb; } void main() { vec3 a = s(0.0, 0.0) * 0.25 + (s(-1.0, 0.0) + s(1.0, 0.0) + s(0.0, -1.0) + s(0.0, 1.0)) * 0.125 + (s(-1.0, -1.0) + s(1.0, -1.0) + s(-1.0, 1.0) + s(1.0, 1.0)) * 0.0625; gl_FragColor = vec4(texture2D(t, vUv).rgb + a * 0.9, 1.0); }`);
-    this.out = m({ t: { value: null }, b: { value: null }, e: { value: 1 }, k: { value: 0.1 }, asp: { value: 1 }, sat: { value: 1.16 }, mist: { value: null }, os: { value: new THREE.Vector2(1, 1) }, md: { value: null }, ms: { value: new THREE.Vector2(1, 1) }, mk: { value: 0 }, o: { value: null }, ok: { value: corners ? 1 : 0 }, tx: { value: new THREE.Vector2() }, g: { value: this.blank }, gc: { value: new THREE.Vector3() } }, `${fine ? `${LAY} uniform sampler2D mist; uniform vec2 ms, os; uniform float mk;` : ''} uniform sampler2D t, b, o, g; uniform vec3 gc; uniform float ok; uniform float e, k, asp, sat; uniform vec2 tx; float lm(vec3 c) { float l = dot(c * e, vec3(0.25, 0.6, 0.15)); return l / (1.0 + l); }
+    const fresh = next();
+    this.out = m({ t: { value: null }, b: { value: null }, e: { value: 1 }, k: { value: 0.1 }, asp: { value: 1 }, sat: { value: 1.16 }, mist: { value: null }, os: { value: new THREE.Vector2(1, 1) }, md: { value: null }, ms: { value: new THREE.Vector2(1, 1) }, mk: { value: 0 }, o: { value: null }, ok: { value: corners ? 1 : 0 }, tx: { value: new THREE.Vector2() }, g: { value: this.blank }, gc: { value: new THREE.Vector3() }, ...(fresh ? uGrade : {}) }, `${fine ? `${LAY} uniform sampler2D mist; uniform vec2 ms, os; uniform float mk;` : ''}${fresh ? ' uniform vec3 uGradeLift, uGradeGain; uniform float uGradeCon;' : ''} uniform sampler2D t, b, o, g; uniform vec3 gc; uniform float ok; uniform float e, k, asp, sat; uniform vec2 tx; float lm(vec3 c) { float l = dot(c * e, vec3(0.25, 0.6, 0.15)); return l / (1.0 + l); }
       // Filmic curve (Hill's ACES fit): keeps colour in bright lights without clipping.
       vec3 aces(vec3 c) { c = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * c; c = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.4329510) + 0.238081); return clamp(mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602) * c, 0.0, 1.0); }
       void main() { vec2 q = vUv - 0.5; vec3 c = texture2D(t, vUv).rgb;
@@ -32,7 +34,7 @@ export class Post {
           float limit = min(0.02 * m, (hi - lo) * 0.1);
           c *= 1.0 + clamp(detail, lo - m - limit, hi - m + limit) / max(m, 1e-3);
         }
-        if (ok > 0.5) { float a = ${fine ? 'lay(o, os, vUv).r' : 'texture2D(o, vUv).r'}; c *= mix(vec3(a), vec3(1.0), (1.0 - a) * vec3(0.10, 0.16, 0.24)); }${fine ? ' if (mk > 0.5) { vec4 a = lay(mist, ms, vUv); c = c * a.a + a.rgb; }' : ''} c += texture2D(b, vUv).rgb * k + gc * texture2D(g, vUv).r; c *= e * 1.45 * (1.0 - dot(q, q) * 0.42); c = aces(c); float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = mix(vec3(l), c, sat); c = mix(c, c * c * (3.0 - 2.0 * c), 0.14);
+        if (ok > 0.5) { float a = ${fine ? 'lay(o, os, vUv).r' : 'texture2D(o, vUv).r'}; c *= mix(vec3(a), vec3(1.0), (1.0 - a) * vec3(0.10, 0.16, 0.24)); }${fine ? ' if (mk > 0.5) { vec4 a = lay(mist, ms, vUv); c = c * a.a + a.rgb; }' : ''} c += texture2D(b, vUv).rgb * k + gc * texture2D(g, vUv).r; c *= e * 1.45 * (1.0 - dot(q, q) * 0.42); c = aces(c);${fresh ? ' c = clamp(c * uGradeGain + uGradeLift * (1.0 - c) * (1.0 - c), 0.0, 1.0);' : ''} float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = mix(vec3(l), c, sat); c = mix(c, c * c * (3.0 - 2.0 * c), ${fresh ? 'uGradeCon' : '0.14'});
         c = mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); gl_FragColor = vec4(c + (n - 0.5) / 255.0, 1.0); }`);
     // Soft shadow where surfaces meet: compares each point with its neighbourhood in the depth buffer, near the camera only.
     if (corners) {
@@ -80,6 +82,8 @@ export class Post {
   shafts(cam: THREE.PerspectiveCamera, sun: THREE.Vector3, colour: THREE.Vector3, k: number) {
     const p = this.at.copy(sun).multiplyScalar(1000).add(cam.position), ahead = this.at2.copy(p).applyMatrix4(cam.matrixWorldInverse).z < 0; p.project(cam); const x = p.x / 2 + 0.5, y = p.y / 2 + 0.5, off = Math.max(Math.abs(x - 0.5), Math.abs(y - 0.5)); this.sunAt.set(x, y, cam.aspect, ahead ? k * Math.min(1, Math.max(0, (1.1 - off) / 0.5)) : 0); (this.out.uniforms.gc.value as THREE.Vector3).copy(colour).multiplyScalar(this.sunAt.w > 0.004 && this.rays ? 1 : 0);
   }
+  /** Sets regional filmic saturation (F-01a/b, behind ?look=next). */
+  setSat(s: number) { this.out.uniforms.sat.value = s; }
   finish(r: THREE.WebGLRenderer, cam: THREE.PerspectiveCamera, exposure: number, strength: number, _time: number) {
     this.out.uniforms.ok.value = this.ao && this.corners ? 1 : 0; if (this.shade && this.corners) { this.shade.draw(r, cam); this.out.uniforms.o.value = this.shade.out.texture; this.out.uniforms.os.value.set(this.shade.out.width, this.shade.out.height); } else if (this.ao && this.aoB && this.corners) { const u = this.occ.uniforms, x = 1 / this.ao.width, y = 1 / this.ao.height; u.pi.value = cam.projectionMatrixInverse; u.px.value.set(x, y); u.f.value = cam.projectionMatrix.elements[5] / 2; this.pass(r, this.occ, this.ao); this.soft.uniforms.t.value = this.ao.texture; this.soft.uniforms.px.value.set(x, y); this.pass(r, this.soft, this.aoB); this.out.uniforms.o.value = this.aoB.texture; }
     { const u = this.out.uniforms, m = this.mist; u.mk.value = 0; if (m && (U.uMist.value.x > 0 || U.uMist.value.y > 0)) { m.draw(r, cam); u.mk.value = 1; u.mist.value = m.out.texture; u.ms.value.set(m.out.width, m.out.height); } }

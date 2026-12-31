@@ -253,23 +253,28 @@ export class Ocean {
           // Close-range raindrop impact rings & crown micro-splashes when raining.
           float rainCrown = 0.0;
           if (uRain > 0.02 && vD < 65.0) {
-            float rf = uRain * (1.0 - smoothstep(12.0, 65.0, vD)) * (1.0 - smoothstep(0.035, 0.16, pm));
+            float rf = uRain * (1.0 - smoothstep(10.0, 65.0, vD)) * (1.0 - smoothstep(0.025, 0.14, pm));
             vec2 rsl = vec2(0.0);
             #ifdef NEXT
+            // Physically scaled chaotic raindrop pockmarks (30..75 cm cells, sparse random firing so no uniform bullseye grid forms).
             for (int ri = 0; ri < 3; ri++) {
-              float sc = ri == 0 ? 1.35 : ri == 1 ? 0.85 : 0.52;
-              vec2 gp = vQ * sc + float(ri) * 7.3, cid = floor(gp), fr = fract(gp) - 0.5;
+              float sc = ri == 0 ? 3.55 : ri == 1 ? 2.25 : 1.42;
+              vec2 gp = vQ * sc + float(ri) * 13.7, cid = floor(gp), fr = fract(gp) - 0.5;
               vec4 rnd = textureLod(uNoise, (cid + 0.5) / 256.0, 0.0);
-              float age = fract(t * (1.35 + rnd.g * 0.75) + rnd.r * 5.7), rad = age * 0.46;
-              vec2 dp = fr - (rnd.ba - 0.5) * 0.34;
+              float rate = 1.65 + rnd.g * 1.15;
+              float cyc = t * rate + rnd.r * 9.3;
+              float epoch = floor(cyc), age = fract(cyc);
+              float rOn = step(0.42 - 0.16 * uRain, fract(sin(dot(cid + vec2(epoch), vec2(12.9898, 78.233))) * 43758.5453));
+              float rad = age * 0.42;
+              vec2 dp = fr - (rnd.ba - 0.5) * 0.44;
               float distR = length(dp), dr = distR - rad;
-              float edge = 1.0 - smoothstep(0.41, 0.50, max(abs(fr.x), abs(fr.y)));
-              float ring = exp(-dr * dr * 230.0) * sin(dr * 40.0) * (1.0 - age) * smoothstep(0.0, 0.07, age) * edge;
-              rsl += (dp / max(distR, 0.02)) * ring * (0.16 * rf);
-              // Fresh impact splash crown pinpoint in the center of brand-new drops.
-              rainCrown += exp(-distR * distR * 950.0) * smoothstep(0.16, 0.0, age) * smoothstep(0.0, 0.03, age) * edge * rf;
+              float edge = 1.0 - smoothstep(0.38, 0.49, max(abs(fr.x), abs(fr.y)));
+              float ring = exp(-dr * dr * 360.0) * sin(dr * 48.0) * (1.0 - age) * (1.0 - age) * smoothstep(0.0, 0.05, age) * edge * rOn;
+              rsl += (dp / max(distR, 0.015)) * ring * (0.095 * rf);
+              // Fine impact splash crown micro-pinpoints in brand-new drops.
+              rainCrown += exp(-distR * distR * 1650.0) * smoothstep(0.11, 0.0, age) * smoothstep(0.0, 0.025, age) * edge * rOn * rf;
             }
-            sl += rsl; vr += vec2(0.005 * rf);
+            sl += rsl; vr += vec2(0.008 * rf);
             #else
             for (int ri = 0; ri < 2; ri++) {
               float sc = ri == 0 ? 1.15 : 0.72;
@@ -287,7 +292,7 @@ export class Ocean {
           }
           #ifdef NEXT
           // Rain-beaten satin sheen: heavy rainfall roughens micro-facets across the whole sea, dulling mirror glare.
-          vr = vr * mix(1.0, 0.46, harbor) + vec2(0.011 * uRain * uRain);
+          vr = vr * mix(1.0, 0.46, harbor) + vec2(0.018 * uRain * uRain);
           #endif
           float tx, soft = smoothstep(0.02, 0.45, pm);
           vec3 N = normalize(vec3(-sl.x, 1.0, sl.y)); vec2 vh2 = normalize(vec2(V.x, -V.z) + 1e-5); float sv = sqrt(dot(vr, vh2 * vh2)), sg = sqrt((vr.x + vr.y) * 0.5);

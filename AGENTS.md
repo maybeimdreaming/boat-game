@@ -63,7 +63,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | C-04c | P0 | Open, wave 2 | Unclaimed (size M) | **Foghorn Bay's streets.** Timber houses, hills, wharves. Files: `tools/places/foghorn.ts`, `real/look-foghorn.ts`. Needs: C-01, C-03. | As C-04a. |
 | C-04d | P0 | Open, wave 2 | Unclaimed (size M) | **The Great Leaks' streets.** Brick mills, grain silos, small towns. Files: `tools/places/great-leaks.ts`, `real/look-leaks.ts`. Needs: C-01, C-03. | As C-04a. |
 | C-04e | P0 | Open, wave 2 | Unclaimed (size M) | **One-off street sights.** Redone with the new textures; keep what they are secret. Files: `real/finds*.ts`, `real/oneoffs.ts`. Needs: A-02. | Each looked at close up. |
-| C-04f | P0 | Open, wave 2 | Unclaimed (size M) | **Landmarks.** Towers, lighthouses, market halls. Files: `render/sights.ts`, `real/landmarks.ts`. Needs: A-02. | Each stands up at 40 m. |
+| C-04f | P0 | Review | Gemini (`feat/first-playable`) (size M) | **Landmarks.** Towers, lighthouses, market halls. Files: `render/sights.ts`, `real/landmarks.ts`. Needs: A-02. | Each stands up at 40 m. |
 | C-05a | P0 | Review | Claude, on top of Codex's (`feat/graphics-batch`) (size M) | **Cars.** Four car bodies with glass, wheels, lights and wear. Files: new `real/cars3d.ts`, hook in `render/cars.ts`. Needs: G-03. | A car stands up at 3 m; 160 in one draw call for each body. |
 | C-05b | P0 | Taxis in review, buses and trucks open | Claude, taxis only (`feat/graphics-batch`) (size S) | **Taxis, buses and trucks.** Same kit. Files: new `real/trucks3d.ts`. Needs: C-05a. | As C-05a. |
 | C-06a | P0 | Review | Claude, on top of Codex's (`feat/graphics-batch`) (size M) | **People: bodies.** Better proportions, hands and faces. Files: `real/people.ts`. Needs: None. | Passengers stand up at 2 m. |
@@ -71,7 +71,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | C-06c | P0 | Review | Claude, on top of Codex's (`feat/graphics-batch`) (size S) | **People: walking and waiting.** Weight, turns, leaning, phones, talking. Files: `render/walkers.ts`. Needs: C-06a. | No sliding feet. |
 | N-04a | P0 | Done | Claude (`feat/graphics-batch`, ground and shores), approved by the owner (size M) | **Ground close up.** Soil, grass and rock by slope and height, instead of the painted photo near the camera. Files: `real/ground.ts`. Needs: A-03. | No blur within 100 m, no seam where it hands over. |
 | N-04b | P0 | Done | Claude (`feat/graphics-batch`, ground and shores), approved by the owner (size S) | **Cliffs and rocks.** Real strata, boulders that sit in the ground. Files: `real/shore.ts`, new `real/rocks.ts`. Needs: A-03. | Foghorn's cliffs stand up at 30 m. |
-| N-04c | P0 | Open, wave 2 | Unclaimed (size S) | **Beaches and dunes.** Ripples, weed, driftwood, shells. Files: new `real/beach.ts`. Needs: N-04a. | Flamingo shore view. |
+| N-04c | P0 | Review | Gemini (`feat/first-playable`) (size S) | **Beaches and dunes.** Ripples, weed, driftwood, shells. Files: new `real/beach.ts`. Needs: N-04a. | Flamingo shore view. |
 | N-04d | P0 | Open, wave 2 | Unclaimed (size S) | **Marsh and reeds.** Mangrove roots, reeds, mud. Files: new `real/marsh.ts`. Needs: N-04a. | From the water at 15 m. |
 | N-04e | P0 | Open, wave 2 | Unclaimed (size M) | **Planting for each climate.** Which trees, bushes and flowers grow where. Files: `real/land-trees.ts`. Needs: N-01, N-02b. | Each map known by its planting. |
 | B-02a | P0 | Done | Claude (`feat/graphics-batch`, boats), approved by the owner (size L) | **Solstice 41.** To the Skipjack's standard. Files: `real/yacht-solstice.ts`. Needs: B-01, G-04a. | Stands up at 3 m; same size and seats. |
@@ -95,9 +95,9 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | S-01a | P0 | Done | Claude (`feat/graphics-batch`, sky and mist), approved by the owner (size M) | **Cloud shapes.** Cleaner edges, lit rims, flat bases. Files: `real/clouds.ts`. Needs: None. | No smears at any hour, no slower. |
 | S-01b | P0 | Review | Gemini (`feat/first-playable`) (size S) | **Storm fronts and lightning.** A wall of rain you can see coming; flashes light the sea. Files: new `real/storm.ts`. Needs: S-01a. | The storm view. |
 | S-01c | P0 | Done | Claude (`feat/graphics-batch`, sky and mist), approved by the owner (size S) | **Night sky.** Stars, moon, city glow on cloud. Files: `real/skyglsl.ts`. Needs: G-04b. | The night harbor view. |
-| F-01a | P0 | Open, wave 3 | Unclaimed (size S) | **Colour for Foghorn Bay and the Great Leaks.** By hour and weather. Files: new `real/grade.ts`. Needs: Wave 2. | Owner signs off. |
-| F-01b | P0 | Open, wave 3 | Unclaimed (size S) | **Colour for Flamingo Coast and Empire Harbor.** Same. Files: `real/grade.ts` after F-01a. Needs: Wave 2. | Owner signs off. |
-| F-01c | P0 | Open, wave 3 | Unclaimed (size S) | **Eyes that adjust.** Between shade and sun. Files: `real/post.ts`. Needs: Wave 2. | No pumping while turning. |
+| F-01a | P0 | Review | Gemini (`feat/first-playable`) (size S) | **Colour for Foghorn Bay and the Great Leaks.** By hour and weather. Files: new `real/grade.ts`. Needs: Wave 2. | Owner signs off. |
+| F-01b | P0 | Review | Gemini (`feat/first-playable`) (size S) | **Colour for Flamingo Coast and Empire Harbor.** Same. Files: `real/grade.ts` after F-01a. Needs: Wave 2. | Owner signs off. |
+| F-01c | P0 | Review | Gemini (`feat/first-playable`) (size S) | **Eyes that adjust.** Between shade and sun. Files: `real/post.ts`. Needs: Wave 2. | No pumping while turning. |
 | F-02a | P0 | Open, wave 3 | Unclaimed (size M) | **Light graphics.** New shapes in their simplest form. Files: `real/lean.ts`, `real/sealight.ts`. Needs: Wave 2. | Today's limits in `test/level.test.ts` hold. |
 | F-02b | P0 | Open, wave 3 | Unclaimed (size M) | **Phones.** Looks, heat, battery, memory. Files: `render/level.ts`, `render/tuning.ts`. Needs: Wave 2. | The owner's phone, 15 minutes. |
 | F-02c | P0 | Open, wave 3 | Unclaimed (size S) | **Loading and offline.** Order, progress, what is kept. Files: `vite.config.ts`, the service worker. Needs: Wave 2. | Start no slower than today. |

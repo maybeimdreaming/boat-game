@@ -112,7 +112,7 @@ export function earth(s: Shader, low: boolean, glow: string, fresh = next()) {
       )
     : EARTH_BODY;
   s.fragmentShader = s.fragmentShader.replace('varying vec3 vWp;', `varying vec3 vWp;${low ? '' : '\n#define EARTH_FINE'}${EARTH_HEAD}${fresh ? WETSAND_HEAD : ''}`).replace('#include <map_fragment>', body)
-    .replace('#include <roughnessmap_fragment>', fresh ? 'float roughnessFactor = mix(mix(eRough, mix(0.38, 0.10, wsSand), gWet), 0.78, wsFoam);' : 'float roughnessFactor = mix(eRough, 0.38, gWet);')
+    .replace('#include <roughnessmap_fragment>', fresh ? 'float roughnessFactor = mix(mix(eRough, mix(0.38, 0.065, wsSand), gWet), 0.78, wsFoam);' : 'float roughnessFactor = mix(eRough, 0.38, gWet);')
     .replace('#include <normal_fragment_maps>', fresh ? 'normal = normalize(normal + mat3(viewMatrix) * eBump * mix(1.0, mix(0.55, 0.18, wsSand), gWet));' : 'normal = normalize(normal + mat3(viewMatrix) * eBump * mix(1.0, 0.55, gWet));')
     // Blades and pebbles hide each other when seen along the ground, so it doesn't mirror the sky unless it is wet.
     .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularF90 = mix(0.12, 1.0, gWet);')

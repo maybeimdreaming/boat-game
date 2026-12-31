@@ -65,6 +65,7 @@ import { fixedScale, plain } from '../tuning.ts';
 import type { Tuning } from '../tuning.ts';
 import { D, Decals, Dots, Ribbon, beacon, turnSign, uOver } from './overlay.ts';
 import { Post } from './post.ts';
+import { EyeAdapt, applyGrade, gradeFor } from './grade.ts';
 import { Mirror, mirrors } from './mirror.ts';
 import { corners, dive, ease, inTheWay } from '../dive.ts';
 import type { Shot } from '../dive.ts';
@@ -177,7 +178,7 @@ export class RealView implements View {
   readonly cam = new THREE.PerspectiveCamera(48, 1, 0.8, 30_000); readonly scene: THREE.Scene; readonly atmo: Atmosphere; zoom = 1; tags: Tag[] = []; scale: number; spots: View['spots'] = []; pin: View['pin'] = null; show = { labels: true, sensing: true }; turn: { x: number; y: number; h: number; d: number } | null = null;
   private r: THREE.WebGLRenderer; private sim: Sim; private land: Land; private ocean: Sea; private wakes: Wakes | null; private wn: 768 | 384; private post: Post | null; private yacht: Yacht; private prep: Prep; private splash = new Splash(); private back = new THREE.Vector2(); private near = new Ribbon(190, 4, true); private far = new Ribbon(190, 3, false); private decals = new Decals(320); private spray = new Drops(2400); private lidar = new Dots(1400, true); private beam = beacon(); private sign = turnSign(); private glow = 0; private helmT = 0; private wasSp = 0; moor: Moorings; private dockLife: DockLife; private marinas: MarinaStructures; private coastal: CoastalLife; private towTarget: TowTarget | null = null; private bagMat: THREE.MeshStandardMaterial; private parcelMat: THREE.MeshStandardMaterial;
   /** The finer boats at marinas and of others in a room (B-02e), behind `?look=next`. */ readonly others: OtherBoats | null = next() ? new OtherBoats() : null;
-  private vessels = new Map<number, THREE.Group>(); private aids: { g: THREE.Group; x: number; y: number; b: boolean; c: number; per: number }[] = []; private flash: Dots; private spans: { x: number; y: number; make: () => BridgeModel; m: BridgeModel | null }[] = []; private rain = new Rain(); private surf: CoastalSurf | null = null; private shade: Shade | null; private sunMaps = sunMaps() ? new SunMaps(leafSheet) : null; private bolts = 0; private drops: number[][] = [];
+  private vessels = new Map<number, THREE.Group>(); private aids: { g: THREE.Group; x: number; y: number; b: boolean; c: number; per: number }[] = []; private flash: Dots; private spans: { x: number; y: number; make: () => BridgeModel; m: BridgeModel | null }[] = []; private rain = new Rain(); private surf: CoastalSurf | null = null; private eye = new EyeAdapt(); private shade: Shade | null; private sunMaps = sunMaps() ? new SunMaps(leafSheet) : null; private bolts = 0; private drops: number[][] = [];
   private mode: CamMode = 'chase'; private yaw = 0; private orbit = 2.3; private tilt = 0; private touch = -3.5; /* opens on a sweep round the boat */ private pos = new THREE.Vector3(); private look = new THREE.Vector3(); private first = true; private clock = 0; private size: [number, number] = [1, 1]; private sharp: Sharpness; private pendingScale: number | null = null; private seen = 0; private tiny: THREE.Object3D[] = []; private lidarT = 0; private roll = 0; private blend = 1;
   private poseOff: [number, number] = [0, 0]; /** How far she is up on a raised pavement, in metres. */ private kerb = 0; private readonly looking = new THREE.Vector3();
   // What the boat's own screen shows, and the flight to it.
@@ -552,7 +553,16 @@ export class RealView implements View {
     r.shadowMap.autoUpdate = false;
     const few = this.wn === 384; this.ocean.every = this.tuning.water === 'full' ? 1 : few || this.tuning.water === 'half' ? 2 : 1; for (const o of tiny) o.visible = false; this.land.mirror(true, few); this.ocean.reflect(r, this.scene, this.cam); this.land.mirror(false, few); for (const o of tiny) o.visible = true; /* specks in the water's reflection */
     r.shadowMap.needsUpdate = this.tuning.shadows !== 'off';
-    r.setRenderTarget(this.post.main); r.setClearColor(0, 1); r.clear(); r.render(this.scene, this.cam); this.wetMirror?.take(r, this.post.main, this.cam, roadRain.value > 0.002 && !!this.land.town?.lights.length); for (const o of hid) o.visible = true; hid.length = 0; this.post.shafts(this.cam, U.uSun.value, this.v3.copy(U.uSunC.value).multiplyScalar(0.065), clamp((at.alt + 3) / 4, 0, 1) * clamp((26 - at.alt) / 16, 0, 1) * (1 - at.murk)); this.post.finish(r, this.cam, at.exposure, 0.055 + night * 0.06, this.clock); this.first = false;
+    r.setRenderTarget(this.post.main); r.setClearColor(0, 1); r.clear(); r.render(this.scene, this.cam); this.wetMirror?.take(r, this.post.main, this.cam, roadRain.value > 0.002 && !!this.land.town?.lights.length); for (const o of hid) o.visible = true; hid.length = 0; this.post.shafts(this.cam, U.uSun.value, this.v3.copy(U.uSunC.value).multiplyScalar(0.065), clamp((at.alt + 3) / 4, 0, 1) * clamp((26 - at.alt) / 16, 0, 1) * (1 - at.murk));
+    let finalExp = at.exposure;
+    if (next()) {
+      const g = gradeFor(w.meta.id, at.alt, at.murk, sky?.rain ?? 0);
+      applyGrade(g);
+      this.post.setSat(g.sat);
+      const glare = Math.max(0, this.cam.getWorldDirection(this.looking).dot(U.uSun.value));
+      finalExp *= this.eye.update(wdt, at.alt, glare, at.murk, sky?.rain ?? 0, sim.moored ? 0.5 : 0, this.first);
+    }
+    this.post.finish(r, this.cam, finalExp, 0.055 + night * 0.06, this.clock); this.first = false;
     // Defer resolution change until the start of the next frame so resizing never clears the just-presented frame to black.
     if (active && ++this.seen > 0 && document.visibilityState === 'visible' && this.tuning.sharp === 'auto' && this.sharp.tick(dt)) this.pendingScale = this.sharp.scale;
   }

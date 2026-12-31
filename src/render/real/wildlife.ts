@@ -67,7 +67,7 @@ export interface SealColony {
   members: SealMember[];
 }
 
-/** Merges non-indexed geometry parts, assigning optional per-vertex RGB colors. */
+/** Merges non-indexed geometry parts, assigning optional per-vertex RGB colors and preserving UVs. */
 function mergeColored(
   parts: { geo: THREE.BufferGeometry; color: (x: number, y: number, z: number) => [number, number, number] }[],
 ): THREE.BufferGeometry {
@@ -81,13 +81,24 @@ function mergeColored(
   const pos = new Float32Array(totalVerts * 3);
   const nor = new Float32Array(totalVerts * 3);
   const col = new Float32Array(totalVerts * 3);
+  const uv = new Float32Array(totalVerts * 2);
   let off = 0;
+  let uvOff = 0;
   for (const p of unpacked) {
     const pArr = p.g.attributes.position.array as Float32Array;
     const nArr = p.g.attributes.normal.array as Float32Array;
+    const uAttr = p.g.attributes.uv;
     const n = p.g.attributes.position.count;
     pos.set(pArr, off);
     nor.set(nArr, off);
+    if (uAttr) {
+      uv.set(uAttr.array as Float32Array, uvOff);
+    } else {
+      for (let i = 0; i < n; i++) {
+        uv[uvOff + i * 2] = pArr[i * 3] * 0.5 + 0.5;
+        uv[uvOff + i * 2 + 1] = pArr[i * 3 + 2] * 0.5 + 0.5;
+      }
+    }
     for (let i = 0; i < n; i++) {
       const k = i * 3;
       const [r, g, b] = p.color(pArr[k], pArr[k + 1], pArr[k + 2]);
@@ -96,14 +107,105 @@ function mergeColored(
       col[off + k + 2] = b;
     }
     off += n * 3;
+    uvOff += n * 2;
     p.g.dispose();
   }
   const merged = new THREE.BufferGeometry();
   merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   merged.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   merged.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   merged.computeBoundingSphere();
   return merged;
+}
+
+/** Generates a 256×256 tileable mottled harbor-seal coat texture (leopard-ring dappling + fine wet fur grain). */
+function makeSealCoatTextures(): { map: THREE.DataTexture; bump: THREE.DataTexture } {
+  const N = 256;
+  const R = rng(517);
+  const cData = new Uint8Array(N * N * 4);
+  const bData = new Uint8Array(N * N * 4);
+  // Pre-seed organic irregular harbor seal spots/rings
+  const spots: [number, number, number, number, boolean][] = [];
+  for (let i = 0; i < 190; i++) {
+    spots.push([R() * N, R() * N, 3.5 + R() * 8.5, 0.55 + R() * 0.45, R() < 0.35]);
+  }
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const idx = (y * N + x) * 4;
+      // Fine sleek wet-fur bristle grain running longitudinally along body
+      const grain =
+        Math.sin(x * 0.72 + Math.sin(y * 0.19) * 2.4) * 0.5 +
+        Math.sin(x * 1.9 + y * 0.45) * 0.3 +
+        (R() - 0.5) * 0.4;
+      let dark = 0;
+      let ring = 0;
+      for (let s = 0; s < spots.length; s++) {
+        const [sx, sy, sr, strength, isRing] = spots[s];
+        let dx = Math.abs(x - sx);
+        let dy = Math.abs(y - sy);
+        if (dx > N * 0.5) dx = N - dx;
+        if (dy > N * 0.5) dy = N - dy;
+        const d = Math.hypot(dx, dy * 1.25) / sr;
+        if (d < 1.3) {
+          if (isRing) {
+            ring = Math.max(ring, Math.exp(-Math.pow((d - 0.78) * 3.2, 2)) * strength);
+            dark = Math.max(dark, Math.exp(-d * d * 2.2) * strength * 0.45);
+          } else {
+            dark = Math.max(dark, Math.exp(-d * d * 2.4) * strength);
+          }
+        }
+      }
+      // Multiply with vertex countershading: pale base ~0.95, dark charcoal spots ~0.34, pale rings ~1.06
+      const shade = THREE.MathUtils.clamp(0.94 - dark * 0.56 + ring * 0.16 + grain * 0.055, 0.28, 1.0);
+      cData[idx] = Math.round(shade * 246);
+      cData[idx + 1] = Math.round(shade * 243);
+      cData[idx + 2] = Math.round(shade * 234);
+      cData[idx + 3] = 255;
+      const bv = Math.round(THREE.MathUtils.clamp(128 + grain * 42 - dark * 22, 0, 255));
+      bData[idx] = bv;
+      bData[idx + 1] = bv;
+      bData[idx + 2] = bv;
+      bData[idx + 3] = 255;
+    }
+  }
+  const map = new THREE.DataTexture(cData, N, N, THREE.RGBAFormat);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps = true;
+  map.needsUpdate = true;
+
+  const bump = new THREE.DataTexture(bData, N, N, THREE.RGBAFormat);
+  bump.wrapS = bump.wrapT = THREE.RepeatWrapping;
+  bump.minFilter = THREE.LinearMipmapLinearFilter;
+  bump.generateMipmaps = true;
+  bump.needsUpdate = true;
+  return { map, bump };
+}
+
+/** Generates a 128×128 tileable glossy dolphin skin micro-texture (fine water sheen & subtle natural rake scars). */
+function makeDolphinSkinTexture(): THREE.DataTexture {
+  const N = 128;
+  const R = rng(733);
+  const data = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const idx = (y * N + x) * 4;
+      const wave = Math.sin(x * 0.35 + Math.sin(y * 0.14) * 2.0) * 0.35 + Math.sin(y * 0.55 - x * 0.18) * 0.25;
+      const v = Math.round(THREE.MathUtils.clamp(132 + wave * 28 + (R() - 0.5) * 16, 0, 255));
+      data[idx] = v;
+      data[idx + 1] = v;
+      data[idx + 2] = v;
+      data[idx + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /** Legacy 4-triangle gull geometry preserved verbatim when ?look=next is off. */
@@ -183,21 +285,31 @@ export function buildSculptedGullGeometry(): THREE.BufferGeometry {
     false,
   );
 
+  // Tiny dark glossy eyes on each side of the gull head & tucked orange feet under tail
+  const eyeL = at(new THREE.SphereGeometry(0.011, 6, 5), -0.032, 0.080, -0.315);
+  const eyeR = at(new THREE.SphereGeometry(0.011, 6, 5), 0.032, 0.080, -0.315);
+  const footL = at(box(0.025, 0.012, 0.075, 0.004), -0.022, -0.032, 0.16);
+  const footR = at(box(0.025, 0.012, 0.075, 0.004), 0.022, -0.032, 0.16);
+
   return mergeColored([
     {
       geo: body,
       color: (_x, y, z) => {
-        if (z < -0.22 && y > 0.04) return [0.95, 0.95, 0.93]; // clean white head
-        return y < -0.02 ? [0.83, 0.85, 0.88] : [0.94, 0.94, 0.92];
+        if (z < -0.22 && y > 0.04) return [0.96, 0.96, 0.95]; // clean white head
+        return y < -0.02 ? [0.84, 0.86, 0.89] : [0.95, 0.95, 0.93];
       },
     },
     {
       geo: bill,
-      color: (_x, _y, z) => (z < -0.415 ? [0.85, 0.26, 0.14] : [0.92, 0.72, 0.14]),
+      color: (_x, _y, z) => (z < -0.415 ? [0.86, 0.24, 0.12] : [0.95, 0.75, 0.14]),
     },
+    { geo: eyeL, color: () => [0.04, 0.04, 0.05] },
+    { geo: eyeR, color: () => [0.04, 0.04, 0.05] },
+    { geo: footL, color: () => [0.88, 0.56, 0.16] },
+    { geo: footR, color: () => [0.88, 0.56, 0.16] },
     {
       geo: tail,
-      color: () => [0.96, 0.96, 0.94],
+      color: () => [0.97, 0.97, 0.95],
     },
     ...wings.map((w) => ({
       geo: w,
@@ -256,29 +368,29 @@ export function buildDolphinGeometry(detailed = false): THREE.BufferGeometry {
     return merged;
   }
 
-  // Sculpted countershaded bottlenose dolphin (N-05): rounded melon, slim rostrum, solid 3D falcate dorsal, pectorals & flukes
+  // Sculpted countershaded bottlenose dolphin (N-05): naturally arched leaping spine, rounded melon, slim rostrum, eyes, solid 3D fins
   const body = limb(
     [
-      [0, -0.04, 1.24],
-      [0, 0.02, 0.74],
-      [0, 0.09, 0.16],
-      [0, 0.08, -0.40],
-      [0, 0.05, -0.82],
-      [0, -0.01, -1.03],
-      [0, -0.045, -1.32],
+      [0, -0.14, 1.24],
+      [0, 0.01, 0.72],
+      [0, 0.14, 0.14],
+      [0, 0.12, -0.42],
+      [0, 0.04, -0.84],
+      [0, -0.05, -1.06],
+      [0, -0.11, -1.36],
     ],
-    [0.042, 0.135, 0.27, 0.265, 0.195, 0.082, 0.036],
+    [0.042, 0.135, 0.275, 0.268, 0.195, 0.080, 0.036],
     1.12,
-    14,
-    10,
+    16,
+    11,
   );
   // Solid 3D curved falcate dorsal fin (visible from every angle, zero backface culling)
   const dorsal = limb(
     [
-      [0, 0.22, -0.02],
-      [0, 0.38, 0.08],
-      [0, 0.54, 0.24],
-      [0, 0.59, 0.34],
+      [0, 0.27, -0.02],
+      [0, 0.44, 0.09],
+      [0, 0.60, 0.26],
+      [0, 0.65, 0.36],
     ],
     [0.16, 0.11, 0.055, 0.018],
     0.26,
@@ -288,9 +400,9 @@ export function buildDolphinGeometry(detailed = false): THREE.BufferGeometry {
   // Solid 3D swept pectoral flippers (left & right)
   const pecL = limb(
     [
-      [-0.16, -0.07, -0.34],
-      [-0.34, -0.14, -0.22],
-      [-0.50, -0.22, -0.06],
+      [-0.17, -0.03, -0.34],
+      [-0.36, -0.13, -0.22],
+      [-0.52, -0.23, -0.05],
     ],
     [0.10, 0.075, 0.024],
     0.30,
@@ -299,9 +411,9 @@ export function buildDolphinGeometry(detailed = false): THREE.BufferGeometry {
   );
   const pecR = limb(
     [
-      [0.16, -0.07, -0.34],
-      [0.34, -0.14, -0.22],
-      [0.50, -0.22, -0.06],
+      [0.17, -0.03, -0.34],
+      [0.36, -0.13, -0.22],
+      [0.52, -0.23, -0.05],
     ],
     [0.10, 0.075, 0.024],
     0.30,
@@ -311,9 +423,9 @@ export function buildDolphinGeometry(detailed = false): THREE.BufferGeometry {
   // Solid 3D horizontal crescent tail flukes (left & right)
   const flukeL = limb(
     [
-      [-0.02, -0.04, 1.18],
-      [-0.20, -0.04, 1.26],
-      [-0.40, -0.04, 1.40],
+      [-0.02, -0.14, 1.18],
+      [-0.21, -0.15, 1.28],
+      [-0.42, -0.17, 1.42],
     ],
     [0.09, 0.075, 0.022],
     0.28,
@@ -322,39 +434,46 @@ export function buildDolphinGeometry(detailed = false): THREE.BufferGeometry {
   );
   const flukeR = limb(
     [
-      [0.02, -0.04, 1.18],
-      [0.20, -0.04, 1.26],
-      [0.40, -0.04, 1.40],
+      [0.02, -0.14, 1.18],
+      [0.21, -0.15, 1.28],
+      [0.42, -0.17, 1.42],
     ],
     [0.09, 0.075, 0.022],
     0.28,
     6,
     7,
   );
+  // Glossy dark dolphin eyes seated cleanly behind the rostrum melon crease
+  const eyeL = at(new THREE.SphereGeometry(0.022, 7, 6), -0.135, 0.02, -0.90);
+  const eyeR = at(new THREE.SphereGeometry(0.022, 7, 6), 0.135, 0.02, -0.90);
 
-  const dorsalCol = (): [number, number, number] => [0.12, 0.19, 0.27];
+  const dorsalCol = (): [number, number, number] => [0.10, 0.17, 0.25];
   return mergeColored([
     {
       geo: body,
       color: (_x, y, z) => {
-        // Rich natural bottlenose countershading: dark slate-blue dorsal cape across upper 60%, crisp pale cream belly underneath
-        if (z < -1.04) return [0.18, 0.24, 0.31];
-        const k = THREE.MathUtils.smoothstep(y, -0.14, 0.06);
-        const r = THREE.MathUtils.lerp(0.84, 0.13, k);
-        const g = THREE.MathUtils.lerp(0.87, 0.21, k);
-        const b = THREE.MathUtils.lerp(0.89, 0.30, k);
+        // Rich pelagic bottlenose countershading following the arched spine: dark ocean slate cape, soft grey flank, pale cream belly
+        const archY = y - (0.14 - 0.19 * Math.min(1, (z * z) / 1.55));
+        if (z < -1.06) return [0.15, 0.21, 0.29];
+        const k = THREE.MathUtils.smoothstep(archY, -0.17, 0.02);
+        const flankBlaze = Math.exp(-Math.pow((archY + 0.04) * 14, 2)) * Math.exp(-Math.pow((z + 0.15) * 1.4, 2)) * 0.12;
+        const r = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.84, 0.11, k) + flankBlaze, 0.08, 0.92);
+        const g = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.87, 0.18, k) + flankBlaze, 0.12, 0.94);
+        const b = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.89, 0.27, k) + flankBlaze, 0.16, 0.96);
         return [r, g, b];
       },
     },
     { geo: dorsal, color: dorsalCol },
-    { geo: pecL, color: () => [0.16, 0.24, 0.32] },
-    { geo: pecR, color: () => [0.16, 0.24, 0.32] },
+    { geo: pecL, color: () => [0.14, 0.21, 0.30] },
+    { geo: pecR, color: () => [0.14, 0.21, 0.30] },
     { geo: flukeL, color: dorsalCol },
     { geo: flukeR, color: dorsalCol },
+    { geo: eyeL, color: () => [0.03, 0.03, 0.04] },
+    { geo: eyeR, color: () => [0.03, 0.03, 0.04] },
   ]);
 }
 
-/** Builds a sculpted coastal harbor seal geometry (nose toward -Z, resting belly at y = 0, solid 3D flippers). */
+/** Builds a sculpted coastal harbor seal geometry (nose toward -Z, resting belly at y = 0, solid 3D flippers & glossy eyes). */
 export function buildSealGeometry(): THREE.BufferGeometry {
   // Classic banana-arched basking harbor seal: plump torpedo body, lifted neck, rounded head, dark whiskered snout
   const body = limb(
@@ -371,7 +490,7 @@ export function buildSealGeometry(): THREE.BufferGeometry {
     [0.08, 0.18, 0.26, 0.25, 0.16, 0.145, 0.105, 0.055],
     0.88,
     14,
-    9,
+    10,
   );
   // Solid 3D side fore-flippers braced against the sand
   const foreL = limb(
@@ -419,26 +538,34 @@ export function buildSealGeometry(): THREE.BufferGeometry {
     5,
     6,
   );
+  // Expressive glossy dark harbor-seal eyes tucked cleanly into head sockets + dark wet nose pad
+  const eyeL = at(new THREE.SphereGeometry(0.022, 7, 6), -0.080, 0.572, -0.815);
+  const eyeR = at(new THREE.SphereGeometry(0.022, 7, 6), 0.080, 0.572, -0.815);
+  const nose = at(new THREE.SphereGeometry(0.028, 7, 6), 0, 0.512, -0.950);
 
   return mergeColored([
     {
       geo: body,
       color: (x, y, z) => {
-        if (z < -0.85) return [0.11, 0.12, 0.13]; // dark wet muzzle & nose
-        // Expressive mottled coastal harbor-seal dappling (warm silver-taupe belly, dark charcoal-olive spots above)
-        const spot = Math.sin(x * 26 + z * 21) * Math.cos(y * 24 - z * 15);
+        if (z < -0.86) return [0.16, 0.16, 0.15]; // dark whiskered muzzle
+        // Warm taupe-silver harbor seal countershading (texture provides the fine leopard-ring dappling!)
         const k = THREE.MathUtils.clamp((y - 0.10) / 0.36, 0, 1);
-        const dapple = spot > 0.32 ? -0.11 : spot < -0.40 ? 0.08 : 0;
-        const r = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.60, 0.24, k) + dapple, 0.10, 0.78);
-        const g = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.61, 0.26, k) + dapple, 0.11, 0.79);
-        const b = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.56, 0.25, k) + dapple, 0.10, 0.76);
+        const bellyShadow = THREE.MathUtils.smoothstep(y, 0.04, 0.16);
+        const spot = Math.sin(x * 22 + z * 19) * Math.cos(y * 20 - z * 14);
+        const dapple = spot > 0.34 ? -0.09 : spot < -0.40 ? 0.06 : 0;
+        const r = THREE.MathUtils.clamp((THREE.MathUtils.lerp(0.68, 0.34, k) + dapple) * (0.65 + 0.35 * bellyShadow), 0.12, 0.82);
+        const g = THREE.MathUtils.clamp((THREE.MathUtils.lerp(0.65, 0.33, k) + dapple) * (0.65 + 0.35 * bellyShadow), 0.12, 0.80);
+        const b = THREE.MathUtils.clamp((THREE.MathUtils.lerp(0.58, 0.30, k) + dapple) * (0.65 + 0.35 * bellyShadow), 0.11, 0.74);
         return [r, g, b];
       },
     },
-    { geo: foreL, color: () => [0.18, 0.19, 0.19] },
-    { geo: foreR, color: () => [0.18, 0.19, 0.19] },
-    { geo: hindL, color: () => [0.16, 0.17, 0.18] },
-    { geo: hindR, color: () => [0.16, 0.17, 0.18] },
+    { geo: foreL, color: () => [0.22, 0.22, 0.21] },
+    { geo: foreR, color: () => [0.22, 0.22, 0.21] },
+    { geo: hindL, color: () => [0.20, 0.20, 0.20] },
+    { geo: hindR, color: () => [0.20, 0.20, 0.20] },
+    { geo: eyeL, color: () => [0.02, 0.02, 0.025] },
+    { geo: eyeR, color: () => [0.02, 0.02, 0.025] },
+    { geo: nose, color: () => [0.05, 0.05, 0.055] },
   ]);
 }
 
@@ -601,9 +728,12 @@ export class CoastalLife {
   private dolphins: THREE.InstancedMesh | null = null;
   private dolphinGeo: THREE.BufferGeometry | null = null;
   private dolphinMat: THREE.Material | null = null;
+  private dolphinTex: THREE.DataTexture | null = null;
   private sealMesh: THREE.InstancedMesh | null = null;
   private sealGeo: THREE.BufferGeometry | null = null;
   private sealMat: THREE.Material | null = null;
+  private sealMap: THREE.DataTexture | null = null;
+  private sealBump: THREE.DataTexture | null = null;
   private disposed = false;
 
   // Reusable scratch transforms so update() allocates zero objects per frame
@@ -728,10 +858,17 @@ export class CoastalLife {
     if (habitats.length) {
       const total = habitats.length * 3;
       this.dolphinGeo = buildDolphinGeometry(fresh);
+      if (fresh) this.dolphinTex = makeDolphinSkinTexture();
       this.dolphinMat = air(
         new THREE.MeshStandardMaterial(
           fresh
-            ? { vertexColors: true, roughness: 0.16, metalness: 0.12 }
+            ? {
+                vertexColors: true,
+                roughness: 0.13,
+                metalness: 0.10,
+                bumpMap: this.dolphinTex,
+                bumpScale: 0.014,
+              }
             : { color: 0x4b5c6e, roughness: 0.24, metalness: 0.14 },
         ),
         fresh ? 'dolphin-next' : 'plain',
@@ -739,6 +876,7 @@ export class CoastalLife {
       this.dolphins = new THREE.InstancedMesh(this.dolphinGeo, this.dolphinMat, total);
       this.dolphins.frustumCulled = false;
       this.dolphins.visible = false;
+      if (fresh) this.dolphins.castShadow = true;
       this.group.add(this.dolphins);
 
       let idx = 0;
@@ -772,17 +910,25 @@ export class CoastalLife {
       if (sealHabs.length) {
         const total = sealHabs.length * 3;
         this.sealGeo = buildSealGeometry();
+        const coat = makeSealCoatTextures();
+        this.sealMap = coat.map;
+        this.sealBump = coat.bump;
         this.sealMat = air(
           new THREE.MeshStandardMaterial({
             vertexColors: true,
-            roughness: 0.28,
-            metalness: 0.06,
+            map: this.sealMap,
+            bumpMap: this.sealBump,
+            bumpScale: 0.025,
+            roughness: 0.34,
+            metalness: 0.04,
           }),
           'seal-next',
         );
         this.sealMesh = new THREE.InstancedMesh(this.sealGeo, this.sealMat, total);
         this.sealMesh.frustumCulled = false;
         this.sealMesh.visible = false;
+        this.sealMesh.castShadow = true;
+        this.sealMesh.receiveShadow = true;
         this.group.add(this.sealMesh);
 
         let idx = 0;
@@ -1014,9 +1160,12 @@ export class CoastalLife {
     this.gulls.dispose();
     this.dolphinGeo?.dispose();
     this.dolphinMat?.dispose();
+    this.dolphinTex?.dispose();
     this.dolphins?.dispose();
     this.sealGeo?.dispose();
     this.sealMat?.dispose();
+    this.sealMap?.dispose();
+    this.sealBump?.dispose();
     this.sealMesh?.dispose();
     this.beams.length = 0;
     this.pods.length = 0;

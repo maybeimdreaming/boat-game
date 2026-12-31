@@ -16,26 +16,26 @@ vec2 rainRings(vec2 uv, float t, float rain) {
   if (rain <= 0.02) return vec2(0.0);
   vec2 acc = vec2(0.0);
   for (int l = 0; l < 3; l++) {
-    float cells = l == 0 ? 5.0 : l == 1 ? 8.0 : 12.0;
+    float cells = l == 0 ? 9.0 : l == 1 ? 14.0 : 20.0;
     vec2 p = uv * cells;
     vec2 base = floor(p);
     for (int oy = -1; oy <= 1; oy++) {
       for (int ox = -1; ox <= 1; ox++) {
         vec2 cid = mod(base + vec2(float(ox), float(oy)), cells);
         vec3 h = fract(sin(vec3(dot(cid, vec2(127.1, 311.7)), dot(cid, vec2(269.5, 183.3)), dot(cid, vec2(419.2, 371.9))) + float(l) * 19.7) * 43758.5453);
-        float age = fract(t * (1.15 + h.z * 0.75) + h.x * 7.3);
-        float rad = age * 0.44;
-        vec2 ctr = base + vec2(float(ox), float(oy)) + 0.18 + h.xy * 0.64;
+        float age = fract(t * (1.45 + h.z * 0.95) + h.x * 7.3);
+        float rad = age * 0.40;
+        vec2 ctr = base + vec2(float(ox), float(oy)) + 0.16 + h.xy * 0.68;
         vec2 dp = p - ctr;
         float d = length(dp);
         float dr = d - rad;
-        float env = exp(-dr * dr * 190.0) * (1.0 - age) * smoothstep(0.0, 0.07, age);
-        float wave = sin(dr * 34.0) * env;
+        float env = exp(-dr * dr * 290.0) * (1.0 - age) * (1.0 - age) * smoothstep(0.0, 0.06, age);
+        float wave = sin(dr * 42.0) * env;
         acc += (dp / max(d, 0.015)) * wave;
       }
     }
   }
-  return acc * (0.16 * rain);
+  return acc * (0.105 * rain);
 }`;
 
 export interface Ripple { k: number; s: number; a: number; o: number; p: number; x: number; y: number }

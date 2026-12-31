@@ -145,20 +145,24 @@ export class CoastalSurf {
           float lace = clamp((f1.r * 0.58 + f2.r * 0.42 - 0.14) * 1.48, 0.0, 1.0);
           float fineLace = clamp(f2.g * 0.65 + f1.g * 0.35, 0.0, 1.0);
 
-          // 1. Outer & mid breaking rollers (phase driven by smooth depth contour vDep — zero Moire aliasing!).
-          float ph1 = uSwashT * 1.15 - vDep * 4.2 + alongN * 0.55 + (fineN - 0.5) * 0.95;
-          float ph2 = uSwashT * 0.72 - vDep * 2.7 + alongN * 0.42 + 2.1;
-          float crest1 = pow(max(0.0, sin(ph1)), 5.0);
-          float trail1 = smoothstep(0.28, 0.90, sin(ph1 - 0.55)) * smoothstep(0.25, 0.78, lace);
-          float crest2 = pow(max(0.0, sin(ph2)), 5.5);
-          float breakerBand = smoothstep(0.22, 0.75, vDep) * (1.0 - smoothstep(1.85, 2.95, vDep));
-          float breakerFoam = (crest1 * (0.78 + 0.52 * lace) + trail1 * 0.44 + crest2 * 0.62 * lace)
+          // 1. Sculpted outer & mid breaking rollers: crisp tumbling lip, translucent aqua curl ahead, lacy undertow streaks behind.
+          float ph1 = uSwashT * 1.15 - vDep * 4.4 + alongN * 0.62 + (fineN - 0.5) * 0.85;
+          float ph2 = uSwashT * 0.72 - vDep * 2.8 + alongN * 0.45 + 2.1;
+          float s1 = sin(ph1), s2 = sin(ph2);
+          float crest1 = pow(max(0.0, s1), 8.5);
+          float curl1 = pow(max(0.0, sin(ph1 + 0.32)), 4.0) * (1.0 - crest1);
+          float trail1 = smoothstep(0.32, 0.92, sin(ph1 - 0.62)) * pow(smoothstep(0.28, 0.82, lace), 1.45);
+          float crest2 = pow(max(0.0, s2), 9.0);
+          float trail2 = smoothstep(0.36, 0.94, sin(ph2 - 0.55)) * pow(smoothstep(0.32, 0.84, lace), 1.6);
+          float breakerBand = smoothstep(0.24, 0.78, vDep) * (1.0 - smoothstep(1.80, 2.85, vDep));
+          float whiteRoll = (crest1 * (0.95 + 0.35 * fineLace) + trail1 * 0.46 + crest2 * 0.75 + trail2 * 0.32)
             * breakerBand * (0.35 + 0.65 * exposed) * smoothstep(0.15, 0.75, seaK);
+          float aquaCurl = curl1 * breakerBand * (0.35 + 0.65 * exposed) * smoothstep(0.2, 0.8, seaK) * 0.45;
 
-          // 2. Inner surf bore washing through 0.02..1.15 m shallows.
-          float boreBand = smoothstep(-0.06, 0.22, vDep) * (1.0 - smoothstep(0.68, 1.32, vDep));
-          float boreWave = pow(0.5 + 0.5 * sin(ph1 + 0.9), 2.2);
-          float boreFoam = boreBand * boreWave * smoothstep(0.24, 0.78, lace + 0.22 * fineN) * (0.42 + 0.58 * exposed);
+          // 2. Inner surf bore washing through 0.02..1.05 m shallows.
+          float boreBand = smoothstep(-0.06, 0.22, vDep) * (1.0 - smoothstep(0.62, 1.24, vDep));
+          float boreWave = pow(0.5 + 0.5 * sin(ph1 + 0.95), 3.0);
+          float boreFoam = boreBand * boreWave * smoothstep(0.28, 0.80, lace + 0.20 * fineN) * (0.42 + 0.58 * exposed);
 
           // 3. Thin translucent swash sheet running up onto wet sand (synced to wetsand.ts).
           float hgt = -vDep;
@@ -167,21 +171,22 @@ export class CoastalSurf {
           float surge = max(pow(0.5 + 0.5 * sin(swPhA), 1.55), pow(0.5 + 0.5 * sin(swPhB), 1.85) * 0.84);
           float maxReach = (0.28 + 0.32 * seaK) * (0.84 + 0.32 * fineN);
           float curEdge = maxReach * (0.14 + 0.86 * surge);
-          float sheetMask = (1.0 - smoothstep(curEdge - 0.04, curEdge + 0.08, hgt)) * smoothstep(0.58, 0.02, vDep);
-          float lipLine = exp(-pow((hgt - curEdge) / 0.070, 2.0)) * (0.48 + 0.52 * surge) * (0.48 + 0.52 * fineLace);
-          float swashSheet = sheetMask * smoothstep(0.26, 0.82, lace) * (0.24 + 0.48 * surge);
-          float swashFoam = (swashSheet + lipLine * 0.95) * (0.48 + 0.52 * exposed);
+          float sheetMask = (1.0 - smoothstep(curEdge - 0.04, curEdge + 0.08, hgt)) * smoothstep(0.55, 0.02, vDep);
+          float lipLine = exp(-pow((hgt - curEdge) / 0.065, 2.0)) * (0.50 + 0.50 * surge) * (0.52 + 0.48 * fineLace);
+          float swashSheet = sheetMask * pow(smoothstep(0.28, 0.84, lace), 1.35) * (0.20 + 0.44 * surge);
+          float swashFoam = (swashSheet + lipLine * 0.98) * (0.48 + 0.52 * exposed);
 
-          // Combine aerated whitewater and soft translucent bore film (clean transparent water between rollers).
-          float rawFoam = breakerFoam * 1.05 + boreFoam * 0.78 + swashFoam * 0.92;
-          float foamA = clamp(rawFoam * smoothstep(0.04, 0.22, rawFoam) * gentle * vFade, 0.0, 0.95);
+          // Combine aerated whitewater, backlit translucent aqua curl, and clean open troughs between sets.
+          float rawFoam = whiteRoll * 1.05 + aquaCurl + boreFoam * 0.74 + swashFoam * 0.92;
+          float foamA = clamp(rawFoam * smoothstep(0.05, 0.24, rawFoam) * gentle * vFade, 0.0, 0.96);
           if (foamA < 0.008) discard;
 
-          // Physically grounded lighting: soft ambient sky + warm sun key + crest highlight, fogged by air().
+          // Physically grounded lighting: backlit translucent turquoise in curling lips, bright aerated white at tumbling crests.
           float sunK = smoothstep(-0.04, 0.22, uKey.y);
-          float crestLit = clamp(0.42 + 0.58 * sunK + vLift * 1.8, 0.0, 1.35);
-          vec3 aerated = mix(vec3(0.74, 0.89, 0.91), vec3(0.97, 0.99, 1.0), clamp(breakerFoam * 0.85 + lipLine * 0.9 + fineLace * 0.3, 0.0, 1.0));
-          vec3 col = aerated * (uAmb * 0.86 + uSunC * (0.14 + 0.30 * crestLit));
+          float crestLit = clamp(0.45 + 0.60 * sunK + vLift * 2.2, 0.0, 1.45);
+          float whiteMix = clamp((whiteRoll * 1.15 + lipLine * 1.1 + fineLace * 0.22) / max(rawFoam, 0.08), 0.0, 1.0);
+          vec3 aerated = mix(vec3(0.32, 0.72, 0.74), vec3(0.97, 0.99, 1.0), smoothstep(0.18, 0.88, whiteMix));
+          vec3 col = aerated * (uAmb * 0.88 + uSunC * (0.14 + 0.32 * crestLit));
           // Subtle dusk/night visibility clamp so surf stays softly luminous in moonlight without glowing neon.
           col = air(col, vP);
           gl_FragColor = vec4(col, foamA);
