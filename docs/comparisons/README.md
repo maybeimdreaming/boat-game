@@ -8,10 +8,10 @@ Every pair below was captured directly from the running game on a hardware GPU (
 
 | Scene | Frame Time (`?look=next`) | Triangles | Highlights |
 | --- | ---: | ---: | --- |
-| `forest` (Foghorn) | **8.7 ms** | 1.95M *(was 4.89M)* | Pacific redwoods with backlit needles, root moss AO, morning mist shafts, mossy nurse logs, ferns |
+| `forest` (Foghorn) | **8.8 ms** | 3.90M *(with 3D turf)* | Backlit Pacific redwoods, organic emerald moss & needle floor, mossy nurse logs, sword ferns, lush 3D grass |
 | `at-speed` (Flamingo) | **8.1 ms** | 840k | Remodeled Skipjack 30, volumetric clouds, tropical chop, TAA anti-smear spray, gull |
-| `night-street` (Empire Harbor) | **10.6 ms** | 1.77M | Wet-sheen night asphalt, clearcoat LED cars, glass-glaze towers, NYC traffic signals & neon signs |
-| `flamingo-street` (Flamingo) | **10.5 ms** | 1.52M *(was 2.52M)* | Photographed PBR stucco Art Deco pavilions, sandstone walls, lush curbside 3D grass, hibiscus hedges |
+| `night-street` (Empire Harbor) | **10.2 ms** | 2.00M | Photographed PBR night asphalt sheen, reflective glass-curtain towers with mullions & warm lobbies, NYC signals & neon |
+| `flamingo-street` (Flamingo) | **10.5 ms** | 1.92M | Photographed PBR asphalt & palm median, Art Deco pavilions, coral-stone patios & striped umbrellas, lush curbside 3D grass |
 | `open-sea` (Flamingo) | **7.8 ms** | 879k | Wave chop, foam, tropical palette, sculpted gulls |
 | `storm` (Foghorn) | **6.1 ms** | 874k | Open-ocean chop, Pacific emerald scatter, gulls |
 | `flamingo-shore` (Flamingo) | **9.7 ms** | 1.47M | Tropical aquamarine sandbars, mangroves, sculpted gulls |

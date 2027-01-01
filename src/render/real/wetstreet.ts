@@ -56,10 +56,16 @@ export class StreetFinish {
     if (mirrors()) { Object.assign(shader.uniforms, uMirror); header += MIRROR_GLSL; }
     shader.fragmentShader = header + shader.fragmentShader
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>${mirrors() ? '\n        reflectedLight.indirectSpecular *= 1.0 - mirK;' : ''}`)
-      .replace('diffuseColor.rgb = c;', `${surface}${fresh ? nightSurface : ''}\ndiffuseColor.rgb = c;`)
-      .replace('#include <roughnessmap_fragment>', fresh ? freshRoughness : `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, mix(0.48, 0.095, poolMask), wetRoad);`)
-      .replace('#include <normal_fragment_maps>', fresh ? freshNormal : '#include <normal_fragment_maps>')
+      .replace('diffuseColor.rgb = c;', `${fresh ? surfaceFresh : surface}${fresh ? nightSurface : ''}\ndiffuseColor.rgb = c;`)
+      .replace(
+        fresh ? '#include <metalnessmap_fragment>' : '#include <roughnessmap_fragment>',
+        fresh ? `${freshRoughness}\n        #include <metalnessmap_fragment>` : `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, mix(0.48, 0.095, poolMask), wetRoad);`,
+      )
+      .replace(
+        fresh ? '#include <clearcoat_normal_fragment_begin>' : '#include <normal_fragment_maps>',
+        fresh ? `${freshNormal}\n        #include <clearcoat_normal_fragment_begin>` : '#include <normal_fragment_maps>',
+      )
       .replace('totalEmissiveRadiance += STREETLIT', `
         ${mirrors() ? nearby : 'const float mirK = 0.0;'}
         ${this.count ? reflection(this.count) : ''}
@@ -69,6 +75,7 @@ export class StreetFinish {
 }
 
 const surface = /* glsl */ `
+  /*ROAD_WET_BEGIN*/
   float asphalt = (1.0-pave) * (1.0-step(1.5,kind));
   float gap = half_ - u;
   float detail = 1.0 - smoothstep(0.055, 0.32, max(fu,fs));
@@ -87,38 +94,95 @@ const surface = /* glsl */ `
   c *= 1.0 - wetRoad*(0.28+0.28*poolMask);
 `;
 
+/** Wet-street surface pass for ?look=next: composes cleanly with ROAD_PBR without double-drawing grates, ruts or kerb joints. */
+const surfaceFresh = /* glsl */ `
+  /*ROAD_WET_BEGIN*/
+  float asphalt = (1.0-pave) * (1.0-step(1.5,kind));
+  float gap = half_ - u;
+  float detail = 1.0 - smoothstep(0.055, 0.32, max(fu,fs));
+  float gutter = smoothstep(0.0,0.7,1.0-gap);
+  float rut = 1.0-smoothstep(0.06,0.38,abs(abs(u-half_*0.5)-0.77));
+  #ifdef ROAD_PBR
+  float rutUse = mix(rut, roadRut, roadPbrK);
+  #else
+  float rutUse = rut;
+  #endif
+  float wetRoad = smoothstep(0.002,0.14,uRoadRain) * (1.0-step(1.5,kind)) * (1.0-0.48*pave);
+  float poolMask = smoothstep(0.47,0.65,0.50*m+0.36*texture2D(uNoise,vWp.zx/23.0).g+0.14*n+0.17*gutter+0.06*rutUse) * asphalt;
+  #ifdef ROAD_PBR
+  float fallbackWear = 1.0 - roadPbrK;
+  #else
+  float fallbackWear = 1.0;
+  #endif
+  if (fallbackWear > 0.005) {
+    float jointCut = 1.0-smoothstep(0.01,0.02+fs,abs(mod(vR.y+0.6,1.2)-0.6));
+    c *= 1.0 - fallbackWear * detail * (0.43*jointCut*pave*(1.0-step(0.25,-gap))*(1.0-step(1.5,kind)) + asphalt*0.16*rut);
+    c = mix(c, vec3(0.08), fallbackWear*asphalt*detail*step(0.32,c.r)*smoothstep(0.63,0.84,n));
+    vec2 grate = vec2(gap-0.28, mod(vR.y+9.0+step(0.0,vR.x)*5.0,18.0)-9.0);
+    float rim = max(abs(grate.x)-0.19, abs(grate.y)-0.38);
+    float slots = step(0.4,fract(grate.y*12.0))*step(rim,-0.035)*step(0.015,abs(grate.x));
+    c = mix(c, vec3(0.095,0.079,0.064)*(1.0-0.94*slots), fallbackWear*asphalt*detail*step(5.0,j)*(1.0-smoothstep(-fu,fu,rim)));
+  }
+  c *= 1.0 - wetRoad*(0.28+0.28*poolMask);
+`;
+
 /** Nighttime urban asphalt micro-sheen inputs & close-range aggregate grain (behind ?look=next). */
 const nightSurface = /* glsl */ `
   float nightK = smoothstep(0.05, 0.35, uNight);
   float dampPatch = smoothstep(0.30, 0.78, 0.52 * m + 0.34 * n + 0.14 * texture2D(uNoise, vWp.zx / 13.0).g);
-  float sheenTrack = clamp(0.55 * rut + 0.35 * dampPatch + 0.25 * poolMask, 0.0, 1.0);
+  float sheenTrack = clamp(0.55 * rutUse + 0.35 * dampPatch + 0.25 * poolMask, 0.0, 1.0);
   float aggGrain = texture2D(uNoise, vWp.xz * 2.9).g;
   float aggFine = texture2D(uNoise, vWp.xz * 6.7 + 0.41).r;
   float closeRoad = 1.0 - smoothstep(14.0, 45.0, distance(cameraPosition, vWp));
+  #ifdef ROAD_PBR
+  float paintRoad = mix(smoothstep(0.26, 0.52, c.r), roadPaint, roadPbrK);
+  #else
   float paintRoad = smoothstep(0.26, 0.52, c.r);
-  c *= 1.0 + asphalt * closeRoad * (aggGrain - 0.5) * 0.12 * (1.0 - 0.65 * paintRoad);
+  #endif
+  c *= 1.0 + fallbackWear * asphalt * closeRoad * (aggGrain - 0.5) * 0.12 * (1.0 - 0.65 * paintRoad);
   c *= 1.0 - nightK * (1.0 - wetRoad) * asphalt * (0.07 + 0.10 * sheenTrack) * (1.0 - 0.70 * paintRoad);
 `;
 
-const freshRoughness = /* glsl */ `#include <roughnessmap_fragment>
+const freshRoughness = /* glsl */ `
+        #ifdef ROAD_PBR
+        if (roadPbrK < 0.995) {
+          float dryAsphR = mix(0.90, 0.86, 0.45 * rut + 0.35 * paintRoad + 0.20 * (aggGrain - 0.5));
+          roughnessFactor = mix(roughnessFactor, dryAsphR, asphalt * (1.0 - roadPbrK));
+        }
+        #else
         float dryAsphR = mix(0.90, 0.86, 0.45 * rut + 0.35 * paintRoad + 0.20 * (aggGrain - 0.5));
         roughnessFactor = mix(roughnessFactor, dryAsphR, asphalt);
+        #endif
         float microSparkle = smoothstep(0.38, 0.88, aggGrain * 0.55 + aggFine * 0.45);
         float nightAsphR = mix(0.50, 0.23, sheenTrack) * mix(1.06, 0.72, microSparkle * closeRoad);
         float nightPaveR = mix(0.76, 0.54, dampPatch);
-        roughnessFactor = mix(roughnessFactor, mix(nightPaveR, nightAsphR, asphalt), nightK * (1.0 - step(1.5, kind)) * (1.0 - wetRoad));
-        roughnessFactor = mix(roughnessFactor, mix(0.48, 0.095, poolMask), wetRoad);`;
+        roughnessFactor = mix(roughnessFactor, min(roughnessFactor, mix(nightPaveR, nightAsphR, asphalt)), nightK * (1.0 - step(1.5, kind)) * (1.0 - wetRoad));
+        roughnessFactor = mix(roughnessFactor, mix(min(roughnessFactor, 0.48), 0.095, poolMask), wetRoad);`;
 
-/** Fine procedural aggregate normal micro-sparkle on tarmac at close range (< 45 m, behind ?look=next). */
-const freshNormal = /* glsl */ `#include <normal_fragment_maps>
+/** Composes puddle flatness over photographed PBR road normals (never overwrites with flat (0,1,0)), with procedural micro-normal fallback when ROAD_PBR is inactive. */
+const freshNormal = /* glsl */ `
         {
-          float aggK = closeRoad * asphalt * (1.0 - 0.72 * wetRoad * poolMask);
+          #ifdef ROAD_PBR
+          float fallbackAgg = (1.0 - roadPbrK) * closeRoad * asphalt * (1.0 - 0.85 * wetRoad * poolMask);
+          if (fallbackAgg > 0.005) {
+            vec2 gA = texture2D(uNoise, vWp.xz * 2.7).rg - 0.5;
+            vec2 gB = texture2D(uNoise, vWp.xz * 7.3 + 0.37).rg - 0.5;
+            vec2 gN = (gA * 0.62 + gB * 0.38) * (0.26 + 0.18 * nightK) * fallbackAgg;
+            normal = normalize(normal + (viewMatrix * vec4(gN.x, 0.0, gN.y, 0.0)).xyz);
+          }
+          float puddleFlat = wetRoad * poolMask * 0.85;
+          if (puddleFlat > 0.005) {
+            normal = normalize(mix(normal, roadFlatN, puddleFlat));
+          }
+          #else
+          float aggK = closeRoad * asphalt * (1.0 - 0.85 * wetRoad * poolMask);
           if (aggK > 0.005) {
             vec2 gA = texture2D(uNoise, vWp.xz * 2.7).rg - 0.5;
             vec2 gB = texture2D(uNoise, vWp.xz * 7.3 + 0.37).rg - 0.5;
             vec2 gN = (gA * 0.62 + gB * 0.38) * (0.26 + 0.18 * nightK) * aggK;
             normal = normalize(normal + (viewMatrix * vec4(gN.x, 0.0, gN.y, 0.0)).xyz);
           }
+          #endif
         }`;
 
 /** Dry-nighttime damp specular floor: grazing Fresnel warm streetlamp glints & soft shop-sign wash (behind ?look=next). */
@@ -149,7 +213,11 @@ const nightSheen = /* glsl */ `
 const nearby = /* glsl */ `
     float mirK = 0.0; vec3 ddxM = dFdx(vWp), ddyM = dFdy(vWp);
     if (wetRoad > 0.005 && distance(cameraPosition,vWp) < 140.0) {
-      vec2 bump = (texture2D(uNoise,vWp.xz*0.8).rg-0.5)*mix(0.06,0.012,poolMask); vec4 seen = vec4(0.0); float blurM = mix(0.10,0.018,poolMask);
+      vec2 bump = (texture2D(uNoise,vWp.xz*0.8).rg-0.5)*mix(0.06,0.012,poolMask);
+      #ifdef ROAD_PBR
+      bump += roadN.xz * mix(0.035, 0.006, poolMask) * roadPbrK;
+      #endif
+      vec4 seen = vec4(0.0); float blurM = mix(0.10,0.018,poolMask);
       // Four rays for each pixel, from four places in it and spread over the blur, so that what is mirrored has soft edges.
       for (int i = 0; i < 4; i++) {
         vec2 o = vec2(i == 0 ? -0.375 : i == 1 ? 0.125 : i == 2 ? 0.375 : -0.125, float(i)*0.25-0.375); vec3 fromM = vWp+ddxM*o.x+ddyM*o.y;

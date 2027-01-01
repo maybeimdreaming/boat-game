@@ -10,6 +10,7 @@ import {
   MotionGuard,
   cameraCutDetected,
   dynamicBlend,
+  dynamicJitterScale,
 } from '../src/render/real/motion.ts';
 import {
   HALTON_23,
@@ -247,6 +248,9 @@ test('G-05a: TAA shader includes YCoCg variance clipping, depth reprojection, an
   assert.equal(openParen, closeParen);
 
   // Every shader uniform exists on the material
+  assert.match(fs, /uJitterUv/);
+  assert.match(fs, /unjitUv\s*=\s*clamp\(\s*vUv\s*-\s*uJitterUv/);
+  assert.match(fs, /curUnjit/);
   for (const name of [
     'uCur',
     'uHist',
@@ -256,12 +260,120 @@ test('G-05a: TAA shader includes YCoCg variance clipping, depth reprojection, an
     'uPrevViewProj',
     'uTexel',
     'uHistTexel',
+    'uJitterUv',
     'uFeedback',
     'uGamma',
   ]) {
     assert.ok(name in taa.material.uniforms, `missing uniform ${name}`);
   }
   taa.dispose();
+});
+
+test('Anti-jitter: dynamicJitterScale, MotionGuard.jitterScale, uJitterUv sign, and zero-jitter cut/motion', () => {
+  // Pure dynamicJitterScale behavior
+  assert.equal(dynamicJitterScale(0, false, false, false), 1);
+  assert.equal(dynamicJitterScale(0, true, false, false), 0, 'cut forces zero jitter');
+  assert.equal(dynamicJitterScale(0, false, true, false), 0, 'dive forces zero jitter');
+  assert.equal(dynamicJitterScale(Number.NaN, false, false, false), 0);
+
+  const gentle = dynamicJitterScale(0.3, false, false, false);
+  const medium = dynamicJitterScale(1.0, false, false, false);
+  const rapidTurn = dynamicJitterScale(2.8, false, false, false);
+  const rapidOrbit = dynamicJitterScale(1.2, false, false, true);
+  assert.ok(Math.abs(gentle - Math.exp(-0.3 * 1.4)) < 1e-12);
+  assert.ok(medium < gentle && medium > 0);
+  assert.equal(rapidTurn, 0, 'rapid turn extinguishes jitter');
+  assert.equal(rapidOrbit, 0, 'rapid orbit extinguishes jitter');
+
+  // MotionGuard.jitterScale progression
+  const guard = new MotionGuard();
+  const cam = makeCamera(0, 5, 10, 0, 2, 0);
+  assert.equal(guard.jitterScale, 0);
+
+  // Frame 0 (cut): jitterScale must be 0
+  guard.update(cam, { dt: 1 / 60 });
+  assert.equal(guard.isCut, true);
+  assert.equal(guard.jitterScale, 0);
+
+  // Frame 1 (stationary): full Halton jitterScale = 1
+  guard.update(cam, { dt: 1 / 60 });
+  assert.equal(guard.isCut, false);
+  assert.equal(guard.jitterScale, 1);
+
+  // Active helm dive: jitterScale drops to 0
+  guard.update(cam, { dt: 1 / 60, dive: 0.4 });
+  assert.equal(guard.jitterScale, 0);
+
+  // Settle back to calm, then rapid orbit/turn drops jitterScale to 0
+  guard.update(cam, { dt: 1 / 60, dive: 0, cut: true });
+  assert.equal(guard.jitterScale, 0);
+  guard.update(cam, { dt: 1 / 60, dive: 0 });
+  assert.equal(guard.jitterScale, 1);
+
+  cam.position.set(1.5, 5, 8.5);
+  cam.lookAt(1.8, 2, 0);
+  guard.update(cam, { dt: 1 / 60, orbiting: true });
+  assert.equal(guard.isCut, false);
+  assert.equal(guard.jitterScale, 0, 'rapid orbit produces zero jitter');
+
+  // Exact unjitter sign verification via THREE.Vector3.project(cam)
+  const taa = new TAA(true);
+  const W = 1280;
+  const H = 720;
+  const testCam = makeCamera(0, 4, 12, 0, 1, 0);
+  const worldPt = new THREE.Vector3(2.3, 1.7, -3.5);
+
+  const unjitNdc = worldPt.clone().project(testCam);
+  const unjitUvX = unjitNdc.x * 0.5 + 0.5;
+  const unjitUvY = unjitNdc.y * 0.5 + 0.5;
+
+  taa.applyJitter(testCam, W, H, 1);
+  const jitNdc = worldPt.clone().project(testCam);
+  const jitUvX = jitNdc.x * 0.5 + 0.5;
+  const jitUvY = jitNdc.y * 0.5 + 0.5;
+
+  // projectionMatrix.elements[8] += jx shifts x_ndc by -jx (uv.x by -jx/2 = -uJitterUv.x),
+  // so sampling uCur at (vUv - uJitterUv) lands directly on the jittered projection of worldPt!
+  assert.ok(Math.abs((unjitUvX - taa.jitterUv.x) - jitUvX) < 1e-12, `X sign mismatch: ${unjitUvX - taa.jitterUv.x} vs ${jitUvX}`);
+  assert.ok(Math.abs((unjitUvY - taa.jitterUv.y) - jitUvY) < 1e-12, `Y sign mismatch: ${unjitUvY - taa.jitterUv.y} vs ${jitUvY}`);
+
+  // clearJitter restores projectionMatrix while preserving jitterUv until resolve() consumes it
+  const savedJitX = taa.jitterUv.x;
+  const savedJitY = taa.jitterUv.y;
+  taa.clearJitter(testCam);
+  assert.equal(taa.jitterUv.x, savedJitX);
+  assert.equal(taa.jitterUv.y, savedJitY);
+
+  const mock = makeMockRenderer();
+  const curTex = new THREE.DataTexture(new Uint8Array(16), 2, 2);
+  taa.resize(W, H);
+  taa.applyJitter(testCam, W, H, 0.5);
+  const [jx0, jy0] = haltonJitter(0, W, H);
+  assert.ok(Math.abs(taa.jitterUv.x - jx0 * 0.25) < 1e-12);
+  assert.ok(Math.abs(taa.jitterUv.y - jy0 * 0.25) < 1e-12);
+  taa.clearJitter(testCam);
+  taa.resolve(mock.renderer, testCam, curTex, null);
+  const uJit = taa.material.uniforms.uJitterUv.value as THREE.Vector2;
+  assert.ok(Math.abs(uJit.x - jx0 * 0.25) < 1e-12);
+  assert.ok(Math.abs(uJit.y - jy0 * 0.25) < 1e-12);
+  assert.equal(taa.jitterUv.x, 0, 'resolve resets curJitterUv after consuming it');
+  assert.equal(taa.jitterUv.y, 0);
+
+  // Zero jitterScale (e.g. cut or rapid orbit) applies zero projection shift and zero uJitterUv
+  const origProj = testCam.projectionMatrix.clone();
+  taa.applyJitter(testCam, W, H, 0);
+  assert.equal(taa.isJittered, false);
+  assert.equal(taa.jitterUv.x, 0);
+  assert.equal(taa.jitterUv.y, 0);
+  for (let i = 0; i < 16; i++) {
+    assert.equal(testCam.projectionMatrix.elements[i], origProj.elements[i]);
+  }
+  taa.resolve(mock.renderer, testCam, curTex, null);
+  assert.equal((taa.material.uniforms.uJitterUv.value as THREE.Vector2).x, 0);
+  assert.equal((taa.material.uniforms.uJitterUv.value as THREE.Vector2).y, 0);
+
+  taa.dispose();
+  curTex.dispose();
 });
 
 test('G-05a/b: TAA lazy resize, upscaling, ping-pong resolve, reset, warm, and dispose lifecycle', () => {

@@ -582,8 +582,8 @@ export function sunShaftMaterial(shaftDir: THREE.IUniform<THREE.Vector3>): THREE
         float widen = mix(1.24, 0.72, position.y);
         vec3 wp = origin + axis * (position.y * aShaft.y) + side * (position.x * aShaft.x * widen);
 
-        vFresnel = smoothstep(0.10, 0.48, sinAngle);
-        vDistFade = smoothstep(3.5, 11.5, camDist) * smoothstep(210.0, 115.0, camDist);
+        vFresnel = mix(0.50, 1.0, smoothstep(0.04, 0.34, sinAngle));
+        vDistFade = smoothstep(3.0, 10.0, camDist) * smoothstep(210.0, 115.0, camDist);
 
         gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
       }
@@ -598,28 +598,28 @@ export function sunShaftMaterial(shaftDir: THREE.IUniform<THREE.Vector3>): THREE
       varying float vDistFade;
 
       void main() {
-        float lowSun = smoothstep(0.03, 0.12, uSun.y) * smoothstep(0.68, 0.46, uSun.y);
+        float lowSun = smoothstep(0.03, 0.12, uSun.y) * smoothstep(0.72, 0.42, uSun.y);
         float active = lowSun * (1.0 - uNight) * (1.0 - 0.82 * uMurk);
         if (active < 0.002) discard;
 
         // Soft radial Gaussian falloff across width (zero at left/right card edges)
         float u = vUv.x * 2.0 - 1.0;
-        float radial = exp(-u * u * 2.8) * smoothstep(1.0, 0.12, abs(u));
+        float radial = exp(-u * u * 2.4) * smoothstep(1.0, 0.10, abs(u));
 
         // Soft vertical falloff (dissolves gently at forest floor and high canopy)
-        float vert = smoothstep(0.0, 0.22, vUv.y) * smoothstep(1.0, 0.46, vUv.y);
-        vert *= mix(0.82, 1.24, smoothstep(0.12, 0.72, vUv.y));
+        float vert = smoothstep(0.0, 0.18, vUv.y) * smoothstep(1.0, 0.42, vUv.y);
+        vert *= mix(0.86, 1.28, smoothstep(0.12, 0.72, vUv.y));
 
         // Delicate bough-split crepuscular sub-streaks & slow mist drift
-        float streak1 = 0.68 + 0.32 * sin(u * 5.2 + vPhase * 6.28318 + sin(uT * 0.12 + vPhase * 3.0) * 0.35);
-        float streak2 = 0.80 + 0.20 * sin(u * 11.4 - vUv.y * 1.4 + vPhase * 13.7);
-        float drift = 0.88 + 0.12 * sin(vUv.y * 8.5 - uT * 0.20 + vPhase * 9.1 + u * 2.0);
+        float streak1 = 0.72 + 0.28 * sin(u * 5.2 + vPhase * 6.28318 + sin(uT * 0.12 + vPhase * 3.0) * 0.35);
+        float streak2 = 0.82 + 0.18 * sin(u * 11.4 - vUv.y * 1.4 + vPhase * 13.7);
+        float drift = 0.90 + 0.10 * sin(vUv.y * 8.5 - uT * 0.20 + vPhase * 9.1 + u * 2.0);
 
         float density = radial * vert * streak1 * streak2 * drift * vFresnel * vDistFade * vStrength * active;
 
         vec3 sunNorm = uSunC / max(max(uSunC.r, max(uSunC.g, uSunC.b)), 0.001);
-        vec3 gold = mix(vec3(1.0, 0.78, 0.38), sunNorm * vec3(1.08, 0.94, 0.68), 0.52);
-        gl_FragColor = vec4(gold * density * 0.56, 0.0);
+        vec3 gold = mix(vec3(1.0, 0.82, 0.42), sunNorm * vec3(1.10, 0.96, 0.70), 0.48);
+        gl_FragColor = vec4(gold * density * 1.38, 0.0);
       }
     `,
     blending: THREE.AdditiveBlending,
@@ -941,10 +941,10 @@ export class RedwoodGrove {
         m4.makeTranslation(sx, sz, -sy);
         shaftMats.push(...m4.elements);
         shaftAttrs.push(
-          2.6 + R() * 2.5, // width (m)
-          21.0 + R() * 12.0, // length up into redwood canopy (m)
+          3.4 + R() * 2.8, // width (m)
+          22.0 + R() * 12.0, // length up into redwood canopy (m)
           R(), // crepuscular streak phase
-          0.76 + R() * 0.42, // intensity weight
+          0.84 + R() * 0.42, // intensity weight
         );
       }
 

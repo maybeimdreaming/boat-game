@@ -13,6 +13,8 @@ import { SURFACES, sheet } from './surfaces.ts';
 const uMid = { value: new THREE.Vector4(0, 0, 1, 0) };
 /** Metres to which each finer tree is drawn, closest first. */
 const RINGS: Record<typeof drawing.level, [Fine, number][]> = { full: [[2, 85], [1, 260]], balanced: [[1, 110]], light: [[0, 75]] };
+/** Extended full-detail rings for `?look=next` so detailed 3D crowns reach much further before handing over to billboards. */
+const RINGS_FULL_NEXT: [Fine, number][] = [[2, 155], [1, 440]];
 const BAND = 0.16, STEP = 10; // the share of a ring in which it hands over, and how far she goes before they are sorted again
 
 const SEE = /* glsl */ `
@@ -90,8 +92,8 @@ interface Ring { from: number; to: number; pools: THREE.InstancedMesh[]; n: numb
 export class Forest {
   readonly group = new THREE.Group(); private rings: Ring[] = []; private stands: Stand[] = []; private card = new THREE.BufferGeometry(); readonly picture: THREE.MeshStandardMaterial; readonly materials: THREE.Material[] = []; private sx = 1e9; private sy = 1e9;
   constructor(warm: boolean) {
-    const L = RINGS[drawing.level], best = grow(warm, light() ? 1 : 2), wide = best.map(reach), pics = sheetTexture(portraits(best, leaves().art, drawing.level === 'full' ? 192 : light() ? 64 : 128, wide), 2); let from = 0;
-    L.forEach(([fine, to]) => { const m = leafyMaterial(new THREE.Vector4(from * (1 - BAND), from, to * (1 - BAND), to)); this.materials.push(m); this.rings.push({ from: from * (1 - BAND) - STEP, to: to + STEP, n: [0, 0, 0, 0], pools: (fine === 2 ? best : grow(warm, fine)).map((g) => this.pool(g, m, 64)) }); from = to; }); if (light()) best.forEach((g) => g.dispose());
+    const fullNext = drawing.level === 'full' && next(), L = fullNext ? RINGS_FULL_NEXT : RINGS[drawing.level], best = grow(warm, light() ? 1 : 2), wide = best.map(reach), pics = sheetTexture(portraits(best, leaves().art, fullNext ? 256 : drawing.level === 'full' ? 192 : light() ? 64 : 128, wide), fullNext ? 4 : 2); let from = 0;
+    L.forEach(([fine, to]) => { const m = leafyMaterial(new THREE.Vector4(from * (1 - BAND), from, to * (1 - BAND), to)); this.materials.push(m); this.rings.push({ from: from * (1 - BAND) - STEP, to: to + STEP, n: [0, 0, 0, 0], pools: (fine === 2 ? best : grow(warm, fine)).map((g) => this.pool(g, m, fullNext ? 128 : 64)) }); from = to; }); if (light()) best.forEach((g) => g.dispose());
     this.picture = pictureMaterial(pics, wide, from); this.picture.addEventListener('dispose', () => pics.dispose()); this.card.setAttribute('position', new THREE.Float32BufferAttribute([-1, -0.05, 0, 1, -0.05, 0, 1, 1.05, 0, -1, 1.05, 0], 3)); this.card.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3)); this.card.setIndex([0, 1, 2, 0, 2, 3]); this.picture.side = THREE.DoubleSide;
   }
   private pool(g: THREE.BufferGeometry, m: THREE.Material, n: number) { const im = new THREE.InstancedMesh(g, m, n); im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); im.count = 0; im.visible = false; im.frustumCulled = false; im.matrixAutoUpdate = false; this.group.add(im); return im; }

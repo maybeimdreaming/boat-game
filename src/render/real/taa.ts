@@ -50,6 +50,7 @@ uniform mat4 uInvViewProj;
 uniform mat4 uPrevViewProj;
 uniform vec2 uTexel;
 uniform vec2 uHistTexel;
+uniform vec2 uJitterUv;
 uniform float uFeedback;
 uniform float uGamma;
 
@@ -128,50 +129,61 @@ vec3 sampleHistoryCatmullRom(sampler2D tex, vec2 uv, vec2 texel) {
 }
 
 void main() {
-  vec3 curRgb = safeColor(texture2D(uCur, vUv).rgb);
+  vec2 unjitUv = clamp(vUv - uJitterUv, vec2(0.0), vec2(1.0));
+  vec3 curRaw = safeColor(texture2D(uCur, vUv).rgb);
+  vec3 curUnjit = safeColor(texture2D(uCur, unjitUv).rgb);
   if (uFeedback <= 0.001) {
-    gl_FragColor = vec4(curRgb, 1.0);
+    gl_FragColor = vec4(curUnjit, 1.0);
     return;
   }
 
-  // Closest-depth 3x3 dilation prevents thin foreground masts/rails from pulling background motion.
+  // Closest-depth 3x3 dilation in unjittered screen space prevents thin foreground masts/rails
+  // from pulling background motion while keeping reprojection free of sub-pixel jitter.
   vec2 bestUv = vUv;
   float minDepth = 0.999;
   if (uHasDepth > 0.5) {
     minDepth = 1.0;
+    vec2 halfTexel = uTexel * 0.5;
+    vec2 invTexel = 1.0 / max(uTexel, vec2(1e-6));
     for (int y = -1; y <= 1; y++) {
       for (int x = -1; x <= 1; x++) {
-        vec2 suv = vUv + vec2(float(x), float(y)) * uTexel;
+        vec2 candUv = vUv + vec2(float(x), float(y)) * uTexel;
+        vec2 suv = clamp(candUv - uJitterUv, halfTexel, vec2(1.0) - halfTexel);
         float d = texture2D(uDepth, suv).r;
         if (d < minDepth) {
           minDepth = d;
-          bestUv = suv;
+          // Exact unjittered UV of the fetched nearest depth texel.
+          bestUv = (floor(suv * invTexel) + 0.5) * uTexel + uJitterUv;
         }
       }
     }
   }
 
-  // Reproject current pixel into previous frame via uPrevViewProj * uInvViewProj + scene depth.
+  // Reproject closest unjittered sample into previous frame via uPrevViewProj * uInvViewProj
+  // and apply its screen-space velocity to vUv.
   vec4 clipPos = vec4(bestUv * 2.0 - 1.0, minDepth * 2.0 - 1.0, 1.0);
   vec4 worldPos = uInvViewProj * clipPos;
   vec3 world = worldPos.xyz / (abs(worldPos.w) > 1e-6 ? worldPos.w : 1e-6);
   vec4 prevClip = uPrevViewProj * vec4(world, 1.0);
-  vec2 prevUv = (prevClip.xy / (abs(prevClip.w) > 1e-6 ? prevClip.w : 1e-6)) * 0.5 + 0.5;
+  vec2 bestPrevUv = (prevClip.xy / (abs(prevClip.w) > 1e-6 ? prevClip.w : 1e-6)) * 0.5 + 0.5;
+  vec2 prevUv = vUv - (bestUv - bestPrevUv);
 
   bool inBounds = prevClip.w > 0.0 && prevUv.x >= 0.0 && prevUv.x <= 1.0 && prevUv.y >= 0.0 && prevUv.y <= 1.0;
   if (!inBounds) {
-    gl_FragColor = vec4(curRgb, 1.0);
+    gl_FragColor = vec4(curUnjit, 1.0);
     return;
   }
 
-  // 3x3 neighborhood YCoCg variance clipping: clamps history into [mean - gamma*std, mean + gamma*std].
+  // 3x3 neighborhood YCoCg variance clipping centered on unjittered UV:
+  // clamps history into [mean - gamma*std, mean + gamma*std] without jitter wobble.
   vec3 m1 = vec3(0.0);
   vec3 m2 = vec3(0.0);
   vec3 nbMin = vec3(1e5);
   vec3 nbMax = vec3(-1e5);
   for (int y = -1; y <= 1; y++) {
     for (int x = -1; x <= 1; x++) {
-      vec3 s = rgb2ycocg(tonemap(safeColor(texture2D(uCur, vUv + vec2(float(x), float(y)) * uTexel).rgb)));
+      vec2 nbUv = clamp(unjitUv + vec2(float(x), float(y)) * uTexel, vec2(0.0), vec2(1.0));
+      vec3 s = rgb2ycocg(tonemap(safeColor(texture2D(uCur, nbUv).rgb)));
       m1 += s;
       m2 += s * s;
       nbMin = min(nbMin, s);
@@ -183,8 +195,6 @@ void main() {
   vec3 boxMin = mean - uGamma * stdDev;
   vec3 boxMax = mean + uGamma * stdDev;
 
-  vec3 curTm = tonemap(curRgb);
-  vec3 curYCoCg = rgb2ycocg(curTm);
   vec3 rawHist = sampleHistoryCatmullRom(uHist, prevUv, uHistTexel);
   vec3 histYCoCg = rgb2ycocg(tonemap(rawHist));
   vec3 clippedHist = clipAABB(boxMin, boxMax, histYCoCg);
@@ -195,6 +205,11 @@ void main() {
   float clipDist = length(histYCoCg - clippedHist);
   float alpha = uFeedback * mix(1.0, 0.45, smoothstep(0.4, 12.0, velMag));
   alpha *= mix(1.0, 0.40, smoothstep(0.015, 0.20, clipDist));
+
+  // Blend smoothly from unjittered sample (low alpha / fast motion) to raw sub-pixel sample (full history).
+  vec3 curRgb = mix(curUnjit, curRaw, smoothstep(0.35, 0.70, alpha));
+  vec3 curTm = tonemap(curRgb);
+  vec3 curYCoCg = rgb2ycocg(curTm);
 
   vec3 resolvedYCoCg = mix(curYCoCg, clippedHist, clamp(alpha, 0.0, 0.86));
   // Subtle neighborhood-clamped micro-sharpen offsets Catmull-Rom softness without ringing on masts/rails.
@@ -237,6 +252,7 @@ export class TAA {
   private prevPos = new THREE.Vector3();
   private curForward = new THREE.Vector3(0, 0, -1);
   private prevForward = new THREE.Vector3(0, 0, -1);
+  private curJitterUv = new THREE.Vector2(0, 0);
   private hasPrev = false;
   private lastMotionStamp = -1;
 
@@ -253,6 +269,7 @@ export class TAA {
         uPrevViewProj: { value: new THREE.Matrix4() },
         uTexel: { value: new THREE.Vector2(1, 1) },
         uHistTexel: { value: new THREE.Vector2(1, 1) },
+        uJitterUv: { value: new THREE.Vector2(0, 0) },
         uFeedback: { value: 0 },
         uGamma: { value: 1.0 },
       },
@@ -279,6 +296,11 @@ export class TAA {
   /** True when jitter is currently applied to a camera projection matrix. */
   get isJittered(): boolean {
     return this.jittered;
+  }
+
+  /** UV-space jitter offset `[jx * 0.5, jy * 0.5]` applied to the current frame. */
+  get jitterUv(): THREE.Vector2 {
+    return this.curJitterUv;
   }
 
   /**
@@ -323,6 +345,7 @@ export class TAA {
     this.hasPrev = false;
     this.frame = 0;
     this.lastMotionStamp = -1;
+    this.curJitterUv.set(0, 0);
   }
 
   /** Pre-compiles the TAA resolve shader ahead of the first frame. */
@@ -334,6 +357,7 @@ export class TAA {
     u.uHist.value = this.blank;
     u.uDepth.value = this.blank;
     u.uHasDepth.value = 0;
+    u.uJitterUv.value.set(0, 0);
     u.uFeedback.value = 0;
     r.setRenderTarget(this.targets[0]);
     r.compile(this.scene, this.quadCam);
@@ -342,9 +366,10 @@ export class TAA {
 
   /**
    * Offsets `cam.projectionMatrix` elements `[8]` and `[9]` by the current frame's Halton sub-pixel jitter
+   * scaled by `jitterScale` (`[0, 1]`), records the exact UV-space jitter offset for unjittering in `TAA_FS`,
    * and saves the exact unjittered projection + view-projection matrices for reprojection.
    */
-  applyJitter(cam: THREE.PerspectiveCamera, width: number, height: number) {
+  applyJitter(cam: THREE.PerspectiveCamera, width: number, height: number, jitterScale = 1) {
     if (!this.enabled) return;
     if (this.jittered) this.clearJitter(cam);
 
@@ -354,10 +379,20 @@ export class TAA {
     this.curViewProj.multiplyMatrices(this.unjitteredProj, cam.matrixWorldInverse);
     this.invViewProj.copy(this.curViewProj).invert();
 
+    const scale = Number.isFinite(jitterScale) ? Math.max(0, Math.min(1, jitterScale)) : 1;
+    if (scale <= 1e-4) {
+      this.curJitterUv.set(0, 0);
+      this.jittered = false;
+      return;
+    }
+
     const [jx, jy] = haltonJitter(this.frame, width, height);
-    cam.projectionMatrix.elements[8] += jx;
-    cam.projectionMatrix.elements[9] += jy;
+    const sjx = jx * scale;
+    const sjy = jy * scale;
+    cam.projectionMatrix.elements[8] += sjx;
+    cam.projectionMatrix.elements[9] += sjy;
     cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+    this.curJitterUv.set(sjx * 0.5, sjy * 0.5);
     this.jittered = true;
   }
 
@@ -439,6 +474,7 @@ export class TAA {
     u.uInvViewProj.value.copy(this.invViewProj);
     u.uTexel.value.set(1 / Math.max(1, this.srcWidth), 1 / Math.max(1, this.srcHeight));
     u.uHistTexel.value.set(1 / Math.max(1, this.width), 1 / Math.max(1, this.height));
+    u.uJitterUv.value.copy(this.curJitterUv);
     u.uFeedback.value = feedback;
     u.uGamma.value = gamma;
 
@@ -447,6 +483,7 @@ export class TAA {
     r.render(this.scene, this.quadCam);
     r.setRenderTarget(prevTarget);
 
+    this.curJitterUv.set(0, 0);
     this.writeIndex = 1 - this.writeIndex;
     this.dirty = false;
     this.frame = (this.frame + 1) & 0x7fffffff;

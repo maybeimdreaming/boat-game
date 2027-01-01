@@ -75,24 +75,24 @@ export const FOREST_FLOOR_GLSL = /* glsl */ `
           float ffLitter = smoothstep(0.28, 0.76, ffM.g * 0.55 + n2 * 0.30 + ffF.r * 0.15);
           vec3 ffBase = mix(ffHumus, ffNeedle, ffLitter);
 
-          // 2. Organic emerald moss blotches on damper gentle forest ground.
-          float ffMossField = n1 * 0.34 + ffM.b * 0.42 + ffF.b * 0.24 + (rag - 0.10) * 0.18;
-          float ffMoss = smoothstep(0.50, 0.70, ffMossField) * (1.0 - smoothstep(0.16, 0.32, slope));
-          vec3 ffMossCol = mix(vec3(0.032, 0.074, 0.022), vec3(0.088, 0.155, 0.038), smoothstep(0.25, 0.80, ffF.a * 0.60 + ffG.g * 0.40));
-          ffMossCol = mix(ffMossCol, vec3(0.068, 0.132, 0.036) * (0.75 + 0.50 * ffG.g), uLook * 0.45);
+          // 2. Organic emerald moss blotches on damper gentle forest ground (smooth .r/.g channels only — avoids uNoise.b Voronoi cell grid).
+          float ffMossField = n1 * 0.36 + ffM.r * 0.38 + ffF.g * 0.26 + (rag - 0.10) * 0.18;
+          float ffMoss = smoothstep(0.49, 0.70, ffMossField) * (1.0 - smoothstep(0.16, 0.34, slope));
+          vec3 ffMossCol = mix(vec3(0.032, 0.076, 0.022), vec3(0.092, 0.162, 0.038), smoothstep(0.24, 0.80, ffF.r * 0.58 + ffG.g * 0.42));
+          ffMossCol = mix(ffMossCol, vec3(0.068, 0.134, 0.036) * (0.76 + 0.48 * ffG.g), uLook * 0.45);
           ffBase = mix(ffBase, ffMossCol, ffMoss * 0.88);
 
-          // 3. Scattered fallen twigs and shredded redwood bark flecks up close.
-          float ffTwig = smoothstep(0.74, 0.90, ffG.b * 0.65 + ffF.a * 0.35) * smoothstep(0.45, 0.72, ffG.r) * (1.0 - ffMoss * 0.75) * ffClose;
-          float ffBark = smoothstep(0.68, 0.86, ffF.g * 0.55 + ffG.a * 0.45) * (1.0 - ffMoss * 0.65) * ffClose;
-          ffBase = mix(ffBase, vec3(0.22, 0.165, 0.115), ffTwig * 0.78);
-          ffBase = mix(ffBase, vec3(0.135, 0.062, 0.034), ffBark * 0.50);
+          // 3. Scattered fallen twigs and shredded redwood bark flecks up close (organic smooth noise only).
+          float ffTwig = smoothstep(0.70, 0.88, ffG.g * 0.62 + ffF.r * 0.38) * smoothstep(0.45, 0.72, ffG.r) * (1.0 - ffMoss * 0.75) * ffClose;
+          float ffBark = smoothstep(0.66, 0.85, ffF.g * 0.55 + ffG.r * 0.45) * (1.0 - ffMoss * 0.65) * ffClose;
+          ffBase = mix(ffBase, vec3(0.22, 0.165, 0.115), ffTwig * 0.72);
+          ffBase = mix(ffBase, vec3(0.135, 0.062, 0.034), ffBark * 0.48);
 
           col = mix(col, ffBase * (0.85 + 0.30 * n4), ffMask * 0.86);
 
           // 4. Micro-bump normal relief & damp humus vs dry needle vs velvety moss roughness.
-          vec2 ffMicroN = (ffG.rg - 0.5) * 0.42 + (ffF.ba - 0.5) * 0.26;
-          float ffRelief = (0.30 + 0.36 * ffClose) * ffMask;
+          vec2 ffMicroN = (ffG.rg - 0.5) * 0.38 + (ffF.rg - 0.5) * 0.24;
+          float ffRelief = (0.28 + 0.32 * ffClose) * ffMask;
           eBump += vec3(ffMicroN.x, 0.0, ffMicroN.y) * ffRelief * (1.0 - 0.35 * ffMoss) + vec3((ffM.r - 0.5) * 0.16, 0.0, (ffM.g - 0.5) * 0.16) * ffMask;
           eRough = mix(eRough, mix(mix(0.74, 0.94, ffLitter), 0.97, ffMoss), ffMask * 0.85);
 

@@ -80,6 +80,31 @@ export function dynamicBlend(
   return Math.max(0, Math.min(baseFeedback, alpha));
 }
 
+/**
+ * Dynamic Halton sub-pixel jitter amplitude scale in `[0, 1]`.
+ * - Returns `1.0` when calm/stationary so steady views receive full TAA anti-aliasing.
+ * - Ramps down smoothly via `exp(-motionMag * 1.4)` as camera/boat motion rises so fast-moving
+ *   frames never suffer 60 Hz sub-pixel jitter.
+ * - Drops cleanly to `0` on camera cuts, helm-screen dives, or rapid orbits/turns.
+ */
+export function dynamicJitterScale(
+  motionMag: number,
+  isCut = false,
+  diving = false,
+  orbiting = false,
+): number {
+  if (isCut || diving || !Number.isFinite(motionMag)) return 0;
+  const m = Math.max(0, motionMag);
+  let scale = Math.exp(-m * 1.4);
+  if (orbiting) {
+    const orbitRamp = Math.max(0, 1 - m / 1.1);
+    scale *= orbitRamp * 0.5;
+  } else if (m > 1.8) {
+    scale *= Math.max(0, 1 - (m - 1.8) / 0.8);
+  }
+  return scale < 0.02 ? 0 : Math.max(0, Math.min(1, scale));
+}
+
 export interface MotionHints {
   /** Frame delta time in seconds. */
   dt?: number;
@@ -118,6 +143,8 @@ export class MotionGuard {
   dive = 0;
   isMovingOverlay = false;
   blendAlpha = 0;
+  /** Halton sub-pixel jitter amplitude scale in `[0, 1]`: 1 when calm, 0 on cuts/dives/rapid motion. */
+  jitterScale = 0;
   /** Variance clipping radius for YCoCg AABB: 1.0 when calm, tighter down to 0.65 during rain/spray/flight. */
   varianceGamma = 1.0;
   /** Monotonic update counter so TAA can detect whether MotionGuard was already updated this frame. */
@@ -138,6 +165,7 @@ export class MotionGuard {
     this.isCut = true;
     this.motionMag = 0;
     this.blendAlpha = 0;
+    this.jitterScale = 0;
     this.varianceGamma = 1.0;
     this.impulse = 0;
     this.prevDive = 0;
@@ -199,6 +227,7 @@ export class MotionGuard {
       this.motionMag = 0;
       this.isMovingOverlay = diving || !!hints.orbiting || spray > 0.35 || rain > 0.25;
       this.blendAlpha = 0;
+      this.jitterScale = 0;
       this.varianceGamma = 0.75;
       this.impulse = 0;
       this.hasHistory = true;
@@ -223,6 +252,7 @@ export class MotionGuard {
     this.motionMag = camMotion + flightMotion + envMotion + this.impulse;
     this.isMovingOverlay = diving || !!hints.orbiting || spray > 0.35;
     this.blendAlpha = dynamicBlend(this.motionMag, this.isMovingOverlay, this.rain);
+    this.jitterScale = dynamicJitterScale(this.motionMag, false, diving, !!hints.orbiting);
 
     // Tighten YCoCg variance box under rain, spray, or flight so thin ropes and droplets never trail.
     const tighten = Math.min(1, this.rain * 0.55 + this.spray * 0.45 + (this.isMovingOverlay ? 0.35 : 0) + Math.min(0.4, this.motionMag * 0.12));

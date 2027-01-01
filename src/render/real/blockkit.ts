@@ -207,13 +207,13 @@ export function wallMaterial(signs: THREE.Texture, low: boolean): THREE.MeshStan
         wall *= 1.0 + (n1 - 0.5) * 0.35 * (1.0 - smoothstep(0.02, 0.2, e)); { float run = texture2D(uNoise, vec2(vU.x * 0.9 + seed, vU.y * 0.03)).g; wall *= 1.0 - (vV.x > 0.01 ? 0.32 : 0.12) * smoothstep(0.45, 0.75, run) * exp(-max(top - 1.0, 0.0) * 0.12) * step(kind, 3.5); float under = has * step(abs(q.x), hw.x + 0.08) * smoothstep(-hw.y - 1.1, -hw.y, q.y) * step(q.y, -hw.y); wall *= 1.0 - 0.30 * under * run; } // soot from the top, streaks under the sills
         vec3 col = wall; float r1 = h1(c + floor(seed * 911.0)), r2 = h1(c * 1.7 + floor(seed * 377.0)), floorR = h1(vec2(c.y, floor(seed * 311.0)));
         // Who is in: offices light up by the floor, flats a room at a time.
-        float office = step(1.5, kind) + step(0.5, kind) * step(kind, 1.5) * step(0.4, fract(seed * 9.0)); float group = office > 0.5 ? floor(c.x / (2.0 + floor(3.0 * floorR))) : c.x; float who = h1(vec2(group, c.y) + floor(seed * 733.0)), busy = mix(0.44, clamp(0.24 + 0.75 * floorR * floorR, 0.0, 0.88), office), on = step(1.0 - busy, who); float warm = office > 0.5 ? step(0.72, fract(seed * 23.0 + 0.4 * floorR)) : step(r2, 0.85);
+        float office = step(1.5, kind) + step(0.5, kind) * step(kind, 1.5) * step(0.4, fract(seed * 9.0)); float group = office > 0.5 ? floor(c.x / (2.0 + floor(3.0 * floorR))) : c.x; float who = h1(vec2(group, c.y) + floor(seed * 733.0)), busy = mix(0.44, clamp(0.24 + 0.75 * floorR * floorR, 0.0, 0.88), office), on = step(1.0 - busy, who); float warm = office > 0.5 ? step(${nx ? '0.42' : '0.72'}, fract(seed * 23.0 + 0.4 * floorR + r2 * 0.25)) : step(r2, 0.85);
         ${nx
           ? `float accent = step(0.91, fract(r1 * 23.7 + r2 * 11.3));
-        vec3 warmCol = mix(vec3(1.0, 0.50, 0.19), vec3(1.0, 0.74, 0.44), r1);
-        vec3 coolCol = mix(vec3(0.68, 0.84, 1.0), vec3(0.82, 0.91, 1.0), r2);
-        vec3 hospCol = mix(vec3(0.38, 0.86, 0.84), vec3(1.0, 0.54, 0.46), fract(r2 * 13.0));
-        vec3 lamp = mix(mix(coolCol, warmCol, warm), hospCol, accent) * (0.42 + 0.58 * fract(who * 17.0));`
+        vec3 warmCol = mix(vec3(1.0, 0.52, 0.20), vec3(1.0, 0.76, 0.46), r1);
+        vec3 coolCol = mix(vec3(0.66, 0.82, 0.98), vec3(0.84, 0.89, 0.96), r2);
+        vec3 hospCol = mix(vec3(0.38, 0.84, 0.82), vec3(1.0, 0.56, 0.44), fract(r2 * 13.0));
+        vec3 lamp = mix(mix(coolCol, warmCol, warm), hospCol, accent) * (0.36 + 0.52 * fract(who * 17.0));`
           : `vec3 lamp = mix(vec3(0.82, 0.93, 1.0), mix(vec3(1.0, 0.56, 0.24), vec3(1.0, 0.78, 0.50), r1), warm) * (0.35 + 0.75 * fract(who * 17.0));`}
         float cover = inBox(q, hw, e) * has, mean = 4.0 * hw.x * hw.y / (bay.x * bay.y) * has; vec2 cells = px / bay; far_ = smoothstep(0.25, 0.7, max(cells.x, cells.y)); vec3 dim = vec3(${nx ? '0.042, 0.056, 0.072' : '0.035, 0.045, 0.052'}); // what a window comes to when it is too small to see into
         float glass = 0.0; if (cover > 0.5 && far_ < 1.0) {
@@ -225,10 +225,11 @@ export function wallMaterial(signs: THREE.Texture, low: boolean): THREE.MeshStan
             float near_ = 1.0 - smoothstep(0.02, 0.09, e); vec3 inside; float rw = office > 0.5 ? bay.x * 3.0 : bay.x; vec2 at = vec2(a.x + bay.x * 0.5 + (office > 0.5 ? mod(c.x, 3.0) * bay.x : 0.0), a.y + (vV.z + 0.5 * vV.y) * bay.y); vec3 flat_ = vec3(0.55, 0.50, 0.42); inside = near_ > 0.0 ? mix(flat_, room(at, d, vec3(rw, bay.y - 0.35, office > 0.5 ? 7.0 : 4.2), office > 0.5 ? h1(vec2(floor(c.x / 3.0), c.y) + seed) : r1, 0.0, max(e, 0.012)), near_) : flat_;
             float blind = step(0.58, r2) * step(1.0 - (0.15 + 0.85 * fract(r2 * 31.0)), 0.5 + 0.5 * a.y / hw.y), drape = (1.0 - office) * step(0.45, fract(r1 * 19.0)) * step(hw.x * (0.45 + 0.35 * r1), abs(a.x)); if (blind > 0.5) inside = vec3(0.62, 0.58, 0.50) * (office > 0.5 ? 0.80 + 0.2 * step(0.35, fract(a.y * 16.0)) : 1.0) * 0.62; else if (drape > 0.5) inside = mix(vec3(0.60, 0.54, 0.44), hue(r1 * 7.0) * 0.4, step(0.6, fract(r1 * 41.0))) * (0.65 + 0.35 * sin(a.x * 55.0));
             ${nx
-              ? `float vGrad = mix(0.66, 1.18, smoothstep(-hw.y, hw.y, a.y));
-            float hVig = 1.0 - 0.24 * pow(clamp(abs(a.x) / max(hw.x, 0.05), 0.0, 1.0), 2.0);
-            vec3 compIn = (inside / (1.0 + inside * 0.52)) * vGrad * hVig;
-            gEmit = compIn * (day * (blind + drape > 0.5 ? 1.15 : 0.62) + uNight * (on * lamp * 0.78 + vec3(0.018, 0.028, 0.046)));`
+              ? `float vGrad = mix(0.58, 1.12, smoothstep(-hw.y, hw.y, a.y));
+            float hVig = 1.0 - 0.26 * pow(clamp(abs(a.x) / max(hw.x, 0.05), 0.0, 1.0), 2.0);
+            float midMul = 1.0 - (1.0 - smoothstep(0.018, 0.018 + e * 1.1, abs(a.x))) * 0.72 * step(0.8, hw.x);
+            vec3 compIn = (inside / (1.0 + inside * 0.88)) * vGrad * hVig * midMul;
+            gEmit = compIn * (day * (blind + drape > 0.5 ? 1.15 : 0.62) + uNight * (on * lamp * 0.74 + vec3(0.042, 0.064, 0.105)));`
               : `gEmit = inside * (day * (blind + drape > 0.5 ? 1.2 : 0.62) + uNight * (on * lamp * 0.95 + 0.004));`}
             if (isBar > 0.5) { col = frame; gRough = ${nx ? '0.34' : '0.5'}; glass = 0.0; gEmit = vec3(0.0); gNorm = nW; } } }
         else if (dot(slope, slope) > 0.0) gNorm = normalize(nW + Tn * slope.x + vec3(0.0, slope.y, 0.0));
@@ -245,22 +246,22 @@ export function wallMaterial(signs: THREE.Texture, low: boolean): THREE.MeshStan
         reflectedLight.indirectSpecular *= mix(1.0, mix(0.48, 1.0, sky), gGlass) * mix(0.76, 1.0, gGlass);
         if (uNight > 0.01 && gGlass > 0.01) {
           float cld = 0.78 + 0.44 * texture2D(uNoise, rr.xz / (abs(rr.y) + 0.35) * 0.22 + vec2(uT * 0.0018, 0.0)).r;
-          vec3 nightSkyRef = mix(vec3(0.050, 0.082, 0.150), vec3(0.020, 0.036, 0.082), clamp(rr.y * 1.4 + 0.15, 0.0, 1.0)) * cld;
-          float oppWin = smoothstep(0.55, 0.85, texture2D(uNoise, vec2(atan(rr.z, rr.x) * 3.8 + vWp.x * 0.015, rr.y * 9.5 + vWp.y * 0.04)).g);
-          vec3 canyonRef = mix(vec3(0.20, 0.13, 0.065), vec3(0.11, 0.15, 0.22), step(0.5, fract(vWp.x * 0.07))) * oppWin * smoothstep(0.35, -0.15, rr.y) * exp(-max(vWp.y - 10.0, 0.0) * 0.022);
-          reflectedLight.indirectSpecular += uNight * gGlass * mix(0.32, 1.0, fres) * (nightSkyRef * mix(0.68, 1.35, sky) + canyonRef * 0.65);
+          vec3 nightSkyRef = mix(vec3(0.095, 0.145, 0.245), vec3(0.042, 0.072, 0.148), clamp(rr.y * 1.4 + 0.15, 0.0, 1.0)) * cld;
+          float oppWin = smoothstep(0.50, 0.84, texture2D(uNoise, vec2(atan(rr.z, rr.x) * 3.8 + vWp.x * 0.015, rr.y * 9.5 + vWp.y * 0.04)).g);
+          vec3 canyonRef = mix(vec3(0.28, 0.18, 0.09), vec3(0.16, 0.22, 0.32), step(0.5, fract(vWp.x * 0.07))) * oppWin * smoothstep(0.38, -0.15, rr.y) * exp(-max(vWp.y - 10.0, 0.0) * 0.018);
+          reflectedLight.indirectSpecular += uNight * gGlass * mix(0.42, 1.0, fres) * (nightSkyRef * mix(0.85, 1.55, sky) + canyonRef * 0.95);
         } }`
         : `{ vec3 rr = reflect(vv, gNorm); float h = vWp.y + rr.y / max(length(rr.xz), 0.05) * 22.0, sky = smoothstep(30.0, 110.0, h); reflectedLight.indirectSpecular *= mix(1.0, mix(0.16, 1.0, sky), gGlass) * mix(0.55, 1.0, gGlass); }`}`)
       .replace('#include <emissivemap_fragment>', nx
         ? `{
-          float ndv = clamp(dot(gNorm, -vv), 0.0, 1.0), fres = pow(1.0 - ndv, 3.5);
+          float ndv = clamp(dot(gNorm, -vv), 0.0, 1.0), fres = pow(1.0 - ndv, 3.2);
           float moonWrap = clamp(dot(gNorm, uKey) * 0.5 + 0.5, 0.0, 1.0);
-          float hLift = smoothstep(0.0, 70.0, vWp.y);
-          float streetWash = exp(-max(vWp.y - 4.0, 0.0) * 0.075);
-          vec3 baseMat = max(diffuseColor.rgb, vec3(0.075, 0.082, 0.095));
-          vec3 moonSkyLift = uNight * (1.0 - gGlass) * baseMat * (vec3(0.048, 0.068, 0.115) * (0.45 + 0.55 * moonWrap) + vec3(0.026, 0.042, 0.076) * fres * (0.45 + 0.55 * hLift));
-          vec3 warmUplight = uNight * vec3(1.0, 0.60, 0.28) * streetWash * ((0.032 + 0.15 * baseMat) * (1.0 - 0.65 * gGlass) + gGlass * (0.018 + 0.055 * fres)) * (0.85 + 0.30 * n2);
-          totalEmissiveRadiance += gEmit + moonSkyLift + warmUplight + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-max(vWp.y - 6.0, 0.0) * 0.20) * 0.30;
+          float hLift = smoothstep(0.0, 65.0, vWp.y);
+          float streetWash = exp(-max(vWp.y - 4.0, 0.0) * 0.065);
+          vec3 baseMat = max(diffuseColor.rgb, vec3(0.12, 0.14, 0.18));
+          vec3 moonSkyLift = uNight * (1.0 - gGlass * 0.65) * baseMat * (vec3(0.16, 0.22, 0.34) * (0.48 + 0.52 * moonWrap) + vec3(0.08, 0.12, 0.22) * fres * (0.45 + 0.55 * hLift));
+          vec3 warmUplight = uNight * vec3(1.0, 0.64, 0.32) * streetWash * ((0.065 + 0.24 * baseMat) * (1.0 - 0.55 * gGlass) + gGlass * (0.032 + 0.085 * fres)) * (0.85 + 0.30 * n2);
+          totalEmissiveRadiance += gEmit + moonSkyLift + warmUplight + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-max(vWp.y - 6.0, 0.0) * 0.20) * 0.34;
         }`
         : 'totalEmissiveRadiance += gEmit + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-max(vWp.y - 6.0, 0.0) * 0.20) * 0.30;');
   });
@@ -285,10 +286,10 @@ export function partMaterial(low: boolean): THREE.MeshStandardMaterial {
           float ndvP = clamp(dot(nWP, -vvP), 0.0, 1.0), fresP = pow(1.0 - ndvP, 3.2);
           float moonWrapP = clamp(dot(nWP, uKey) * 0.5 + 0.5, 0.0, 1.0);
           float streetWashP = exp(-max(vWp.y - 4.0, 0.0) * 0.075);
-          vec3 baseP = max(diffuseColor.rgb, vec3(0.068, 0.074, 0.086));
-          vec3 moonP = uNight * baseP * (vec3(0.048, 0.068, 0.115) * (0.45 + 0.55 * moonWrapP) + vec3(0.030, 0.046, 0.082) * fresP);
-          vec3 cityP = uNight * vec3(1.0, 0.60, 0.28) * streetWashP * (0.030 + 0.15 * baseP) * (0.85 + 0.30 * n2);
-          totalEmissiveRadiance += moonP + cityP + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-max(vWp.y - 6.0, 0.0) * 0.20) * 0.30;
+          vec3 baseP = max(diffuseColor.rgb, vec3(0.11, 0.125, 0.155));
+          vec3 moonP = uNight * baseP * (vec3(0.15, 0.21, 0.32) * (0.48 + 0.52 * moonWrapP) + vec3(0.08, 0.12, 0.20) * fresP);
+          vec3 cityP = uNight * vec3(1.0, 0.64, 0.32) * streetWashP * (0.055 + 0.22 * baseP) * (0.85 + 0.30 * n2);
+          totalEmissiveRadiance += moonP + cityP + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-max(vWp.y - 6.0, 0.0) * 0.20) * 0.34;
         }`
         : 'if (vM > 1.5 && vM < 2.5) totalEmissiveRadiance += uNight * vec3(1.0, 0.78, 0.5) * 7.0; else if (vM > 5.5) totalEmissiveRadiance += uNight * vec3(1.0, 0.03, 0.02) * 12.0 * step(0.5, fract(uT * 0.45)); else totalEmissiveRadiance += STREETLIT * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-max(vWp.y - 6.0, 0.0) * 0.20) * 0.30;');
   });

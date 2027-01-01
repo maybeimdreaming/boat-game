@@ -984,9 +984,9 @@ export class FlamingoStreets {
 
         let placedMain = false;
 
-        // 1. Pastel Art Deco pavilion / motel cabana (set back 8.0..13.5 m past pavement)
-        if (r0 < 0.50) {
-          const off = base + 8.0 + r1 * 5.2;
+        // 1. Pastel Art Deco pavilion / motel cabana (set back 6.5..12.2 m past pavement)
+        if (r0 < 0.62) {
+          const off = base + 6.5 + r1 * 5.6;
           const px = sx + nx * off;
           const py = sy + ny * off;
           if (freeOfProps(px, py, 4.6) && this.boxClear(px, py, tx, ty, nx, ny, 3.35, 2.25, 3.6)) {
@@ -1054,8 +1054,8 @@ export class FlamingoStreets {
         }
 
         // 2. Coral-stone courtyard wall & white stucco patio deck with resort umbrella
-        if (!placedMain && r0 < 0.80) {
-          const off = base + 5.2 + r1 * 4.8;
+        if (!placedMain && r0 < 0.88) {
+          const off = base + 4.0 + r1 * 4.8;
           const px = sx + nx * off;
           const py = sy + ny * off;
           if (freeOfProps(px, py, 3.2) && this.boxClear(px, py, tx, ty, nx, ny, 2.85, 1.85, 2.6)) {
@@ -1109,7 +1109,7 @@ export class FlamingoStreets {
 
         // 3. Fallback / border dressing: clipped tropical hibiscus hedge + coastal umbrella
         if (!placedMain) {
-          const off = base + 3.7 + r1 * 1.4;
+          const off = base + 2.8 + r1 * 1.4;
           const hx = sx + nx * off;
           const hy = sy + ny * off;
           if (freeOfProps(hx, hy, 1.7) && this.boxClear(hx, hy, tx, ty, nx, ny, 1.75, 0.5, 1.1)) {
@@ -1186,7 +1186,7 @@ export class FlamingoStreets {
         if (seg < 14) continue;
         const tx = (bx - ax) / seg;
         const ty = (by - ay) / seg;
-        for (let s = 10; s < seg - 8; s += 20, slot++) {
+        for (let s = 4; s < seg - 6; s += 15, slot++) {
           const sx = ax + tx * s;
           const sy = ay + ty * s;
           if (Math.floor(sx / CELL) !== cx || Math.floor(sy / CELL) !== cy) continue;

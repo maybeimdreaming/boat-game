@@ -3,15 +3,25 @@ import { World } from '../sim/world.ts';
 import type { Seg, Structure } from '../sim/world.ts';
 import type { Theme } from './theme.ts';
 import type { Level as Detail } from './level.ts';
+import { next } from './look.ts';
 
 const T = 64; // cells per tile side
 const LODS = [1, 2, 4, 8, 16], verts = (lod: number) => (T / lod + 1) * (T / lod + 5);
 const MAX_LOD_CAPS = [16, 64, 288, 1280] as const;
+const MAX_LOD_CAPS_NEXT = [48, 144, 480, 1440] as const;
 
 /** Pre-sizes per-LOD BatchedMesh slot capacities for the world's land tiles and tile footprint, preventing mid-cruise reallocations and 16->32-bit index buffer promotions on 51 km maps like Great Leaks. */
-export function terrainCapacities(landTiles: number, tileW: number, tileH: number): [number, number, number, number] {
+export function terrainCapacities(landTiles: number, tileW: number, tileH: number, wide = false): [number, number, number, number] {
   const area = Math.max(1, tileW * tileH);
   const clampCap = (want: number, min: number, max: number) => Math.max(1, Math.min(Math.max(1, landTiles), Math.max(min, Math.min(max, want))));
+  if (wide) {
+    return [
+      clampCap(Math.ceil((Math.PI * 2000 * 2000) / area) + 6, 24, MAX_LOD_CAPS_NEXT[0]),
+      clampCap(Math.ceil((Math.PI * (4100 * 4100 - 1300 * 1300)) / area) + 12, 64, MAX_LOD_CAPS_NEXT[1]),
+      clampCap(Math.ceil((Math.PI * (8200 * 8200 - 3200 * 3200)) / area) + 20, 192, MAX_LOD_CAPS_NEXT[2]),
+      clampCap(Math.ceil((Math.PI * (16600 * 16600 - 7000 * 7000)) / area) + 32, 192, MAX_LOD_CAPS_NEXT[3]),
+    ];
+  }
   return [
     clampCap(Math.ceil((Math.PI * 1300 * 1300) / area) + 4, 12, MAX_LOD_CAPS[0]),
     clampCap(Math.ceil((Math.PI * (2900 * 2900 - 800 * 800)) / area) + 8, 48, MAX_LOD_CAPS[1]),
@@ -28,6 +38,7 @@ const outline = (lod: number) => {
 }, INDEX = new Map(LODS.map((lod) => [lod, outline(lod)]));
 /** How far off, in metres, each level of detail gives way to the next: 2, 4, 8 and 16 cells to a step. */
 const STEPS: Record<Detail, readonly number[]> = { full: [900, 2400, 6000, 9500], balanced: [700, 1900, 4600, 7000], light: [0, 600, 1900, 4600] };
+const STEPS_FULL_NEXT: readonly number[] = [1450, 3400, 7200, 11000];
 /** One draw call for all tiles of one level of detail; slots are reused as tiles come and go. */
 interface Level { batch: THREE.BatchedMesh; free: number[]; used: number; cap: number; scratch: THREE.BufferGeometry }
 
@@ -39,11 +50,12 @@ export class Terrain {
 
   private steps: readonly number[];
   constructor(w: World, mat: THREE.Material = new THREE.MeshLambertMaterial({ vertexColors: true }), level: Detail = 'full') {
-    this.steps = STEPS[level];
+    const fullNext = level === 'full' && next();
+    this.steps = fullNext ? STEPS_FULL_NEXT : STEPS[level];
     this.mat = mat; this.tint = mat.vertexColors; this.w = w; this.nx = Math.floor((w.w - 1) / T); this.ny = Math.floor((w.h - 1) / T); this.has = new Uint8Array(this.nx * this.ny);
     let landTiles = 0;
     for (let j = 0; j < this.ny; j++) for (let i = 0; i < this.nx; i++) for (let r = 0; r <= T && !this.has[j * this.nx + i]; r++) for (let c = 0; c <= T; c++) if (w.z[(j * T + r) * w.w + i * T + c] > -8) { this.has[j * this.nx + i] = 1; landTiles++; break; }
-    const caps: number[] = terrainCapacities(landTiles, T * w.dx, T * w.dy); caps.push(caps[3]); if (!this.steps[0]) caps[0] = 1;
+    const caps: number[] = terrainCapacities(landTiles, T * w.dx, T * w.dy, fullNext); caps.push(caps[3]); if (!this.steps[0]) caps[0] = 1;
     this.levels = LODS.map((lod, l) => {
       const cap = caps[l], n = verts(lod), g = new THREE.BufferGeometry(), batch = new THREE.BatchedMesh(cap, cap * n, cap * INDEX.get(lod)!.length, mat); batch.frustumCulled = false; /* each tile is culled by itself */ batch.sortObjects = false; this.group.add(batch);
       for (const k of this.tint ? ['position', 'normal', 'color'] : ['position', 'normal']) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setIndex(INDEX.get(lod)!); return { batch, free: [], used: 0, cap, scratch: g };

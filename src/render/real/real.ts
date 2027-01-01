@@ -204,7 +204,12 @@ export class RealView implements View {
   };
   private capturing = false;
   private captureFrame = 0;
+  private photoMoving = false;
   private lastPose: Pose | null = null;
+  private camFloor = 0;
+  private lastCamBoatX = 0;
+  private lastCamBoatY = 0;
+  private hasCamBoat = false;
   // Reusable scratch objects to keep render() allocation-free
   private _to = new THREE.Vector3(); private _at = new THREE.Vector3(); private _e = new THREE.Vector3(); private _d = new THREE.Vector3(); private _mv = new THREE.Vector3();
   private foot = { x: 0, y: 0, h: 0, vx: 0, vy: 0, len: 0, beam: 0, on: false }; private _sRight = new THREE.Vector3(); private _sUp = new THREE.Vector3(); private _sPos = new THREE.Vector3();
@@ -417,15 +422,42 @@ export class RealView implements View {
     else if (this.mode === 'top') { const a = this.yaw + this.orbit; setPolar(to, a, -26 * z, 88 * z * (1 - this.tilt * 0.3)); setPolar(at, a, 16 * z, 0); }
     else { if (this.mode === 'orbit') this.orbit = wrap(this.orbit + dt * 0.055); const orb = this.mode === 'orbit', m = this.sim.moored, a = orb && m && idle ? Math.atan2(m.ox, m.oy) + Math.PI + Math.sin(this.clock * 0.06 + 0.6) * 1.05 : this.yaw + this.side + this.orbit, R = (orb ? 27 + 5 * Math.sin(this.clock * 0.07) : tied ? 19 : dockCam ? 13 : close ? 23 : 21.5 + sp * 0.42 * (1 - 0.7 * this.rush)) * z, H = (orb ? 5.6 + 2.8 * Math.sin(this.clock * 0.11) : tied ? 5.2 /* low enough to see in under a marina's roof */ : dockCam ? 38 : close ? 15 : 7.2 + sp * 0.12 - 3 * this.rush) * Math.pow(z, 0.9) * (1 + this.tilt * 2.6), F = (orb || tied ? 0 : dockCam ? 1.5 : close ? 3 : 15 + sp * 1.2) * Math.max(0, Math.cos(this.orbit)); setPolar(to, a, -R * Math.cos(clamp(this.tilt, 0, 1.3)), Math.max(1.6, H)); setPolar(at, a, F, orb || tied ? 2.2 : 2.6); const q = sim.ap.goal?.mode === 'dock' && (ap.phase === 'align' || ap.phase === 'dock') ? sim.ap.goal.berth : null; if (q && !orb) { const kx = (q.x - p.x) * 0.42, ky = (q.y - p.y) * 0.42; at.x += kx; at.z -= ky; to.x += kx; to.z -= ky; } }
     { const up = sim.ashore ? Math.max(0, p.z) : 0; this.lift = this.first ? up : this.lift + (up - this.lift) * (1 - Math.exp(-dt * 7)); if (this.mode !== 'helm' && !this.posing) { to.y += this.lift; at.y += this.lift; } }
-    const g = sim.world.height(to.x, -to.z); if (this.mode !== 'helm' && !this.posing) to.y = Math.max(to.y, (g > 0 ? g + 3 : 0) + 1.6 + waveHeight(to.x, -to.z, sim.swell, sim.env().sea * sim.world.shelter(to.x, -to.z)));
-    if (this.first || rate === 0) { this.pos.copy(to); this.look.copy(at); } else { this.blend = Math.min(1, this.blend + dt * 0.7); const q = 1 - Math.exp(-dt * rate * (0.35 + this.blend * 3)), mv = this._mv.set(b.vx, 0, -b.vy).multiplyScalar(dt * this.quick); this.pos.add(mv).lerp(to, q); this.look.add(mv).lerp(at, q); }
+    if (this.mode !== 'helm' && !this.posing) {
+      const g = sim.world.height(to.x, -to.z);
+      const floorTarget = (g > 0 ? g + 3 : 0) + 1.6 + waveHeight(to.x, -to.z, sim.swell, sim.env().sea * sim.world.shelter(to.x, -to.z));
+      const fRate = floorTarget > this.camFloor ? 12 : 3.5;
+      this.camFloor = this.first ? floorTarget : this.camFloor + (floorTarget - this.camFloor) * (1 - Math.exp(-dt * fRate));
+      to.y = Math.max(to.y, this.camFloor);
+    }
+    if (this.first || rate === 0) {
+      this.pos.copy(to);
+      this.look.copy(at);
+    } else {
+      this.blend = Math.min(1, this.blend + dt * 0.7);
+      const q = 1 - Math.exp(-dt * rate * (0.35 + this.blend * 3));
+      const dx = this.hasCamBoat ? p.x - this.lastCamBoatX : 0;
+      const dy = this.hasCamBoat ? p.y - this.lastCamBoatY : 0;
+      if (dx * dx + dy * dy <= 900) {
+        this._mv.set(dx, 0, -dy);
+        this.pos.add(this._mv);
+        this.look.add(this._mv);
+      }
+      this.pos.lerp(to, q);
+      this.look.lerp(at, q);
+    }
+    this.lastCamBoatX = p.x;
+    this.lastCamBoatY = p.y;
+    this.hasCamBoat = true;
     const inside = this.mode === 'helm' && !this.posing; this.cam.near = inside ? 0.12 : this.posing ? 0.3 : 0.8; this.yacht.pane.opacity = inside ? 0.05 : 0.62; this.yacht.pane.envMapIntensity = inside ? 0.1 : 1.7; this.roll += (roll - this.roll) * (1 - Math.exp(-dt * 5)); this.cam.position.copy(this.pos); this.indoors(p, dt); this.cam.up.set(0, 1, 0); this.cam.lookAt(this.look); this.cam.rotateZ(this.roll); if (this.shake > 0.01) { this.shake *= Math.exp(-dt * 4.5); const s = this.shake, c = this.clock; this.cam.position.x += Math.sin(c * 61) * s * 0.42; this.cam.position.y = Math.max(0.6, this.cam.position.y + Math.sin(c * 73 + 1) * s * 0.34); this.cam.rotateZ(Math.sin(c * 47) * s * 0.022); }
     if (this.free) this.circle(p); else if (this.deep > 0) this.fly(p); U.uSee.value.set(p.x, p.z + 1.5, -p.y, this.sim.ashore && !inside && !this.posing ? 5 : 0); this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld();
   }
   /** Keeps buildings from coming between the camera and the boat in town: it comes in closer, and goes back out slowly. */
   private indoors(p: Pose, dt: number) {
     const land = this.sim.coast, c = this.cam.position, z = p.z + 2.5; if (!land || !this.sim.ashore || this.mode === 'helm' || this.posing) { this.room = 1; return; }
-    const k = Math.max(0.16, land.sight(p.x, p.y, z, c.x, -c.z, c.y)); this.room = this.first || k < this.room ? k : this.room + (k - this.room) * (1 - Math.exp(-dt * 1.6)); if (this.room > 0.995) return;
+    const k = Math.max(0.16, land.sight(p.x, p.y, z, c.x, -c.z, c.y));
+    const roomRate = k < this.room ? 18 : 2.4;
+    this.room = this.first ? k : this.room + (k - this.room) * (1 - Math.exp(-dt * roomRate));
+    if (this.room > 0.995) return;
     c.set(p.x + (c.x - p.x) * this.room, z + (c.y - z) * this.room + (1 - this.room) * 2.2, -p.y + (c.z + p.y) * this.room);
   }
   /** The camera for the boat's own screen: round and round her, as far off as it takes to fit her in the free part of the picture. */
@@ -624,6 +656,12 @@ export class RealView implements View {
   private photoCamera(dt: number) {
     const ph = this.photo, b = this.sim.boat, w = this.sim.world;
     const snap = dt <= 0 || this.capturing;
+    this.photoMoving = !snap && (
+      ph.curTarget.distanceToSquared(ph.target) > 1e-6 ||
+      Math.abs(wrap(ph.yaw - ph.curYaw)) > 1e-4 ||
+      Math.abs(ph.pitch - ph.curPitch) > 1e-4 ||
+      Math.abs(ph.dist - ph.curDist) > 1e-4
+    );
     const k = snap ? 1 : 1 - Math.exp(-dt * 14);
     ph.curTarget.lerp(ph.target, k);
     ph.curYaw = wrap(ph.curYaw + wrap(ph.yaw - ph.curYaw) * k);
@@ -912,17 +950,22 @@ export class RealView implements View {
     r.shadowMap.autoUpdate = false;
     const few = this.wn === 384; this.ocean.every = this.capturing || this.tuning.water === 'full' ? 1 : few || this.tuning.water === 'half' ? 2 : 1; for (const o of tiny) o.visible = false; this.land.mirror(true, few && !this.capturing); this.ocean.reflect(r, this.scene, this.cam); this.land.mirror(false, few && !this.capturing); for (const o of tiny) o.visible = true; /* specks in the water's reflection */
     r.shadowMap.needsUpdate = this.capturing || this.tuning.shadows !== 'off';
-    this.post.taa.applyJitter(this.cam, this.post.main.width, this.post.main.height);
-    r.setRenderTarget(this.post.main); r.setClearColor(0, 1); r.clear(); r.render(this.scene, this.cam);
-    this.post.taa.clearJitter(this.cam);
     this.post.motion.update(this.cam, {
-      dt: this.capturing ? (this.captureFrame === 0 ? 0 : 1 / 60) : (this.photo.active ? dt : wdt),
+      dt: this.capturing ? (this.captureFrame === 0 ? 0 : 1 / 60) : (this.photo.active ? Math.min(dt, 0.1) : wdt),
       rain: sky?.rain ?? 0,
       spray: k,
       dive: this.deep,
-      orbiting: this.capturing ? false : (this.mode === 'orbit' || !!this.free || this.photo.active),
+      orbiting: this.capturing ? false : (this.photo.active ? this.photoMoving : (this.mode === 'orbit' || !!this.free)),
       cut: this.first || (this.capturing && this.captureFrame === 0),
     });
+    this.post.taa.applyJitter(
+      this.cam,
+      this.post.main.width,
+      this.post.main.height,
+      this.capturing ? 1 : this.post.motion.jitterScale,
+    );
+    r.setRenderTarget(this.post.main); r.setClearColor(0, 1); r.clear(); r.render(this.scene, this.cam);
+    this.post.taa.clearJitter(this.cam);
     this.wetMirror?.take(r, this.post.main, this.cam, roadRain.value > 0.002 && !!this.land.town?.lights.length); for (const o of hid) o.visible = true; hid.length = 0; this.post.shafts(this.cam, U.uSun.value, this.v3.copy(U.uSunC.value).multiplyScalar(0.065), clamp((at.alt + 3) / 4, 0, 1) * clamp((26 - at.alt) / 16, 0, 1) * (1 - at.murk));
     let finalExp = at.exposure;
     if (next()) {

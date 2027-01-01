@@ -5,15 +5,17 @@ import { air } from './atmosphere.ts';
 import type { City } from '../../sim/city.ts';
 import { STONE, chains, crossroads } from '../../sim/kerbs.ts';
 import type { Span } from '../../sim/kerbs.ts';
-import { Bed, PAINT } from './roadbed.ts';
+import { Bed, PAINT, dressRoadShader } from './roadbed.ts';
 import { Cars } from '../cars.ts';
-import { old } from '../look.ts';
+import { next, old } from '../look.ts';
 import { Fleet } from './fleet.ts';
 import { HeavyFleet } from './trucks3d.ts';
 import * as beams from './beams.ts';
 import { lamplit } from './lamps.ts';
 import type { Block, Car, Loose } from '../cars.ts';
 import { drawing, light } from '../level.ts';
+import { MIRROR_GLSL, mirrors, uMirror } from './mirror.ts';
+import { roadRain } from './wetstreet.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const CELL = 900, SIGHT = { full: 1500, balanced: 1100, light: 800 }, MOST = { full: 160, balanced: 110, light: 60 };
@@ -90,7 +92,8 @@ export class Traffic {
   }
 }
 export function roadMaterial() {
-  return air(new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide }), 'road', (s) => {
+  const fresh = next() && !light();
+  const mat = air(new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide }), 'road', (s) => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aR; attribute vec3 aJ; varying vec4 vR; varying vec3 vJ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvR = aR; vJ = aJ;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vR; varying vec3 vJ;' + PAINT).replace('#include <map_fragment>', `
       float u = abs(vR.x), fw = max(fwidth(vR.x), 0.02), n = texture2D(uNoise, vWp.xz / 6.0).g, m = texture2D(uNoise, vWp.xz / 61.0).r, dash = step(0.62, fract(vR.y / 12.0)); vec3 c = tarmacOf(n, m);
@@ -99,10 +102,95 @@ export function roadMaterial() {
       float wide = step(7.3, vR.w), four = step(4.0, vR.w), mid = step(7.5, vR.z), lane = wide > 0.5 ? 6.2 : vR.w > 6.4 ? 5.0 : 4.3, edge = max(vR.z - mix(0.85, 2.6, mid), min(vR.w + 1.5, vR.z - 0.3));
       // vJ: metres to the nearest junction, metres to where the grass in the middle ends (below 0 where there is none), and 1 or -1 plus the metres to the stop line at either end.
       float fs = max(fwidth(vR.y), 0.02), nose = clamp(vJ.y, 0.0, 2.6), tip = sqrt(max(0.0, 6.76 - (2.6 - nose) * (2.6 - nose))) * step(0.0, vJ.y), lined = step(0.01, vR.w), ahead = abs(vJ.z) - 1.0;
-      c = mix(c, vec3(0.62, 0.61, 0.57), LINE(lane, 0.08) * dash * four); c = mix(c, vec3(0.62, 0.61, 0.57), LINE((edge - 0.3), 0.08) * lined); c = mix(c, vec3(0.66, 0.47, 0.08), LINE(mix(0.15, 1.0, mid), 0.07) * (1.0 - wide) * lined);
-      c = mix(c, vec3(0.62, 0.61, 0.57), clamp((0.24 - abs(ahead - 0.7)) / fs + 0.5, 0.0, 1.0) * min(1.0, 0.48 / fs) * step(0.0, vR.x * vJ.z) * step(wide > 0.5 ? 2.7 : 0.3, u) * step(u, edge - 0.4) * lined);
-      c = mix(c, mix(vec3(0.27, 0.15, 0.10), vec3(0.075, 0.11, 0.035), step(u, tip - 0.9) * step(0.3, fract(vR.y / 24.0))) * (0.7 + 0.6 * n), wide * smoothstep(tip + fw, tip - fw, u) * step(0.01, tip)); if (u > edge) c = slabsOf(uNoise, u - edge, vR.y, fw, fs, n, m); diffuseColor.rgb = c;`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += STREETLIT * vec3(1.0, 0.60, 0.28) * diffuseColor.rgb * (0.22 + 1.25 * mix(0.375, pow(0.5 + 0.5 * cos(vR.y * 6.28318 / 30.0), 2.0), smoothstep(0.0, 18.0, vJ.x)));'); });
+      float pDash = LINE(lane, 0.08) * dash * four, pEdge = LINE((edge - 0.3), 0.08) * lined, pCenter = LINE(mix(0.15, 1.0, mid), 0.07) * (1.0 - wide) * lined;
+      float pStop = clamp((0.24 - abs(ahead - 0.7)) / fs + 0.5, 0.0, 1.0) * min(1.0, 0.48 / fs) * step(0.0, vR.x * vJ.z) * step(wide > 0.5 ? 2.7 : 0.3, u) * step(u, edge - 0.4) * lined;
+      float rdPaintM = clamp(max(max(pDash, pEdge), max(pCenter, pStop)), 0.0, 1.0);
+      float rdMedM = wide * smoothstep(tip + fw, tip - fw, u) * step(0.01, tip), rdMedG = step(u, tip - 0.9) * step(0.3, fract(vR.y / 24.0)), rdPaveM = step(edge, u);
+      c = mix(c, vec3(0.62, 0.61, 0.57), pDash); c = mix(c, vec3(0.62, 0.61, 0.57), pEdge); c = mix(c, vec3(0.66, 0.47, 0.08), pCenter);
+      c = mix(c, vec3(0.62, 0.61, 0.57), pStop);
+      c = mix(c, mix(vec3(0.27, 0.15, 0.10), vec3(0.075, 0.11, 0.035), rdMedG) * (0.7 + 0.6 * n), rdMedM); if (u > edge) c = slabsOf(uNoise, u - edge, vR.y, fw, fs, n, m); diffuseColor.rgb = c;`)
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += STREETLIT * vec3(1.0, 0.60, 0.28) * diffuseColor.rgb * (0.22 + 1.25 * mix(0.375, pow(0.5 + 0.5 * cos(vR.y * 6.28318 / 30.0), 2.0), smoothstep(0.0, 18.0, vJ.x)));');
+    if (!fresh) return;
+    // Photographed PBR road & sidewalk surfaces (`tarmac`, `paving`, `concrete`) + boulevard rain wetness & night specular sheen.
+    dressRoadShader(s, {
+      pave: 'rdPaveM',
+      kerbOut: 'u - edge',
+      along: 'vR.y',
+      laneU: 'u',
+      junc: 'vJ.x',
+      gutterGap: 'max(edge - u, 0.0)',
+      wheelTrack: 'abs(abs(u - (wide > 0.5 ? (u < 6.2 ? 4.4 : 8.0) : four > 0.5 ? (u < lane ? lane * 0.5 : lane + 1.85) : max(edge * 0.5, 1.8))) - 0.77)',
+      paintMask: 'rdPaintM',
+      fw: 'fw',
+      fs: 'fs',
+      median: 'rdMedM',
+      medianIn: 'max(tip - u, 0.0)',
+      medianGrass: 'rdMedG',
+    });
+    const useMir = mirrors();
+    s.uniforms.uRoadRain = roadRain;
+    if (useMir) Object.assign(s.uniforms, uMirror);
+    s.fragmentShader = `uniform float uRoadRain;\n${useMir ? MIRROR_GLSL : ''}` + s.fragmentShader
+      .replace('diffuseColor.rgb = c;', `
+        float mrWet = smoothstep(0.002, 0.14, uRoadRain) * (1.0 - rdMedM) * (1.0 - 0.48 * rdPaveM);
+        float mrGut = smoothstep(0.0, 0.7, 1.0 - max(edge - u, 0.0));
+        float mrPool = smoothstep(0.47, 0.65, 0.50 * m + 0.36 * texture2D(uNoise, vWp.zx / 23.0).g + 0.14 * n + 0.17 * mrGut + 0.08 * roadRut) * roadAsph;
+        float mrNight = smoothstep(0.05, 0.35, uNight);
+        float mrDamp = smoothstep(0.30, 0.78, 0.52 * m + 0.34 * n + 0.14 * texture2D(uNoise, vWp.zx / 13.0).g);
+        float mrTrack = clamp(0.55 * roadRut + 0.35 * mrDamp + 0.25 * mrPool, 0.0, 1.0);
+        c *= 1.0 - mrWet * (0.28 + 0.28 * mrPool);
+        c *= 1.0 - mrNight * (1.0 - mrWet) * roadAsph * (0.06 + 0.09 * mrTrack) * (1.0 - 0.70 * roadPaint);
+        diffuseColor.rgb = c;`)
+      .replace('#include <metalnessmap_fragment>', `
+        float mrNightR = mix(0.54, 0.26, mrTrack);
+        float mrPaveNightR = mix(0.76, 0.56, mrDamp);
+        roughnessFactor = mix(roughnessFactor, min(roughnessFactor, mix(mrPaveNightR, mrNightR, roadAsph)), mrNight * (1.0 - mrWet) * (1.0 - rdMedM) * 0.75);
+        roughnessFactor = mix(roughnessFactor, mix(min(roughnessFactor, 0.46), 0.095, mrPool), mrWet);
+        #include <metalnessmap_fragment>`)
+      .replace('#include <clearcoat_normal_fragment_begin>', `
+        if (mrWet * mrPool > 0.005) {
+          normal = normalize(mix(normal, roadFlatN, mrWet * mrPool * 0.85));
+        }
+        #include <clearcoat_normal_fragment_begin>`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>${useMir ? '\n        reflectedLight.indirectSpecular *= 1.0 - mrMirK;' : ''}`)
+      .replace('totalEmissiveRadiance += STREETLIT', `
+        ${useMir ? `
+        float mrMirK = 0.0; vec3 mrDx = dFdx(vWp), mrDy = dFdy(vWp);
+        if (mrWet > 0.005 && distance(cameraPosition, vWp) < 140.0) {
+          vec2 mrBump = (texture2D(uNoise, vWp.xz * 0.8).rg - 0.5) * mix(0.055, 0.010, mrPool) + roadN.xz * mix(0.035, 0.006, mrPool);
+          vec4 mrSeen = vec4(0.0); float mrBlur = mix(0.10, 0.018, mrPool);
+          for (int i = 0; i < 4; i++) {
+            vec2 o = vec2(i == 0 ? -0.375 : i == 1 ? 0.125 : i == 2 ? 0.375 : -0.125, float(i) * 0.25 - 0.375);
+            vec3 fromM = vWp + mrDx * o.x + mrDy * o.y;
+            vec3 rayM = reflect(normalize(fromM - cameraPosition), normalize(vec3(mrBump.x + o.x * mrBlur * 0.5, 1.0, mrBump.y + o.y * mrBlur)));
+            rayM.y = max(rayM.y, 0.01);
+            vec4 q = mirrored(fromM + vec3(0.0, 0.03, 0.0), rayM, mrBlur);
+            mrSeen += vec4(q.rgb * q.w, q.w) * 0.25;
+          }
+          float mrEdge = pow(1.0 - clamp(-normalize(vWp - cameraPosition).y, 0.0, 1.0), 4.0);
+          mrMirK = mrSeen.w * mrWet;
+          totalEmissiveRadiance += mrSeen.rgb * mrWet * (0.03 + 0.85 * mrEdge) * mix(0.42, 0.95, mrPool);
+        }` : 'const float mrMirK = 0.0;'}
+        if (mrNight * (1.0 - mrWet) > 0.005 && rdMedM < 0.5) {
+          float mrCamD = distance(cameraPosition, vWp);
+          if (mrCamD < 120.0) {
+            vec3 mrEye = normalize(vWp - cameraPosition);
+            float mrSkim = pow(1.0 - clamp(-mrEye.y, 0.0, 1.0), 3.4);
+            float mrFade = 1.0 - smoothstep(55.0, 120.0, mrCamD);
+            float mrWave = pow(0.5 + 0.5 * cos(vR.y * 6.28318 / 30.0 + (n - 0.5) * 0.7), 2.5);
+            float mrPoolL = mix(0.375, mrWave, smoothstep(0.0, 18.0, vJ.x));
+            vec3 mrLamp = vec3(1.0, 0.64, 0.28) * (0.016 + 0.052 * mrPoolL) * (0.35 + 0.65 * mrTrack);
+            vec3 mrSky = mix(vec3(0.014, 0.020, 0.036), vec3(0.032, 0.042, 0.068), mrSkim) * (0.30 + 0.70 * mrTrack);
+            totalEmissiveRadiance += (mrLamp + mrSky) * mrSkim * mrNight * (1.0 - mrWet) * mix(0.28, 1.0, roadAsph) * mrFade;
+          }
+        }
+        totalEmissiveRadiance += STREETLIT`);
+  });
+  if (fresh) {
+    const baseKey = mat.customProgramCacheKey();
+    mat.customProgramCacheKey = () => `${baseKey}|road-pbr`;
+  }
+  return mat;
 }
 /** A car seen from the water: body, glasshouse, lamps. aK: 0 paint, 1 glass, 2 headlamp, 3 tail lamp, 4 tyre. Faces +z. */
 function carGeometry(): THREE.BufferGeometry {

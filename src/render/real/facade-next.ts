@@ -148,16 +148,17 @@ export const FACADE_NEXT_WINDOW_GLSL = /* glsl */ `
           fnRoom *= mix(vec3(1.06, 0.94, 0.82), vec3(0.96, 0.99, 1.05), smoothstep(0.20, 0.88, fnUv.y));
 
           // Compress excessive roomLight spikes so tone-mapping preserves colour richness instead of clipping to #FFF.
-          lit = lit / (1.0 + 0.48 * max(lit - 0.85, 0.0));
-          float fnTowerMix = mix(0.55, 1.0, tall);
-          glow = mix(glow, fnRoom * (0.34 + 0.62 * tone) * fnPat, fnTowerMix);
+          lit = lit / (1.0 + 0.62 * max(lit - 0.72, 0.0));
+          float fnMidTall = smoothstep(14.0, 32.0, H);
+          float fnTowerMix = mix(0.65, 1.0, max(tall, fnMidTall));
+          glow = mix(glow, fnRoom * (0.34 + 0.58 * tone) * fnPat, fnTowerMix);
 
           // Subtle night-time spandrel, cornice, and pier relief lift so tower masonry never collapses to #000.
           float fnSpandrel = (1.0 - pane) * smoothstep(0.16, 0.04, f.y) * fade;
-          diffuseColor.rgb = mix(diffuseColor.rgb, max(diffuseColor.rgb, wall * 0.55 + vec3(0.06, 0.07, 0.09)) * (1.0 + 0.16 * piers + 0.12 * fnSpandrel), tall * uNight * (1.0 - pane * 0.65));
+          diffuseColor.rgb = mix(diffuseColor.rgb, max(diffuseColor.rgb, wall * 0.65 + vec3(0.09, 0.105, 0.135)) * (1.0 + 0.18 * piers + 0.14 * fnSpandrel), max(tall, fnMidTall) * uNight * (1.0 - pane * 0.55));
 
-          // 2. Warm ground-floor lobby & storefront arcades along bottom 0..5.5 m of tall towers.
-          float fnTallLobby = smoothstep(0.40, 0.62, tall);
+          // 2. Warm ground-floor lobby & storefront arcades along bottom 0..5.5 m of mid-rise & tall towers.
+          float fnTallLobby = smoothstep(0.25, 0.55, max(tall, fnMidTall));
           if (fnTallLobby > 0.01 && vB.y < 5.8) {
             float fnZone = 1.0 - smoothstep(4.9, 5.7, vB.y);
             float fnArcBay = max(3.0, bay * (bay < 2.4 ? 2.0 : 1.0));
@@ -206,18 +207,19 @@ export const FACADE_NEXT_EMISSIVE_GLSL = /* glsl */ `
         float fnHFrac = clamp(vB.y / max(H, 1.0), 0.0, 1.0);
         float fnF = 1.0 - clamp(abs(dot(fnWn, -fnVv)), 0.0, 1.0);
         float fnFres = fnF * fnF * fnF;
-        vec3 fnWallBase = max(diffuseColor.rgb, vec3(0.095, 0.110, 0.142));
+        float fnMid = max(tall, smoothstep(14.0, 32.0, H));
+        vec3 fnWallBase = max(diffuseColor.rgb, vec3(0.135, 0.155, 0.200));
 
         // Cool moonlight & skyline ambient bounce on upper stone/glass cladding so towers show 3D relief instead of #000.
-        vec3 fnSkyBounce = (uAmb * 0.95 + vec3(0.088, 0.124, 0.195)) * fnWallBase * fnMoon * (0.38 + 0.58 * tall) * (0.52 + 0.48 * fnHFrac) * (1.0 - pane * 0.40);
+        vec3 fnSkyBounce = (uAmb * 1.15 + vec3(0.155, 0.215, 0.335)) * fnWallBase * fnMoon * (0.55 + 0.72 * fnMid) * (0.55 + 0.45 * fnHFrac) * (1.0 - pane * 0.32);
         // Subtle cool night-sky glass reflection on unlit panes so dark glazing separates cleanly from masonry piers.
         float fnUnlit = pane * (1.0 - clamp(lit, 0.0, 1.0));
-        vec3 fnGlassRefl = mix(vec3(0.040, 0.064, 0.112), vec3(0.138, 0.190, 0.285), fnFres * 0.68 + 0.32 * fnHFrac) * fnUnlit * (0.42 + 0.68 * tall) * (0.65 + 0.35 * fnMoon);
+        vec3 fnGlassRefl = mix(vec3(0.075, 0.115, 0.195), vec3(0.185, 0.255, 0.375), fnFres * 0.65 + 0.35 * fnHFrac) * fnUnlit * (0.55 + 0.65 * fnMid) * (0.65 + 0.35 * fnMoon);
         // Warm street-level city-glow uplight washing up lower skyscraper shafts, cornices, and piers.
-        vec3 fnCityUp = fnWallBase * vec3(1.00, 0.64, 0.32) * exp(-vB.y * 0.045) * mix(0.10, 0.32, tall) * (1.0 - pane * 0.52);
+        vec3 fnCityUp = fnWallBase * vec3(1.00, 0.66, 0.34) * exp(-vB.y * 0.045) * mix(0.18, 0.44, fnMid) * (1.0 - pane * 0.45);
         // Soft architectural crown catch-light along tall skyscraper parapets so silhouettes read against the night sky.
         float fnCrown = tall * smoothstep(4.5, 0.0, abs(H - vB.y - 1.6)) * (0.45 + 0.55 * fnMoon);
-        vec3 fnCrownLight = (uAmb * 0.65 + vec3(0.09, 0.125, 0.185)) * fnWallBase * fnCrown * 0.52;
+        vec3 fnCrownLight = (uAmb * 0.75 + vec3(0.12, 0.165, 0.245)) * fnWallBase * fnCrown * 0.58;
 
         totalEmissiveRadiance += uNight * (fnSkyBounce + fnGlassRefl + fnCityUp + fnCrownLight);
       }`;
