@@ -58,7 +58,7 @@ export const rowOf = (look: number, H: number, w: number) => (1 - smooth(28, 60,
 export const nextDoor = (look: number, n: number) => fract(look + n * 0.3779 + 0.013 * n * n);
 
 const IRON: RGB = [0.035, 0.038, 0.040], TIN: RGB = [0.36, 0.37, 0.37], CREAM: RGB = [0.84, 0.82, 0.77], GLASS: RGB = [0.03, 0.045, 0.05], TAR: RGB = [0.10, 0.10, 0.105];
-const DOORS: RGB[] = [[0.22, 0.035, 0.03], [0.03, 0.10, 0.13], [0.05, 0.13, 0.07], [0.20, 0.10, 0.045], [0.035, 0.035, 0.04], [0.42, 0.28, 0.05]], CLOTH: RGB[] = [[0.42, 0.10, 0.09], [0.08, 0.24, 0.20], [0.10, 0.17, 0.32], [0.55, 0.33, 0.05], [0.30, 0.05, 0.16]];
+const DOORS: RGB[] = [[0.22, 0.035, 0.03], [0.03, 0.10, 0.13], [0.05, 0.13, 0.07], [0.20, 0.10, 0.045], [0.035, 0.035, 0.04], [0.42, 0.28, 0.05]], CLOTH: RGB[] = [[0.42, 0.10, 0.09], [0.08, 0.24, 0.20], [0.10, 0.17, 0.32], [0.55, 0.33, 0.05], [0.19, 0.055, 0.085]];
 
 export interface Building { /** Its number. */ n: number; x: number; y: number; r: number; walls: Wall[]; h: number; base: number; look: number; rise: number; /** Shorter and longer side, for a plain box. */ box: readonly [number, number] | null }
 
