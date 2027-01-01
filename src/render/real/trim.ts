@@ -157,6 +157,20 @@ export function dressUp(b: Building, how: Manner, warm: boolean, ground: (x: num
   return P;
 }
 
+/** A shed on a quay, which the shader lays out in wide bays: piers between them, a plinth, rails over the doors, canopies, gutters and vents. */
+function shedUp(b: Building): Pieces {
+  const P = new Pieces(), z = b.base, H = off(b.h), top = z + b.h, S = STUFF, flat = b.rise <= 0, k1 = fract(off(b.look) * 11.3), sty = Math.max(3.4, H / Math.floor(Math.max(1, H / 4.6))), pale: RGB = k1 >= 0.6 ? [0.46, 0.54, 0.52] : [0.66, 0.62, 0.53], steel: RGB = [0.16, 0.18, 0.18];
+  b.walls.forEach((w, wi) => {
+    if (w.l < 3) return; const W = w.w || w.l, bay = W / Math.max(1, Math.floor(W / 6.5)), m0 = w.w > 0 ? 0 : Math.ceil(w.at / bay), m1 = Math.floor((w.w > 0 ? w.l : w.at + w.l) / bay + 1e-3), at = (m: number) => (w.w > 0 ? m * bay : m * bay - w.at);
+    for (let m = m0; m <= m1; m++) { const u = Math.max(0.24, Math.min(w.l - 0.24, at(m))); P.on(w, 2, u - 0.24, u + 0.24, z - 1, top - 0.2, 0, 0.20, pale); P.on(w, 1, u - 0.30, u + 0.30, z - 1, z + 0.9, 0, 0.26, [0.30, 0.29, 0.27]); }
+    P.on(w, 1, 0, w.l, z - 1, z + 0.45, 0, 0.12, [0.33, 0.32, 0.30]); for (let j = 1; j * sty < H - 1.5; j++) P.on(w, 2, 0, w.l, z + j * sty - 0.12, z + j * sty + 0.10, 0, 0.14, mul(pale, 0.92));
+    for (let m = m0; m < m1; m++) { const c = at(m + 0.5), r = (k: number) => chance(b.n, wi * 64 + m, k); if (c < bay * 0.4 || c > w.l - bay * 0.4) continue; P.on(w, 1, c - bay * 0.40, c + bay * 0.40, z + 0.80 * sty, z + 0.80 * sty + 0.16, 0, 0.18, steel, S.iron); if (r(1) < 0.38) { P.slope(w, 1, c - bay * 0.44, c + bay * 0.44, 0.05, z + 0.80 * sty + 0.55, 1.7, z + 0.80 * sty + 0.22, 0.06, steel, S.tin); for (const s of [-1, 1]) P.slope(w, 0, c + s * bay * 0.40 - 0.03, c + s * bay * 0.40 + 0.03, 0.02, z + 0.80 * sty - 0.5, 1.5, z + 0.80 * sty + 0.20, 0.06, steel, S.iron); } P.on(w, 0, c - 0.16, c + 0.16, z + 0.80 * sty + 0.24, z + 0.80 * sty + 0.40, 0.05, 0.34, [1, 0.84, 0.58], S.lamp); }
+    if (flat || !w.gable) { P.on(w, 2, -0.15, w.l + 0.15, top - 0.14, top + 0.06, 0, 0.42, mul(pale, 1.1)); P.on(w, 1, -0.1, w.l + 0.1, top - 0.08, top + 0.07, 0.42, 0.56, steel, S.iron); P.on(w, 1, 0.55, 0.67, z, top - 0.1, 0.06, 0.18, steel, S.iron); }
+    else if (b.box) { const h = w.l / 2, L = Math.hypot(h, b.rise); for (const s of [-1, 1]) { const u = h + (s * h) / 2; P.raw(2, w.x + w.tx * u + w.nx * 0.16, top + b.rise / 2, -(w.y + w.ty * u + w.ny * 0.16), [(w.tx * s * h * (L + 0.4)) / L, (-b.rise * (L + 0.4)) / L, (-w.ty * s * h * (L + 0.4)) / L], [(w.tx * s * b.rise * 0.28) / L, (h * 0.28) / L, (-w.ty * s * b.rise * 0.28) / L], [w.nx * 0.36, 0, -w.ny * 0.36], mul(pale, 1.1), S.stone); } if (b.rise > 1.8) for (let i = 0; i < 4; i++) P.on(w, 1, h - 0.7, h + 0.7, top + 0.3 + i * 0.22, top + 0.42 + i * 0.22, 0, 0.10, steel, S.tin); }
+  });
+  const g = b.walls.reduce((p, q) => (q.l > p.l ? q : p), b.walls[0]); if (b.box) for (let i = 0; i < Math.min(6, Math.floor(b.box[1] / 12)); i++) { const s = (i + 0.5) / Math.min(6, Math.floor(b.box[1] / 12)) - 0.5, x = b.x + g.tx * s * b.box[1] * 0.9, y = b.y + g.ty * s * b.box[1] * 0.9, r = top + b.rise; P.free(g, 2, x, y, r - 0.2, r + 0.55, 1.0, 0.9, TIN, S.tin); P.free(g, 2, x, y, r + 0.55, r + 0.68, 1.3, 1.2, TIN, S.tin); }
+  return P;
+}
 /** Most bushes close by, bushes further off and lengths of hedge in one picture. */
 const GREEN = [420, 900, 220] as const;
 /** The buildings of a map, ready to be dressed. */
@@ -174,7 +188,7 @@ export class Trims {
   }
   /** One building as its walls. */
   building(n: number): Building | null {
-    const { c, seeds } = this, look = off(seeds.look[n]), base = seeds.base[n], rise = seeds.rise[n]; if (base <= 0.2 || Math.abs(base - 2.1) < 0.01) return null; // sheds on a quay have a manner of their own
+    const { c, seeds } = this, look = off(seeds.look[n]), base = seeds.base[n], rise = seeds.rise[n]; if (base <= 0.2) return null;
     if (n < c.n) {
       const x = c.x[n] / c.k, y = c.y[n] / c.k; let a = (c.a[n] / 255) * Math.PI, W = c.w[n] / 2, L = c.l[n] / 2; if (W > L) { [W, L] = [L, W]; a += Math.PI / 2; } const C = Math.cos(a), S = Math.sin(a), w = off(W), l = off(L);
       const wall = (nx: number, ny: number, tx: number, ty: number, d: number, len: number, as: number, gable: boolean): Wall => ({ x: x + nx * d - tx * len * 0.5, y: y + ny * d - ty * len * 0.5, tx, ty, nx, ny, l: len, at: 0, w: as, gable });
@@ -185,6 +199,7 @@ export class Trims {
   }
   private make(n: number): Pieces {
     const b = this.out.has(n) ? null : this.building(n); if (!b) return new Pieces(); const { city } = this, shops: Shop[] = []; for (let i = Math.floor((b.x - b.r - 3) / PATCH); i <= Math.floor((b.x + b.r + 3) / PATCH); i++) for (let j = Math.floor((b.y - b.r - 3) / PATCH); j <= Math.floor((b.y + b.r + 3) / PATCH); j++) for (const s of city.shops(i, j)) if (Math.hypot(s.x - b.x, s.y - b.y) < b.r + 3) shops.push(s);
+    if (Math.abs(b.base - 2.1) < 0.01) return shedUp(b);
     return dressUp(b, this.how, this.warm, this.ground, (x, y) => city.kerb(x, y, 16), (x, y) => city.housed(x, y), shops, this.lots);
   }
   /** Follows the camera. `budget` buildings are dressed at a time, the nearest first. */
