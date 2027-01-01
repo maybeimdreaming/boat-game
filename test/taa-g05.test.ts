@@ -158,7 +158,7 @@ test('G-05b: cameraCutDetected flags first frame, >6 m teleports, >25 deg turns,
   assert.equal(cameraCutDetected(p0, p0, f0, new THREE.Vector3(0, 0, 0)), true);
 });
 
-test('G-05b: dynamicBlend and MotionGuard tighten anti-smear under rain, spray, orbit, dive, and cuts', () => {
+test('G-05b: dynamicBlend and MotionGuard tighten anti-smear under rain, spray, dive, and cuts', () => {
   const calm = dynamicBlend(0, false, 0);
   assert.equal(calm, BASE_FEEDBACK);
 
@@ -169,7 +169,7 @@ test('G-05b: dynamicBlend and MotionGuard tighten anti-smear under rain, spray, 
 
   assert.ok(rainy < calm && rainy > 0, `rainy=${rainy}`);
   assert.ok(fast < calm && fast > 0, `fast=${fast}`);
-  assert.ok(overlay < calm && overlay <= 0.42, `overlay=${overlay}`);
+  assert.ok(overlay < calm && overlay <= 0.45, `overlay=${overlay}`);
   assert.ok(stormFlight < overlay && stormFlight >= 0, `stormFlight=${stormFlight}`);
   assert.equal(dynamicBlend(Number.NaN, false, 0), 0);
 
@@ -201,7 +201,7 @@ test('G-05b: dynamicBlend and MotionGuard tighten anti-smear under rain, spray, 
   const calmAlpha = guard.blendAlpha;
   const calmGamma = guard.varianceGamma;
   guard.pulse(1.5);
-  guard.update(cam, { dt: 1 / 60, rain: 0.9, spray: 0.8, dive: 0.35, orbiting: true });
+  guard.update(cam, { dt: 1 / 60, rain: 0.9, spray: 0.8, dive: 0.35 });
   assert.equal(guard.isCut, false);
   assert.equal(guard.isMovingOverlay, true);
   assert.ok(guard.blendAlpha < calmAlpha * 0.6, `expected strong anti-smear, got ${guard.blendAlpha} vs ${calmAlpha}`);
@@ -225,8 +225,7 @@ test('G-05a: TAA shader includes YCoCg variance clipping, depth reprojection, an
 
   // Depth reprojection & bounds check
   assert.match(fs, /uDepth/);
-  assert.match(fs, /uInvViewProj/);
-  assert.match(fs, /uPrevViewProj/);
+  assert.match(fs, /uBack \* here/);
   assert.match(fs, /prevUv/);
   assert.match(fs, /inBounds/);
 
@@ -249,20 +248,21 @@ test('G-05a: TAA shader includes YCoCg variance clipping, depth reprojection, an
 
   // Every shader uniform exists on the material
   assert.match(fs, /uJitterUv/);
-  assert.match(fs, /unjitUv\s*=\s*clamp\(\s*vUv\s*-\s*uJitterUv/);
-  assert.match(fs, /curUnjit/);
   for (const name of [
     'uCur',
     'uHist',
     'uDepth',
     'uHasDepth',
-    'uInvViewProj',
-    'uPrevViewProj',
+    'uBack',
     'uTexel',
     'uHistTexel',
     'uJitterUv',
     'uFeedback',
     'uGamma',
+    'uExposure',
+    'uAboard',
+    'uAboardBack',
+    'uCraftHalf',
   ]) {
     assert.ok(name in taa.material.uniforms, `missing uniform ${name}`);
   }
@@ -270,20 +270,13 @@ test('G-05a: TAA shader includes YCoCg variance clipping, depth reprojection, an
 });
 
 test('Anti-jitter: dynamicJitterScale, MotionGuard.jitterScale, uJitterUv sign, and zero-jitter cut/motion', () => {
-  // Pure dynamicJitterScale behavior
-  assert.equal(dynamicJitterScale(0, false, false, false), 1);
-  assert.equal(dynamicJitterScale(0, true, false, false), 0, 'cut forces zero jitter');
-  assert.equal(dynamicJitterScale(0, false, true, false), 0, 'dive forces zero jitter');
-  assert.equal(dynamicJitterScale(Number.NaN, false, false, false), 0);
-
-  const gentle = dynamicJitterScale(0.3, false, false, false);
-  const medium = dynamicJitterScale(1.0, false, false, false);
-  const rapidTurn = dynamicJitterScale(2.8, false, false, false);
-  const rapidOrbit = dynamicJitterScale(1.2, false, false, true);
-  assert.ok(Math.abs(gentle - Math.exp(-0.3 * 1.4)) < 1e-12);
-  assert.ok(medium < gentle && medium > 0);
-  assert.equal(rapidTurn, 0, 'rapid turn extinguishes jitter');
-  assert.equal(rapidOrbit, 0, 'rapid orbit extinguishes jitter');
+  // Jitter follows how much of the past is kept: whole when calm, none when nothing hides it
+  assert.equal(dynamicJitterScale(BASE_FEEDBACK), 1);
+  assert.equal(dynamicJitterScale(BASE_FEEDBACK, true), 0, 'cut forces zero jitter');
+  assert.equal(dynamicJitterScale(BASE_FEEDBACK, false, true), 0, 'dive forces zero jitter');
+  assert.equal(dynamicJitterScale(Number.NaN), 0);
+  assert.equal(dynamicJitterScale(0.2), 0);
+  assert.ok(dynamicJitterScale(0.45) < dynamicJitterScale(0.6));
 
   // MotionGuard.jitterScale progression
   const guard = new MotionGuard();
@@ -304,17 +297,11 @@ test('Anti-jitter: dynamicJitterScale, MotionGuard.jitterScale, uJitterUv sign, 
   guard.update(cam, { dt: 1 / 60, dive: 0.4 });
   assert.equal(guard.jitterScale, 0);
 
-  // Settle back to calm, then rapid orbit/turn drops jitterScale to 0
+  // Settles back to calm after a cut
   guard.update(cam, { dt: 1 / 60, dive: 0, cut: true });
   assert.equal(guard.jitterScale, 0);
   guard.update(cam, { dt: 1 / 60, dive: 0 });
   assert.equal(guard.jitterScale, 1);
-
-  cam.position.set(1.5, 5, 8.5);
-  cam.lookAt(1.8, 2, 0);
-  guard.update(cam, { dt: 1 / 60, orbiting: true });
-  assert.equal(guard.isCut, false);
-  assert.equal(guard.jitterScale, 0, 'rapid orbit produces zero jitter');
 
   // Exact unjitter sign verification via THREE.Vector3.project(cam)
   const taa = new TAA(true);
@@ -333,7 +320,7 @@ test('Anti-jitter: dynamicJitterScale, MotionGuard.jitterScale, uJitterUv sign, 
   const jitUvY = jitNdc.y * 0.5 + 0.5;
 
   // projectionMatrix.elements[8] += jx shifts x_ndc by -jx (uv.x by -jx/2 = -uJitterUv.x),
-  // so sampling uCur at (vUv - uJitterUv) lands directly on the jittered projection of worldPt!
+  // so the pixel at vUv shows what belongs at vUv + uJitterUv, which is where the shader reprojects from.
   assert.ok(Math.abs((unjitUvX - taa.jitterUv.x) - jitUvX) < 1e-12, `X sign mismatch: ${unjitUvX - taa.jitterUv.x} vs ${jitUvX}`);
   assert.ok(Math.abs((unjitUvY - taa.jitterUv.y) - jitUvY) < 1e-12, `Y sign mismatch: ${unjitUvY - taa.jitterUv.y} vs ${jitUvY}`);
 
@@ -419,7 +406,7 @@ test('G-05a/b: TAA lazy resize, upscaling, ping-pong resolve, reset, warm, and d
   guard.update(cam, { dt: 1 / 60 });
   const out1 = taa.resolve(mock.renderer, cam, curTex, depthTex, guard);
   assert.notEqual(out1, out0, 'ping-pong must alternate output textures');
-  assert.ok((taa.material.uniforms.uFeedback.value as number) > 0.5);
+  assert.ok((taa.material.uniforms.uFeedback.value as number) >= 0.5);
   assert.equal(taa.frame, 2);
 
   // Reset forces next frame feedback to 0
@@ -440,7 +427,7 @@ test('G-05a/b: TAA lazy resize, upscaling, ping-pong resolve, reset, warm, and d
   taa.resolve(mock.renderer, cam, curTex, depthTex);
   assert.equal(taa.material.uniforms.uFeedback.value, 0);
   taa.resolve(mock.renderer, cam, curTex, depthTex);
-  assert.equal(taa.material.uniforms.uFeedback.value, BASE_FEEDBACK);
+  assert.equal(taa.material.uniforms.uFeedback.value, 0.5, 'the first frames count evenly');
 
   taa.dispose();
   assert.equal(taa.historyTarget, null);
@@ -478,4 +465,52 @@ test('G-05a: clean no-op when !next() (default look)', () => {
 
   taa.dispose();
   curTex.dispose();
+});
+
+test('G-05c: every frame is read at pixel centres, never between them', () => {
+  // Reading uCur at vUv - uJitterUv undid the jitter by blurring each frame, which smeared signs (found 2027-01-01).
+  const reads = [...TAA_FS.matchAll(/texture2D\(uCur,\s*([^)]+)\)/g)].map((m) => m[1].trim());
+  assert.deepEqual(reads, ['vUv', 'nbUv']);
+  assert.match(TAA_FS, /nbUv = clamp\(vUv \+ vec2\(float\(x\), float\(y\)\) \* uTexel/);
+  assert.match(TAA_FS, /if \(velMag < 0\.02\) \{ move = vec2\(0\.0\)/, 'a still picture must not be resampled');
+});
+
+test('G-05c: thin lettering keeps its contrast and does not tremble once frames are blended', () => {
+  // A 1.5 pixel white stroke on black, drawn with 4 samples a pixel, through the real jitter, spread and feedback.
+  const samples = 4, taa = new TAA(true), N = 24; taa.setSamples(samples);
+  const draw = (shift: number) => Array.from({ length: N }, (_, i) => { let s = 0; for (let k = 0; k < samples; k++) { const x = i + (k + 0.5) / samples + shift; if (x > 10.2 && x < 11.7) s++; } return s / samples; });
+  const settle = (from: number, n: number) => { let h = draw(0); for (let f = from; f < from + n; f++) { const a = Math.min(BASE_FEEDBACK, (f - from + 1) / (f - from + 2)), c = draw(HALTON_23[f % 8][0] * taa.spread); h = h.map((v, i) => v * a + c[i] * (1 - a)); } return h; };
+  const truth = Array.from({ length: N }, (_, i) => Math.max(0, Math.min(i + 1, 11.7) - Math.max(i, 10.2)));
+  const one = settle(0, 64), two = settle(0, 65);
+  assert.ok(Math.max(...one) > 0.75, `stroke faded to ${Math.max(...one)}`);
+  truth.forEach((v, i) => assert.ok(Math.abs(one[i] - v) < 0.13, `pixel ${i}: ${one[i]} for ${v}`));
+  one.forEach((v, i) => assert.ok(Math.abs(two[i] - v) < 0.03, `pixel ${i} trembles`));
+  taa.dispose();
+});
+
+test('G-05c: cruising and orbiting keep their smoothing, and the boat carries what is aboard', () => {
+  const guard = new MotionGuard(), cam = makeCamera(0, 5, 10, 0, 2, 0), boat = new THREE.Object3D(), craft = () => { boat.updateMatrixWorld(); return { matrix: boat.matrixWorld, half: [2, 9, 7] as const }; };
+  guard.update(cam, { craft: craft() });
+  assert.equal(guard.craftHalf.x, 0, 'nothing to go by on the first frame');
+  // 25 knots at 60 pictures a second, with the camera going along and spray flying
+  const mark = new THREE.Vector3(1, 2, -3), was = mark.clone().applyMatrix4(boat.matrixWorld);
+  boat.position.z -= 0.214; boat.rotation.x = 0.01; cam.position.z -= 0.214;
+  guard.update(cam, { spray: 1, craft: craft() });
+  assert.ok(guard.blendAlpha > 0.5, `smoothing was switched off at speed: ${guard.blendAlpha}`);
+  assert.equal(guard.craftHalf.z, 7);
+  const now = mark.clone().applyMatrix4(boat.matrixWorld);
+  assert.ok(now.clone().applyMatrix4(guard.craftBack).distanceTo(was) < 1e-6, 'a point aboard goes back to where it was');
+  assert.ok(now.clone().applyMatrix4(guard.toCraft).distanceTo(mark) < 1e-6);
+  guard.update(cam, { craft: craft(), cut: true });
+  assert.equal(guard.craftHalf.x, 0);
+});
+
+test('G-05c: without depths the past is used only while the camera stays where it is', () => {
+  const guard = new MotionGuard(), cam = makeCamera(0, 5, 10, 0, 2, 0);
+  guard.update(cam, { blind: true }); guard.update(cam, { blind: true });
+  assert.equal(guard.blendAlpha, BASE_FEEDBACK);
+  cam.position.x += 0.01; guard.update(cam, { blind: true });
+  assert.ok(guard.blendAlpha < 0.1 && guard.jitterScale === 0, `signs smear on Balanced: ${guard.blendAlpha}`);
+  cam.position.x += 0.01; guard.update(cam);
+  assert.ok(guard.blendAlpha > 0.85, 'with depths it goes on');
 });

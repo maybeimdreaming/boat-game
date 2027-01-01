@@ -2,6 +2,8 @@
 
 **[Interactive Wipe Slider Gallery (Live)](https://boatgame.maybe.rip/compare/)** · **[Try `?look=next` Live](https://boatgame.maybe.rip/?look=next)**
 
+> **These pictures need taking again on the test PC.** They were made before F-01d (shadows were navy everywhere) and G-05c (edges and lettering), and some, `leaks-harbor` and `dusk-dock` among them, before an earlier fix to the smoothing as well. The timings were measured before both too.
+
 Every pair below was captured directly from the running game on a hardware GPU (**NVIDIA GeForce RTX 3060 Ti**, Vulkan, `1280×720`) at identical camera coordinates, seeds, and simulation frames via [`tools/look/look.mjs`](../../tools/look/look.mjs) and [`tools/look/compare-shots.mjs`](../../tools/look/compare-shots.mjs).
 
 ### Hardware GPU Performance Summary (RTX 3060 Ti, Full Graphics)

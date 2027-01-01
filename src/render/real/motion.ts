@@ -8,7 +8,10 @@ export const CUT_ANGLE_DEG = 25.0;
 const CUT_COS = Math.cos((CUT_ANGLE_DEG * Math.PI) / 180);
 
 /** Steady-state temporal feedback weight when scene and camera are calm. */
-export const BASE_FEEDBACK = 0.72;
+export const BASE_FEEDBACK = 0.9;
+
+/** See `MotionGuard.varianceGamma`. Any tighter and jitter alone clips thin letters and rails, which then crawl. */
+export const CALM_GAMMA = 1.5;
 
 export interface Vec3Like {
   readonly x: number;
@@ -50,59 +53,43 @@ export function cameraCutDetected(
 }
 
 /**
- * Dynamic temporal blend alpha clamp in `[0, baseFeedback]`.
- * - Drops smoothly as camera/scene `motionMag` rises (fast turns, wakes, flight).
- * - Clamps tighter when `isMovingOverlay` is active (camera dive, orbit drag, dense spray/ropes).
- * - Reduces feedback during rainfall (`rain` in `[0, 1]`) so streaks stay crisp without trailing ghosts.
+ * How much of the last frame to keep, in `[0, baseFeedback]`.
+ * - Where the camera goes is known exactly, so turning and cruising lower it only a little. Cutting it there left the picture
+ *   with no smoothing at all whenever the boat moved.
+ * - Rain and `spray` have no depth to follow, so they get less of the past and stay bright.
+ * - `isMovingOverlay`, the camera's flight to the helm screen, keeps least.
  */
 export function dynamicBlend(
   motionMag: number,
   isMovingOverlay = false,
   rain = 0,
   baseFeedback = BASE_FEEDBACK,
+  spray = 0,
 ): number {
   if (!Number.isFinite(motionMag) || !Number.isFinite(baseFeedback) || baseFeedback <= 0) return 0;
+  const unit = (v: number) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
   const m = Math.max(0, motionMag);
-  const r = Number.isFinite(rain) ? Math.max(0, Math.min(1, rain)) : 0;
 
-  // Smooth exponential attenuation under rapid camera or vessel motion.
-  const motionAtten = Math.exp(-m * 0.65);
-  // Rain streaks move fast across the entire frame; trim history weight so droplets stay razor sharp.
-  const rainAtten = 1 - r * 0.42;
-  let alpha = baseFeedback * motionAtten * rainAtten;
-
-  // Active flight/orbit/spray overlays clamp feedback strictly lower to eliminate trails.
-  if (isMovingOverlay) {
-    const overlayCap = Math.min(baseFeedback, 0.42) * (1 - r * 0.25);
-    alpha = Math.min(alpha * 0.65, overlayCap);
-  }
+  let alpha = baseFeedback * Math.exp(-m * 0.3) * (1 - Math.max(unit(rain) * 0.5, unit(spray) * 0.33));
+  if (isMovingOverlay) alpha = Math.min(alpha * 0.65, baseFeedback * 0.5);
 
   return Math.max(0, Math.min(baseFeedback, alpha));
 }
 
 /**
- * Dynamic Halton sub-pixel jitter amplitude scale in `[0, 1]`.
- * - Returns `1.0` when calm/stationary so steady views receive full TAA anti-aliasing.
- * - Ramps down smoothly via `exp(-motionMag * 1.4)` as camera/boat motion rises so fast-moving
- *   frames never suffer 60 Hz sub-pixel jitter.
- * - Drops cleanly to `0` on camera cuts, helm-screen dives, or rapid orbits/turns.
+ * How much of the sub-pixel jitter to use, in `[0, 1]`, for a frame that keeps `alpha` of the last one. Jitter only cancels out
+ * when several frames are blended. With little of the past kept it would show as a tremble, so it fades out with it.
  */
-export function dynamicJitterScale(
-  motionMag: number,
-  isCut = false,
-  diving = false,
-  orbiting = false,
-): number {
-  if (isCut || diving || !Number.isFinite(motionMag)) return 0;
-  const m = Math.max(0, motionMag);
-  let scale = Math.exp(-m * 1.4);
-  if (orbiting) {
-    const orbitRamp = Math.max(0, 1 - m / 1.1);
-    scale *= orbitRamp * 0.5;
-  } else if (m > 1.8) {
-    scale *= Math.max(0, 1 - (m - 1.8) / 0.8);
-  }
-  return scale < 0.02 ? 0 : Math.max(0, Math.min(1, scale));
+export function dynamicJitterScale(alpha: number, isCut = false, diving = false): number {
+  if (isCut || diving || !Number.isFinite(alpha)) return 0;
+  const t = Math.max(0, Math.min(1, (alpha - 0.25) / 0.5));
+  return t * t * (3 - 2 * t);
+}
+
+/** The player's boat: where she is, and the box round her in metres (half the beam, the height, half the length). */
+export interface Craft {
+  readonly matrix: THREE.Matrix4;
+  readonly half: readonly [number, number, number];
 }
 
 export interface MotionHints {
@@ -114,10 +101,12 @@ export interface MotionHints {
   spray?: number;
   /** Camera helm-screen dive progress in `[0, 1]` (0 = driving view, 1 = helm screen). */
   dive?: number;
-  /** True while player is orbiting, dragging, or sweeping around the boat. */
-  orbiting?: boolean;
   /** Explicit cut request (e.g. first frame, boat switch, portrait toggle, map reload). */
   cut?: boolean;
+  /** The player's own boat, which moves with the camera while the world goes by. */
+  craft?: Craft;
+  /** There are no depths to go by, as on Balanced. */
+  blind?: boolean;
   /** Optional unjittered projection matrix if camera currently has TAA jitter applied. */
   unjitteredProj?: THREE.Matrix4;
 }
@@ -135,6 +124,13 @@ export class MotionGuard {
   readonly prevForward = new THREE.Vector3(0, 0, -1);
   readonly curForward = new THREE.Vector3(0, 0, -1);
 
+  /** From the world into the boat, from where a point aboard is now to where it was, and the box of `Craft`. All 0 without a boat. */
+  readonly toCraft = new THREE.Matrix4();
+  readonly craftBack = new THREE.Matrix4();
+  readonly craftHalf = new THREE.Vector3();
+  private craftWas = new THREE.Matrix4();
+  private hasCraft = false;
+
   hasHistory = false;
   isCut = true;
   motionMag = 0;
@@ -145,8 +141,8 @@ export class MotionGuard {
   blendAlpha = 0;
   /** Halton sub-pixel jitter amplitude scale in `[0, 1]`: 1 when calm, 0 on cuts/dives/rapid motion. */
   jitterScale = 0;
-  /** Variance clipping radius for YCoCg AABB: 1.0 when calm, tighter down to 0.65 during rain/spray/flight. */
-  varianceGamma = 1.0;
+  /** How far history may stray from its neighbours, in standard deviations: 1.5 when calm, down to 1 in rain, spray or flight. */
+  varianceGamma = CALM_GAMMA;
   /** Monotonic update counter so TAA can detect whether MotionGuard was already updated this frame. */
   stamp = 0;
 
@@ -166,7 +162,9 @@ export class MotionGuard {
     this.motionMag = 0;
     this.blendAlpha = 0;
     this.jitterScale = 0;
-    this.varianceGamma = 1.0;
+    this.varianceGamma = CALM_GAMMA;
+    this.hasCraft = false;
+    this.craftHalf.set(0, 0, 0);
     this.impulse = 0;
     this.prevDive = 0;
     this.dive = 0;
@@ -219,16 +217,26 @@ export class MotionGuard {
     this.dive = dive;
     this.prevDive = dive;
 
+    const craft = hints.craft;
+    if (craft) {
+      this.toCraft.copy(craft.matrix).invert();
+      this.craftBack.multiplyMatrices(this.craftWas, this.toCraft);
+      if (this.hasCraft && !cut) this.craftHalf.set(...craft.half);
+      else this.craftHalf.set(0, 0, 0);
+      this.craftWas.copy(craft.matrix);
+    } else this.craftHalf.set(0, 0, 0);
+    this.hasCraft = !!craft;
+
     if (cut) {
       this.isCut = true;
       this.prevViewProj.copy(this.curViewProj);
       this.prevPos.copy(this.curPos);
       this.prevForward.copy(this.curForward);
       this.motionMag = 0;
-      this.isMovingOverlay = diving || !!hints.orbiting || spray > 0.35 || rain > 0.25;
+      this.isMovingOverlay = diving;
       this.blendAlpha = 0;
       this.jitterScale = 0;
-      this.varianceGamma = 0.75;
+      this.varianceGamma = CALM_GAMMA;
       this.impulse = 0;
       this.hasHistory = true;
       this.stamp++;
@@ -246,17 +254,18 @@ export class MotionGuard {
     // Combine camera step, turn rate, helm dive flight, spray/rain dynamics, and impulses.
     const camMotion = posStep / 2.2 + angStep / 0.09;
     const flightMotion = diveDelta * 10.0 + (diving ? 1.15 : 0);
-    const envMotion = spray * 0.85 + (hints.orbiting ? 0.55 : 0);
 
     this.isCut = false;
-    this.motionMag = camMotion + flightMotion + envMotion + this.impulse;
-    this.isMovingOverlay = diving || !!hints.orbiting || spray > 0.35;
-    this.blendAlpha = dynamicBlend(this.motionMag, this.isMovingOverlay, this.rain);
-    this.jitterScale = dynamicJitterScale(this.motionMag, false, diving, !!hints.orbiting);
+    this.motionMag = camMotion + flightMotion + this.impulse;
+    this.isMovingOverlay = diving;
+    this.blendAlpha = dynamicBlend(this.motionMag, this.isMovingOverlay, this.rain, BASE_FEEDBACK, this.spray);
+    // Without depths nobody knows how far a near post slides when the camera moves along, and a guess garbles signs. A
+    // centimetre a frame is enough for that, so the past only helps while the camera stays where it is, turning or not.
+    if (hints.blind) this.blendAlpha *= Math.exp(-posStep * 250);
+    this.jitterScale = dynamicJitterScale(this.blendAlpha, false, diving);
 
-    // Tighten YCoCg variance box under rain, spray, or flight so thin ropes and droplets never trail.
-    const tighten = Math.min(1, this.rain * 0.55 + this.spray * 0.45 + (this.isMovingOverlay ? 0.35 : 0) + Math.min(0.4, this.motionMag * 0.12));
-    this.varianceGamma = 1.0 - tighten * 0.35;
+    const tighten = Math.min(1, Math.max(this.rain, this.spray * 0.5, this.isMovingOverlay ? 1 : 0, Math.min(0.5, this.motionMag * 0.3)));
+    this.varianceGamma = CALM_GAMMA - tighten * 0.5;
     this.hasHistory = true;
     this.stamp++;
   }

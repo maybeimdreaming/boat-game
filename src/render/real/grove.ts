@@ -599,8 +599,8 @@ export function sunShaftMaterial(shaftDir: THREE.IUniform<THREE.Vector3>): THREE
 
       void main() {
         float lowSun = smoothstep(0.03, 0.12, uSun.y) * smoothstep(0.72, 0.42, uSun.y);
-        float active = lowSun * (1.0 - uNight) * (1.0 - 0.82 * uMurk);
-        if (active < 0.002) discard;
+        float lit = lowSun * (1.0 - uNight) * (1.0 - 0.82 * uMurk);
+        if (lit < 0.002) discard;
 
         // Soft radial Gaussian falloff across width (zero at left/right card edges)
         float u = vUv.x * 2.0 - 1.0;
@@ -615,11 +615,11 @@ export function sunShaftMaterial(shaftDir: THREE.IUniform<THREE.Vector3>): THREE
         float streak2 = 0.82 + 0.18 * sin(u * 11.4 - vUv.y * 1.4 + vPhase * 13.7);
         float drift = 0.90 + 0.10 * sin(vUv.y * 8.5 - uT * 0.20 + vPhase * 9.1 + u * 2.0);
 
-        float density = radial * vert * streak1 * streak2 * drift * vFresnel * vDistFade * vStrength * active;
+        float density = radial * vert * streak1 * streak2 * drift * vFresnel * vDistFade * vStrength * lit;
 
         vec3 sunNorm = uSunC / max(max(uSunC.r, max(uSunC.g, uSunC.b)), 0.001);
         vec3 gold = mix(vec3(1.0, 0.82, 0.42), sunNorm * vec3(1.10, 0.96, 0.70), 0.48);
-        gl_FragColor = vec4(gold * density * 1.38, 0.0);
+        gl_FragColor = vec4(gold * density * 0.32, 0.0);
       }
     `,
     blending: THREE.AdditiveBlending,

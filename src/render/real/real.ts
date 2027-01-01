@@ -204,7 +204,6 @@ export class RealView implements View {
   };
   private capturing = false;
   private captureFrame = 0;
-  private photoMoving = false;
   private lastPose: Pose | null = null;
   private camFloor = 0;
   private lastCamBoatX = 0;
@@ -656,12 +655,6 @@ export class RealView implements View {
   private photoCamera(dt: number) {
     const ph = this.photo, b = this.sim.boat, w = this.sim.world;
     const snap = dt <= 0 || this.capturing;
-    this.photoMoving = !snap && (
-      ph.curTarget.distanceToSquared(ph.target) > 1e-6 ||
-      Math.abs(wrap(ph.yaw - ph.curYaw)) > 1e-4 ||
-      Math.abs(ph.pitch - ph.curPitch) > 1e-4 ||
-      Math.abs(ph.dist - ph.curDist) > 1e-4
-    );
     const k = snap ? 1 : 1 - Math.exp(-dt * 14);
     ph.curTarget.lerp(ph.target, k);
     ph.curYaw = wrap(ph.curYaw + wrap(ph.yaw - ph.curYaw) * k);
@@ -955,7 +948,8 @@ export class RealView implements View {
       rain: sky?.rain ?? 0,
       spray: k,
       dive: this.deep,
-      orbiting: this.capturing ? false : (this.photo.active ? this.photoMoving : (this.mode === 'orbit' || !!this.free)),
+      craft: { matrix: this.yacht.group.matrixWorld, half: [spec.beam / 2 + 0.5, 9, spec.length / 2 + 1.2] },
+      blind: !this.post.main.depthTexture,
       cut: this.first || (this.capturing && this.captureFrame === 0),
     });
     this.post.taa.applyJitter(
