@@ -6,6 +6,7 @@ import { SURFACES, stack } from './surfaces.ts';
 import type { SurfaceName } from './surfaces.ts';
 import { next } from '../look.ts';
 import { WETSAND_BODY, WETSAND_HEAD, uWetSand } from './wetsand.ts';
+import { FOREST_FLOOR_GLSL } from './forest-floor.ts';
 
 /** In the order the shader knows them by. */
 export const EARTH = ['lawn', 'dryturf', 'forest', 'soil', 'rock', 'lichen', 'sand', 'gravel', 'concrete'] as const satisfies readonly SurfaceName[];
@@ -105,6 +106,7 @@ export function earth(s: Shader, low: boolean, glow: string, fresh = next()) {
     ? EARTH_BODY.replace(
         'col *= mix(vec3(1.0), vec3(0.42, 0.45, 0.42), gWet); diffuseColor.rgb = max(col, 0.0);',
         `${WETSAND_BODY}
+      ${FOREST_FLOOR_GLSL}
       col *= mix(vec3(1.0), vec3(0.42, 0.45, 0.42), gWet);
       col *= mix(vec3(1.0), vec3(0.76, 0.78, 0.80), wsSand);
       col = mix(col, vec3(0.86, 0.90, 0.93), wsFoam);

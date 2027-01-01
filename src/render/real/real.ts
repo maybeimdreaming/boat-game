@@ -280,7 +280,7 @@ export class RealView implements View {
   /** Changes what the skipper looks like. */
   dress(l: Look) { this.yacht.skipper.dress(l); if (!this.posing) this.yacht.skipper.seat(...this.yacht.seats[0]); }
   artifact(found: boolean, now = false) { this.yacht.artifact.set(found, now); }
-  jolt(x: number, y: number, k: number) { if (!still()) this.shake = Math.max(this.shake, k); if (this.sim.ashore) this.kick(x, y, this.sim.boat.heave - rideOf(this.yacht.spec), Math.floor(4 + k * 20), 1.6); else this.spatter(x, y, k); }
+  jolt(x: number, y: number, k: number) { if (!still()) this.shake = Math.max(this.shake, k); this.post?.motion.pulse(k); if (this.sim.ashore) this.kick(x, y, this.sim.boat.heave - rideOf(this.yacht.spec), Math.floor(4 + k * 20), 1.6); else this.spatter(x, y, k); }
   /** Water thrown up at a spot. */
   private spatter(x: number, y: number, k: number) {
     const b = this.sim.boat; for (let n = Math.floor(30 + k * 330); n > 0 && this.drops.length < 2350; n--) { const a = Math.random() * 6.283, v = (0.6 + Math.random() * 3.4) * (0.4 + k), fine = Math.random() < 0.8; this.drops.push([x + Math.cos(a) * 0.5, 0.15, y + Math.sin(a) * 0.5, Math.cos(a) * v + b.vx * 0.5, (1.4 + Math.random() * 5.5) * (0.35 + k * 0.9), Math.sin(a) * v + b.vy * 0.5, 0, 0.6 + Math.random() * 0.9, Math.random(), Math.random(), fine ? 0.05 + Math.random() * 0.1 : 0.4 + Math.random() * 0.9]); }
@@ -329,7 +329,7 @@ export class RealView implements View {
     // Pictures drawn along the way belong to the parts that draw them.
     const dig = (o: unknown, deep: number) => { if (!o || typeof o !== 'object' || seen.has(o)) return; if (o instanceof THREE.WebGLRenderTarget) return free(o); if (Array.isArray(o)) { for (const v of o) dig(v, deep); return; } if (deep && !(o instanceof THREE.Object3D) && !(o instanceof THREE.WebGLRenderer)) for (const v of Object.values(o)) dig(v, deep - 1); };
     for (const part of [this.sunMaps, this.post, this.wakes, this.shade, this.ocean, this.atmo]) if (part) { for (const v of Object.values(part)) dig(v, 1); }
-    this.surf?.dispose(); this.coastal.dispose(); this.others?.dispose(); disposeBounce(); this.wetMirror?.dispose(); this.land.unlit(); this.scene.environment = null; this.scene.clear(); this.prep.dispose(); this.r.domElement.removeEventListener('webglcontextrestored', this.renew);
+    this.post?.taa.dispose(); this.surf?.dispose(); this.coastal.dispose(); this.others?.dispose(); disposeBounce(); this.wetMirror?.dispose(); this.land.unlit(); this.scene.environment = null; this.scene.clear(); this.prep.dispose(); this.r.domElement.removeEventListener('webglcontextrestored', this.renew);
   }
   private fit(w: number, h: number) { const P = PIXELS[drawing.level], at = (millions: number) => Math.min(devicePixelRatio, P.ratio, Math.sqrt((millions * 1e6) / (w * h))), floor = at(P.least); if (!this.seen) this.sharp.bounds(at(P.start), floor); this.sharp.bounds(at(P.best), floor); this.scale = this.fixed() ?? this.sharp.scale; }
   private tuning: Tuning = plain(); private usual: { edges: number; shadows: number } | null = null; private fixed() { return fixedScale(this.tuning, devicePixelRatio, ...this.size); }
@@ -553,7 +553,11 @@ export class RealView implements View {
     r.shadowMap.autoUpdate = false;
     const few = this.wn === 384; this.ocean.every = this.tuning.water === 'full' ? 1 : few || this.tuning.water === 'half' ? 2 : 1; for (const o of tiny) o.visible = false; this.land.mirror(true, few); this.ocean.reflect(r, this.scene, this.cam); this.land.mirror(false, few); for (const o of tiny) o.visible = true; /* specks in the water's reflection */
     r.shadowMap.needsUpdate = this.tuning.shadows !== 'off';
-    r.setRenderTarget(this.post.main); r.setClearColor(0, 1); r.clear(); r.render(this.scene, this.cam); this.wetMirror?.take(r, this.post.main, this.cam, roadRain.value > 0.002 && !!this.land.town?.lights.length); for (const o of hid) o.visible = true; hid.length = 0; this.post.shafts(this.cam, U.uSun.value, this.v3.copy(U.uSunC.value).multiplyScalar(0.065), clamp((at.alt + 3) / 4, 0, 1) * clamp((26 - at.alt) / 16, 0, 1) * (1 - at.murk));
+    this.post.taa.applyJitter(this.cam, this.post.main.width, this.post.main.height);
+    r.setRenderTarget(this.post.main); r.setClearColor(0, 1); r.clear(); r.render(this.scene, this.cam);
+    this.post.taa.clearJitter(this.cam);
+    this.post.motion.update(this.cam, { dt: wdt, rain: sky?.rain ?? 0, spray: k, dive: this.deep, orbiting: this.mode === 'orbit' || !!this.free, cut: this.first });
+    this.wetMirror?.take(r, this.post.main, this.cam, roadRain.value > 0.002 && !!this.land.town?.lights.length); for (const o of hid) o.visible = true; hid.length = 0; this.post.shafts(this.cam, U.uSun.value, this.v3.copy(U.uSunC.value).multiplyScalar(0.065), clamp((at.alt + 3) / 4, 0, 1) * clamp((26 - at.alt) / 16, 0, 1) * (1 - at.murk));
     let finalExp = at.exposure;
     if (next()) {
       const g = gradeFor(w.meta.id, at.alt, at.murk, sky?.rain ?? 0);

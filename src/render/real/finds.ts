@@ -8,6 +8,8 @@ import type { World } from '../../sim/world.ts';
 import type { Danger } from '../walkers.ts';
 import { drawing, light } from '../level.ts';
 import type { Level } from '../level.ts';
+import { next } from '../look.ts';
+import { oneOffKitMaterial } from './oneoffs-next.ts';
 import { GLASS, GREY, IRON, PALE, WOOD, box, part, rod } from './townkit.ts';
 import type { Paint } from './townkit.ts';
 import { FLAT, MOVERS, ONE_OFFS } from './oneoffs.ts';
@@ -60,7 +62,7 @@ export function roll(b: Ball, dt: number, boat: Danger, ground: (x: number, y: n
 }
 export class Finds {
   readonly group = new THREE.Group(); readonly balls: { b: Ball; mesh: THREE.Mesh }[] = []; private sites: Site[]; private kit: THREE.Material; private street: THREE.Material; private ground: (x: number, y: number) => number; private city: City; private axis = new THREE.Vector3(); private q = new THREE.Quaternion(); private t = 0; /** Notes just played on the floor piano. */ readonly notes: number[] = [];
-  constructor(w: World, city: City, kit: THREE.Material, street: THREE.Material, ground: (x: number, y: number) => number) { this.kit = kit; this.street = street; this.ground = ground; this.city = city; this.sites = findsOf(w.meta.id).map((f) => ({ f, mesh: null, moving: [] })); }
+  constructor(w: World, city: City, kit: THREE.Material, street: THREE.Material, ground: (x: number, y: number) => number) { this.kit = next() && !light() ? oneOffKitMaterial() : kit; this.street = street; this.ground = ground; this.city = city; this.sites = findsOf(w.meta.id).map((f) => ({ f, mesh: null, moving: [] })); }
   private floor(f: Find): THREE.BufferGeometry {
     const R = ROOM[f.kind], n = 36, m = Math.ceil(R / 2), s = Math.sin(f.a), c = Math.cos(f.a), p: number[] = [], r4: number[] = [], t: number[] = [], ix: number[] = [], kind = f.kind === 'court' ? 3 : f.kind === 'drivein' ? 0 : 11, half = kind === 0 ? 100 : -50, wide = f.kind === 'court' ? 1.02 : 1;
     for (let i = 0; i <= m; i++) for (let k = 0; k <= n; k++) { const a = (k / n) * 2 * Math.PI, r = (R * wide * i) / m, u = Math.cos(a) * r, v = Math.sin(a) * r, x = f.x + c * u + s * v, y = f.y - s * u + c * v; p.push(x, this.ground(x, y) + 0.09, -y); r4.push(kind === 11 ? u + 60 : kind === 0 ? u + 30 : u, v, half, 40); t.push(kind); if (i < m && k < n) { const q = i * (n + 1) + k; ix.push(q, q + n + 1, q + 1, q + 1, q + n + 1, q + n + 2); } }

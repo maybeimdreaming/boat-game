@@ -15,18 +15,18 @@ test('every moving car is drawn exactly once during approach and retreat, in the
     Object.assign(globalThis, { location: { search } });
     const traffic = new Traffic(world), modelled = search !== '?look=old' && level !== 'light';
     assert.equal(!!traffic.fleet, modelled);
-    const all = modelled ? (traffic.mesh.children as T.InstancedMesh[]) : [traffic.mesh as T.InstancedMesh], batches = all.filter((b) => b.geometry.attributes.aDrive || !modelled), size = (b: T.InstancedMesh) => b.geometry.index?.count ?? b.geometry.attributes.position.count;
+    const all = modelled ? (traffic.mesh.children as T.InstancedMesh[]) : [traffic.mesh as T.InstancedMesh], batches = all.filter((b) => b.geometry.attributes.aDrive || !modelled), heavyBatches = all.filter((b) => b.geometry.attributes.aPart), size = (b: T.InstancedMesh) => b.geometry.index?.count ?? b.geometry.attributes.position.count;
     assert.equal(batches.length, modelled ? (level === 'full' ? 12 : 8) : 1);
     const step = (x: number, y: number) => {
       traffic.update(1/60, x, y, () => true);
       assert.ok(traffic.all.length > 0);
       const positions = (x: number, y: number) => [Math.fround(x), Math.fround(-y)].join(',');
-      const drawn = batches.flatMap(b => Array.from({ length: b.count }, (_,i) => {
+      const drawn = [...batches, ...heavyBatches].flatMap(b => Array.from({ length: b.count }, (_,i) => {
         const m = b.instanceMatrix.array;
         return positions(m[i*16+12], -m[i*16+14]);
       }));
       assert.deepEqual(drawn.sort(), traffic.all.map(c => positions(c.x,c.y)).sort());
-      if (modelled) assert.equal(traffic.fleet!.shown, traffic.all.length);
+      if (modelled) assert.equal(traffic.fleet!.shown + (traffic.heavy?.shown ?? 0), traffic.all.length);
     };
     step(-340,-52);
     const car = traffic.all[0], finest = () => batches.filter((b) => size(b) > 5000).reduce((n, b) => n + b.count, 0);

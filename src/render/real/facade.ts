@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { air } from './atmosphere.ts';
 import { light } from '../level.ts';
+import { next } from '../look.ts';
+import { FACADE_NEXT_EMISSIVE_GLSL, FACADE_NEXT_WINDOW_GLSL } from './facade-next.ts';
 
 /** A unit box whose top can fold up into a gable: normals of the two roof halves lean outwards so the shader knows them. */
 export function houseGeometry(): THREE.BufferGeometry {
@@ -85,7 +87,8 @@ const MASONRY = /* glsl */ `
           }`;
 
 export function facade(uLand: Record<string, THREE.IUniform>, low: boolean): THREE.MeshStandardMaterial {
-  return air(new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0 }), 'facade' + low, (s) => {
+  const fresh = next();
+  return air(new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0 }), 'facade' + low + (fresh ? '-next' : ''), (s) => {
     Object.assign(s.uniforms, uLand);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aB; varying vec3 vB; varying vec4 vFace; varying vec3 vTn;')
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
@@ -154,11 +157,13 @@ export function facade(uLand: Record<string, THREE.IUniform>, low: boolean): THR
         // Who is home: whole floors go dark, some buildings are busy and some asleep, and every room has its own lamp.
         float floor_ = h1(vec2(c.y, floor(id * 311.0))), r = h1(c + floor(id * 900.0)), occ = clamp(mix(0.20 * (0.25 + 1.5 * fract(id * 57.0)), 0.34 * (0.15 + 1.3 * fract(id * 57.0)) * (0.35 + 1.3 * floor_), tall), 0.0, 0.52), on = step(1.0 - occ, r); on = max(on, tall * step(0.965, floor_)); on = max(on, shop * step(0.35, fract(id * 77.0))); lit = mix(occ * 0.8, on, fade) * (1.0 - door)${low ? '' : ' * roomLight'};
         float tone = h1(c * 1.7 + floor(id * 770.0)); glow = mix(mix(vec3(1.0, 0.50, 0.17), vec3(1.0, 0.72, 0.42), tone), mix(vec3(1.0, 0.76, 0.46), vec3(0.80, 0.91, 1.0), step(0.72, k.z)), tall * 0.85) * (0.30 + 0.95 * tone) * (1.0 - 0.45 * abs(f.x - 0.5) * near);
+        ${fresh ? FACADE_NEXT_WINDOW_GLSL : ''}
       }`).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nvec3 tilt = vTn * (bayTilt * 0.95 + brickSlope.x) + vec3(0.0, brickSlope.y, 0.0); if (dot(tilt, tilt) > 0.0) normal = normalize(normal + mat3(viewMatrix) * tilt);')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.85, 0.10 + 0.06 * fract(id * 5.0), pane * (1.0 - roof)); if (tall > 0.5 && roof < 0.5) roughnessFactor = mix(0.45, 0.07, pane);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = 0.72 * mirror;').replace('#include <emissivemap_fragment>', `
       totalEmissiveRadiance += glow * lit * pane * uNight * mix(1.05, 1.5, tall) * (1.0 - roof);
       if (uLook > 0.5 && H < 24.0 && H > 7.5) { float nk = fract(id * 47.0), on = step(0.62, fract(id * 71.0)) * exp(-pd / 2600.0); vec3 nc = nk < 0.3 ? vec3(1.0, 0.12, 0.45) : nk < 0.55 ? vec3(0.10, 0.75, 1.0) : nk < 0.75 ? vec3(0.55, 0.20, 1.0) : nk < 0.9 ? vec3(1.0, 0.45, 0.10) : vec3(0.15, 1.0, 0.55); float q = min(abs(H - vB.y - 0.6), abs(H - vB.y - 3.9)); totalEmissiveRadiance += (1.0 - roof) * uNight * on * nc * (1.9 * smoothstep(0.16 + fwidth(vB.y), 0.10, q) + 0.10 * exp(-q * 0.8)); } // neon along the parapets
       totalEmissiveRadiance += (1.0 - roof) * STREETLIT * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-vB.y * 0.20) * 0.38;
-      if (tall > 0.9 && roof < 0.5) totalEmissiveRadiance += smoothstep(3.5, 0.0, abs(H - vB.y - 3.0)) * uNight * step(0.80, fract(id * 41.0)) * mix(vec3(0.55, 0.75, 1.0), vec3(1.0, 0.72, 0.42), step(0.5, fract(id * 83.0))) * 1.2;`);
+      if (tall > 0.9 && roof < 0.5) totalEmissiveRadiance += smoothstep(3.5, 0.0, abs(H - vB.y - 3.0)) * uNight * step(0.80, fract(id * 41.0)) * mix(vec3(0.55, 0.75, 1.0), vec3(1.0, 0.72, 0.42), step(0.5, fract(id * 83.0))) * 1.2;
+      ${fresh ? FACADE_NEXT_EMISSIVE_GLSL : ''}`);
   });
 }

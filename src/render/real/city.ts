@@ -27,6 +27,10 @@ import { Fleet, taxiShare } from './fleet.ts';
 import { facing } from './inview.ts';
 import { modelled } from './streets.ts';
 import { palmTree, plainSpecies, species, treeMaterial } from './trees.ts';
+import { EmpireStreets, hasEmpireStreets } from './look-empire.ts';
+import { FlamingoStreets, hasFlamingoStreets } from './look-flamingo.ts';
+import { FoghornStreets } from './look-foghorn.ts';
+import { LeaksStreets } from './look-leaks.ts';
 
 /** How far off the streets are drawn, in metres, how much of that the small things get, and how many people are about. */
 export const TOWN: Record<Level, { far: number; small: number; people: number; cars: number }> = { full: { far: 460, small: 200, people: 90, cars: 420 }, balanced: { far: 300, small: 120, people: 40, cars: 170 }, light: { far: 200, small: 70, people: 0, cars: 60 } };
@@ -134,6 +138,8 @@ export class Town {
   readonly group = new THREE.Group(); readonly city: City; readonly walkers: Walkers; /** Things knocked over so far. */ hits = 0; /** All ten pins down, until somebody has been told. */ strike = false; private pins = 0; readonly finds: Finds;
   private square: Square | null; private w: World; private far: number; private patches = new Map<string, THREE.Mesh | null>(); private finish = !old() ? new StreetFinish() : null; private street: THREE.MeshStandardMaterial; private pools: Record<ThingKind, Pool>; private shops: Pool; private people: Pool; private sx = NaN; private sy = NaN; private stale = false; private slot = new Map<Thing, [Pool, number]>(); private loose = new Map<Thing, Loose>(); private m = new THREE.Matrix4(); private tint: Float32Array;
   private crowd: Crowd | null = null; /** Parked cars, when they are the modelled ones. The pool then only says where they are. */ private parked: Fleet | null = null; private px = NaN; private py = NaN; private pf = NaN;
+  /** Regional streetscape dresser (C-04a..d, active behind ?look=next on Balanced & Full). */
+  private look: { update(x: number, y: number): void; dispose(): void } | null = null;
   constructor(w: World, city: City, low: boolean, square: Square | null = null, names = signs()) {
     this.square = square; this.street = streetMaterial(this.finish); this.w = w; this.city = city; const T = TOWN[drawing.level]; this.far = T.far; const warm = w.meta.look === 'tropic', kit = kitMaterial(), S = shapes(), near = T.small / 200;
     const pool = (g: THREE.BufferGeometry, m: THREE.Material, most: number, reach: number, k = 1, name = 'aS', tinted = false): Pool => { const look = new THREE.InstancedBufferAttribute(new Float32Array(most * k), k); look.setUsage(THREE.DynamicDrawUsage); if (!tinted) g.setAttribute(name, look); const mesh = new THREE.InstancedMesh(g, m, most); if (tinted) mesh.instanceColor = look; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.count = 0; mesh.frustumCulled = false; mesh.receiveShadow = !light(); this.group.add(mesh); return { mesh, look, n: 0, reach }; };
@@ -145,6 +151,10 @@ export class Town {
     this.walkers = new Walkers(city, T.people, Math.min(150, T.small));
     this.tint = new Float32Array(48); const c = new THREE.Color(); for (let i = 0; i < 16; i++) { if (warm) c.setRGB(0.055, 0.082, 0.024).multiplyScalar(0.8 + 0.5 * chance(i, 3)); else c.setHSL(0.235 + 0.05 * (chance(i, 1) - 0.5), 0.30 + 0.12 * chance(i, 2), 0.075 + 0.045 * chance(i, 3)); this.tint.set([c.r, c.g, c.b], i * 3); }
     this.finds = new Finds(w, city, kit, this.street, (x, y) => this.ground(x, y)); this.group.add(this.finds.group);
+    if (hasEmpireStreets(w.meta.id)) { const e = new EmpireStreets(w, city, low); this.look = e; this.group.add(e.group); }
+    else if (hasFlamingoStreets(w)) { const f = new FlamingoStreets(w, city, low); this.look = f; this.group.add(f.group); }
+    else if (w.meta.id === 'foghorn') { const g = new FoghornStreets(w, city, low); if (g.active) { this.look = g; this.group.add(g.group); } }
+    else if (w.meta.id === 'great-leaks') { const l = new LeaksStreets(w, city, low); if (l.active) { this.look = l; this.group.add(l.group); } }
     const g = new THREE.BufferGeometry(); for (const [n, k] of [['position', 3], ['normal', 3], ['aR', 4], ['aT', 1]] as const) g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(3 * k), k)); const one = new THREE.Mesh(g, this.street); one.visible = false; this.group.add(one); // so that its shader is ready before the first street is
   }
   /** Lets the shops this eye can see shine in a wet street. */
@@ -211,9 +221,10 @@ export class Town {
   }
   /** `x`, `y` is where the camera is. `now` builds everything in reach at once, for the first picture. */
   update(dt: number, x: number, y: number, boat: Danger, now = false) {
-    this.square?.update(x, y); const R = this.far; let made = 0; for (let i = Math.floor((x - R) / PATCH); i <= Math.floor((x + R) / PATCH); i++) for (let j = Math.floor((y - R) / PATCH); j <= Math.floor((y + R) / PATCH); j++) { const k = `${i},${j}`; if ((made && !now) || this.patches.has(k)) continue; const m = this.lay(i, j); this.patches.set(k, m); if (m) { made++; this.stale = true; } }
+    this.square?.update(x, y); this.look?.update(x, y); const R = this.far; let made = 0; for (let i = Math.floor((x - R) / PATCH); i <= Math.floor((x + R) / PATCH); i++) for (let j = Math.floor((y - R) / PATCH); j <= Math.floor((y + R) / PATCH); j++) { const k = `${i},${j}`; if ((made && !now) || this.patches.has(k)) continue; const m = this.lay(i, j); this.patches.set(k, m); if (m) { made++; this.stale = true; } }
     if (Math.hypot(x - this.sx, y - this.sy) > 18 || Number.isNaN(this.sx) || (this.stale && !made)) {
       this.sx = x; this.sy = y; this.stale = false; for (const [k, m] of this.patches) { const [i, j] = k.split(',').map(Number); if (Math.hypot((i + 0.5) * PATCH - x, (j + 0.5) * PATCH - y) < R * 1.25 + PATCH) continue; if (m) { this.group.remove(m); m.geometry.dispose(); } this.patches.delete(k); } this.fill(x, y); }
     this.park(x, y); this.finds.update(Math.min(dt, 0.1), x, y, boat); if (dt > 0) this.knock(boat, Math.min(dt, 0.1)); if (dt > 0 && TOWN[drawing.level].people) { this.walkers.step(Math.min(dt, 0.1), x, y, boat); const q = this.people, l = this.walkers.list, a = q.look.array as Float32Array; if (this.crowd) { this.crowd.update(l, x, y, LIFT); return; } for (let i = 0; i < l.length; i++) { const p = l[i], k = 0.92 + 0.14 * chance(Math.floor(p.look * 1e6), 1); this.put(q, i, p.x, p.y, p.z + LIFT, p.a, k, k, k); a[3 * i] = p.look; a[3 * i + 1] = p.gait; a[3 * i + 2] = p.fright; } q.mesh.count = l.length; q.mesh.visible = l.length > 0; q.mesh.instanceMatrix.needsUpdate = q.look.needsUpdate = true; }
   }
+  dispose() { this.look?.dispose(); }
 }

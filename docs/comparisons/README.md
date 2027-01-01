@@ -8,40 +8,40 @@ Every pair below was captured directly from the running game on a hardware GPU (
 
 | Scene | Frame Time (`?look=next`) | Triangles | Highlights |
 | --- | ---: | ---: | --- |
-| `forest` (Foghorn) | **7.9 ms** | 1.95M *(was 4.89M)* | Pacific redwoods, ferns, wildflowers, volumetric clouds, filmic grade |
-| `at-speed` (Flamingo) | **7.8 ms** | 834k | Remodeled Skipjack 30, volumetric clouds, tropical chop, spray, gull |
-| `night-street` (Empire Harbor) | **9.9 ms** | 1.72M | Real street lamps, reflective cars, shopfronts, starry night, filmic grade |
-| `flamingo-street` (Flamingo) | **9.8 ms** | 1.46M *(was 2.52M)* | Volumetric clouds, palms, tarmac/kerbs, tropical colour grade |
+| `forest` (Foghorn) | **8.1 ms** | 1.95M *(was 4.89M)* | Pacific redwoods, mossy nurse logs, backlit ferns, sun-dappled needle floor, sun shafts |
+| `at-speed` (Flamingo) | **8.1 ms** | 840k | Remodeled Skipjack 30, volumetric clouds, tropical chop, TAA anti-smear spray, gull |
+| `night-street` (Empire Harbor) | **10.6 ms** | 1.77M | NYC traffic signals, neon blade signs, deciduous street trees, mullioned towers, buses/trucks |
+| `flamingo-street` (Flamingo) | **10.2 ms** | 1.48M *(was 2.52M)* | Pastel Art Deco pavilions, hibiscus hedges, coral-stone patios, resort umbrellas, palms |
 | `open-sea` (Flamingo) | **7.8 ms** | 879k | Wave chop, foam, tropical palette, sculpted gulls |
 | `storm` (Foghorn) | **6.1 ms** | 874k | Open-ocean chop, Pacific emerald scatter, gulls |
-| `flamingo-shore` (Flamingo) | **9.7 ms** | 1.47M | Tropical aquamarine sandbars, sculpted gulls |
-| `dusk-dock` (Foghorn) | **10.3 ms** | 2.16M | Calm harbor water, sharp reflections, photo-dressed marina & fleet |
-| `leaks-harbor` (Great Leaks) | **10.7 ms** | 2.10M | Freshwater sapphire palette, calm harbor basin |
-| `skyline` (Empire Harbor) | **11.5 ms** | 2.18M | Estuary palette, harbor reflections, gulls, cinematic city grade |
+| `flamingo-shore` (Flamingo) | **9.7 ms** | 1.47M | Tropical aquamarine sandbars, mangroves, sculpted gulls |
+| `dusk-dock` (Foghorn) | **10.4 ms** | 2.18M | Calm harbor water, sharp TAA reflections, photo-dressed marina & fleet |
+| `leaks-harbor` (Great Leaks) | **10.8 ms** | 2.12M | Freshwater sapphire palette, lakeside autumn maples/oaks, calm harbor basin |
+| `skyline` (Empire Harbor) | **12.0 ms** | 2.22M | Estuary palette, TAA-stabilized skyline & harbor reflections, gulls, cinematic grade |
 
 ---
 
 ## Part 1 — Full AAA Showpieces (`?look=old` → `?look=next`)
 
-### 1. Misty Pacific Redwood Forest (`N-01`, `N-02`, `S-01a`, `F-01a`)
+### 1. Misty Pacific Redwood Forest (`N-01`–`N-03b`, `N-04e`, `G-05a/b`, `F-01a`)
 
 | Original (`?look=old`) | AAA (`?look=next`) |
 | :---: | :---: |
 | ![Forest Old](../../public/compare/shots/forest-before.jpg) | ![Forest AAA](../../public/compare/shots/forest-after.jpg) |
 
-### 2. Skipjack 30 at 25 Knots (`B-01`, `W-01`–`W-04e`, `N-05`, `F-01b`)
+### 2. Skipjack 30 at 25 Knots (`B-01`, `W-01`–`W-04e`, `G-05a/b`, `N-05`, `F-01b`)
 
 | Original (`?look=old`) | AAA (`?look=next`) |
 | :---: | :---: |
 | ![At Speed Old](../../public/compare/shots/at-speed-before.jpg) | ![At Speed AAA](../../public/compare/shots/at-speed-after.jpg) |
 
-### 3. Empire Harbor Night Street (`C-01`, `C-03`, `C-05a`, `L-04`, `F-01b`)
+### 3. Empire Harbor Night Street (`C-04a`, `C-05b`, `N-04e`, `G-05a/b`, `F-01b`)
 
 | Original (`?look=old`) | AAA (`?look=next`) |
 | :---: | :---: |
 | ![Night Street Old](../../public/compare/shots/night-street-before.jpg) | ![Night Street AAA](../../public/compare/shots/night-street-after.jpg) |
 
-### 4. Flamingo Coast Sunlit Avenue (`C-03`, `N-01`, `S-01a`, `F-01b`)
+### 4. Flamingo Coast Sunlit Avenue (`C-04b`, `C-05b`, `N-04d/e`, `G-05a/b`, `F-01b`)
 
 | Original (`?look=old`) | AAA (`?look=next`) |
 | :---: | :---: |

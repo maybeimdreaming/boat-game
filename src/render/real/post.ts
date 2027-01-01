@@ -6,10 +6,12 @@ import { Corners, LAY } from './corners.ts';
 import { next, old } from '../look.ts';
 import { uGrade } from './grade.ts';
 import type { Mist } from './mist.ts';
+import { MotionGuard } from './motion.ts';
+import { TAA } from './taa.ts';
 
 const VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 export class Post {
-  readonly main: THREE.WebGLRenderTarget; private mips: THREE.WebGLRenderTarget[] = []; private ups: THREE.WebGLRenderTarget[] = []; private scene = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private quad: THREE.Mesh; private down: THREE.ShaderMaterial; private up: THREE.ShaderMaterial; private out: THREE.ShaderMaterial; private ao: THREE.WebGLRenderTarget | null = null; private aoB: THREE.WebGLRenderTarget | null = null; private occ!: THREE.ShaderMaterial; private soft!: THREE.ShaderMaterial; private rays: THREE.WebGLRenderTarget | null = null; private beam!: THREE.ShaderMaterial; private sunAt = new THREE.Vector4(); /** The wider shade in corners, in place of the old. */ private shade: Corners | null = null; /** Hangs mist in the picture, where there is depth to go by. */ mist: Mist | null = null; private blank = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  readonly main: THREE.WebGLRenderTarget; readonly taa = new TAA(); readonly motion = new MotionGuard(); private mips: THREE.WebGLRenderTarget[] = []; private ups: THREE.WebGLRenderTarget[] = []; private scene = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private quad: THREE.Mesh; private down: THREE.ShaderMaterial; private up: THREE.ShaderMaterial; private out: THREE.ShaderMaterial; private ao: THREE.WebGLRenderTarget | null = null; private aoB: THREE.WebGLRenderTarget | null = null; private occ!: THREE.ShaderMaterial; private soft!: THREE.ShaderMaterial; private rays: THREE.WebGLRenderTarget | null = null; private beam!: THREE.ShaderMaterial; private sunAt = new THREE.Vector4(); /** The wider shade in corners, in place of the old. */ private shade: Corners | null = null; /** Hangs mist in the picture, where there is depth to go by. */ mist: Mist | null = null; private blank = new THREE.DataTexture(new Uint8Array(4), 1, 1);
 
   constructor(samples: number, levels: number, corners: boolean) {
     const fine = corners && !old(); // the new shade and mist need to know how far off things are
@@ -65,7 +67,7 @@ export class Post {
   resize(w: number, h: number) {
     const W = Math.max(2, Math.round(w)), H = Math.max(2, Math.round(h));
     if (this.main.width === W && this.main.height === H) return;
-    this.main.setSize(W, H); this.mist?.resize(W, H); this.shade?.resize(W, H); this.rays?.setSize(Math.max(2, W >> 2), Math.max(2, H >> 2)); for (const t of [this.ao, this.aoB]) t?.setSize(Math.max(2, W >> 1), Math.max(2, H >> 1));
+    this.main.setSize(W, H); this.taa.resize(W, H); this.mist?.resize(W, H); this.shade?.resize(W, H); this.rays?.setSize(Math.max(2, W >> 2), Math.max(2, H >> 2)); for (const t of [this.ao, this.aoB]) t?.setSize(Math.max(2, W >> 1), Math.max(2, H >> 1));
     // Wide glow needs less resolution than the scene. Cap its first level at 720p worth of pixels.
     const scale = Math.min(0.5, Math.sqrt(1280 * 720 / (W * H)));
     const bw = Math.floor(W * scale), bh = Math.floor(H * scale);
@@ -74,7 +76,7 @@ export class Post {
     }
   }
   /** Starts compiling every step ahead of the first frame. */
-  warm(r: THREE.WebGLRenderer) { this.mist?.warm(r); this.shade?.warm(r); for (const m of [this.beam, this.occ, this.soft, this.down, this.up, this.out]) if (m) { this.quad.material = m; r.setRenderTarget(m === this.out ? null : this.main); r.compile(this.scene, this.cam); } r.setRenderTarget(null); }
+  warm(r: THREE.WebGLRenderer) { this.taa.warm(r); this.mist?.warm(r); this.shade?.warm(r); for (const m of [this.beam, this.occ, this.soft, this.down, this.up, this.out]) if (m) { this.quad.material = m; r.setRenderTarget(m === this.out ? null : this.main); r.compile(this.scene, this.cam); } r.setRenderTarget(null); }
   private pass(r: THREE.WebGLRenderer, m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) { this.quad.material = m; r.setRenderTarget(to); r.render(this.scene, this.cam); }
 
   private at = new THREE.Vector3(); private at2 = new THREE.Vector3();
@@ -87,10 +89,11 @@ export class Post {
   finish(r: THREE.WebGLRenderer, cam: THREE.PerspectiveCamera, exposure: number, strength: number, _time: number) {
     this.out.uniforms.ok.value = this.ao && this.corners ? 1 : 0; if (this.shade && this.corners) { this.shade.draw(r, cam); this.out.uniforms.o.value = this.shade.out.texture; this.out.uniforms.os.value.set(this.shade.out.width, this.shade.out.height); } else if (this.ao && this.aoB && this.corners) { const u = this.occ.uniforms, x = 1 / this.ao.width, y = 1 / this.ao.height; u.pi.value = cam.projectionMatrixInverse; u.px.value.set(x, y); u.f.value = cam.projectionMatrix.elements[5] / 2; this.pass(r, this.occ, this.ao); this.soft.uniforms.t.value = this.ao.texture; this.soft.uniforms.px.value.set(x, y); this.pass(r, this.soft, this.aoB); this.out.uniforms.o.value = this.aoB.texture; }
     { const u = this.out.uniforms, m = this.mist; u.mk.value = 0; if (m && (U.uMist.value.x > 0 || U.uMist.value.y > 0)) { m.draw(r, cam); u.mk.value = 1; u.mist.value = m.out.texture; u.ms.value.set(m.out.width, m.out.height); } }
-    if (!this.glow) { const u = this.out.uniforms; u.gc.value.set(0, 0, 0); u.tx.value.set(1 / this.main.width, 1 / this.main.height); u.t.value = this.main.texture; u.b.value = this.blank; u.e.value = exposure; u.k.value = 0; this.pass(r, this.out, null); return; }
-    let src = this.main; this.mips.forEach((m, i) => { const u = this.down.uniforms; u.t.value = src.texture; u.px.value.set(0.5 / m.width, 0.5 / m.height); u.first.value = i ? 0 : 1; this.pass(r, this.down, m); src = m; });
-    if (this.rays && (this.out.uniforms.gc.value as THREE.Vector3).x > 0) { this.beam.uniforms.c.value = this.main.texture; this.pass(r, this.beam, this.rays); this.out.uniforms.g.value = this.rays.texture; }
-    for (let i = this.ups.length - 1; i >= 0; i--) { const u = this.up.uniforms; u.t.value = this.mips[i].texture; u.b.value = src.texture; u.px.value.set(1 / src.width, 1 / src.height); this.pass(r, this.up, this.ups[i]); src = this.ups[i]; }
-    const u = this.out.uniforms; u.tx.value.set(1 / this.main.width, 1 / this.main.height); u.t.value = this.main.texture; u.b.value = src.texture; u.e.value = exposure; u.k.value = strength; this.pass(r, this.out, null);
+    const colorTex = this.taa.resolve(r, cam, this.main.texture, this.main.depthTexture, this.motion);
+    if (!this.glow) { const u = this.out.uniforms; u.gc.value.set(0, 0, 0); u.tx.value.set(1 / this.main.width, 1 / this.main.height); u.t.value = colorTex; u.b.value = this.blank; u.e.value = exposure; u.k.value = 0; this.pass(r, this.out, null); return; }
+    let srcTex = colorTex, srcW = this.main.width, srcH = this.main.height; this.mips.forEach((m, i) => { const u = this.down.uniforms; u.t.value = srcTex; u.px.value.set(0.5 / m.width, 0.5 / m.height); u.first.value = i ? 0 : 1; this.pass(r, this.down, m); srcTex = m.texture; srcW = m.width; srcH = m.height; });
+    if (this.rays && (this.out.uniforms.gc.value as THREE.Vector3).x > 0) { this.beam.uniforms.c.value = colorTex; this.pass(r, this.beam, this.rays); this.out.uniforms.g.value = this.rays.texture; }
+    for (let i = this.ups.length - 1; i >= 0; i--) { const u = this.up.uniforms; u.t.value = this.mips[i].texture; u.b.value = srcTex; u.px.value.set(1 / srcW, 1 / srcH); this.pass(r, this.up, this.ups[i]); srcTex = this.ups[i].texture; srcW = this.ups[i].width; srcH = this.ups[i].height; }
+    const u = this.out.uniforms; u.tx.value.set(1 / this.main.width, 1 / this.main.height); u.t.value = colorTex; u.b.value = srcTex; u.e.value = exposure; u.k.value = strength; this.pass(r, this.out, null);
   }
 }
