@@ -1,11 +1,13 @@
 // Cinematic regional colour grading (F-01a, F-01b) and smooth eye adaptation (F-01c), active behind ?look=next.
 // Applied inside Post.out with zero extra render passes or texture allocations.
+// The shadow colour (F-01d) multiplies. It used to be added to linear light, where 0.012 is already 28 of 255 on screen, so every
+// dark thing in every place came out navy. Multiplied, black stays black, red paint stays red, and only greys lean.
 import * as THREE from 'three';
 
 export interface GradePreset {
   id: 'foghorn' | 'flamingo' | 'great-leaks' | 'empire-harbor';
-  /** Subtle shadow tint added to low luminance values (split-tone shadows). */
-  lift: readonly [number, number, number];
+  /** What the shadows lean to: multiplies dark colours, and leaves their brightness alone. 1, 1, 1 is no lean. */
+  shade: readonly [number, number, number];
   /** Highlight colour multiplier (white-balance & atmosphere character). */
   gain: readonly [number, number, number];
   /** Base saturation target (replaces flat 1.16 when ?look=next is enabled). */
@@ -19,7 +21,7 @@ export const GRADE_PRESETS: Record<GradePreset['id'], GradePreset> = {
   // Foghorn Bay: cool Pacific slate-teal shadow depth, subtle warm coastal sunlight.
   foghorn: {
     id: 'foghorn',
-    lift: [-0.008, 0.002, 0.010],
+    shade: [0.95, 1.01, 1.06],
     gain: [1.03, 1.01, 0.98],
     sat: 1.18,
     contrast: 0.21,
@@ -27,7 +29,7 @@ export const GRADE_PRESETS: Record<GradePreset['id'], GradePreset> = {
   // Flamingo Coast: sun-drenched tropical warmth, airy aqua shadows, crisp ivory highlights.
   flamingo: {
     id: 'flamingo',
-    lift: [-0.004, 0.006, 0.008],
+    shade: [0.98, 1.03, 1.02],
     gain: [1.05, 1.02, 0.97],
     sat: 1.24,
     contrast: 0.19,
@@ -35,7 +37,7 @@ export const GRADE_PRESETS: Record<GradePreset['id'], GradePreset> = {
   // The Great Leaks: crisp inland clarity, clean sapphire shadows, neutral sunlit highlights.
   'great-leaks': {
     id: 'great-leaks',
-    lift: [-0.006, 0.000, 0.011],
+    shade: [0.96, 1.00, 1.07],
     gain: [1.01, 1.02, 1.03],
     sat: 1.19,
     contrast: 0.20,
@@ -43,7 +45,7 @@ export const GRADE_PRESETS: Record<GradePreset['id'], GradePreset> = {
   // Empire Harbor: moody cinema slate shadows, warm amber urban highlights, steel-blue depth.
   'empire-harbor': {
     id: 'empire-harbor',
-    lift: [-0.007, -0.002, 0.012],
+    shade: [0.97, 0.99, 1.08],
     gain: [1.04, 1.00, 0.96],
     sat: 1.15,
     contrast: 0.24,
@@ -51,7 +53,7 @@ export const GRADE_PRESETS: Record<GradePreset['id'], GradePreset> = {
 };
 
 export interface GradeState {
-  lift: [number, number, number];
+  shade: [number, number, number];
   gain: [number, number, number];
   sat: number;
   contrast: number;
@@ -59,7 +61,7 @@ export interface GradeState {
 
 /** Shared uniforms read by Post.out when ?look=next is enabled. */
 export const uGrade = {
-  uGradeLift: { value: new THREE.Vector3(0, 0, 0) },
+  uGradeShade: { value: new THREE.Vector3(1, 1, 1) },
   uGradeGain: { value: new THREE.Vector3(1, 1, 1) },
   uGradeCon: { value: 0.14 },
 };
@@ -82,10 +84,10 @@ export function gradeFor(
   const night = clamp01((2 - sunAltDeg) / 9);
   const storm = clamp01(Math.max(rain * 0.95, murk * 0.55));
 
-  const lift: [number, number, number] = [
-    p.lift[0] - 0.006 * storm - 0.004 * night + 0.004 * golden,
-    p.lift[1] - 0.002 * storm - 0.002 * night + 0.001 * golden,
-    p.lift[2] + 0.007 * storm + 0.009 * night - 0.004 * golden,
+  const shade: [number, number, number] = [
+    p.shade[0] - 0.03 * storm - 0.02 * night + 0.03 * golden,
+    p.shade[1] - 0.01 * night + 0.005 * golden,
+    p.shade[2] + 0.03 * storm + 0.03 * night - 0.03 * golden,
   ];
   const gain: [number, number, number] = [
     p.gain[0] + 0.045 * golden - 0.055 * storm - 0.02 * night,
@@ -94,12 +96,28 @@ export function gradeFor(
   ];
   const sat = p.sat + 0.05 * golden - 0.14 * storm - 0.04 * night;
   const contrast = p.contrast + 0.04 * golden + 0.06 * storm - 0.02 * night;
-  return { lift, gain, sat, contrast };
+  return { shade, gain, sat, contrast };
+}
+
+/** The grade in the last pass. `c` is linear light after the film curve, 0 to 1. `gradePixel` below is the same sum: change both. */
+export const GRADE_GLSL = `uniform vec3 uGradeShade, uGradeGain; uniform float uGradeCon;
+      vec3 grade(vec3 c, float sat) { const vec3 W = vec3(0.2126, 0.7152, 0.0722); c = min(c * uGradeGain, 1.0);
+        float d = 1.0 - sqrt(dot(c, W)); c *= mix(vec3(1.0), uGradeShade / dot(uGradeShade, W), d * d);
+        c = clamp(mix(vec3(dot(c, W)), c, sat), 0.0, 1.0); return mix(c, c * c * (3.0 - 2.0 * c), uGradeCon); }`;
+
+/** What `GRADE_GLSL` does to one colour, for the tests. */
+export function gradePixel(rgb: readonly [number, number, number], g: GradeState): [number, number, number] {
+  const W = [0.2126, 0.7152, 0.0722], lum = (v: readonly number[]) => v[0] * W[0] + v[1] * W[1] + v[2] * W[2];
+  let c = rgb.map((v, i) => Math.min(v * g.gain[i], 1));
+  const d = (1 - Math.sqrt(lum(c))) ** 2, n = lum(g.shade);
+  c = c.map((v, i) => v * (1 + (g.shade[i] / n - 1) * d));
+  const l = lum(c);
+  return c.map((v) => Math.max(0, Math.min(1, l + (v - l) * g.sat))).map((v) => v + (v * v * (3 - 2 * v) - v) * g.contrast) as [number, number, number];
 }
 
 /** Applies the computed regional colour grade to shared Post.out uniforms. */
 export function applyGrade(g: GradeState) {
-  uGrade.uGradeLift.value.set(g.lift[0], g.lift[1], g.lift[2]);
+  uGrade.uGradeShade.value.set(g.shade[0], g.shade[1], g.shade[2]);
   uGrade.uGradeGain.value.set(g.gain[0], g.gain[1], g.gain[2]);
   uGrade.uGradeCon.value = g.contrast;
 }
