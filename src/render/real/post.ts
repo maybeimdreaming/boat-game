@@ -16,7 +16,7 @@ export class Post {
   constructor(samples: number, levels: number, corners: boolean) {
     const fine = corners && !old(); // the new shade and mist need to know how far off things are
     const o = { type: THREE.HalfFloatType, depthBuffer: false } as const; this.main = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples, resolveDepthBuffer: corners, storeMultisampledDepthBuffer: corners }); for (let i = 0; i < levels; i++) { this.mips.push(new THREE.WebGLRenderTarget(4, 4, o)); if (i < levels - 1) this.ups.push(new THREE.WebGLRenderTarget(4, 4, o)); }
-    const fresh = next();
+    const fresh = next(); this.taa.setSamples(samples);
     const m = (u: Record<string, THREE.IUniform>, fs: string) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: VS, fragmentShader: `varying vec2 vUv; ${fs}`, depthTest: false, depthWrite: false });
     this.down = m({ t: { value: null }, px: { value: new THREE.Vector2() }, first: { value: 0 } }, `uniform sampler2D t; uniform vec2 px; uniform float first; vec3 s(float x, float y) { vec3 c = texture2D(t, vUv + px * vec2(x, y)).rgb; c = vec3(c.r == c.r ? c.r : 0.0, c.g == c.g ? c.g : 0.0, c.b == c.b ? c.b : 0.0); c = max(vec3(0.0), min(c, 60.0)); return first > 0.5 ? c / (1.0 + max(c.r, max(c.g, c.b)) * 0.12) : c; }
       void main() { vec3 a = (s(-1.0, -1.0) + s(1.0, -1.0) + s(-1.0, 1.0) + s(1.0, 1.0)) * 0.125 + s(0.0, 0.0) * 0.125 + (s(-2.0, 0.0) + s(2.0, 0.0) + s(0.0, -2.0) + s(0.0, 2.0)) * 0.0625 + (s(-2.0, -2.0) + s(2.0, -2.0) + s(-2.0, 2.0) + s(2.0, 2.0)) * 0.03125; if (first > 0.5) { float l = max(a.r, max(a.g, a.b)); a *= smoothstep(${fresh ? '0.68, 1.65' : '0.75, 1.9'}, l); } gl_FragColor = vec4(a, 1.0); }`);
@@ -63,7 +63,7 @@ export class Post {
   }
   /** Bloom and shafts of light, and the shade in corners: skipped altogether when off. */ glow = true; corners = true;
   /** How many times each edge is sampled. */
-  smooth(n: number) { if (this.main.samples === n) return; this.main.samples = n; this.main.dispose(); }
+  smooth(n: number) { if (this.main.samples === n) return; this.main.samples = n; this.taa.setSamples(n); this.main.dispose(); }
   resize(w: number, h: number) {
     const W = Math.max(2, Math.round(w)), H = Math.max(2, Math.round(h));
     if (this.main.width === W && this.main.height === H) return;
@@ -89,7 +89,7 @@ export class Post {
   finish(r: THREE.WebGLRenderer, cam: THREE.PerspectiveCamera, exposure: number, strength: number, _time: number) {
     this.out.uniforms.ok.value = this.ao && this.corners ? 1 : 0; if (this.shade && this.corners) { this.shade.draw(r, cam); this.out.uniforms.o.value = this.shade.out.texture; this.out.uniforms.os.value.set(this.shade.out.width, this.shade.out.height); } else if (this.ao && this.aoB && this.corners) { const u = this.occ.uniforms, x = 1 / this.ao.width, y = 1 / this.ao.height; u.pi.value = cam.projectionMatrixInverse; u.px.value.set(x, y); u.f.value = cam.projectionMatrix.elements[5] / 2; this.pass(r, this.occ, this.ao); this.soft.uniforms.t.value = this.ao.texture; this.soft.uniforms.px.value.set(x, y); this.pass(r, this.soft, this.aoB); this.out.uniforms.o.value = this.aoB.texture; }
     { const u = this.out.uniforms, m = this.mist; u.mk.value = 0; if (m && (U.uMist.value.x > 0 || U.uMist.value.y > 0)) { m.draw(r, cam); u.mk.value = 1; u.mist.value = m.out.texture; u.ms.value.set(m.out.width, m.out.height); } }
-    const colorTex = this.taa.resolve(r, cam, this.main.texture, this.main.depthTexture, this.motion);
+    const colorTex = this.taa.resolve(r, cam, this.main.texture, this.main.depthTexture, this.motion, exposure * 1.45);
     if (!this.glow) { const u = this.out.uniforms; u.gc.value.set(0, 0, 0); u.tx.value.set(1 / this.main.width, 1 / this.main.height); u.t.value = colorTex; u.b.value = this.blank; u.e.value = exposure; u.k.value = 0; this.pass(r, this.out, null); return; }
     let srcTex = colorTex, srcW = this.main.width, srcH = this.main.height; this.mips.forEach((m, i) => { const u = this.down.uniforms; u.t.value = srcTex; u.px.value.set(0.5 / m.width, 0.5 / m.height); u.first.value = i ? 0 : 1; this.pass(r, this.down, m); srcTex = m.texture; srcW = m.width; srcH = m.height; });
     if (this.rays && (this.out.uniforms.gc.value as THREE.Vector3).x > 0) { this.beam.uniforms.c.value = colorTex; this.pass(r, this.beam, this.rays); this.out.uniforms.g.value = this.rays.texture; }

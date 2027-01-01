@@ -1,4 +1,4 @@
-// Temporal Anti-Aliasing with sub-pixel Halton jitter and upscaling support (G-05a).
+// Temporal Anti-Aliasing with sub-pixel Halton jitter and upscaling support (G-05a, sharpened in G-05c).
 // Behind ?look=next: reprojects history via scene depth, clips in 3x3 YCoCg variance space,
 // and coordinates with MotionGuard (G-05b) so rain, ropes, spray, and camera flight never smear.
 import * as THREE from 'three';
@@ -40,34 +40,40 @@ export function haltonJitter(frame: number, width: number, height: number): [num
 
 const TAA_VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
+/** How much sharpness is put back into history read from between pixels. Its neighbours bound it, so it cannot ring. */
+export const SHARP_HISTORY = 0.08;
+
 export const TAA_FS = /* glsl */ `
 varying vec2 vUv;
 uniform sampler2D uCur;
 uniform sampler2D uHist;
 uniform sampler2D uDepth;
 uniform float uHasDepth;
-uniform mat4 uInvViewProj;
-uniform mat4 uPrevViewProj;
+uniform mat4 uBack;
+uniform mat4 uAboard;
+uniform mat4 uAboardBack;
+uniform vec3 uCraftHalf;
 uniform vec2 uTexel;
 uniform vec2 uHistTexel;
 uniform vec2 uJitterUv;
 uniform float uFeedback;
 uniform float uGamma;
+uniform float uExposure;
 
 vec3 safeColor(vec3 c) {
   c = vec3(c.r == c.r ? c.r : 0.0, c.g == c.g ? c.g : 0.0, c.b == c.b ? c.b : 0.0);
   return clamp(c, vec3(0.0), vec3(60.0));
 }
 
-// Reversible Karis-style HDR compression so bright sun glints never skew variance or ring.
+// Blending happens on colours about as bright as the screen will show them. In raw light a bright sky swamps a dark roof, and
+// an edge that is half of each comes out all sky: a stair step again.
 vec3 tonemap(vec3 c) {
-  float m = max(c.r, max(c.g, c.b));
-  return c / (1.0 + m);
+  c *= uExposure;
+  return c / (1.0 + max(c.r, max(c.g, c.b)));
 }
 
 vec3 untonemap(vec3 c) {
-  float m = max(c.r, max(c.g, c.b));
-  return c / max(1.0 - m, 1e-4);
+  return c / (max(1.0 - max(c.r, max(c.g, c.b)), 1e-4) * uExposure);
 }
 
 vec3 rgb2ycocg(vec3 c) {
@@ -82,21 +88,17 @@ vec3 ycocg2rgb(vec3 c) {
   return max(vec3(0.0), vec3(t + c.y, c.x + c.z, t - c.y));
 }
 
-// Ray-clip history point q toward the YCoCg variance AABB center so moving objects never ghost.
+// Pulls what was there before toward what is there now, until it fits among its neighbours, so moving things leave no ghost.
 vec3 clipAABB(vec3 boxMin, vec3 boxMax, vec3 q) {
   vec3 center = 0.5 * (boxMax + boxMin);
   vec3 extent = max(0.5 * (boxMax - boxMin), vec3(1e-4));
   vec3 vClip = q - center;
-  vec3 vUnit = vClip / extent;
-  vec3 aUnit = abs(vUnit);
+  vec3 aUnit = abs(vClip / extent);
   float maUnit = max(aUnit.x, max(aUnit.y, aUnit.z));
-  if (maUnit > 1.0) {
-    return center + vClip / maUnit;
-  }
-  return q;
+  return maUnit > 1.0 ? center + vClip / maUnit : q;
 }
 
-// 5-tap sharpened Catmull-Rom history fetch preserves fine rails and skyline detail across frames.
+// 5-tap Catmull-Rom history fetch: keeps fine rails and lettering sharp when the picture moves by part of a pixel.
 vec3 sampleHistoryCatmullRom(sampler2D tex, vec2 uv, vec2 texel) {
   vec2 texSize = 1.0 / max(texel, vec2(1e-6));
   vec2 samplePos = uv * texSize;
@@ -117,72 +119,72 @@ vec3 sampleHistoryCatmullRom(sampler2D tex, vec2 uv, vec2 texel) {
   vec2 tc3 = (tc1 + 2.0) * texel;
   vec2 tc12 = (tc1 + offset12) * texel;
 
-  vec3 result = vec3(0.0);
-  result += safeColor(texture2D(tex, vec2(tc12.x, tc0.y)).rgb) * (w12.x * w0.y);
-  result += safeColor(texture2D(tex, vec2(tc0.x, tc12.y)).rgb) * (w0.x * w12.y);
-  result += safeColor(texture2D(tex, vec2(tc12.x, tc12.y)).rgb) * (w12.x * w12.y);
-  result += safeColor(texture2D(tex, vec2(tc3.x, tc12.y)).rgb) * (w3.x * w12.y);
-  result += safeColor(texture2D(tex, vec2(tc12.x, tc3.y)).rgb) * (w12.x * w3.y);
-
+  vec3 up = safeColor(texture2D(tex, vec2(tc12.x, tc0.y)).rgb), down = safeColor(texture2D(tex, vec2(tc12.x, tc3.y)).rgb);
+  vec3 left = safeColor(texture2D(tex, vec2(tc0.x, tc12.y)).rgb), right = safeColor(texture2D(tex, vec2(tc3.x, tc12.y)).rgb);
+  vec3 mid = safeColor(texture2D(tex, tc12).rgb);
+  vec3 result = up * (w12.x * w0.y) + left * (w0.x * w12.y) + mid * (w12.x * w12.y) + right * (w3.x * w12.y) + down * (w12.x * w3.y);
   float weightSum = (w12.x * w0.y) + (w0.x * w12.y) + (w12.x * w12.y) + (w3.x * w12.y) + (w12.x * w3.y);
-  return max(vec3(0.0), result / max(weightSum, 1e-4));
+  result /= max(weightSum, 1e-4);
+  // Each fetch between pixels still loses a little, and a moving picture is fetched again every frame, so put that much back.
+  vec2 between = f * (1.0 - f) * 4.0;
+  result += (mid - (up + down + left + right) * 0.25) * (between.x + between.y) * ${SHARP_HISTORY};
+  return max(vec3(0.0), result);
 }
 
 void main() {
-  vec2 unjitUv = clamp(vUv - uJitterUv, vec2(0.0), vec2(1.0));
-  vec3 curRaw = safeColor(texture2D(uCur, vUv).rgb);
-  vec3 curUnjit = safeColor(texture2D(uCur, unjitUv).rgb);
+  // This frame's own sample, as drawn. It must never be read between pixels to undo the jitter: that blurs every frame by a
+  // different amount, and is what smeared signs. The jitter cancels out by itself as frames add up.
+  vec3 cur = safeColor(texture2D(uCur, vUv).rgb);
   if (uFeedback <= 0.001) {
-    gl_FragColor = vec4(curUnjit, 1.0);
+    gl_FragColor = vec4(cur, 1.0);
     return;
   }
 
-  // Closest-depth 3x3 dilation in unjittered screen space prevents thin foreground masts/rails
-  // from pulling background motion while keeping reprojection free of sub-pixel jitter.
-  vec2 bestUv = vUv;
+  // Go by the nearest thing in 3x3, so thin masts and rails are not dragged along with what is behind them.
+  vec2 bestUv = vUv + uJitterUv;
   float minDepth = 0.999;
   if (uHasDepth > 0.5) {
     minDepth = 1.0;
-    vec2 halfTexel = uTexel * 0.5;
-    vec2 invTexel = 1.0 / max(uTexel, vec2(1e-6));
     for (int y = -1; y <= 1; y++) {
       for (int x = -1; x <= 1; x++) {
-        vec2 candUv = vUv + vec2(float(x), float(y)) * uTexel;
-        vec2 suv = clamp(candUv - uJitterUv, halfTexel, vec2(1.0) - halfTexel);
-        float d = texture2D(uDepth, suv).r;
-        if (d < minDepth) {
-          minDepth = d;
-          // Exact unjittered UV of the fetched nearest depth texel.
-          bestUv = (floor(suv * invTexel) + 0.5) * uTexel + uJitterUv;
-        }
+        vec2 at = vUv + vec2(float(x), float(y)) * uTexel;
+        float d = texture2D(uDepth, clamp(at, uTexel * 0.5, 1.0 - uTexel * 0.5)).r;
+        if (d < minDepth) { minDepth = d; bestUv = at + uJitterUv; }
       }
     }
   }
 
-  // Reproject closest unjittered sample into previous frame via uPrevViewProj * uInvViewProj
-  // and apply its screen-space velocity to vUv.
-  vec4 clipPos = vec4(bestUv * 2.0 - 1.0, minDepth * 2.0 - 1.0, 1.0);
-  vec4 worldPos = uInvViewProj * clipPos;
-  vec3 world = worldPos.xyz / (abs(worldPos.w) > 1e-6 ? worldPos.w : 1e-6);
-  vec4 prevClip = uPrevViewProj * vec4(world, 1.0);
+  // Where that point was in the last frame. The world stands still; the player's own boat carries what is aboard along with it.
+  vec4 here = vec4(bestUv * 2.0 - 1.0, minDepth * 2.0 - 1.0, 1.0);
+  vec4 prevClip = uBack * here;
+  if (uCraftHalf.x > 0.0) {
+    vec4 q = uAboard * here;
+    vec3 aboard = q.xyz / (abs(q.w) > 1e-9 ? q.w : 1e-9);
+    if (abs(aboard.x) < uCraftHalf.x && abs(aboard.z) < uCraftHalf.z && aboard.y > 0.12 && aboard.y < uCraftHalf.y) prevClip = uAboardBack * here;
+  }
+  prevClip *= sign(prevClip.w);
   vec2 bestPrevUv = (prevClip.xy / (abs(prevClip.w) > 1e-6 ? prevClip.w : 1e-6)) * 0.5 + 0.5;
-  vec2 prevUv = vUv - (bestUv - bestPrevUv);
+  vec2 move = bestUv - bestPrevUv;
+  vec2 velPx = move / max(uTexel, vec2(1e-5));
+  float velMag = length(velPx);
+  // Less than a fiftieth of a pixel is rounding. Left in, it would resample a still picture every frame.
+  if (velMag < 0.02) { move = vec2(0.0); velMag = 0.0; }
+  vec2 prevUv = vUv - move;
 
-  bool inBounds = prevClip.w > 0.0 && prevUv.x >= 0.0 && prevUv.x <= 1.0 && prevUv.y >= 0.0 && prevUv.y <= 1.0;
+  bool inBounds = prevUv.x >= 0.0 && prevUv.x <= 1.0 && prevUv.y >= 0.0 && prevUv.y <= 1.0;
   if (!inBounds) {
-    gl_FragColor = vec4(curUnjit, 1.0);
+    gl_FragColor = vec4(cur, 1.0);
     return;
   }
 
-  // 3x3 neighborhood YCoCg variance clipping centered on unjittered UV:
-  // clamps history into [mean - gamma*std, mean + gamma*std] without jitter wobble.
+  // What the 3x3 pixels round it hold, each read at its centre.
   vec3 m1 = vec3(0.0);
   vec3 m2 = vec3(0.0);
   vec3 nbMin = vec3(1e5);
   vec3 nbMax = vec3(-1e5);
   for (int y = -1; y <= 1; y++) {
     for (int x = -1; x <= 1; x++) {
-      vec2 nbUv = clamp(unjitUv + vec2(float(x), float(y)) * uTexel, vec2(0.0), vec2(1.0));
+      vec2 nbUv = clamp(vUv + vec2(float(x), float(y)) * uTexel, uTexel * 0.5, 1.0 - uTexel * 0.5);
       vec3 s = rgb2ycocg(tonemap(safeColor(texture2D(uCur, nbUv).rgb)));
       m1 += s;
       m2 += s * s;
@@ -192,31 +194,19 @@ void main() {
   }
   vec3 mean = m1 / 9.0;
   vec3 stdDev = sqrt(max(vec3(0.0), m2 / 9.0 - mean * mean));
-  vec3 boxMin = mean - uGamma * stdDev;
-  vec3 boxMax = mean + uGamma * stdDev;
+  vec3 boxMin = max(nbMin, mean - uGamma * stdDev);
+  vec3 boxMax = min(nbMax, mean + uGamma * stdDev);
 
-  vec3 rawHist = sampleHistoryCatmullRom(uHist, prevUv, uHistTexel);
-  vec3 histYCoCg = rgb2ycocg(tonemap(rawHist));
-  vec3 clippedHist = clipAABB(boxMin, boxMax, histYCoCg);
+  vec3 hist = rgb2ycocg(tonemap(sampleHistoryCatmullRom(uHist, prevUv, uHistTexel)));
+  vec3 kept = clipAABB(boxMin, boxMax, hist);
 
-  // Velocity and clip-distance feedback attenuation keep moving boats, ropes, spray, and rain crisp.
-  vec2 velPx = (vUv - prevUv) / max(uTexel, vec2(1e-5));
-  float velMag = length(velPx);
-  float clipDist = length(histYCoCg - clippedHist);
-  float alpha = uFeedback * mix(1.0, 0.45, smoothstep(0.4, 12.0, velMag));
-  alpha *= mix(1.0, 0.40, smoothstep(0.015, 0.20, clipDist));
+  // Trust the past less where it did not fit, and where the picture moves: there it has been read from between pixels again and
+  // again, and with several samples a pixel to start with, four or five frames are enough.
+  float alpha = uFeedback * mix(1.0, 0.75, smoothstep(0.02, 1.0, velMag));
+  alpha *= mix(1.0, 0.6, smoothstep(0.03, 0.25, length(hist - kept)));
 
-  // Blend smoothly from unjittered sample (low alpha / fast motion) to raw sub-pixel sample (full history).
-  vec3 curRgb = mix(curUnjit, curRaw, smoothstep(0.35, 0.70, alpha));
-  vec3 curTm = tonemap(curRgb);
-  vec3 curYCoCg = rgb2ycocg(curTm);
-
-  vec3 resolvedYCoCg = mix(curYCoCg, clippedHist, clamp(alpha, 0.0, 0.86));
-  // Subtle neighborhood-clamped micro-sharpen offsets Catmull-Rom softness without ringing on masts/rails.
-  vec3 sharpYCoCg = resolvedYCoCg + (resolvedYCoCg - mean) * (0.20 * clamp(alpha, 0.0, 1.0));
-  resolvedYCoCg = clamp(sharpYCoCg, nbMin, nbMax);
-  vec3 resolvedRgb = untonemap(ycocg2rgb(resolvedYCoCg));
-  gl_FragColor = vec4(safeColor(resolvedRgb), 1.0);
+  vec3 now = rgb2ycocg(tonemap(cur));
+  gl_FragColor = vec4(safeColor(untonemap(ycocg2rgb(mix(now, kept, clamp(alpha, 0.0, 0.95))))), 1.0);
 }
 `;
 
@@ -232,6 +222,14 @@ export class TAA {
   height = 0;
   srcWidth = 0;
   srcHeight = 0;
+  /**
+   * How much of a pixel the jitter moves over. Multisampling has already spread its samples over the pixel, so a whole pixel of
+   * jitter on top would widen every edge and blur lettering. Leaves are cut out of pictures once a pixel, which multisampling
+   * does nothing for, so they still need more of it than the gaps between samples.
+   */
+  spread = 1;
+  /** Frames blended since the last reset. The first few count evenly, so a picture settles in four or five. */
+  private age = 0;
 
   private targets: [THREE.WebGLRenderTarget | null, THREE.WebGLRenderTarget | null] = [null, null];
   private writeIndex = 0;
@@ -248,6 +246,8 @@ export class TAA {
   private curViewProj = new THREE.Matrix4();
   private invViewProj = new THREE.Matrix4();
   private prevViewProj = new THREE.Matrix4();
+  /** From the world onto the last picture. */
+  private back = new THREE.Matrix4();
   private curPos = new THREE.Vector3();
   private prevPos = new THREE.Vector3();
   private curForward = new THREE.Vector3(0, 0, -1);
@@ -265,13 +265,16 @@ export class TAA {
         uHist: { value: this.blank },
         uDepth: { value: this.blank },
         uHasDepth: { value: 0 },
-        uInvViewProj: { value: new THREE.Matrix4() },
-        uPrevViewProj: { value: new THREE.Matrix4() },
+        uBack: { value: new THREE.Matrix4() },
+        uAboard: { value: new THREE.Matrix4() },
+        uAboardBack: { value: new THREE.Matrix4() },
+        uCraftHalf: { value: new THREE.Vector3() },
         uTexel: { value: new THREE.Vector2(1, 1) },
         uHistTexel: { value: new THREE.Vector2(1, 1) },
         uJitterUv: { value: new THREE.Vector2(0, 0) },
         uFeedback: { value: 0 },
         uGamma: { value: 1.0 },
+        uExposure: { value: 1.0 },
       },
       vertexShader: TAA_VS,
       fragmentShader: TAA_FS,
@@ -339,11 +342,17 @@ export class TAA {
     this.reset();
   }
 
+  /** Sets `spread` for a picture that is drawn with `samples` a pixel. */
+  setSamples(samples: number) {
+    this.spread = Math.max(1, samples) ** -0.3;
+  }
+
   /** Resets temporal history so the next resolved frame starts clean with zero feedback. */
   reset() {
     this.dirty = true;
     this.hasPrev = false;
     this.frame = 0;
+    this.age = 0;
     this.lastMotionStamp = -1;
     this.curJitterUv.set(0, 0);
   }
@@ -387,8 +396,8 @@ export class TAA {
     }
 
     const [jx, jy] = haltonJitter(this.frame, width, height);
-    const sjx = jx * scale;
-    const sjy = jy * scale;
+    const sjx = jx * scale * this.spread;
+    const sjy = jy * scale * this.spread;
     cam.projectionMatrix.elements[8] += sjx;
     cam.projectionMatrix.elements[9] += sjy;
     cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
@@ -406,6 +415,7 @@ export class TAA {
 
   /**
    * Resolves the current jittered HDR frame against reprojected history using 3x3 YCoCg variance clipping.
+   * `exposure` is what the last pass multiplies light by, so that edges blend as bright as they are shown.
    * Returns `currentColor` untouched when disabled (`!next()`).
    */
   resolve(
@@ -414,6 +424,7 @@ export class TAA {
     currentColor: THREE.Texture,
     depthTex: THREE.DepthTexture | null,
     motion?: MotionGuard,
+    exposure = 1,
   ): THREE.Texture {
     if (!this.enabled) return currentColor;
     if (this.jittered) this.clearJitter(cam);
@@ -440,7 +451,7 @@ export class TAA {
       isCut = isCut || motion.isCut;
       feedback = isCut ? 0 : motion.blendAlpha;
       gamma = motion.varianceGamma;
-      this.material.uniforms.uPrevViewProj.value.copy(isCut ? motion.curViewProj : motion.prevViewProj);
+      this.back.copy(isCut ? motion.curViewProj : motion.prevViewProj);
     } else {
       cam.updateMatrixWorld();
       this.curViewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
@@ -459,19 +470,31 @@ export class TAA {
       );
       isCut = isCut || cut;
       feedback = isCut ? 0 : BASE_FEEDBACK;
-      this.material.uniforms.uPrevViewProj.value.copy(isCut ? this.curViewProj : this.prevViewProj);
+      this.back.copy(isCut ? this.curViewProj : this.prevViewProj);
       this.prevViewProj.copy(this.curViewProj);
       this.prevPos.copy(this.curPos);
       this.prevForward.copy(this.curForward);
       this.hasPrev = true;
     }
 
+    this.age = isCut ? 0 : this.age + 1;
+    feedback = Math.min(feedback, this.age / (this.age + 1));
+
     const u = this.material.uniforms;
+    const craft = motion && !isCut ? motion.craftHalf : null;
+    u.uCraftHalf.value.set(0, 0, 0);
+    if (motion && craft && craft.x > 0) {
+      u.uCraftHalf.value.copy(craft);
+      u.uAboard.value.multiplyMatrices(motion.toCraft, this.invViewProj);
+      u.uAboardBack.value.multiplyMatrices(this.back, motion.craftBack).multiply(this.invViewProj);
+    }
+    // Multiplied here and not on the card: kilometres from the middle of the map, its numbers are too coarse for part of a pixel.
+    u.uBack.value.multiplyMatrices(this.back, this.invViewProj);
+    u.uExposure.value = Number.isFinite(exposure) ? Math.max(1e-3, exposure) : 1;
     u.uCur.value = currentColor;
     u.uHist.value = isCut ? currentColor : read.texture;
     u.uDepth.value = depthTex ?? this.blank;
     u.uHasDepth.value = depthTex ? 1 : 0;
-    u.uInvViewProj.value.copy(this.invViewProj);
     u.uTexel.value.set(1 / Math.max(1, this.srcWidth), 1 / Math.max(1, this.srcHeight));
     u.uHistTexel.value.set(1 / Math.max(1, this.width), 1 / Math.max(1, this.height));
     u.uJitterUv.value.copy(this.curJitterUv);
