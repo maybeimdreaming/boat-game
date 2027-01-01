@@ -18,7 +18,7 @@ const LODS = [{ name: 'near', tris: 24_000, stray: 0.008 }, { name: 'mid', tris:
 /** Enough of a page for the boats to be built without one. */
 export function pretend() {
   const g = globalThis as unknown as Record<string, unknown>; const ctx: unknown = new Proxy(() => {}, { get: (_, k) => (k === 'measureText' ? () => ({ width: 10 }) : k === 'createImageData' || k === 'getImageData' ? (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }) : k === Symbol.toPrimitive ? () => 0 : ctx), set: () => true, apply: () => ctx });
-  const was = [g.document, g.location, drawing.level] as const; g.document = { createElement: () => ({ getContext: () => ctx, style: {} }) }; g.location = { search: '?look=next' }; drawing.level = 'balanced';
+  const was = [g.document, g.location, drawing.level] as const; g.document = { createElement: () => ({ getContext: () => ctx, style: {} }) }; g.location = { search: '' }; drawing.level = 'balanced';
   return () => { g.document = was[0]; g.location = was[1]; drawing.level = was[2]; };
 }
 

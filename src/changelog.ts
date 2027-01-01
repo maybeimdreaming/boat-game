@@ -4,6 +4,10 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.22.1', date: '2027-01-01', name: 'The whole fleet', changes: [
+    'The Skipjack 30 now matches the other three boats, with stitched seats, a laid teak deck, real glass and a new dash. She handles the same, and your paint, name and flag carry over',
+    'Boats tied up at marinas and the boats of other captains in a room have the new look too, in their own colors, with lamps at night',
+  ] },
   { v: '0.22.0', date: '2026-12-28', name: 'A whole new look', changes: [
     'Buildings, trees, docks and other boats throw sharp shadows across land and water, on Full graphics',
     'Every tree is new, with bark, branches and leaves you can make out up close, from redwoods to palms',

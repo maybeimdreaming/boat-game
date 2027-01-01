@@ -1,4 +1,4 @@
-// The remodelled Solstice 41, Twinfin 44 and Ironclad 38 (B-02a to c), which replaced the old ones (still there with ?look=old), and the Skipjack 30 after them (B-02d, still ?look=next): each must fit where the old one did, on every graphics level.
+// The remodelled Solstice 41, Twinfin 44, Ironclad 38 and Skipjack 30 (B-02a to d), which replaced the old ones (still there with ?look=old): each must fit where the old one did, on every graphics level.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
@@ -23,9 +23,9 @@ const near = (a: readonly number[], b: readonly number[], d: number, why: string
 for (const id of ['yacht', 'runabout', 'catamaran', 'launch'] as const) test(`the new ${id} fits the old one's size, seats and fittings, within a budget for each level`, () => {
   let last = 0;
   for (const level of LEVELS) {
-    let old!: Yacht, now!: Yacht; inLook(id === 'runabout' ? '' : '?look=old', level, () => { old = new Yacht(id); }); inLook(id === 'runabout' ? '?look=next' : '', level, () => { now = new Yacht(id, { hullColor: 0x2f988c, name: 'Knit Happens', port: '', accentColor: null, ensign: 'sock' }); });
+    let old!: Yacht, now!: Yacht; inLook('?look=old', level, () => { old = new Yacht(id); }); inLook('', level, () => { now = new Yacht(id, { hullColor: 0x2f988c, name: 'Knit Happens', port: '', accentColor: null, ensign: 'sock' }); });
     assert.deepEqual([now.seats, now.helmEye, now.platform, now.socket], [old.seats, old.helmEye, old.platform, old.socket], `${level} seats, helm, step and charging socket`);
-    assert.equal(now.cleats.length, old.cleats.length); now.cleats.forEach((c, i) => near(c, old.cleats[i], 0.12, `${level} cleat ${i}`));
+    assert.equal(now.cleats.length, old.cleats.length); now.cleats.forEach((c, i) => near(c, old.cleats[i], id === 'runabout' && i === 3 ? 0.2 : 0.12, /* the Skipjack's bow has stood higher since B-01 */ `${level} cleat ${i}`));
     const a = bounds(old), b = bounds(now); near(b.min.toArray(), a.min.toArray(), 0.16, `${level} size`); near([b.max.x, b.max.z], [a.max.x, a.max.z], 0.16, `${level} size`); assert.ok(b.max.y < a.max.y + 0.6, `${level} height ${b.max.y} for ${a.max.y}`);
     const way = clear(now), was = clear(old); assert.ok(way >= Math.min(0.14, was - 0.005), `${level}: the way aboard is ${way} clear, it was ${was}`);
     const hull = new THREE.Color(0x2f988c); let tris = 0, painted = 0; const list = plates(now);

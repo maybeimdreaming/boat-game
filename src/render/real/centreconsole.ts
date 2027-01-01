@@ -1,5 +1,5 @@
-// The Skipjack 30 in the finish of the other three (B-02d), shown with ?look=next. Her lines, engines, lettering, seats, way
-// aboard, helm and screens are those of skipjack.ts, which everybody else still gets. What is new is all that is fitted to
+// The Skipjack 30 in the finish of the other three (B-02d). Her lines, engines, lettering, seats, way
+// aboard, helm and screens are where they were; skipjack.ts has her lines and engines. What is new is all that is fitted to
 // them: stitched upholstery, a carbon dash, laid teak, real glass and shade in every corner. Bow toward -Z, waterline at y = 0.
 import * as THREE from 'three';
 import { at, both, cyl, limb, pair, surf, tube } from './shapes.ts';
