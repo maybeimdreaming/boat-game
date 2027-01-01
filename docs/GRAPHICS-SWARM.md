@@ -122,6 +122,7 @@ Already claimed, described in the plan: G-01, G-02, G-03, L-01, W-01, W-02, W-03
 | C-04e | M | **One-off street sights.** Redone with the new textures; keep what they are secret | `real/finds*.ts`, `real/oneoffs.ts` | A-02 | Each looked at close up |
 | C-04f | M | **Landmarks.** Towers, lighthouses, market halls | `render/sights.ts`, `real/landmarks.ts` | A-02 | Each stands up at 40 m |
 | C-07 | L | **City streets, second pass.** Depth on every front near by, gardens, fences, poles and wires, furnished shops, dark towers at night | new `real/trim.ts`, `real/yards.ts`, `real/hedges.ts`, `real/rooms.ts`; `real/facade*.ts`, `real/blockkit.ts` | C-04a to C-04d | Six streets a map picked by chance, by day, at night and in rain |
+| C-08 | L | **City streets, third pass.** Mown lawns with short blades and beds along the walls, light in the shade of near trees, something on the lots where nobody built | new `real/turf.ts`, `real/lots.ts`; `real/earth.ts`, `real/trim.ts`, `real/look-*.ts` | C-07 | The same streets as C-07, by day, at night and in rain |
 | N-03a | M | **The grove, on the map.** Road, cove, clearing | `tools/places/foghorn.ts` before C-04c | N-01 | Roads and self-driving tests pass |
 | N-03b | S | **The grove, dressed.** Ferns, fallen trunks, light | new `real/grove.ts` | N-03a, N-02b, L-02b | Passes beside the reference |
 | N-04c | S | **Beaches and dunes.** Ripples, weed, driftwood, shells | new `real/beach.ts` | N-04a | Flamingo shore view |
