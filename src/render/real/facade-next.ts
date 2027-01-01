@@ -155,10 +155,10 @@ export const FACADE_NEXT_WINDOW_GLSL = /* glsl */ `
 
           // Subtle night-time spandrel, cornice, and pier relief lift so tower masonry never collapses to #000.
           float fnSpandrel = (1.0 - pane) * smoothstep(0.16, 0.04, f.y) * fade;
-          diffuseColor.rgb = mix(diffuseColor.rgb, max(diffuseColor.rgb, wall * 0.65 + vec3(0.09, 0.105, 0.135)) * (1.0 + 0.18 * piers + 0.14 * fnSpandrel), max(tall, fnMidTall) * uNight * (1.0 - pane * 0.55));
+          diffuseColor.rgb = mix(diffuseColor.rgb, max(diffuseColor.rgb, wall * 0.80 + vec3(0.025)) * (1.0 + 0.18 * piers + 0.14 * fnSpandrel), max(tall, fnMidTall) * uNight * (1.0 - pane * 0.55));
 
           // 2. Warm ground-floor lobby & storefront arcades along bottom 0..5.5 m of mid-rise & tall towers.
-          float fnTallLobby = smoothstep(0.25, 0.55, max(tall, fnMidTall));
+          float fnTallLobby = step(0.5, tall); // lower buildings keep the shops and windows that trim.ts frames
           if (fnTallLobby > 0.01 && vB.y < 5.8) {
             float fnZone = 1.0 - smoothstep(4.9, 5.7, vB.y);
             float fnArcBay = max(3.0, bay * (bay < 2.4 ? 2.0 : 1.0));
@@ -178,6 +178,8 @@ export const FACADE_NEXT_WINDOW_GLSL = /* glsl */ `
             diffuseColor.rgb = mix(diffuseColor.rgb, fnStone, fnLobbyFrame * 0.85);
             pane = mix(pane, 0.0, fnLobbyFrame);
             pane = max(pane, fnLobbyPane);
+            lobby = vec4(fnArcU * fnArcBay, vB.y - 0.45, fnArcBay, fnLobbyPane);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.030, 0.034, 0.040), fnLobbyPane);
 
             // Warm architectural lobby glow: bright chandelier/downlight soffit fading warmly toward marble floor.
             float fnLobY = clamp((vB.y - 0.4) / 4.0, 0.0, 1.0);
@@ -198,9 +200,7 @@ export const FACADE_NEXT_WINDOW_GLSL = /* glsl */ `
  */
 export const FACADE_NEXT_EMISSIVE_GLSL = /* glsl */ `
       if (uNight > 0.01 && roof < 0.5) {
-        vec3 fnCross = cross(dFdx(vWp), dFdy(vWp));
-        float fnLen = length(fnCross);
-        vec3 fnWn = fnLen > 1e-6 ? fnCross / fnLen : vec3(0.0, 0.0, 1.0);
+        vec3 fnWn = normalize(vec3(vTn.z, 1e-5, -vTn.x));
         vec3 fnVv = normalize(vWp - cameraPosition);
         fnWn *= sign(dot(fnWn, -fnVv));
         float fnMoon = 0.44 + 0.56 * max(dot(fnWn, uKey), 0.0);
@@ -208,18 +208,18 @@ export const FACADE_NEXT_EMISSIVE_GLSL = /* glsl */ `
         float fnF = 1.0 - clamp(abs(dot(fnWn, -fnVv)), 0.0, 1.0);
         float fnFres = fnF * fnF * fnF;
         float fnMid = max(tall, smoothstep(14.0, 32.0, H));
-        vec3 fnWallBase = max(diffuseColor.rgb, vec3(0.135, 0.155, 0.200));
+        vec3 fnWallBase = max(diffuseColor.rgb, vec3(0.06));
 
         // Cool moonlight & skyline ambient bounce on upper stone/glass cladding so towers show 3D relief instead of #000.
-        vec3 fnSkyBounce = (uAmb * 1.15 + vec3(0.155, 0.215, 0.335)) * fnWallBase * fnMoon * (0.55 + 0.72 * fnMid) * (0.55 + 0.45 * fnHFrac) * (1.0 - pane * 0.32);
+        vec3 fnSkyBounce = (uAmb * 0.30 + vec3(0.013, 0.014, 0.018)) * fnWallBase * fnMoon * (0.55 + 0.72 * fnMid) * (0.55 + 0.45 * fnHFrac) * (1.0 - pane * 0.32);
         // Subtle cool night-sky glass reflection on unlit panes so dark glazing separates cleanly from masonry piers.
         float fnUnlit = pane * (1.0 - clamp(lit, 0.0, 1.0));
-        vec3 fnGlassRefl = mix(vec3(0.075, 0.115, 0.195), vec3(0.185, 0.255, 0.375), fnFres * 0.65 + 0.35 * fnHFrac) * fnUnlit * (0.55 + 0.65 * fnMid) * (0.65 + 0.35 * fnMoon);
+        vec3 fnGlassRefl = mix(vec3(0.0035, 0.0045, 0.0065), vec3(0.020, 0.024, 0.034), fnFres * 0.65 + 0.35 * fnHFrac) * fnUnlit * (0.55 + 0.65 * fnMid) * (0.65 + 0.35 * fnMoon);
         // Warm street-level city-glow uplight washing up lower skyscraper shafts, cornices, and piers.
-        vec3 fnCityUp = fnWallBase * vec3(1.00, 0.66, 0.34) * exp(-vB.y * 0.045) * mix(0.18, 0.44, fnMid) * (1.0 - pane * 0.45);
+        vec3 fnCityUp = fnWallBase * vec3(1.00, 0.66, 0.34) * exp(-vB.y * 0.045) * mix(0.05, 0.11, fnMid) * (1.0 - pane * 0.45);
         // Soft architectural crown catch-light along tall skyscraper parapets so silhouettes read against the night sky.
         float fnCrown = tall * smoothstep(4.5, 0.0, abs(H - vB.y - 1.6)) * (0.45 + 0.55 * fnMoon);
-        vec3 fnCrownLight = (uAmb * 0.75 + vec3(0.12, 0.165, 0.245)) * fnWallBase * fnCrown * 0.58;
+        vec3 fnCrownLight = (uAmb * 0.35 + vec3(0.03, 0.034, 0.042)) * fnWallBase * fnCrown * 0.58;
 
         totalEmissiveRadiance += uNight * (fnSkyBounce + fnGlassRefl + fnCityUp + fnCrownLight);
       }`;

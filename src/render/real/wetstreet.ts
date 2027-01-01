@@ -131,8 +131,9 @@ const nightSurface = /* glsl */ `
   float nightK = smoothstep(0.05, 0.35, uNight);
   float dampPatch = smoothstep(0.30, 0.78, 0.52 * m + 0.34 * n + 0.14 * texture2D(uNoise, vWp.zx / 13.0).g);
   float sheenTrack = clamp(0.55 * rutUse + 0.35 * dampPatch + 0.25 * poolMask, 0.0, 1.0);
-  float aggGrain = texture2D(uNoise, vWp.xz * 2.9).g;
-  float aggFine = texture2D(uNoise, vWp.xz * 6.7 + 0.41).r;
+  // Two readings at odd angles: one by itself repeats every third of a metre, which lamps showed as a grid on the road.
+  float aggGrain = 0.5 + 0.75 * (texture2D(uNoise, mat2(0.80, 0.60, -0.60, 0.80) * vWp.xz * 0.93).g + texture2D(uNoise, mat2(0.39, -0.92, 0.92, 0.39) * vWp.xz * 1.37 + 0.41).g - 1.0);
+  float aggFine = aggGrain;
   float closeRoad = 1.0 - smoothstep(14.0, 45.0, distance(cameraPosition, vWp));
   #ifdef ROAD_PBR
   float paintRoad = mix(smoothstep(0.26, 0.52, c.r), roadPaint, roadPbrK);
@@ -165,8 +166,8 @@ const freshNormal = /* glsl */ `
           #ifdef ROAD_PBR
           float fallbackAgg = (1.0 - roadPbrK) * closeRoad * asphalt * (1.0 - 0.85 * wetRoad * poolMask);
           if (fallbackAgg > 0.005) {
-            vec2 gA = texture2D(uNoise, vWp.xz * 2.7).rg - 0.5;
-            vec2 gB = texture2D(uNoise, vWp.xz * 7.3 + 0.37).rg - 0.5;
+            vec2 gA = texture2D(uNoise, mat2(0.80, 0.60, -0.60, 0.80) * vWp.xz * 1.1).rg - 0.5;
+            vec2 gB = texture2D(uNoise, mat2(0.39, -0.92, 0.92, 0.39) * vWp.xz * 1.7 + 0.37).rg - 0.5;
             vec2 gN = (gA * 0.62 + gB * 0.38) * (0.26 + 0.18 * nightK) * fallbackAgg;
             normal = normalize(normal + (viewMatrix * vec4(gN.x, 0.0, gN.y, 0.0)).xyz);
           }
@@ -177,8 +178,8 @@ const freshNormal = /* glsl */ `
           #else
           float aggK = closeRoad * asphalt * (1.0 - 0.85 * wetRoad * poolMask);
           if (aggK > 0.005) {
-            vec2 gA = texture2D(uNoise, vWp.xz * 2.7).rg - 0.5;
-            vec2 gB = texture2D(uNoise, vWp.xz * 7.3 + 0.37).rg - 0.5;
+            vec2 gA = texture2D(uNoise, mat2(0.80, 0.60, -0.60, 0.80) * vWp.xz * 1.1).rg - 0.5;
+            vec2 gB = texture2D(uNoise, mat2(0.39, -0.92, 0.92, 0.39) * vWp.xz * 1.7 + 0.37).rg - 0.5;
             vec2 gN = (gA * 0.62 + gB * 0.38) * (0.26 + 0.18 * nightK) * aggK;
             normal = normalize(normal + (viewMatrix * vec4(gN.x, 0.0, gN.y, 0.0)).xyz);
           }

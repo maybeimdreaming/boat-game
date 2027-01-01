@@ -12,10 +12,14 @@ import { light } from '../level.ts';
 import { next } from '../look.ts';
 import { air } from './atmosphere.ts';
 import { dress } from './surfaces.ts';
+import { leafyMaterial } from './forest.ts';
+import { hedgeShape } from './hedges.ts';
 import type { SurfaceName, Wear } from './surfaces.ts';
 
 /** Upper bound on visible triangles across all three Foghorn Bay street pools. */
 export const FOGHORN_BUDGET = 12_000;
+/** On Full, where the cypress hedges are made of leaves. */
+export const FOGHORN_BUDGET_FULL = 22_000;
 
 export interface FoghornStats {
   active: boolean;
@@ -178,7 +182,7 @@ export function foghornCottageGeometry(): THREE.BufferGeometry {
 }
 
 /** Cedar picket fence segment backed by wind-sculpted coastal Monterey cypress garden hedges. */
-export function foghornHedgeGeometry(): THREE.BufferGeometry {
+export function foghornHedgeGeometry(bare = false): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [
     // Three weathered cedar posts embedded -0.45 m for hillside slopes
     tagged(boxPart(0.14, 1.62, 0.14, -2.4, 0.36, 0.32), [0.38, 0.26, 0.17], 0, 0, 0),
@@ -203,6 +207,7 @@ export function foghornHedgeGeometry(): THREE.BufferGeometry {
       5,
     ),
   ];
+  if (bare) parts.length -= 2; // the hedge is made of leaves, in a mesh of its own
   const g = mergeGeometries(parts)!;
   g.computeBoundingSphere();
   return g;
@@ -396,6 +401,8 @@ export class FoghornStreets {
   private readonly reach: number;
   private readonly cottagesMesh: THREE.InstancedMesh | null = null;
   private readonly hedgesMesh: THREE.InstancedMesh | null = null;
+  /** The hedges behind the fences, on Full. */
+  private readonly leafMesh: THREE.InstancedMesh | null = null;
   private readonly bollardsMesh: THREE.InstancedMesh | null = null;
   private readonly cottageTris: number = 0;
   private readonly hedgeTris: number = 0;
@@ -418,10 +425,10 @@ export class FoghornStreets {
     const maxBollards = low ? 24 : 36;
 
     const cg = foghornCottageGeometry();
-    const hg = foghornHedgeGeometry();
+    const hg = foghornHedgeGeometry(!low), leaf = low ? null : hedgeShape(4.5, 1.45, 1.0, 130, 7).translate(0, 0, -0.42);
     const bg = foghornBollardGeometry();
     this.cottageTris = cg.attributes.position.count / 3;
-    this.hedgeTris = hg.attributes.position.count / 3;
+    this.hedgeTris = (hg.attributes.position.count + (leaf?.attributes.position.count ?? 0)) / 3;
     this.bollardTris = bg.attributes.position.count / 3;
 
     const makePool = (g: THREE.BufferGeometry, mat: THREE.Material, cap: number, cast: boolean) => {
@@ -450,6 +457,7 @@ export class FoghornStreets {
       maxHedges,
       false,
     );
+    if (leaf) this.leafMesh = makePool(leaf, leafyMaterial(), maxHedges, true);
     this.bollardsMesh = makePool(
       bg,
       foghornMaterial('foghorn-bollard', 0.74, 'decking', { tint: 0.85, bump: 1.0 }, 'vTag.y < 0.1'),
@@ -649,6 +657,7 @@ export class FoghornStreets {
         const p = list[i].p;
         writeMatrix(matArr, i, p);
         this.tmpColor.setHex(p.color);
+        if (mesh === this.leafMesh) this.tmpColor.multiplyScalar(0.9);
         const shade = 0.92 + 0.16 * chance(Math.round(p.x), Math.round(p.y), 99);
         colArr[i * 3] = this.tmpColor.r * shade;
         colArr[i * 3 + 1] = this.tmpColor.g * shade;
@@ -662,6 +671,7 @@ export class FoghornStreets {
 
     upload(this.cottagesMesh, nearC);
     upload(this.hedgesMesh, nearH);
+    if (this.leafMesh) upload(this.leafMesh, nearH);
     upload(this.bollardsMesh, nearB);
   }
 
@@ -684,7 +694,7 @@ export class FoghornStreets {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    for (const m of [this.cottagesMesh, this.hedgesMesh, this.bollardsMesh]) {
+    for (const m of [this.cottagesMesh, this.hedgesMesh, this.leafMesh, this.bollardsMesh]) {
       if (!m) continue;
       this.group.remove(m);
       m.geometry.dispose();

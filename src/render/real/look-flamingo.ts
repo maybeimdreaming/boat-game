@@ -12,6 +12,8 @@ import { light } from '../level.ts';
 import { next } from '../look.ts';
 import { air } from './atmosphere.ts';
 import { dress } from './surfaces.ts';
+import { leafyMaterial } from './forest.ts';
+import { hedgeShape } from './hedges.ts';
 
 /** Spatial patch size in metres for lazy street-side lot population. */
 const CELL = 240;
@@ -24,6 +26,8 @@ const MAX_CELLS = 48;
 const PASTELS = ['#f29ca3', '#8ed6c6', '#f4dc8c', '#f3ede0', '#8ecae6'].map((h) => new THREE.Color(h));
 /** Tropical hibiscus & bougainvillea blossom hues. */
 const BLOSSOMS = ['#ec3686', '#ff5b49', '#d82d9b', '#ff738f', '#f7b236'].map((h) => new THREE.Color(h));
+/** What a hedge made of leaves is tinted with, for each of the blossoms: most are simply green, one in five is bougainvillea. */
+const HEDGE_LEAF = [[0.066, 0.105, 0.026], [0.052, 0.094, 0.030], [0.150, 0.034, 0.068], [0.076, 0.108, 0.024], [0.060, 0.098, 0.032]].map(([r, g, b]) => new THREE.Color(r, g, b));
 /** Warm Florida coral-stone / stucco patio variations. */
 const STONES = ['#f4efe6', '#efe5d4', '#f7f3eb', '#eadcc7'].map((h) => new THREE.Color(h));
 /** Resort umbrella stripe hues (alternated with crisp white). */
@@ -495,6 +499,7 @@ function pavilionMaterial(): THREE.MeshStandardMaterial {
             float corniceAo = 1.0 - 0.22 * smoothstep(3.68, 3.92, vLocal.y) * smoothstep(4.02, 3.94, vLocal.y);
             diffuseColor.rgb *= (0.93 + 0.10 * stripe) * (0.94 + 0.12 * grain) * pavBaseAo * eaveAo * corniceAo;
             diffuseColor.rgb = mix(diffuseColor.rgb * 0.86, diffuseColor.rgb, dado);
+            diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.34))), diffuseColor.rgb, 0.52) * vec3(0.96, 0.94, 0.90); // sun-bleached paint
           } else if (vPart < 1.5) {
             float bevel = 0.90 + 0.10 * smoothstep(0.0, 0.18, fract(vLocal.y * 2.5));
             diffuseColor.rgb = mix(diffuseColor.rgb, vInst * 0.95 + 0.10, 0.08) * pavBaseAo * bevel;
@@ -503,7 +508,7 @@ function pavilionMaterial(): THREE.MeshStandardMaterial {
             float curtain = 0.78 + 0.22 * sin(vLocal.x * 22.0 + vLocal.z * 18.0);
             float mullion = step(0.92, abs(fract(vLocal.x * 1.4) - 0.5) * 2.0);
             float recess = 0.65 + 0.35 * smoothstep(0.0, 0.28, fract(vLocal.y * 0.85));
-            diffuseColor.rgb = mix(diffuseColor.rgb * (0.48 + 0.36 * blinds * curtain) * recess, vec3(0.86, 0.84, 0.80), mullion * 0.75);
+            diffuseColor.rgb = mix((vec3(0.045, 0.060, 0.066) + vec3(0.16, 0.15, 0.13) * blinds * curtain * step(0.45, fract(vLocal.y * 0.85))) * recess, vec3(0.86, 0.84, 0.80), mullion * 0.75);
           }`,
         )
         .replace(
@@ -525,7 +530,7 @@ function pavilionMaterial(): THREE.MeshStandardMaterial {
             float gFres = pow(1.0 - clamp(dot(gN, -gV), 0.0, 1.0), 3.6);
             vec3 gRef = reflect(gV, gN);
             vec3 skyRef = skyBase(normalize(vec3(gRef.x, max(gRef.y, 0.04) + 0.06, gRef.z)));
-            reflectedLight.indirectSpecular += skyRef * mix(0.24, 0.95, gFres) * mix(0.85, 0.55, uNight);
+            reflectedLight.indirectSpecular += skyRef * mix(0.09, 0.80, gFres) * mix(0.85, 0.55, uNight);
           }`,
         )
         .replace(
@@ -799,7 +804,8 @@ export class FlamingoStreets {
     };
 
     addPool('pavilions', pavilionGeometry(), pavilionMaterial(), caps.pavilions, !low);
-    addPool('hedges', hedgeGeometry(), hedgeMaterial(), caps.hedges, !low);
+    // On Full the hedges are made of leaves (the leaf pictures of the trees): about 240 triangles each in place of 76.
+    addPool('hedges', low ? hedgeGeometry() : hedgeShape(3.4, 1.08, 0.85, 115), low ? hedgeMaterial() : leafyMaterial(), caps.hedges, !low);
     addPool('patios', patioWallGeometry(), patioWallMaterial(), caps.patios, false);
     addPool('umbrellas', umbrellaGeometry(), umbrellaMaterial(), caps.umbrellas, !low);
     this.maxTriangles = this.pools.reduce((sum, p) => sum + p.cap * p.tris, 0);
@@ -1275,9 +1281,10 @@ export class FlamingoStreets {
         matArr[o + 15] = 1;
 
         const co = i * 3;
-        colArr[co] = it.color.r;
-        colArr[co + 1] = it.color.g;
-        colArr[co + 2] = it.color.b;
+        const tint = pool.key === 'hedges' && this.range > 260 ? HEDGE_LEAF[Math.max(0, BLOSSOMS.indexOf(it.color))] : it.color;
+        colArr[co] = tint.r;
+        colArr[co + 1] = tint.g;
+        colArr[co + 2] = tint.b;
       }
 
       pool.mesh.count = picked.length;

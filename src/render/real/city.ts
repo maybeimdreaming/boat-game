@@ -15,6 +15,7 @@ import { BLACK, GLASS, GREY, IRON, ONE, PALE, RED, WOOD, box, kitMaterial, part,
 import { Finds } from './finds.ts';
 import type { Square } from './square.ts';
 import { leafyMaterial } from './forest.ts';
+import { rooms } from './rooms.ts';
 import { grow } from './treekit.ts';
 import { StreetFinish, signGlow } from './wetstreet.ts';
 import { hueOf, lamplit, shopLamp, streetLamp } from './lamps.ts';
@@ -22,7 +23,7 @@ import type { Lamp } from './lamps.ts';
 import { Bed, PAINT } from './roadbed.ts';
 import { STONE } from '../../sim/kerbs.ts';
 import type { Hit } from '../../sim/kerbs.ts';
-import { old } from '../look.ts';
+import { next, old } from '../look.ts';
 import { Fleet, taxiShare } from './fleet.ts';
 import { facing } from './inview.ts';
 import { modelled } from './streets.ts';
@@ -72,20 +73,31 @@ export function signs(): THREE.Texture {
   NAMES.forEach((n, i) => { let px = H * 0.74; do g.font = faces[i % faces.length].replace('%', `${px}px`); while (g.measureText(n).width > W * 0.94 && (px *= 0.94) > 8); g.fillText(n, (i % 2) * W + W / 2, (Math.floor(i / 2) + 0.5) * (c.height / 16)); }); t.anisotropy = 4; return t;
 }
 function shopMaterial(names: THREE.Texture) {
-  return air(new THREE.MeshStandardMaterial({ roughness: 0.7, side: THREE.DoubleSide }), 'town-shop', (s) => {
+  const deep = next() && !light(), low = drawing.level !== 'full';
+  return air(new THREE.MeshStandardMaterial({ roughness: 0.7, side: THREE.DoubleSide }), 'town-shop' + (deep ? '-next' + low : ''), (s) => {
     s.uniforms.uNames = { value: names };
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute float aK; attribute vec3 aS; varying float vK; varying vec2 vQ; flat varying vec3 vS; varying vec3 vT; ${tints}`).replace('#include <begin_vertex>', '#include <begin_vertex>\nvK = aK; vQ = uv; vS = vec3(aS.x + 0.01, aS.yz); vT = gay(aS.y);');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uNames; varying float vK; varying vec2 vQ; flat varying vec3 vS; varying vec3 vT;').replace('#include <color_fragment>', `
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute float aK; attribute vec3 aS; varying float vK; varying vec2 vQ; flat varying vec3 vS; varying vec3 vT; ${deep ? 'varying vec3 vOut;' : ''} ${tints}`).replace('#include <begin_vertex>', '#include <begin_vertex>\nvK = aK; vQ = uv; vS = vec3(aS.x + 0.01, aS.yz); vT = gay(aS.y);' + (deep ? '\nvOut = mat3(instanceMatrix) * normal;' : ''));
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uNames; varying float vK; varying vec2 vQ; flat varying vec3 vS; varying vec3 vT;' + (deep ? ' varying vec3 vOut;' + H1 + rooms(low) : '')).replace('#include <color_fragment>', `
+      ${deep ? 'vec3 inShop = vec3(0.0); float glazed = 0.0;' : ''}
       vec3 lit = vec3(0.0); float w = vS.z, open_ = step(0.18, fract(vS.y * 71.3)); vec3 frame = mix(vT * 0.35, vec3(0.30, 0.28, 0.25), step(0.6, fract(vS.y * 13.7)));
       if (vK < 0.5) diffuseColor.rgb = frame;
       else if (vK < 1.5) { // a lit room behind the glass, shelves of something colourful, and bars
         vec2 q = vQ * vec2(w * 0.62, 2.1), c = floor(q / vec2(0.42, 0.55)), f = fract(q / vec2(0.42, 0.55)); float r = fract(sin(dot(c, vec2(12.7, 78.2)) + vS.y * 91.0) * 43758.5); vec3 goods = 0.5 + 0.5 * cos(6.283 * (r + vec3(0.0, 0.33, 0.67)));
         float item = step(0.15, f.x) * step(f.x, 0.85) * step(f.y, 0.35 + 0.5 * r) * step(c.y, 1.5) * step(0.25, r), bar = step(0.96, fract(vQ.x * max(1.0, floor(w * 0.35)))); vec3 room = mix(vec3(0.10, 0.085, 0.07) * (1.4 - vQ.y), goods * goods * 0.34, item); diffuseColor.rgb = mix(room, frame, bar); lit = (1.0 - bar) * open_ * (room * 2.4 + vec3(0.16, 0.10, 0.045)); }
-      else if (vK < 2.5) diffuseColor.rgb = mix(vT, vec3(0.72, 0.70, 0.64), step(0.5, fract(vQ.x * max(2.0, floor(w * 0.9))))) * 0.9;
+      ${deep ? 'if (vK > 0.5 && vK < 1.5 || vK > 3.5 && abs(vQ.x - 0.5) < 0.36 && vQ.y > 0.12 && vQ.y < 0.92) { // looked into: a furnished shop with something in its window, and the street across the glass\n' + INSIDE + '}' : ''}
+      if (vK > 0.5 && vK < 1.5) {} else if (vK < 0.5) {} else if (vK < 2.5) diffuseColor.rgb = mix(vT, vec3(0.72, 0.70, 0.64), step(0.5, fract(vQ.x * max(2.0, floor(w * 0.9))))) * 0.9;
       else if (vK < 3.5) { vec2 u = vQ; float wide = w * 0.94 / 6.2; u.x = (u.x - 0.5) * max(1.0, wide) + 0.5; float ink = step(0.0, u.x) * step(u.x, 1.0) * texture2D(uNames, vec2((mod(vS.x, 2.0) + clamp(u.x, 0.01, 0.99)) * 0.5, 1.0 - (floor(vS.x * 0.5) + 1.0 - clamp(u.y, 0.04, 0.96)) / 16.0)).r; float dark = step(0.45, fract(vS.y * 29.0)); vec3 back = mix(vec3(0.70, 0.67, 0.60), vT * 0.55, dark), text = mix(vT * 0.4, vec3(0.85, 0.80, 0.68), dark); diffuseColor.rgb = mix(back, text, ink); lit = diffuseColor.rgb * (0.35 + 1.3 * ink * dark); }
-      else { diffuseColor.rgb = mix(vT * 0.5, vec3(0.05, 0.06, 0.07), step(0.14, vQ.x) * step(vQ.x, 0.86) * step(0.3, vQ.y) * step(vQ.y, 0.92)); if (abs(vQ.x - 0.82) < 0.03 && abs(vQ.y - 0.45) < 0.03) diffuseColor.rgb = vec3(0.6, 0.45, 0.15); }`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * lit * 1.1 + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.6, 0.3) * 0.16;'); });
+      else if (${deep ? 'glazed < 0.5' : 'true'}) { diffuseColor.rgb = mix(vT * 0.5, vec3(0.05, 0.06, 0.07), step(0.14, vQ.x) * step(vQ.x, 0.86) * step(0.3, vQ.y) * step(vQ.y, 0.92)); if (abs(vQ.x - 0.82) < 0.03 && abs(vQ.y - 0.45) < 0.03) diffuseColor.rgb = vec3(0.6, 0.45, 0.15); }`)
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * lit * 1.1 + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.6, 0.3) * 0.16;' + (deep ? ' totalEmissiveRadiance += inShop;' : '')); if (deep) s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.08, glazed);'); });
 }
+const H1 = 'float h1(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }\n';
+const INSIDE = /* glsl */ `vec3 nn = normalize(vec3(vOut.x, 0.0, vOut.z) + 1e-5), vv = normalize(vWp - cameraPosition), tt = vec3(nn.z, 0.0, -nn.x); float into = -dot(vv, nn), isDoor = step(3.5, vK); if (into > 0.0) {
+          float sd = fract(vS.y * 91.3 + 0.07), wide = max(w * 0.94, 2.0); vec2 q = vec2((isDoor > 0.5 ? 0.73 + vQ.x * 0.2 : 0.04 + vQ.x * 0.62) * w, isDoor > 0.5 ? vQ.y * 2.35 : 0.45 + vQ.y * 2.1); vec2 px = fwidth(q); float ge = max(px.x, px.y) + 0.002; vec3 dd = vec3(dot(vv, tt), vv.y, max(into, 0.05)); glazed = 1.0;
+          float pane = floor(max(1.0, w * 0.62 / 1.7) + 0.5), bx = abs(fract(vQ.x * pane + 0.5) - 0.5) / pane * w * 0.62, by = min(vQ.y, 1.0 - vQ.y) * 2.1, frameOn = isDoor > 0.5 ? step(abs(vQ.y * 2.35 - 1.02), 0.03) : step(min(bx, by), 0.05); frameOn = max(frameOn, (1.0 - isDoor) * step(abs(vQ.y * 2.1 - 1.72), 0.03));
+          if (frameOn > 0.5) { diffuseColor.rgb = frame * 0.6; glazed = 0.0; lit = vec3(0.0); } else {
+            vec3 r = room(q, dd, vec3(wide, 3.3, 6.0), sd, 1.0, ge); r = r / (1.0 + r * 0.38); vec2 p = q - vec2(0.0, 0.42) + dd.xy * 0.55 / dd.z; if (isDoor < 0.5 && p.y > 0.0 && p.x > 0.1 && p.x < w * 0.66) { r = display(p, sd, fract(sd * 7.0), ge, r); r = mix(vec3(dot(r, vec3(0.34))), r, 0.62); }
+            float fc = 1.0 - into; vec3 rd = reflect(vv, nn); float hill = 0.10 + 0.34 * h1(vec2(floor(atan(rd.x, rd.z) * 5.0), 7.0)), sk = smoothstep(hill - 0.03, hill + 0.03, rd.y); vec3 mir = mix((uAmb * 0.13 + uSunC * 0.010) * vec3(0.85, 0.83, 0.80) * (rd.y < 0.0 ? 0.55 : 1.0), skyBase(normalize(vec3(rd.x, max(rd.y, 0.03), rd.z))) * 0.9, sk) * (0.085 + 0.72 * fc * fc * fc * fc);
+            inShop = r * (uAmb * 0.15 + uSunC * 0.006) * 1.15 + uNight * r * mix(vec3(1.0, 0.74, 0.46), vec3(0.95, 0.96, 1.0), step(0.6, fract(sd * 7.0))) * (0.012 + 0.60 * open_) + mir * (1.0 - uNight); diffuseColor.rgb = vec3(0.022, 0.027, 0.034); lit = vec3(0.0); } } `;
 
 /** Somebody out for a walk, facing +z. aP: 0 skin, 1 top, 2 trousers, 3 hair, 4 shoes. aL: which limb swings, 1 and 2 legs, 3 and 4 arms. */
 export function personGeometry() {

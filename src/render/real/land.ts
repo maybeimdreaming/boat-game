@@ -31,6 +31,8 @@ import { beachClutter, driftwoodMaterial, driftwoodShape, duneGrassMaterial, dun
 import { mangroveMaterial, mangroveShape, marshCells, mudMaterial, mudPatchShape, reedClumpShape, reedMaterial } from './marsh.ts';
 import { Town, signs, drawnGround } from './city.ts';
 import { Square, hasSquare } from './square.ts';
+import { Trims, trimmed } from './trim.ts';
+import type { Seeds } from './trim.ts';
 import { HUES_GLSL, Lamps, POWER, globe, hueOf, lamplit, uLamps } from './lamps.ts';
 import type { Lamp } from './lamps.ts';
 import { bakeGlow, glowTexture, streetLamps } from './glow.ts';
@@ -72,6 +74,7 @@ export class Land {
     if (on) { for (const c of this.cells) if (c.near[0]?.visible && c.trees) { this.swapped.push(c); c.trees.visible = true; c.trees.count = c.nt; c.trees.layers.set(0); for (const m of c.near) m.visible = false; } if (!this.forest) for (const c of this.cells) if (c.trees) c.trees.geometry = this.speck; if (few) for (const [m] of this.props) if (m.visible) { m.visible = false; this.small.push(m); } }
     else { for (const c of this.swapped) { c.trees!.visible = false; for (const m of c.near) m.visible = true; } for (const m of this.small) m.visible = true; this.swapped.length = this.small.length = 0; if (!this.forest) for (const c of this.cells) if (c.trees) c.trees.geometry = c.far ? this.speck : this.crown; }
   }
+  /** What stands out from the walls close by. */ private trims: Trims | null = null;
   /** Grass, ferns and bushes near the camera. */ private growth: Growth[] = [];
   /** Dressed Foghorn coastal redwood groves (N-03a/b). */ private grove: RedwoodGrove | null = null;
   /** Draws less in the distance from now on. */
@@ -94,12 +97,13 @@ export class Land {
     const names = city ? signs() : undefined, square = (this.square = city && hasSquare(w.meta.id) ? new Square(w, city, names!, low, (x, y) => drawnGround(w, x, y)) : null); if (square) { this.group.add(square.group); this.solid.push(square.group); if (this.night) for (const l of square.signLamps) this.night.add(l); }
     const nx = Math.ceil((2 * w.halfX) / CELL), key = (x: number, y: number) => Math.floor((y + w.halfY) / CELL) * nx + Math.floor((x + w.halfX) / CELL), map = new Map<number, Cell>(), cell = (k: number) => { let e = map.get(k); if (!e) { e = { x: ((k % nx) + 0.5) * CELL - w.halfX, y: (Math.floor(k / nx) + 0.5) * CELL - w.halfY, r: CELL * 0.72, inst: null, n: 0, extra: [], trees: null, near: [], plant: null, nt: 0, pts: null, kinds: [], step: 1 }; map.set(k, e); this.cells.push(e); } return e; };
     const fmat = facade(uLand, low), unit = houseGeometry(), base = (x: number, y: number) => { const z = w.height(x, y); return z > 0.4 ? z : w.structDist(x, y, 20) < 15 ? QUAY : 0.15; }, R = rng(5), lampP = new Map<number, number[]>(), taken = new Uint8Array(w.w * w.h) /* 1: something stands here */, town = (x: number, y: number) => { const rr = clamp(Math.floor(((w.halfY - y) / (2 * w.halfY)) * c.ch), 0, c.ch - 1), qq = clamp(Math.floor(((x + w.halfX) / (2 * w.halfX)) * c.cw), 0, c.cw - 1); return c.cover[rr * c.cw + qq] === 1; };
+    /* what each building looks like, for what stands out from its walls */ let polyN = 0; for (let i = 0; i < c.polys.length; i += 2 + 2 * c.polys[i]) polyN++; const seeds: Seeds | null = city && trimmed() ? { look: new Float32Array(c.n + polyN), base: new Float32Array(c.n + polyN), rise: new Float32Array(c.n + polyN) } : null;
     for (let i = 0; i < c.n; ) {
       const k = key(c.x[i] / c.k, c.y[i] / c.k); let j = i; while (j < c.n && key(c.x[j] / c.k, c.y[j] / c.k) === k) j++; const n = j - i, e = cell(k), g = new THREE.BufferGeometry(); g.index = unit.index; g.attributes.position = unit.attributes.position; g.attributes.normal = unit.attributes.normal; const im = new THREE.InstancedMesh(g, fmat, n), M = im.instanceMatrix.array as Float32Array, aB = new Float32Array(n * 4), lp = lampP.get(k) ?? []; lampP.set(k, lp);
       for (let p = 0; p < n; p++) {
         const o = i + p, x = c.x[o] / c.k, y = c.y[o] / c.k, h = c.h[o] / 2, z = base(x, y); let a = (c.a[o] / 255) * Math.PI, W = c.w[o] / 2, L = c.l[o] / 2; if (W > L) { const t = W; W = L; L = t; a += Math.PI / 2; } // the ridge runs the long way
         const ca = Math.cos(a), sa = Math.sin(a), id = R(), shed = z === QUAY && L > 34 && W > 9, pitched = shed || (h < 13 && W < 15 && L < 34 && R() < (warm ? 0.7 : town(x, y) ? 0.30 : 0.82)), t = p * 16, H = h + 1.5;
-        M[t] = ca * W; M[t + 2] = -sa * W; M[t + 5] = H; M[t + 8] = sa * L; M[t + 10] = ca * L; M[t + 12] = x; M[t + 13] = z - 1.5; M[t + 14] = -y; M[t + 15] = 1; if (square?.ids.has(o)) M.fill(0, t, t + 12); aB[p * 4] = z; aB[p * 4 + 1] = h; aB[p * 4 + 2] = id; aB[p * 4 + 3] = pitched ? W * (shed ? 0.13 : 0.24 + 0.16 * R()) : 0;
+        M[t] = ca * W; M[t + 2] = -sa * W; M[t + 5] = H; M[t + 8] = sa * L; M[t + 10] = ca * L; M[t + 12] = x; M[t + 13] = z - 1.5; M[t + 14] = -y; M[t + 15] = 1; if (square?.ids.has(o)) M.fill(0, t, t + 12); aB[p * 4] = z; aB[p * 4 + 1] = h; aB[p * 4 + 2] = id; aB[p * 4 + 3] = pitched ? W * (shed ? 0.13 : 0.24 + 0.16 * R()) : 0; if (seeds) { seeds.look[o] = id; seeds.base[o] = z; seeds.rise[o] = aB[p * 4 + 3]; }
         for (let u = -W / 2; u <= W / 2 + 5; u += 10) for (let v = -L / 2; v <= L / 2 + 5; v += 10) { const rr = clamp(w.row(y + u * sa - v * ca), 0, w.h - 1), cc = clamp(w.col(x + u * ca + v * sa), 0, w.w - 1); taken[rr * w.w + cc] = 1; }
         if (p % 5 === 0) { const s = R() < 0.5 ? 1 : -1; lp.push(x + ca * (W / 2 + 4) * s, z + 6.5, -(y + sa * (W / 2 + 4) * s)); }
       }
@@ -108,7 +112,7 @@ export class Land {
     const big = new Map<number, { p: number[]; b: number[]; n: number[] }>();
     for (let i = 0, num = c.n; i < c.polys.length; num++) {
       const n = c.polys[i++], h = c.polys[i++] / 10, pts: THREE.Vector2[] = []; for (let k = 0; k < n; k++, i += 2) pts.push(new THREE.Vector2(c.polys[i] / c.k, c.polys[i + 1] / c.k)); let cx = 0, cy = 0; for (const p of pts) { cx += p.x / n; cy += p.y / n; }
-      if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse(); const k = key(cx, cy), z = base(cx, cy), id = R(); let e = square?.ids.has(num) ? { p: [], b: [], n: [] } : big.get(k); if (!e) big.set(k, (e = { p: [], b: [], n: [] })); let nx = 0, ny = 1, nz = 0; const put = (x: number, yy: number, y: number) => { e.p.push(x, yy, -y); e.b.push(z, h, id, 0); e.n.push(nx, ny, nz); };
+      if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse(); const k = key(cx, cy), z = base(cx, cy), id = R(); if (seeds) { seeds.look[num] = id; seeds.base[num] = z; } let e = square?.ids.has(num) ? { p: [], b: [], n: [] } : big.get(k); if (!e) big.set(k, (e = { p: [], b: [], n: [] })); let nx = 0, ny = 1, nz = 0; const put = (x: number, yy: number, y: number) => { e.p.push(x, yy, -y); e.b.push(z, h, id, 0); e.n.push(nx, ny, nz); };
       // Towers step in towards the top, and plant rooms break up the flat roofs.
       const tri = THREE.ShapeUtils.triangulateShape(pts, []), stage = (sc: number, y0: number, y1: number) => { const X = (v: number) => cx + (pts[v].x - cx) * sc, Yy = (v: number) => cy + (pts[v].y - cy) * sc; nx = nz = 0; ny = 1; for (const f of tri) for (const v of f) put(X(v), y1, Yy(v)); ny = 0; for (let q = 0; q < n; q++) { const r = (q + 1) % n, dx = pts[r].x - pts[q].x, dy = pts[r].y - pts[q].y, l = Math.hypot(dx, dy) || 1; nx = dy / l; nz = dx / l; put(X(q), y0, Yy(q)); put(X(r), y0, Yy(r)); put(X(r), y1, Yy(r)); put(X(q), y0, Yy(q)); put(X(r), y1, Yy(r)); put(X(q), y1, Yy(q)); } };
       for (const p of pts) { taken[clamp(w.row(p.y), 0, w.h - 1) * w.w + clamp(w.col(p.x), 0, w.w - 1)] = 1; } taken[clamp(w.row(cy), 0, w.h - 1) * w.w + clamp(w.col(cx), 0, w.w - 1)] = 1;
@@ -142,10 +146,12 @@ export class Land {
     // ---- grass, ferns and bushes ----
     if (!old() && !light()) {
       const free = (x: number, y: number) => !taken[clamp(w.row(y), 0, w.h - 1) * w.w + clamp(w.col(x), 0, w.w - 1)];
-      const wild = (x: number, y: number) => free(x, y) && !town(x, y);
+      // A pavement is wider than the kerb line says, and a tuft is half a metre across.
+      const offPavement = (x: number, y: number) => !city || city.kerbs.edge(x, y) > city.kerbs.wide(x, y) + 0.45;
+      const wild = next() ? (x: number, y: number) => free(x, y) && !town(x, y) && offPavement(x, y) : (x: number, y: number) => free(x, y) && !town(x, y);
       // On Full ?look=next with city kerb/building data, grow roadside lawn blades right up to 0.7 m of the kerb instead of leaving a 20 m coarse-grid bald strip.
       const lawnFree = next() && !low && city
-        ? (x: number, y: number) => city.kerbs.edge(x, y) > 0.7 && !city.housed(x, y, 0.45) && w.structDist(x, y, 4) > 1.5
+        ? (x: number, y: number) => offPavement(x, y) && !city.housed(x, y, 0.45) && w.structDist(x, y, 4) > 1.5
         : free;
       /* only the full level has blades on its lawns */
       this.growth = [grass(w, low ? wild : lawnFree), ...undergrowth(w, wild)];
@@ -172,7 +178,7 @@ export class Land {
     { const l = cutters(w, (o) => air(new THREE.MeshStandardMaterial({ roughness: 0.82, ...o }), 'plain')); this.group.add(l); this.solid.push(l); for (const m of l.children) this.marks.push(m as THREE.Mesh); }
     for (const m of wharf(w, R)) this.prop(m, 1500);
     this.bridges = new THREE.Group(); this.group.add(this.bridges); const road: number[] = []; const parts = { bridges: this.bridges, points: (l: number[], c: () => number) => this.points(l, c, POWER.road), plantStem: (q: Standing) => this.plantStem(q), detail: (m: THREE.Mesh, r: number) => this.prop(m, r) }; for (const b of w.meta.bridges) greatBridge(parts, w, b, road, R); if (rich) for (const o of this.bridges.children) if ((o as THREE.Mesh).isMesh && !(o as THREE.InstancedMesh).isInstancedMesh) this.solid.push(o); const tg2 = new THREE.BufferGeometry(); tg2.setAttribute('position', new THREE.Float32BufferAttribute(road.length ? road.filter((_, i) => i % 8 < 3) : [0, 0, 0], 3)); tg2.setAttribute('aTo', new THREE.Float32BufferAttribute(road.filter((_, i) => i % 8 > 2 && i % 8 < 6), 3)); tg2.setAttribute('aS', new THREE.Float32BufferAttribute(road.filter((_, i) => i % 8 > 5), 2));
-    if (city) { this.town = new Town(w, city, low, square, names); this.group.add(this.town.group); }
+    if (city) { this.town = new Town(w, city, low, square, names); this.group.add(this.town.group); if (seeds) { this.trims = new Trims(w, city, c, seeds, (x, y) => drawnGround(w, x, y), square?.ids); this.town.group.add(this.trims.group); } }
     this.cars = new Traffic(w, taxiShare(!!square)); this.group.add(this.cars.mesh); /* far off, on the great bridges, lights stand in for the cars */ this.traffic = new THREE.Points(tg2, new THREE.ShaderMaterial({ uniforms: { ...U, uPx: this.lamps.uniforms.uPx, uNear: { value: light() ? 800 : low ? 1100 : 1500 } }, vertexShader: 'uniform float uT, uPx, uNear; attribute vec3 aTo; attribute vec2 aS; varying float vC; void main() { vec3 a = mix(position, aTo, fract(aS.x + uT * abs(aS.y))); if (distance(a.xz, cameraPosition.xz) < uNear) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } vec4 p = viewMatrix * vec4(a, 1.0); vC = step(0.0, dot(normalize(aTo - position), cameraPosition - a)); gl_PointSize = clamp(1.6 * uPx / max(-p.z, 1.0), 1.7, 14.0); gl_Position = projectionMatrix * p; }', fragmentShader: 'uniform float uNight; varying float vC; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(mix(vec3(1.0, 0.05, 0.03), vec3(1.0, 0.92, 0.78) * 1.3, vC) * exp(-r * r * 4.0) * (0.25 + uNight * 1.9), 0.0); }', blending: THREE.AdditiveBlending, premultipliedAlpha: true, transparent: true, depthWrite: false })); this.traffic.frustumCulled = false; this.traffic.renderOrder = 60; this.group.add(this.traffic); if (this.night) this.bake(w, rows, low);
   }
   /** Works out the light of every lamp on the map, for everything too far off to be lit by single ones. */
@@ -180,7 +186,7 @@ export class Land {
   shine(r: THREE.WebGLRenderer) { this.night?.draw(r); }
   /** After the graphics card has lost everything, and when the place is left. */
   relight() { this.night?.renew(); }
-  unlit() { this.night?.dispose(); this.square?.dispose(); this.grove?.dispose(); this.town?.dispose(); }
+  unlit() { this.night?.dispose(); this.square?.dispose(); this.grove?.dispose(); this.town?.dispose(); this.trims?.dispose(); }
   private bake(w: World, rows: Float32Array | null, low: boolean) { const g = bakeGlow(w, rows ?? new Float32Array(0), this.night!.all(), low ? 512 : 1024); uLamps.uGlowT.value.dispose(); uLamps.uGlowT.value = glowTexture(g); uLamps.uGlowO.value.set(1 / (2 * w.halfX), 1 / (2 * w.halfY), g.white, 0); }
   /** What lights the place at night, and which lamps belong to which picture of lights. */ private night = lamplit() ? new Lamps() : null; private square: Square | null = null; private bulbs = new Map<THREE.BufferAttribute, Lamp[]>(); private felled = 0;
   private points(l: number[], c: () => number, power: number | ((i: number) => number) = POWER.globe) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(l, 3)); g.setAttribute('aC', new THREE.Float32BufferAttribute(Array.from({ length: l.length / 3 }, c), 1)); if (this.night) { const list: Lamp[] = [], hue = g.attributes.aC; for (let i = 0; i < hue.count; i++) { const x = l[3 * i], y = -l[3 * i + 2], k = hueOf(x, y), q = globe(x, y, l[3 * i + 1], k, typeof power === 'number' ? power : power(i)); hue.setX(i, k); list.push(q); this.night.add(q); } this.bulbs.set(g.attributes.position as THREE.BufferAttribute, list); } const p = new THREE.Points(g, this.lamps); p.frustumCulled = false; p.renderOrder = 60; return p; }
@@ -292,6 +298,7 @@ export class Land {
       this.dirty = true;
     }
     for (let i = 0, n = budget; i < this.later.length && n > 0; i++) { const l = this.later[i]; if (Math.hypot(l.x - x, l.y - y) < l.r) { l.make(); this.later.splice(i--, 1); n -= 4; this.dirty = true; } }
+    this.trims?.update(x, y, this.frames < 3 ? 400 : 2);
     this.forest?.update(x, y); this.grove?.update(x, y); if (this.growth.length) { uHere.value.set(x, -y); uTread.value.set(bx, -by, 4.5); for (const g of this.growth) g.update(x, y, budget * 2); }
     // What is in range only changes as she gets about, so it is gone through every few metres and not with every picture.
     if (this.frames > 4 && !this.dirty && night === this.wasNight && Math.hypot(x - this.sortX, y - this.sortY) < 8) return; this.sortX = x; this.sortY = y; this.wasNight = night;

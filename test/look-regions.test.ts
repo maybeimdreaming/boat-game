@@ -9,7 +9,7 @@ import { drawing } from '../src/render/level.ts';
 import type { Level } from '../src/render/level.ts';
 import { unpackCity } from '../src/render/real/land.ts';
 import {
-  FOGHORN_BUDGET,
+  FOGHORN_BUDGET_FULL,
   FoghornStreets,
   foghornBollardGeometry,
   foghornCottageGeometry,
@@ -75,14 +75,14 @@ test('C-04c: FoghornStreets populates cottages, cedar fences/cypress hedges, and
   withEnv('?look=next', 'full', () => {
     const streets = new FoghornStreets(world, city, false);
     assert.equal(streets.active, true);
-    assert.equal(streets.group.children.length, 3);
+    assert.equal(streets.group.children.length, 4); // the hedges' leaves are a mesh of their own
 
-    // Verify theoretical full-capacity triangle cap stays <= 12k
+    // Verify theoretical full-capacity triangle cap stays within what Full may have
     const capTris = streets.group.children.reduce((sum, o) => {
       const m = o as THREE.InstancedMesh;
       return sum + (m.geometry.attributes.position.count / 3) * m.instanceMatrix.count;
     }, 0);
-    assert.ok(capTris <= FOGHORN_BUDGET, `Foghorn max-capacity tris ${capTris} exceeds ${FOGHORN_BUDGET}`);
+    assert.ok(capTris <= FOGHORN_BUDGET_FULL, `Foghorn max-capacity tris ${capTris} exceeds ${FOGHORN_BUDGET_FULL}`);
 
     // Inspect several Foghorn Bay waterfront & hillside districts
     for (const placeName of ['Pepperwood', 'Market Wharf', 'Argyle Pier']) {
@@ -92,7 +92,7 @@ test('C-04c: FoghornStreets populates cottages, cedar fences/cypress hedges, and
       assert.ok(st.cottages > 0, `expected cottages near ${placeName}`);
       assert.ok(st.hedges > 0, `expected cedar fences & cypress hedges near ${placeName}`);
       assert.ok(st.bollards > 0, `expected harbor bollards & crab-trap stacks near ${placeName}`);
-      assert.ok(st.visibleTris <= FOGHORN_BUDGET, `${placeName}: visibleTris ${st.visibleTris} > ${FOGHORN_BUDGET}`);
+      assert.ok(st.visibleTris <= FOGHORN_BUDGET_FULL, `${placeName}: visibleTris ${st.visibleTris} > ${FOGHORN_BUDGET_FULL}`);
       assertAllClearOfRoadsAndWater(streets.group, world, city, `foghorn:${placeName}`);
     }
 

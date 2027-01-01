@@ -99,7 +99,7 @@ test('C-04b: FlamingoStreets activates only on flamingo with ?look=next and non-
     assert.equal(fsFull.active, true);
     assert.equal(fsFull.range, 360);
     assert.equal(fsFull.group.children.length, 4);
-    assert.ok(fsFull.maxTriangles <= 14_000, `Full max tris ${fsFull.maxTriangles} > 14000`);
+    assert.ok(fsFull.maxTriangles <= 22_000, `Full max tris ${fsFull.maxTriangles} > 22000`);
     fsFull.dispose();
   });
 });
@@ -123,13 +123,13 @@ test('C-04b: roadside lots populate cleanly off roads/water/buildings, track cam
     assert.ok(c1.hedges > 0, `expected tropical hibiscus hedges, got ${c1.hedges}`);
     assert.ok(c1.patios > 0, `expected coral-stone walls/patios, got ${c1.patios}`);
     assert.ok(c1.umbrellas > 0, `expected striped resort umbrellas, got ${c1.umbrellas}`);
-    assert.ok(c1.triangles <= 14_000, `visible triangles ${c1.triangles} exceeded 14k budget`);
+    assert.ok(c1.triangles <= 22_000, `visible triangles ${c1.triangles} exceeded 22k budget`);
 
     // Move to waterfront street spot and verify lazy patch refresh
     dresser.update(-5550, 900);
     const c2 = dresser.counts();
     assert.ok(c2.total > 0, `expected waterfront street lots around (-5550, 900), got ${c2.total}`);
-    assert.ok(c2.triangles <= 14_000);
+    assert.ok(c2.triangles <= 22_000);
 
     // Every generated item across all loaded cells must stay clear of roads, water, structures, and houses
     const loaded = dresser.loadedItems();

@@ -7,6 +7,7 @@ import { next } from '../look.ts';
 import type { Front } from './wetstreet.ts';
 import { air } from './atmosphere.ts';
 import { dress } from './surfaces.ts';
+import { rooms } from './rooms.ts';
 
 type P2 = readonly [x: number, y: number]; type RGB = readonly [r: number, g: number, b: number];
 /** What a wall is made of. */ export const FACE = { brick: 0, stone: 1, curtain: 2, concrete: 3, shop: 5, sign: 6, door: 7 } as const;
@@ -129,7 +130,7 @@ export class Block {
     const face = kind === 'loft' ? FACE.brick : kind === 'deco' ? FACE.stone : kind === 'glass' ? FACE.curtain : FACE.concrete, o: Openings = kind === 'loft' ? { bay: 2.5 + R(4) * 1.4, sty: 3.6, w: 0.56 + R(5) * 0.14, h: 0.60, sill: 0.22, deep: 0.24 } : kind === 'deco' ? { bay: 2.2 + R(4) * 0.6, sty: 3.7, w: 0.52, h: 0.62, sill: 0.20, deep: 0.30 } : kind === 'glass' ? { bay: 1.5 + R(4) * 0.5, sty: 3.95, w: 0.93, h: 0.74 + R(5) * 0.16, sill: 0.05, deep: 0.05 } : { bay: 2.8 + R(4) * 1.2, sty: 3.6, w: 0.80, h: 0.72, sill: 0.14, deep: 0.55 };
     // Street level.
     const S = sides(F), fronts = S.map((s) => s.l > 5 && q.open(s)), lead = fronts.reduce((a, f, i) => (f && (a < 0 || S[i].l > S[a].l) ? i : a), -1);
-    S.forEach((s, i) => { if (fronts[i]) this.shops(s, q, base, trim, stuff, i / 16, i === lead && (tower || R(6) < 0.6)); else { this.wall(s, z - 3, base, { bay: 90, sty: 90, w: 0, h: 0, sill: 0, deep: 0 }, old ? trim : skin, old ? FACE.stone : FACE.concrete, R(7)); } });
+    S.forEach((s, i) => { if (fronts[i]) this.shops(s, q, base, trim, stuff, i / 16, i === lead && (tower || R(6) < 0.6)); else if (next() && s.l > 5) { /* a side that is not on a street still has windows at the foot of it */ const c = old ? trim : skin, f = old ? FACE.stone : FACE.concrete; this.wall(s, z - 3, z, { bay: 90, sty: 90, w: 0, h: 0, sill: 0, deep: 0 }, c, f, R(7)); this.wall(s, z, base, { bay: 3.5, sty: 90, w: 0.56, h: 0.48, sill: 0.28, deep: 0.24 }, c, f, R(7) + i * 0.11); } else { this.wall(s, z - 3, base, { bay: 90, sty: 90, w: 0, h: 0, sill: 0, deep: 0 }, old ? trim : skin, old ? FACE.stone : FACE.concrete, R(7)); } });
     this.ledge(this.parts, F, base - 0.02, base + 0.26, old ? 0.22 : 0.10, trim, stuff); if (old) this.ledge(this.parts, F, base + 0.26, base + 0.36, 0.13, trim, stuff);
     // Each stage of the building, narrower than the last.
     const stages: { p: readonly P2[]; y0: number; y1: number }[] = [], g = girth(F); if (kind === 'deco') { const a = z + q.h * (0.42 + 0.12 * R(8)), b = z + q.h * (0.72 + 0.1 * R(9)); stages.push({ p: F, y0: base, y1: a }, { p: inset(F, g * 0.14), y0: a, y1: b }, { p: inset(F, g * 0.30), y0: b, y1: end }); } else if (tower && R(8) < 0.6) { const a = z + Math.min(q.h * 0.3, 24 + 14 * R(9)); stages.push({ p: F, y0: base, y1: a }, { p: inset(F, g * 0.10 + 0.6), y0: a, y1: end }); } else stages.push({ p: F, y0: base, y1: end });
@@ -163,23 +164,7 @@ export function wallMaterial(signs: THREE.Texture, low: boolean): THREE.MeshStan
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       uniform sampler2D uNames; varying vec2 vU; flat varying vec2 vB; flat varying vec4 vV, vC; flat varying vec2 vS; flat varying vec3 vN; float gRough, gGlass; vec3 gEmit, gNorm;
       float h1(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-      float inBox(vec2 p, vec2 h, float e) { vec2 d = (h - abs(p)) / e + 0.5; return clamp(d.x, 0.0, 1.0) * clamp(d.y, 0.0, 1.0); }
-      vec3 hue(float r) { vec3 c = 0.5 + 0.5 * cos(6.2832 * (r + vec3(0.0, 0.33, 0.67))); return mix(vec3(dot(c, vec3(0.33))), c, 0.30 + 0.45 * fract(r * 17.3)) * (0.45 + 0.75 * fract(r * 5.7)); } // mostly quiet colours, now and then a loud one
-      // A furnished room, looked into from the point q on its glass (metres from the left and up) along d. Rooms are lit from the ceiling.
-      vec3 room(vec2 q, vec3 d, vec3 size, float r, float store, float e) {
-        d.xy = mix(vec2(-1.0), vec2(1.0), step(vec2(0.0), d.xy)) * max(abs(d.xy), vec2(1e-4)); vec3 inv = 1.0 / d; float tx = ((d.x > 0.0 ? size.x : 0.0) - q.x) * inv.x, ty = ((d.y > 0.0 ? size.y : 0.0) - q.y) * inv.y, tz = size.z * inv.z, t = min(tz, min(tx, ty)); vec3 h = vec3(q, 0.0) + d * t;
-        vec3 tone = mix(vec3(0.62, 0.58, 0.50), mix(vec3(0.40, 0.46, 0.48), vec3(0.55, 0.38, 0.27), step(0.5, fract(r * 7.0))), step(0.45, fract(r * 13.0))), c; float glowing = 0.0;
-        if (t == tz) { c = tone; vec2 a = vec2(h.x - size.x * (0.3 + 0.4 * fract(r * 5.0)), h.y - 1.75); c = mix(c, hue(fract(r * 29.0)) * 0.35, inBox(a, vec2(0.55, 0.38), e)); if (store > 0.5) { vec2 k = vec2(h.x / 0.36, h.y / 0.52), f = fract(k); vec3 g = hue(h1(floor(k) + r * 50.0)) * 0.5 + 0.1; c = mix(tone * 0.4, g, step(h.y, 2.6) * step(0.14, f.x) * step(f.y, 0.3 + 0.5 * h1(floor(k) + 9.0))); } }
-        else if (t == ty) { if (d.y > 0.0) { c = vec3(0.70); vec2 k = abs(fract(vec2(h.x / 1.9, h.z / 1.7)) - 0.5); glowing = step(k.x, 0.30) * step(k.y, 0.11); } else c = mix(vec3(0.20, 0.13, 0.08), vec3(0.16, 0.17, 0.19), step(0.5, fract(r * 17.0))); }
-        else c = tone * 0.8;
-        // Desks, shelves, plants and people stand on two planes across the room.
-        ${low ? '' : `for (int i = 0; i < 2; i++) { float z = size.z * (i == 0 ? 0.62 : 0.24), tf = z * inv.z; if (tf > t) continue; vec3 p = vec3(q, 0.0) + d * tf; float wide = store > 0.5 ? 1.15 : 1.5, n = floor(p.x / wide), a = h1(vec2(n + float(i) * 17.0, r * 301.0)); vec2 o = vec2((fract(p.x / wide) - 0.5) * wide, p.y); if (a < 0.35) continue; float m = 0.0; vec3 k = vec3(0.10, 0.075, 0.055);
-          if (a < 0.60) { m = max(inBox(o - vec2(0.0, 0.72), vec2(0.62, 0.05), e), inBox(o - vec2(0.0, 0.35), vec2(0.5, 0.35), e) * step(0.5, fract(a * 40.0))); float scr = inBox(o - vec2(0.1, 1.05), vec2(0.27, 0.17), e) * (1.0 - store); if (scr > 0.5) { m = 1.0; k = vec3(0.10, 0.16, 0.22) * 2.0; } }
-          else if (a < 0.78) { m = inBox(o - vec2(0.0, 0.95), vec2(0.42, 0.95), e); k = mix(vec3(0.09, 0.06, 0.04), hue(h1(floor(o * vec2(9.0, 3.0)) + r)) * 0.4, step(0.2, fract(o.y * 3.0))); }
-          else if (a < 0.90) { float lean = o.x + 0.05 * sin(a * 90.0); m = max(max(inBox(vec2(lean, o.y - 1.12), vec2(0.21 - 0.05 * abs(o.y - 1.2), 0.34), e), inBox(vec2(lean, o.y - 0.42), vec2(0.15, 0.42), e)), 1.0 - smoothstep(0.115 - e, 0.115 + e, length(vec2(lean, o.y - 1.62)))); k = mix(hue(a * 31.0) * 0.28, vec3(0.30, 0.18, 0.12), step(1.49, o.y)); if (o.y < 0.8) k = vec3(0.03, 0.035, 0.05); }
-          else { m = max(inBox(o - vec2(0.0, 0.25), vec2(0.17, 0.25), e), step(length((o - vec2(0.0, 1.0)) * vec2(1.3, 0.8)) + 0.14 * sin(o.x * 38.0) * sin(o.y * 31.0), 0.46)); k = o.y > 0.5 ? vec3(0.04, 0.10, 0.03) : vec3(0.22); }
-          if (m > 0.5) { c = k; h = p; t = tf; glowing = 0.0; } }`}
-        vec3 lamp = h - vec3(size.x * 0.5, size.y - 0.3, size.z * 0.4); return c * (0.42 + 1.5 / (1.0 + 0.32 * dot(lamp, lamp))) + glowing * 2.6; }`)
+      ${rooms(low)}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       vec3 vv = vWp - cameraPosition; float pd = length(vv); vv /= pd; vec3 nW = normalize(vN), Tn = vec3(nW.z, 0.0, -nW.x), d = vec3(dot(vv, Tn), vv.y, max(-dot(vv, nW), 0.02)); float kind = vC.a, seed = vS.x, far_ = 0.0; vec2 px = max(fwidth(vU), vec2(1e-4)); float e = max(px.x, px.y); gRough = 0.88; gGlass = 0.0; gEmit = vec3(0.0); gNorm = nW; vec3 day = uAmb * 0.16 + uSunC * 0.006;
       float n1 = texture2D(uNoise, vU * 0.62 + seed).g, n2 = texture2D(uNoise, vU * 0.043 + seed * 3.0).r${nx ? ', n3 = texture2D(uNoise, vU * 2.15 + seed * 1.7).g' : ''};
@@ -191,10 +176,7 @@ export function wallMaterial(signs: THREE.Texture, low: boolean): THREE.MeshStan
         vec3 back = vV.y < 0.4 ? vC.rgb * 0.8 + 0.01 : vV.y < 0.7 ? hue(seed) * hue(seed) * 0.30 : vec3(0.60, 0.57, 0.50), text = vV.y < 0.7 ? vec3(0.82, 0.77, 0.66) : hue(seed * 3.0) * 0.12; diffuseColor.rgb = mix(back, text, ink) * (0.9 + 0.2 * n1); gRough = 0.4; gEmit = uNight * (vV.y < 0.7 ? mix(back * 0.35, mix(vec3(1.0, 0.86, 0.62), 0.3 + hue(seed * 5.0), step(0.4, vV.y)) * 1.7, ink) : mix(back, text, ink) * 1.25); }
       else if (kind > 4.5) { // shop glass, with the window display close behind it
         float w = vB.x, open_ = step(0.12, fract(seed * 91.0)); vec3 lit = mix(vec3(1.0, 0.74, 0.46), vec3(0.95, 0.96, 1.0), step(0.6, fract(seed * 7.0))), r = room(vec2(vU.x, vU.y + vV.y), d, vec3(w, 3.4, 5.5), vV.x, 1.0 - vV.z, e); ${nx ? 'r = r / (1.0 + r * 0.38);' : ''} diffuseColor.rgb = vec3(${nx ? '0.020, 0.026, 0.034' : '0.012'}); gRough = 0.05; gGlass = 1.0;
-        float tf = 0.55 / d.z; vec2 p = vU + d.xy * tf; if (vV.z < 0.5 && p.x > 0.0 && p.x < w && p.y > 0.0) { float c = 0.62, a = h1(vec2(floor(p.x / c), floor(seed * 400.0))); vec2 o = vec2((fract(p.x / c) - 0.5) * c, p.y); float m = 0.0; vec3 k = hue(a * 5.0) * 0.45 + 0.05;
-          if (vV.x < 0.4) { float y = o.y - 0.22, x = abs(o.x + 0.02 * sin(a * 50.0)), coat = step(0.5, fract(a * 13.0)), body = y > 1.28 ? 0.045 : y > 0.75 ? mix(0.12, 0.19, smoothstep(0.75, 1.25, y)) : mix(0.15 + 0.05 * coat, 0.12, smoothstep(0.35, 0.75, y)), leg = step(0.03, x) * step(x, 0.10) * step(0.0, y) * step(y, 0.5), arm = step(abs(x - mix(0.25, 0.205, smoothstep(0.6, 1.2, y))), 0.032) * step(0.62, y) * step(y, 1.24); if (a < 0.72) { m = max(max(step(x, body) * step(mix(0.45, 0.25, coat), y) * step(y, 1.38), max(leg, arm)), step(length(vec2(x, (y - 1.50) * 0.82)), 0.085)); k = y > 1.26 ? vec3(0.50, 0.47, 0.42) : leg > 0.5 && y < 0.45 ? vec3(0.05, 0.05, 0.07) : k * (0.8 + 0.35 * step(0.012, x)); } if (o.y < 0.22) { m = 1.0; k = vec3(0.42, 0.38, 0.32); } } // dressed figures
-          else { float shelf = floor(o.y / 0.5), b = h1(vec2(floor(p.x / 0.31), shelf + seed * 90.0)); vec2 v = vec2((fract(p.x / 0.31) - 0.5) * 0.31, fract(o.y / 0.5) * 0.5); m = step(shelf, 1.5) * step(0.25, b) * inBox(v - vec2(0.0, 0.03 + 0.17 * b), vec2(0.05 + 0.08 * fract(b * 7.0), 0.17 * b), e); k = hue(b * 9.0) * 0.5 + 0.05; m = max(m, step(o.y, 1.02) * step(0.46, fract(o.y / 0.5 + 0.03) * 0.5)); }
-          if (m > 0.5) r = k * (1.1 + 1.1 * smoothstep(0.0, 2.2, o.y)); }
+        float tf = 0.55 / d.z; vec2 p = vU + d.xy * tf; if (vV.z < 0.5 && p.x > 0.0 && p.x < w && p.y > 0.0) r = display(p, seed, vV.x, e, r);
         vec2 edge = min(vU, vec2(1e3, vB.y - vU.y)); float bar = 1.0 - smoothstep(0.045, 0.045 + e, min(edge.y, abs(vU.y - (vB.y - 0.62)))); r *= 0.75 + 0.25 * n1; gEmit = r * (day * 1.0 + uNight * lit * open_ * 0.62 + uNight * 0.012); if (bar > 0.5) { diffuseColor.rgb = ${nx ? 'max(vC.rgb, vec3(0.065, 0.070, 0.078))' : 'vC.rgb'}; gRough = 0.35; gGlass = 0.0; gEmit = vec3(0.0); } }
       else {
         // ---- the wall itself ----
@@ -229,12 +211,12 @@ export function wallMaterial(signs: THREE.Texture, low: boolean): THREE.MeshStan
             float hVig = 1.0 - 0.26 * pow(clamp(abs(a.x) / max(hw.x, 0.05), 0.0, 1.0), 2.0);
             float midMul = 1.0 - (1.0 - smoothstep(0.018, 0.018 + e * 1.1, abs(a.x))) * 0.72 * step(0.8, hw.x);
             vec3 compIn = (inside / (1.0 + inside * 0.88)) * vGrad * hVig * midMul;
-            gEmit = compIn * (day * (blind + drape > 0.5 ? 1.15 : 0.62) + uNight * (on * lamp * 0.74 + vec3(0.042, 0.064, 0.105)));`
+            gEmit = compIn * (day * (blind + drape > 0.5 ? 1.15 : 0.62) + uNight * (on * lamp * 0.92 + vec3(0.0035, 0.0045, 0.006)));`
               : `gEmit = inside * (day * (blind + drape > 0.5 ? 1.2 : 0.62) + uNight * (on * lamp * 0.95 + 0.004));`}
             if (isBar > 0.5) { col = frame; gRough = ${nx ? '0.34' : '0.5'}; glass = 0.0; gEmit = vec3(0.0); gNorm = nW; } } }
         else if (dot(slope, slope) > 0.0) gNorm = normalize(nW + Tn * slope.x + vec3(0.0, slope.y, 0.0));
         // From further off the windows run together.
-        float some = mix(cover, mean, far_); diffuseColor.rgb = mix(col, mix(wall, dim, some), far_); gGlass = mix(glass, some, far_); gRough = mix(gRough, mix(0.8, 0.12, some), far_); gEmit = mix(gEmit, some * vec3(0.55, 0.50, 0.42) * (day * 0.62 + uNight * (${nx ? 'mix(on, busy, smoothstep(0.7, 1.6, max(cells.x, cells.y))) * lamp * 0.76 + vec3(0.015, 0.024, 0.040)' : 'mix(on, busy, smoothstep(0.7, 1.6, max(cells.x, cells.y))) * lamp * 0.95'})), far_); if (far_ > 0.5) gNorm = nW;
+        float some = mix(cover, mean, far_); diffuseColor.rgb = mix(col, mix(wall, dim, some), far_); gGlass = mix(glass, some, far_); gRough = mix(gRough, mix(0.8, 0.12, some), far_); gEmit = mix(gEmit, some * vec3(0.55, 0.50, 0.42) * (day * 0.62 + uNight * (${nx ? 'mix(on, busy, smoothstep(0.7, 1.6, max(cells.x, cells.y))) * lamp * 0.92 + vec3(0.002, 0.003, 0.004)' : 'mix(on, busy, smoothstep(0.7, 1.6, max(cells.x, cells.y))) * lamp * 0.95'})), far_); if (far_ > 0.5) gNorm = nW;
       }
       diffuseColor.rgb = min(diffuseColor.rgb, vec3(0.8));`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mat3(viewMatrix) * gNorm);').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
@@ -246,9 +228,9 @@ export function wallMaterial(signs: THREE.Texture, low: boolean): THREE.MeshStan
         reflectedLight.indirectSpecular *= mix(1.0, mix(0.48, 1.0, sky), gGlass) * mix(0.76, 1.0, gGlass);
         if (uNight > 0.01 && gGlass > 0.01) {
           float cld = 0.78 + 0.44 * texture2D(uNoise, rr.xz / (abs(rr.y) + 0.35) * 0.22 + vec2(uT * 0.0018, 0.0)).r;
-          vec3 nightSkyRef = mix(vec3(0.095, 0.145, 0.245), vec3(0.042, 0.072, 0.148), clamp(rr.y * 1.4 + 0.15, 0.0, 1.0)) * cld;
+          vec3 nightSkyRef = mix(vec3(0.022, 0.026, 0.036), vec3(0.008, 0.011, 0.019), clamp(rr.y * 1.4 + 0.15, 0.0, 1.0)) * cld;
           float oppWin = smoothstep(0.50, 0.84, texture2D(uNoise, vec2(atan(rr.z, rr.x) * 3.8 + vWp.x * 0.015, rr.y * 9.5 + vWp.y * 0.04)).g);
-          vec3 canyonRef = mix(vec3(0.28, 0.18, 0.09), vec3(0.16, 0.22, 0.32), step(0.5, fract(vWp.x * 0.07))) * oppWin * smoothstep(0.38, -0.15, rr.y) * exp(-max(vWp.y - 10.0, 0.0) * 0.018);
+          vec3 canyonRef = mix(vec3(0.20, 0.125, 0.06), vec3(0.11, 0.13, 0.15), step(0.72, h1(floor(vec2(atan(rr.z, rr.x) * 9.0, 3.0))))) * oppWin * smoothstep(0.38, -0.15, rr.y) * exp(-max(vWp.y - 10.0, 0.0) * 0.018);
           reflectedLight.indirectSpecular += uNight * gGlass * mix(0.42, 1.0, fres) * (nightSkyRef * mix(0.85, 1.55, sky) + canyonRef * 0.95);
         } }`
         : `{ vec3 rr = reflect(vv, gNorm); float h = vWp.y + rr.y / max(length(rr.xz), 0.05) * 22.0, sky = smoothstep(30.0, 110.0, h); reflectedLight.indirectSpecular *= mix(1.0, mix(0.16, 1.0, sky), gGlass) * mix(0.55, 1.0, gGlass); }`}`)
@@ -258,9 +240,9 @@ export function wallMaterial(signs: THREE.Texture, low: boolean): THREE.MeshStan
           float moonWrap = clamp(dot(gNorm, uKey) * 0.5 + 0.5, 0.0, 1.0);
           float hLift = smoothstep(0.0, 65.0, vWp.y);
           float streetWash = exp(-max(vWp.y - 4.0, 0.0) * 0.065);
-          vec3 baseMat = max(diffuseColor.rgb, vec3(0.12, 0.14, 0.18));
-          vec3 moonSkyLift = uNight * (1.0 - gGlass * 0.65) * baseMat * (vec3(0.16, 0.22, 0.34) * (0.48 + 0.52 * moonWrap) + vec3(0.08, 0.12, 0.22) * fres * (0.45 + 0.55 * hLift));
-          vec3 warmUplight = uNight * vec3(1.0, 0.64, 0.32) * streetWash * ((0.065 + 0.24 * baseMat) * (1.0 - 0.55 * gGlass) + gGlass * (0.032 + 0.085 * fres)) * (0.85 + 0.30 * n2);
+          vec3 baseMat = max(diffuseColor.rgb, vec3(0.05));
+          vec3 moonSkyLift = uNight * (1.0 - gGlass * 0.65) * baseMat * (vec3(0.016, 0.018, 0.024) * (0.48 + 0.52 * moonWrap) + vec3(0.008, 0.010, 0.015) * fres * (0.45 + 0.55 * hLift));
+          vec3 warmUplight = uNight * vec3(1.0, 0.64, 0.32) * streetWash * ((0.004 + 0.085 * baseMat) * (1.0 - 0.55 * gGlass) + gGlass * (0.006 + 0.03 * fres)) * (0.85 + 0.30 * n2);
           totalEmissiveRadiance += gEmit + moonSkyLift + warmUplight + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-max(vWp.y - 6.0, 0.0) * 0.20) * 0.34;
         }`
         : 'totalEmissiveRadiance += gEmit + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-max(vWp.y - 6.0, 0.0) * 0.20) * 0.30;');
@@ -286,9 +268,9 @@ export function partMaterial(low: boolean): THREE.MeshStandardMaterial {
           float ndvP = clamp(dot(nWP, -vvP), 0.0, 1.0), fresP = pow(1.0 - ndvP, 3.2);
           float moonWrapP = clamp(dot(nWP, uKey) * 0.5 + 0.5, 0.0, 1.0);
           float streetWashP = exp(-max(vWp.y - 4.0, 0.0) * 0.075);
-          vec3 baseP = max(diffuseColor.rgb, vec3(0.11, 0.125, 0.155));
-          vec3 moonP = uNight * baseP * (vec3(0.15, 0.21, 0.32) * (0.48 + 0.52 * moonWrapP) + vec3(0.08, 0.12, 0.20) * fresP);
-          vec3 cityP = uNight * vec3(1.0, 0.64, 0.32) * streetWashP * (0.055 + 0.22 * baseP) * (0.85 + 0.30 * n2);
+          vec3 baseP = max(diffuseColor.rgb, vec3(0.045));
+          vec3 moonP = uNight * baseP * (vec3(0.016, 0.018, 0.024) * (0.48 + 0.52 * moonWrapP) + vec3(0.008, 0.010, 0.015) * fresP);
+          vec3 cityP = uNight * vec3(1.0, 0.64, 0.32) * streetWashP * (0.004 + 0.085 * baseP) * (0.85 + 0.30 * n2);
           totalEmissiveRadiance += moonP + cityP + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-max(vWp.y - 6.0, 0.0) * 0.20) * 0.34;
         }`
         : 'if (vM > 1.5 && vM < 2.5) totalEmissiveRadiance += uNight * vec3(1.0, 0.78, 0.5) * 7.0; else if (vM > 5.5) totalEmissiveRadiance += uNight * vec3(1.0, 0.03, 0.02) * 12.0 * step(0.5, fract(uT * 0.45)); else totalEmissiveRadiance += STREETLIT * diffuseColor.rgb * vec3(1.0, 0.56, 0.22) * exp(-max(vWp.y - 6.0, 0.0) * 0.20) * 0.30;');
