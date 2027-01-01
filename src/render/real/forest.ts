@@ -6,7 +6,7 @@ import { foliage, portraits, sheetTexture } from './leafart.ts';
 import { grow, reach } from './treekit.ts';
 import type { Fine } from './treekit.ts';
 import { drawing, light } from '../level.ts';
-import { old } from '../look.ts';
+import { next, old } from '../look.ts';
 import { SURFACES, sheet } from './surfaces.ts';
 
 /** Where the detail lies: around which point (x, z), and how far out all of it goes. 0 out there while the shore is drawn in the water, where every tree is a picture. */
@@ -29,29 +29,35 @@ const GLOW = 'totalEmissiveRadiance += leaf * diffuseColor.rgb * uSunC * vec3(1.
 
 /** Bark and leaves. `band`: where the trees made of it come in and go out, in metres; none for trees that are always drawn this way. */
 export function leafyMaterial(band: THREE.Vector4 | null = null): THREE.MeshStandardMaterial {
-  const real = !old() && !light(), skin = real ? sheet('bark') : null;
-  const m = air(new THREE.MeshStandardMaterial({ roughness: 0.88, side: THREE.DoubleSide }), 'leafy' + !!band + real, (s) => {
+  const real = !old() && !light(), fresh = next(), skin = real ? sheet('bark') : null;
+  const m = air(new THREE.MeshStandardMaterial({ roughness: 0.88, side: THREE.DoubleSide }), 'leafy' + !!band + real + (fresh ? '-next' : ''), (s) => {
     if (skin) Object.assign(s.uniforms, { uBarkC: skin.map, uBarkD: skin.detail, uBarkK: skin.have });
     Object.assign(s.uniforms, { uMid, uLeaf: { value: leaves().tex }, uBand: { value: band } });
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aL; varying vec4 vL; varying vec2 vT; varying float vFar; uniform float uT; uniform vec4 uMid;').replace('#include <begin_vertex>', `#include <begin_vertex>
-      vL = aL; vT = uv; vec3 ip = instanceMatrix[3].xyz; vFar = distance(ip.xz, uMid.xy);
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 aL; varying vec4 vL; varying vec2 vT; varying float vFar;${fresh ? ' varying vec2 vH;' : ''} uniform float uT; uniform vec4 uMid;`).replace('#include <begin_vertex>', `#include <begin_vertex>
+      vL = aL; vT = uv; vec3 ip = instanceMatrix[3].xyz; vFar = distance(ip.xz, uMid.xy);${fresh ? ' vH = vec2(position.y * length(instanceMatrix[1].xyz), position.y);' : ''}
       { float sway = position.y * position.y, ph = uT * 1.1 + ip.x * 0.05 + ip.z * 0.04; transformed.x += sway * 0.010 * (sin(ph) + 0.5 * sin(ph * 2.3 + position.z * 4.0)); transformed.z += sway * 0.008 * sin(ph * 1.3 + position.x * 3.0);
         float fl = uT * 3.1 + dot(position, vec3(31.0, 23.0, 37.0)) + ip.x; transformed += aL.x * aL.w * 0.0022 * vec3(sin(fl), sin(fl * 1.3 + 1.0), cos(fl * 0.9)); }`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vL; varying vec2 vT; varying float vFar; uniform sampler2D uLeaf; uniform vec4 uSee; uniform vec4 uBand;\n${skin ? 'uniform sampler2D uBarkC, uBarkD; uniform float uBarkK; vec2 rough2 = vec2(0.0);\n' : ''}${SKIN}`).replace('#include <color_fragment>', `#include <color_fragment>${SEE}
+    const barkRelief = fresh ? '1.15' : '0.9';
+    const rootMoss = fresh ? ' float rootAo = mix(0.46, 1.0, smoothstep(0.0, 1.8, vH.x)), moss = (1.0 - smoothstep(0.35, 3.4, vH.x)) * smoothstep(0.36, 0.74, a * 0.55 + b * 0.45) * (0.55 + 0.45 * vL.z); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.072, 0.024) * vL.y, moss * 0.52) * rootAo;' : '';
+    const glowChunk = (sunKExpr: string) => `{ float sunUp = smoothstep(0.0, 0.15, uSun.y); if (leaf > 0.5 && sunUp > 0.0) { vec3 vd = normalize(vWp - cameraPosition), wn = normalize(inverseTransformDirection(normal, viewMatrix)); float back = pow(max(dot(vd, uSun), 0.0), 3.0), sDot = dot(wn, uSun), rim = pow(1.0 - abs(dot(wn, -vd)), 1.6) * smoothstep(-0.25, 0.60, sDot), outer = smoothstep(0.42, 0.92, vL.y) * mix(0.68, 1.15, smoothstep(0.28, 0.90, vH.y)); totalEmissiveRadiance += diffuseColor.rgb * uSunC * (vec3(1.08, 0.98, 0.34) * (0.195 * back) * (0.24 + 0.76 * (${sunKExpr})) + vec3(1.05, 0.93, 0.40) * (0.055 * rim + 0.022 * smoothstep(-0.15, 0.75, sDot)) * outer * (${sunKExpr})) * sunUp; } }`;
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vL; varying vec2 vT; varying float vFar;${fresh ? ' varying vec2 vH;' : ''} uniform sampler2D uLeaf; uniform vec4 uSee; uniform vec4 uBand;\n${skin ? 'uniform sampler2D uBarkC, uBarkD; uniform float uBarkK; vec2 rough2 = vec2(0.0);\n' : ''}${SKIN}`).replace('#include <color_fragment>', `#include <color_fragment>${SEE}
       ${band ? 'if (smoothstep(uBand.x, uBand.y, vFar) <= dots && uBand.y > 0.0) discard; if (smoothstep(uBand.z, uBand.w, vFar) > dots) discard;' : ''}
       ${skin ? 'vec2 bk = vec2(vT.x * 4.0, -vWp.y / 0.95), bx = dFdx(bk), by = dFdy(bk);' : ''} float leaf = step(0.5, vL.x); vec3 flatN = normalize(cross(dFdx(vWp), dFdy(vWp))), eye = normalize(cameraPosition - vWp); vec4 pic = texture2D(uLeaf, vT);
       if (leaf > 0.5) { if (pic.a * smoothstep(0.02, 0.22, abs(dot(flatN, eye))) < 0.5) discard; /* a card seen from its edge is only a line */
         float wood = 1.0 - smoothstep(0.35, 0.65, pic.b); diffuseColor.rgb = mix(leafColour(diffuseColor.rgb, vL.y, pic.r, pic.g), vec3(0.10, 0.075, 0.055) * vL.y, wood); }
       else { float a = texture2D(uNoise, vec2(vT.x * 2.0, vWp.y * 0.035)).g, b = texture2D(uNoise, vec2(vT.x + 0.37, vWp.y * 0.012)).r, ridge = smoothstep(0.30, 0.72, a * 0.7 + b * 0.3); diffuseColor.rgb = barkColour(vL.z, ridge) * vL.y * (0.55 + 0.6 * ridge);${skin ? ` // the photograph says where it is cracked, the tree what colour it is
-        if (uBarkK > 0.0) { vec3 pic2 = textureGrad(uBarkC, bk, bx, by).rgb / vec3(${SURFACES.bark.mean.join(', ')}); float l = dot(pic2, vec3(0.34)); diffuseColor.rgb = barkColour(vL.z, 0.30 + 0.35 * ridge) * vL.y * 0.95 * mix(vec3(l), pic2, 0.45 * vL.z); rough2 = textureGrad(uBarkD, bk, bx, by).xy * 2.0 - 1.0; }` : ''} }`)
+        if (uBarkK > 0.0) { vec3 pic2 = textureGrad(uBarkC, bk, bx, by).rgb / vec3(${SURFACES.bark.mean.join(', ')}); float l = dot(pic2, vec3(0.34)); diffuseColor.rgb = barkColour(vL.z, 0.30 + 0.35 * ridge) * vL.y * 0.95 * mix(vec3(l), pic2, 0.45 * vL.z); rough2 = textureGrad(uBarkD, bk, bx, by).xy * 2.0 - 1.0; }` : ''}${rootMoss} }`)
       // Leaves are lit as part of a round crown, whichever way their card happens to face.
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (leaf > 0.5) { normal *= faceDirection; normal = normalize(normal + (vec3(pic.r, pic.g, 0.5) - 0.5) * 0.35); }' + (skin ? '\nelse { vec3 side = normalize(cross(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz) + 1e-4); normal = normalize(normal - side * rough2.x * 0.9 - (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz * rough2.y * 0.9); }' : ''))
-      .replace('#include <lights_physical_fragment>', MATT).replace('#include <emissivemap_fragment>', GLOW);
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (leaf > 0.5) { normal *= faceDirection; normal = normalize(normal + (vec3(pic.r, pic.g, 0.5) - 0.5) * 0.35); }' + (skin ? `\nelse { vec3 side = normalize(cross(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz) + 1e-4); normal = normalize(normal - side * rough2.x * ${barkRelief} - (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz * rough2.y * ${barkRelief}); }` : ''))
+      .replace('#include <lights_physical_fragment>', MATT);
+    if (fresh && !light()) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${glowChunk('sunK')}`);
+    else s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', fresh ? glowChunk('1.0') : GLOW);
   }, 5); return m;
 }
 /** The flat pictures. `wide` is how far each kind's picture reaches. */
 function pictureMaterial(pics: THREE.Texture, wide: number[], near: number): THREE.MeshStandardMaterial {
-  return air(new THREE.MeshStandardMaterial({ roughness: 0.95 }), 'tree-picture', (s) => {
+  const fresh = next();
+  return air(new THREE.MeshStandardMaterial({ roughness: 0.95 }), 'tree-picture' + (fresh ? '-next' : ''), (s) => {
     Object.assign(s.uniforms, { uMid, uPics: { value: pics }, uWide: { value: wide }, uNear: { value: near } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aKind; varying vec2 vQ; varying vec3 vAt; varying float vFar; varying vec3 vRight; varying vec3 vToward; uniform float uWide[4]; uniform float uNear, uT; uniform vec4 uMid;').replace('#include <begin_vertex>', `
       // The camera seen from the tree, in its own turned and stretched space, picks the picture and which way the card faces.
@@ -59,13 +65,16 @@ function pictureMaterial(pics: THREE.Texture, wide: number[], near: number): THR
       vec3 transformed = vec3(q.y * position.x * uWide[int(aKind + 0.5)], position.y, -q.x * position.x * uWide[int(aKind + 0.5)]);
       vQ = vec2(position.x, position.y); vAt = vec3(atan(q.y, q.x) * 1.2732395, aKind, 0.0); vRight = normalize(c0 * q.y - c2 * q.x); vToward = normalize(c0 * q.x + c2 * q.y); vFar = mix(1e5, distance(ip.xz, uMid.xy), uMid.z);
       if (vFar < uNear * ${(1 - BAND).toFixed(2)}) transformed *= 0.0; else { float ph = uT * 1.1 + ip.x * 0.05 + ip.z * 0.04; transformed.x += position.y * position.y * 0.010 * sin(ph); }`);
+    const picGlow = (sunKExpr: string) => `{ float sunUp = smoothstep(0.0, 0.15, uSun.y); if (leaf > 0.02 && sunUp > 0.0) { vec3 vd = normalize(vWp - cameraPosition), wn = normalize(inverseTransformDirection(normal, viewMatrix)); float back = pow(max(dot(vd, uSun), 0.0), 3.0), sDot = dot(wn, uSun), rim = pow(1.0 - abs(dot(wn, -vd)), 1.6) * smoothstep(-0.25, 0.60, sDot), outer = smoothstep(0.25, 0.90, vQ.y); totalEmissiveRadiance += leaf * diffuseColor.rgb * uSunC * (vec3(1.08, 0.98, 0.34) * (0.195 * back) * (0.24 + 0.76 * (${sunKExpr})) + vec3(1.05, 0.93, 0.40) * (0.048 * rim + 0.018 * smoothstep(-0.15, 0.75, sDot)) * outer * (${sunKExpr})) * sunUp; } }`;
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vQ; varying vec3 vAt; varying float vFar; varying vec3 vRight; varying vec3 vToward; uniform sampler2D uPics; uniform float uNear; uniform vec4 uSee;\n${SKIN}`).replace('#include <color_fragment>', `#include <color_fragment>${SEE}
       if (smoothstep(uNear * ${(1 - BAND).toFixed(2)}, uNear, vFar) <= dots) discard;
       // Between two of the eight pictures, some pixels take one and some the other.
       float side = mod(floor(vAt.x + fract(dots * 7.0 + 0.31)), 8.0); vec2 cell = vec2(vQ.x * 0.5 + 0.5, (vQ.y + 0.05) / 1.1), k = vec2(0.125, 0.25); vec4 pic = textureGrad(uPics, (clamp(cell, 0.01, 0.99) + vec2(side, floor(vAt.y + 0.5))) * k, dFdx(cell) * k, dFdy(cell) * k);
       if (pic.a < 0.5) discard; float leaf = smoothstep(0.35, 0.65, pic.b); diffuseColor.rgb = mix(barkColour(smoothstep(0.35, 0.7, pic.g), 0.40) * pic.r * 1.25, leafColour(diffuseColor.rgb, 1.0, pic.r * 1.275, pic.g), leaf);`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n{ float up = (vQ.y - 0.5) * 1.5; normal = normalize((viewMatrix * vec4(vRight * vQ.x * 0.95 + vec3(0.0, up + 0.25, 0.0) + vToward * sqrt(max(0.06, 1.0 - vQ.x * vQ.x)) * 0.75, 0.0)).xyz + (pic.rgb - 0.5) * 0.25); }')
-      .replace('#include <lights_physical_fragment>', MATT).replace('#include <emissivemap_fragment>', GLOW);
+      .replace('#include <lights_physical_fragment>', MATT);
+    if (fresh && !light()) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${picGlow('sunK')}`);
+    else s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', fresh ? picGlow('1.0') : GLOW);
   }, 5);
 }
 /** The foliage, painted once for each size asked for. */

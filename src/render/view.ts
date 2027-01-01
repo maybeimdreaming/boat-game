@@ -37,6 +37,11 @@ export function towLength(span: number, gap: number): number {
   return slack + (span * 0.995 - slack) * load;
 }
 export type CamMode = 'chase' | 'helm' | 'orbit' | 'top';
+export interface PhotoCamParams {
+  fov: number;
+  roll: number;
+  dist?: number;
+}
 /** A way of drawing the simulation. Both views share one renderer and canvas. */
 export interface View {
   /** Open berths to mark with arrows, and the point the player has tapped. */
@@ -60,6 +65,20 @@ export interface View {
   glass?(): { q: [number, number][]; g: Glass } | null;
   /** Where a spot on the boat is in the last picture: metres to starboard, up and astern. */
   onBoard(x: number, y: number, z: number): [number, number] | null;
+  /** Enables or disables studio Photo Mode free camera (seamless handoff from current camera). */
+  setPhotoMode?(on: boolean): void;
+  /** Manipulates the Photo Mode camera: local move `(dx, dy, dz)` in metres and orbit/look `(dyaw, dpitch)` in radians. */
+  movePhoto?(dx: number, dy: number, dz: number, dyaw?: number, dpitch?: number, mode?: 'orbit' | 'pan' | 'freelook'): void;
+  /** Smoothly dollies the Photo Mode camera in (`delta < 0`) or out (`delta > 0`). */
+  zoomPhoto?(delta: number): void;
+  /** Sets Photo Mode lens/camera parameters (FOV in degrees, Dutch roll in degrees, optional preview hour). */
+  setPhotoParams?(p: { fov?: number; roll?: number; hour?: number }): void;
+  /** Resets Photo Mode camera back to seamless entry framing. */
+  resetPhotoCam?(): void;
+  /** Returns current Photo Mode camera parameters. */
+  getPhotoParams?(): PhotoCamParams;
+  /** Captures a maximum-visual-fidelity supersampled screenshot as a lossless PNG data URL. */
+  capturePhoto?(): string | null;
 }
 /** Which way round the boat her own screen looks from at first: over the quarter, and from the water while she lies at a pier. */
 export function facing(sim: Sim): number {

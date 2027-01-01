@@ -277,9 +277,9 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   let hourT = sim.t, painted = hour, kept = hour; const daySpeed = () => (dayLen === '0' ? 0 : 1440 / Number(dayLen)), realTime = () => dayLen === '1440' && !shared.on;
   /** Her own time of day, kept while she goes by the room's. */ let ownHour: number | null = null;
   const passTime = () => {
-    if (shared.on) { ownHour ??= hour; hourT = sim.t; if (posing) return; hour = shared.hour; viz.setHour(hour); if (Math.abs(hour - painted) > 0.04) paint(); return; }
+    if (shared.on) { ownHour ??= hour; hourT = sim.t; if (posing || photo.active) return; hour = shared.hour; viz.setHour(hour); if (Math.abs(hour - painted) > 0.04) paint(); return; }
     if (ownHour !== null) { const h = ownHour; ownHour = null; setHour(h); }
-    const d = sim.t - hourT; hourT = sim.t; if (posing || d <= 0 || d > 60) return; hour = (hour + (d / 3600) * daySpeed() * (realTime() ? 1 : Math.min(1, 4 / rate)) / sim.pace) % 24; viz.setHour(hour); if (Math.abs(hour - painted) > 0.04) paint(); if (Math.abs(hour - kept) > 0.25) { kept = hour; store.set('hour', hour.toFixed(2)); } };
+    const d = sim.t - hourT; hourT = sim.t; if (posing || photo.active || d <= 0 || d > 60) return; hour = (hour + (d / 3600) * daySpeed() * (realTime() ? 1 : Math.min(1, 4 / rate)) / sim.pace) % 24; viz.setHour(hour); if (Math.abs(hour - painted) > 0.04) paint(); if (Math.abs(hour - kept) > 0.25) { kept = hour; store.set('hour', hour.toFixed(2)); } };
   const clockAt = (s = 0) => { const h = (((hour + s / 3600) % 24) + 24) % 24; return `${((Math.floor(h) + 11) % 12) + 1}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
   const paint = (instant = false) => {
     painted = hour; const up = sunAt(hour)[1], light = up > 0.1, bright = light && ((viz !== real && mode === 'reality') || (mode === 'map' && !map.sat)); dark = up < 0.08; root.dataset.theme = bright ? 'day' : 'night'; root.dataset.view = viz === real ? 'real' : 'simple'; root.dataset.sky = light ? 'day' : 'night'; map.theme(light ? 'day' : 'night'); mini.theme(bright ? 'day' : 'night'); viz.setHour(hour, instant); $('bskyi').setAttribute('href', light ? '#i-sun' : '#i-moon');
@@ -464,11 +464,73 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const logbook = new Logbook(store.get('logbook'));
   const saveLogbook = () => store.set('logbook', logbook.save());
   let lastContactT = -999, paidDock = '';
+  let pausedBeforePhoto = false, photoPauseCaptured = false, photoHourPreview: number | null = null;
+  const photoKeys = new Set<string>();
   const photo = new PhotoMode({
     canvas: vizC,
-    renderFrame: () => { if (mode === 'reality' && viz) { syncVizSize(); viz.render({ x: sim.boat.x, y: sim.boat.y, h: sim.boat.h, z: sim.boat.heave, pitch: sim.boat.pitch, roll: sim.boat.roll }, 0, 0, 0); } },
-    onChange: (on) => { if (on) closeOverlays(); },
+    capturePhoto: () => {
+      if (mode === 'reality' && viz?.capturePhoto) return viz.capturePhoto();
+      if (mode === 'reality' && viz) {
+        syncVizSize();
+        viz.render({ x: sim.boat.x, y: sim.boat.y, h: sim.boat.h, z: sim.boat.heave, pitch: sim.boat.pitch, roll: sim.boat.roll }, 0, 0, 0);
+      }
+      return vizC.toDataURL('image/png');
+    },
+    getParams: () => {
+      const p = viz?.getPhotoParams?.() ?? { fov: 48, roll: 0 };
+      return { fov: p.fov, roll: p.roll, hour: photoHourPreview ?? hour };
+    },
+    onParams: (p) => {
+      if (p.fov !== undefined || p.roll !== undefined) viz?.setPhotoParams?.({ fov: p.fov, roll: p.roll });
+      if (p.hour !== undefined) {
+        photoHourPreview = ((p.hour % 24) + 24) % 24;
+        viz?.setHour(photoHourPreview, true);
+      }
+    },
+    onReset: () => {
+      viz?.resetPhotoCam?.();
+      if (photoHourPreview !== null) {
+        photoHourPreview = null;
+        viz?.setHour(hour, true);
+      }
+    },
+    onShutter: () => chime.tap(),
+    onChange: (on) => {
+      if (on) {
+        closeOverlays();
+        hidePick();
+        photoKeys.clear();
+        photoHourPreview = null;
+        if (!photoPauseCaptured) pausedBeforePhoto = paused;
+        photoPauseCaptured = false;
+        setPause(true);
+        $('tags').replaceChildren();
+        tagEl.clear();
+        mind.clear();
+        viz?.setPhotoMode?.(true);
+        fit();
+      } else {
+        photoKeys.clear();
+        viz?.setPhotoMode?.(false);
+        if (photoHourPreview !== null) {
+          photoHourPreview = null;
+          viz?.setHour(hour, true);
+        }
+        setPause(pausedBeforePhoto);
+        fit();
+      }
+    },
   });
+  const enterPhotoMode = async (savedPause?: boolean) => {
+    if (sim.over || posing || photo.active) return;
+    pausedBeforePhoto = savedPause ?? paused;
+    photoPauseCaptured = true;
+    setPause(true);
+    if (mode !== 'reality') setMode('reality');
+    await screen.snap();
+    if (viz !== real && real) await showView('real');
+    photo.enter();
+  };
   /** By hand: lines ashore if there is a berth beside her, or else the anchor. */
   const tieUp = () => {
     if (paused) return;
@@ -871,7 +933,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         marinas: marinaNames,
         stats: { odo: trips.odo, rides: rides.count, harbors: logbook.totalFound(), ownedBoats: garage.owned.size, cleanDocks: logbook.cleanDocks },
         sailTo: (spot) => { panel.close(); if (go(spot.x, spot.y, spot.n, spot.mode) && !ap.engaged && sim.selfDriving) engage(); },
-        enterPhotoMode: () => photo.enter(),
+        enterPhotoMode: () => { void enterPhotoMode(); },
         exportSave: () => encodeTransfer((k) => { try { return localStorage.getItem(k); } catch { return null; } }),
         importSave: (data) => {
           // A device with existing saves restores into its current career.
@@ -918,9 +980,11 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const typedIt = () => { gate.drop(); keys.clear(); readKeys(); unlock(); if (was.self && !ap.engaged) sim.engage(); else if (was.tied && !sim.moored) sim.tieUp(); else if (was.hook && !sim.anchor) sim.anchorHere(); };
   // The arrow keys walk through menus that have the whole screen. This is also how a controller that Steam turns into a keyboard gets about.
   addEventListener('keydown', (e) => {
+    if (photo.active) return;
     const d = ({ ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' } as Record<string, Dir>)[e.key], at = e.target as HTMLInputElement; if (!d || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || (at.tagName === 'INPUT' && (at.type !== 'range' || d === 'left' || d === 'right'))) return;
     const s = padScope(); if (s?.whole) { e.preventDefault(); arrowTo(s.root, d); }
   });
+  const PHOTO_MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyQ', 'KeyE', 'PageUp', 'PageDown', 'ShiftLeft', 'ShiftRight']);
   addEventListener('keydown', (e) => {
     if (!$('debt').hidden || !$('over').hidden || !$('places2').hidden || posing || !!document.getElementById('tablet') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (pauseMenu.isOpen) {
@@ -929,7 +993,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     }
     if (document.body.classList.contains('titled')) return;
     if (e.code === 'Escape') {
-      if (photo.active) { photo.exit(); return; }
+      if (photo.active) { e.preventDefault(); photo.exit(); return; }
       if (marinaModal.isOpen) { marinaModal.close(); return; }
       if (!$('search').hidden) { closeSearch(); return; }
       if (!$('arrive').hidden) { $('arrive').hidden = true; return; }
@@ -941,31 +1005,76 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       openPauseMenu();
       return;
     }
-    if (marinaModal.isOpen || photo.active) return;
+    if (photo.active) {
+      if (PHOTO_MOVE_KEYS.has(e.code)) {
+        const at = e.target as HTMLInputElement;
+        if (at?.tagName === 'INPUT' && at.type === 'range' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) return;
+        if (e.code.startsWith('Arrow') || e.code === 'PageUp' || e.code === 'PageDown') e.preventDefault();
+        photoKeys.add(e.code);
+      }
+      return;
+    }
+    if (marinaModal.isOpen) return;
     const at = e.target as HTMLInputElement, on = at.tagName; if ((on === 'INPUT' && (at.type !== 'range' || /^(Arrow|Home|End|Page)/.test(e.code))) || (on === 'BUTTON' && (e.code === 'Space' || e.code === 'Enter'))) return; /* the focused control keeps its own keys */
     if (!$('search').hidden) return;
     if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     if (paused) { if (!e.repeat && e.code === 'KeyP') setPause(false); else if (!e.repeat && screen.stage === 'on' && ['KeyM', 'KeyV'].includes(e.code)) { if (e.code === 'KeyM') $('bmap').click(); else if (real) void setStyle(style === 'real' ? 'simple' : 'real'); } return; }
     const w = e.repeat || cheats.unlocked ? 'now' : gate.hear(e.key, e.timeStamp, ap.engaged || !!sim.moored || !!sim.tying || !!sim.anchor); if (gate.fresh && w !== 'now') was = { self: ap.engaged, tied: !!sim.moored || !!sim.tying, hook: !!sim.anchor }; if (w === 'done') { typedIt(); return; } if (!e.repeat) { if (e.code === 'KeyF' || e.code === 'Space') toggle(); else if (e.code === 'KeyT') tieUp(); else if (e.code === 'KeyM') $('bmap').click(); else if (e.code === 'KeyK') $('bcalm').click(); else if (e.code === 'KeyH') sim.horn(); else if (e.code === 'KeyP') playPause(); else if (e.code === 'KeyC') nextCam(); else if (e.code === 'KeyV') { if (screen.stage === 'on' && real) void setStyle(style === 'real' ? 'simple' : 'real'); } else if (e.code === 'Period') step(1); else if (e.code === 'Comma') step(-1); } if (w === 'wait') gate.hold(e.code); else press(e.code);
   });
-  addEventListener('keyup', (e) => { gate.drop(e.code); keys.delete(e.code); readKeys(); }); addEventListener('blur', () => { gate.drop(); keys.clear(); stick.x = stick.y = side = 0; stickId = -1; knob.style.transform = ''; vp.clear(); map.clearPointers(); mini.clearPointers(); readKeys(); });
+  addEventListener('keyup', (e) => { gate.drop(e.code); keys.delete(e.code); photoKeys.delete(e.code); readKeys(); }); addEventListener('blur', () => { gate.drop(); keys.clear(); photoKeys.clear(); stick.x = stick.y = side = 0; stickId = -1; knob.style.transform = ''; vp.clear(); map.clearPointers(); mini.clearPointers(); readKeys(); });
   const st = $('stick'), knob = st.firstElementChild as HTMLElement, mv = (e: PointerEvent) => { const r = st.getBoundingClientRect(), R = r.width / 2; let x = (e.clientX - r.left - R) / R, y = (R - (e.clientY - r.top)) / R; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } stick.x = Math.abs(x) < 0.12 ? 0 : x; stick.y = Math.abs(y) < 0.12 ? 0 : y; knob.style.transform = `translate(${x * R * 0.6}px, ${-y * R * 0.6}px)`; readKeys(); }, end = (e: PointerEvent) => { if (e.pointerId !== stickId) return; stickId = -1; stick.x = stick.y = 0; knob.style.transform = ''; readKeys(); };
   st.onpointerdown = (e) => { if (stickId !== -1) return; stickId = e.pointerId; try { st.setPointerCapture(e.pointerId); } catch { /* synthetic */ } mv(e); }; st.onpointermove = (e) => { if (e.pointerId === stickId) mv(e); }; st.onpointerup = st.onpointercancel = end;
   for (const b of $('thr').querySelectorAll('button')) { b.onpointerdown = (e) => { try { b.setPointerCapture(e.pointerId); } catch { /* synthetic */ } side = Number(b.dataset.s); readKeys(); }; b.onpointerup = b.onpointercancel = () => { side = 0; readKeys(); }; }
   // Look around, zoom and tap. Three fingers down for Calm Mode, one finger up to leave it.
-  const vp = new Map<number, [number, number]>(); let vs = 0, travel = 0, downT = 0, fingers = 0, swipe = 0; const vspan = () => { const p = [...vp.values()]; return p.length === 2 ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 0; };
-  const down = (e: PointerEvent) => { try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ } if (!vp.size) { travel = swipe = fingers = 0; downT = performance.now(); } vp.set(e.pointerId, [e.clientX, e.clientY]); fingers = Math.max(fingers, vp.size); vs = vspan(); };
+  const vp = new Map<number, [number, number]>(); let vs = 0, vMid: [number, number] = [0, 0], travel = 0, downT = 0, fingers = 0, swipe = 0;
+  const vspan = () => { const p = [...vp.values()]; return p.length === 2 ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 0; };
+  const vcenter = (): [number, number] => { const p = [...vp.values()]; return p.length === 2 ? [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2] : [0, 0]; };
+  const photoPxToM = () => {
+    const pp2 = viz?.getPhotoParams?.() ?? { fov: 48, roll: 0, dist: 20 };
+    const dist = pp2.dist ?? 20;
+    return (dist * 2 * Math.tan((pp2.fov * Math.PI) / 360)) / Math.max(200, stageH || stage.clientHeight || 720);
+  };
+  const down = (e: PointerEvent) => { try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ } if (!vp.size) { travel = swipe = fingers = 0; downT = performance.now(); } vp.set(e.pointerId, [e.clientX, e.clientY]); fingers = Math.max(fingers, vp.size); vs = vspan(); vMid = vcenter(); };
   const move = (e: PointerEvent) => {
     const p = vp.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; vp.set(e.pointerId, [e.clientX, e.clientY]); travel += Math.hypot(dx, dy); swipe += dy / vp.size;
+    if (photo.active) {
+      if (vp.size === 2) {
+        const s = vspan(), c = vcenter();
+        if (vs > 0 && s > 0) viz.zoomPhoto?.(Math.log(vs / s));
+        const dmx = c[0] - vMid[0], dmy = c[1] - vMid[1];
+        if (Math.hypot(dmx, dmy) > 0.2) {
+          const sc = photoPxToM();
+          viz.movePhoto?.(-dmx * sc, dmy * sc, 0, 0, 0, 'pan');
+        }
+        vs = s; vMid = c;
+      } else if (vp.size === 1) {
+        const isPan = (e.buttons & 2) !== 0 || (e.buttons & 4) !== 0 || e.shiftKey;
+        if (isPan) {
+          const sc = photoPxToM();
+          viz.movePhoto?.(-dx * sc, dy * sc, 0, 0, 0, 'pan');
+        } else if (e.altKey) {
+          viz.movePhoto?.(0, 0, 0, -dx * 0.0045, dy * 0.0038, 'freelook');
+        } else {
+          viz.movePhoto?.(0, 0, 0, -dx * 0.0055, dy * 0.0045, 'orbit');
+        }
+      }
+      return;
+    }
     if (paused && !posing && screen.stage !== 'on') return;
     if (vp.size === 3 && swipe > 70 && mode !== 'calm') { setMode('calm'); vp.clear(); } else if (mode === 'calm') { if (swipe < -60) { setMode(back); vp.clear(); } } else if (vp.size === 2) { const s = vspan(); if (vs) viz.zoom = clamp((viz.zoom * vs) / s, 0.5, 5); vs = s; } else if (vp.size === 1 && travel > 6) viz.drag(dx, dy);
   };
-  const up = (e: PointerEvent) => { const had = vp.delete(e.pointerId); if (had && e.type === 'pointerup' && fingers === 1 && travel <= 6 && performance.now() - downT < 450) { const r = vizC.getBoundingClientRect(); tap(e.clientX - r.left, e.clientY - r.top); } };
+  const up = (e: PointerEvent) => { const had = vp.delete(e.pointerId); vs = vspan(); vMid = vcenter(); if (had && !photo.active && e.type === 'pointerup' && fingers === 1 && travel <= 6 && performance.now() - downT < 450) { const r = vizC.getBoundingClientRect(); tap(e.clientX - r.left, e.clientY - r.top); } };
   vizC.onpointerdown = down; vizC.onpointermove = move; vizC.onpointerup = vizC.onpointercancel = up;
-  const swipes = new Swipes(), OWN = '#controls, #marina, #marina-btn, #pause-menu, #photobar, #schlooper, #search, #stick, #thr, #arrive, #load, #me, #over, #debt, #places2, #tablet, #fsd-wheel, #fsd-faults, input'; // places where a swipe scrolls, steers or means nothing
-  addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') swipes.start(e.pointerId, e.clientX, e.clientY, performance.now(), mode !== 'calm' && !posing && !document.body.classList.contains('titled') && !(e.target as Element).closest?.(OWN), e.isPrimary); }, true);
+  vizC.addEventListener('contextmenu', (e) => { if (photo.active) e.preventDefault(); });
+  const swipes = new Swipes(), OWN = '#controls, #marina, #marina-btn, #pause-menu, #photobar, #photopill, #schlooper, #search, #stick, #thr, #arrive, #load, #me, #over, #debt, #places2, #tablet, #fsd-wheel, #fsd-faults, input'; // places where a swipe scrolls, steers or means nothing
+  addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') swipes.start(e.pointerId, e.clientX, e.clientY, performance.now(), mode !== 'calm' && !posing && !photo.active && !document.body.classList.contains('titled') && !(e.target as Element).closest?.(OWN), e.isPrimary); }, true);
   addEventListener('pointermove', (e) => swipes.move(e.pointerId, e.clientX, e.clientY), true); for (const k of ['pointerup', 'pointercancel'] as const) addEventListener(k, (e) => { const d = swipes.end(e.pointerId, performance.now()); if (d) oneStep(d); }, true);
-  vizC.addEventListener('wheel', (e) => { e.preventDefault(); if (paused && !posing && screen.stage !== 'on') return; if (mode === 'reality') viz.zoom = clamp(viz.zoom * Math.exp(e.deltaY * 0.001), 0.5, 5); }, { passive: false });
+  vizC.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    if (photo.active) { if (mode === 'reality') viz.zoomPhoto?.(e.deltaY * 0.0012); return; }
+    if (paused && !posing && screen.stage !== 'on') return;
+    if (mode === 'reality') viz.zoom = clamp(viz.zoom * Math.exp(e.deltaY * 0.001), 0.5, 5);
+  }, { passive: false });
 
   // ---- the character editor: the skipper steps out onto the swim platform to be looked at ----
   const me = player(store.get('me')); let posing = false, simpleBefore = false, wasPaused = false, modeBefore: Mode = 'reality'; const aimMe = () => { if (!posing || !real) return; const s = stage.getBoundingClientRect(), m = $('me').getBoundingClientRect(), tall = m.width > s.width * 0.8; real.portrait(true, tall ? 0 : -(s.right - m.left) / 2 / s.width, tall ? -(s.bottom - m.top) / 2 / s.height : 0.01); };
@@ -1020,7 +1129,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const usingPad = (on: boolean) => { if (prompts.on === on) return; prompts.show(on, padBrand(), pp); if (!on) { hudRing = false; aiming = false; pads.drop(); if (pads.catch) { pads.catch = null; notAsking(); padPage.redraw(); } } };
   addEventListener('pointerdown', () => usingPad(false), true); addEventListener('keydown', () => usingPad(false), true); addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && Math.abs(e.movementX) + Math.abs(e.movementY) > 4) usingPad(false); }, { passive: true });
   const speedBy = (d: number) => { step(d); if (!together()) alerts.show(`Game speed ${rate}\u00d7`, '', 'plain', 1000); }, capBy = (d: number) => { setCap(capKn() + d); alerts.show(`Top speed ${$('capv').textContent} ${unit()}`, '', 'plain', 900); };
-  const DOES: Record<Action, () => void> = { drive: () => { if (!paused) toggle(); }, horn: () => { if (!paused) sim.horn(); }, tie: tieUp, cam: () => { if (!paused) nextCam(); }, map: () => $('bmap').click(), find: openSearch, hud: () => { hudRing = !hudRing; }, slower: () => speedBy(-1), faster: () => speedBy(1), capup: () => capBy(1), capdown: () => capBy(-1), rides: () => $('bsch').click(), controls: () => { if (screen.stage === 'on') $('bboat').click(); else screen.enter(); }, calm: () => $('bcalm').click(), sky: nextTime, stop: playPause, photo: () => { if (sim.over) return; if (mode !== 'reality') setMode('reality'); void screen.snap().then(() => photo.enter()); }, mute: () => $('bvol').click() };
+  const DOES: Record<Action, () => void> = { drive: () => { if (!paused) toggle(); }, horn: () => { if (!paused) sim.horn(); }, tie: tieUp, cam: () => { if (!paused) nextCam(); }, map: () => $('bmap').click(), find: openSearch, hud: () => { hudRing = !hudRing; }, slower: () => speedBy(-1), faster: () => speedBy(1), capup: () => capBy(1), capdown: () => capBy(-1), rides: () => $('bsch').click(), controls: () => { if (screen.stage === 'on') $('bboat').click(); else screen.enter(); }, calm: () => $('bcalm').click(), sky: nextTime, stop: playPause, photo: () => { void enterPhotoMode(); }, mute: () => $('bvol').click() };
   const padScope = (): Scope | null => {
       const dark = document.getElementById('dark'); if (dark) return { root: dark, whole: true }; const tablet = document.getElementById('tablet'), open = (id: string) => !$(id).hidden; if (open('bye')) return { root: $('bye'), whole: true }; if (tablet) return { root: tablet, whole: true }; if (open('places2')) return { root: $('places2'), whole: true, back: () => { $('places2').hidden = true; }, scroll: $('places2').querySelector<HTMLElement>('.sheet') ?? $('places2') }; if (open('debt')) return { root: $('debt'), whole: true }; if (posing) return { root: $('me'), whole: true, back: backMe, scroll: $('mebody') };
       if (pauseMenu.isOpen) return { root: $('pause-menu'), whole: true, back: () => pauseMenu.back(), scroll: pauseMenu.scrollEl };
@@ -1033,7 +1142,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const pads = new Pads({
     scope: padScope, layout: () => pp.layout, used: (id) => { if (id !== padId) { padId = id; prompts.on = false; padPage.redraw(); } usingPad(true); },
     idle: () => ap.engaged || !!sim.moored || !!sim.tying || !!sim.anchor, steer: (throttle, rudder, sway) => { Object.assign(lever, { throttle, rudder, sway }); readKeys(); },
-    look: (x, y, dt) => { const k = pp.look * dt; if (mode === 'map') { map.pan(x * 620 * k, y * 620 * k); aiming = true; } else if ((!paused || posing || screen.stage === 'on') && mode === 'reality') viz.drag(-x * 460 * k, y * 380 * k * (pp.invert ? -1 : 1)); },
+    look: (x, y, dt) => { const k = pp.look * dt; if (mode === 'map') { map.pan(x * 620 * k, y * 620 * k); aiming = true; } else if (photo.active && mode === 'reality') viz.movePhoto?.(0, 0, 0, -x * 2.2 * k, y * 1.8 * k * (pp.invert ? -1 : 1), 'orbit'); else if ((!paused || posing || screen.stage === 'on') && mode === 'reality') viz.drag(-x * 460 * k, y * 380 * k * (pp.invert ? -1 : 1)); },
     button: (b) => {
       wake(); if (b === B.start) { if (pauseMenu.isOpen) pauseMenu.close(); else openPauseMenu(); return; }
       if (mode === 'map' && !hudRing) { // on the chart, the middle of the screen is what gets picked
@@ -1452,13 +1561,25 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
           viz.setTowTarget?.({ x: sim.boat.x, y: sim.boat.y, hooked: false, flare: true });
         }
       }
+      if (photo.active && photoKeys.size) {
+        const has = (...c: string[]) => (c.some((v) => photoKeys.has(v)) ? 1 : 0);
+        const mx = has('KeyD', 'ArrowRight') - has('KeyA', 'ArrowLeft');
+        const mz = has('KeyW', 'ArrowUp') - has('KeyS', 'ArrowDown');
+        const my = has('KeyE', 'PageUp') - has('KeyQ', 'PageDown');
+        if (mx || my || mz) {
+          const fine = has('ShiftLeft', 'ShiftRight') > 0;
+          const dist = viz.getPhotoParams?.().dist ?? 20;
+          const speed = (fine ? 3.2 : 14) * clamp(dist / 22, 0.55, 2.6);
+          viz.movePhoto?.(mx * speed * dt, my * speed * dt, mz * speed * dt, 0, 0, 'orbit');
+        }
+      }
       drawTow();
-      screen.tick(dt); if (!swapping && !picture.dark && (screen.stage !== 'off' || !tooMuch(dt))) { syncVizSize(); see.draw(pose, (a - 1) * DT, dt, paused ? 0 : rate * sim.pace); viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate * sim.pace); screen.place(dt); placeRattle(); }
-      drawTags();
-      if (thinking && ap.engaged && ap.phase === 'cruise' && ap.decision.learned) mind.draw(ap.decision, pose, viz.cam, paused ? 0 : dt);
+      screen.tick(dt); if (!swapping && !picture.dark && (screen.stage !== 'off' || !tooMuch(dt))) { syncVizSize(); if (!photo.active) see.draw(pose, (a - 1) * DT, dt, paused ? 0 : rate * sim.pace); viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate * sim.pace); screen.place(dt); placeRattle(); }
+      if (!photo.active) drawTags();
+      if (!photo.active && thinking && ap.engaged && ap.phase === 'cruise' && ap.decision.learned) mind.draw(ap.decision, pose, viz.cam, paused ? 0 : dt);
       else mind.clear();
     } if (mode === 'map' || split) map.draw(pose);
-    const showMini = !asleep && !posing && !document.body.classList.contains('titled') && mode !== 'calm' && !sim.over && $('now').dataset.page === '0' && (screen.stage !== 'off' || see.shown === 'map') && !split;
+    const showMini = !asleep && !posing && !photo.active && !document.body.classList.contains('titled') && mode !== 'calm' && !sim.over && $('now').dataset.page === '0' && (screen.stage !== 'off' || see.shown === 'map') && !split;
     if (showMini && (mapT += dt) > (lower() ? 0.095 : 0.045)) { mapT = 0; mini.draw(pose); }
     placePick();
     if (!paused) { events(); ferry(); } else { ridW = performance.now(); ridT = sim.t; }
@@ -1561,7 +1682,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     },
     startNewGame,
     openControls: () => { if (!pausedBeforeMenu) setPause(false); panel.open('Display'); },
-    openPhotoMode: () => { if (!pausedBeforeMenu) setPause(false); if (mode !== 'reality') setMode('reality'); void screen.snap().then(() => photo.enter()); },
+    openPhotoMode: () => { void enterPhotoMode(pausedBeforeMenu); },
     returnToTitle: () => {
       const act = activeSlot(rawStorage);
       if (act) saveToSlot(act);

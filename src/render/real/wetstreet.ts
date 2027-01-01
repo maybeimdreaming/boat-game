@@ -1,6 +1,7 @@
 import * as T from 'three';
 import type { Shop } from '../../sim/city.ts';
 import { light, drawing } from '../level.ts';
+import { next } from '../look.ts';
 import { MIRROR_GLSL, mirrors, uMirror } from './mirror.ts';
 
 export const roadRain = { value: 0 };
@@ -45,6 +46,7 @@ export class StreetFinish {
     });
   }
   patch(shader: Shader) {
+    const fresh = next();
     shader.uniforms.uRoadRain = roadRain;
     let header = 'uniform float uRoadRain;\n';
     if (this.count) {
@@ -54,12 +56,14 @@ export class StreetFinish {
     if (mirrors()) { Object.assign(shader.uniforms, uMirror); header += MIRROR_GLSL; }
     shader.fragmentShader = header + shader.fragmentShader
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>${mirrors() ? '\n        reflectedLight.indirectSpecular *= 1.0 - mirK;' : ''}`)
-      .replace('diffuseColor.rgb = c;', surface + '\ndiffuseColor.rgb = c;')
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      .replace('diffuseColor.rgb = c;', `${surface}${fresh ? nightSurface : ''}\ndiffuseColor.rgb = c;`)
+      .replace('#include <roughnessmap_fragment>', fresh ? freshRoughness : `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, mix(0.48, 0.095, poolMask), wetRoad);`)
+      .replace('#include <normal_fragment_maps>', fresh ? freshNormal : '#include <normal_fragment_maps>')
       .replace('totalEmissiveRadiance += STREETLIT', `
         ${mirrors() ? nearby : 'const float mirK = 0.0;'}
         ${this.count ? reflection(this.count) : ''}
+        ${fresh ? nightSheen : ''}
         totalEmissiveRadiance += STREETLIT`);
   }
 }
@@ -82,6 +86,64 @@ const surface = /* glsl */ `
   c = mix(c, vec3(0.095,0.079,0.064)*(1.0-0.94*slots), asphalt*detail*step(5.0,j)*(1.0-smoothstep(-fu,fu,rim)));
   c *= 1.0 - wetRoad*(0.28+0.28*poolMask);
 `;
+
+/** Nighttime urban asphalt micro-sheen inputs & close-range aggregate grain (behind ?look=next). */
+const nightSurface = /* glsl */ `
+  float nightK = smoothstep(0.05, 0.35, uNight);
+  float dampPatch = smoothstep(0.30, 0.78, 0.52 * m + 0.34 * n + 0.14 * texture2D(uNoise, vWp.zx / 13.0).g);
+  float sheenTrack = clamp(0.55 * rut + 0.35 * dampPatch + 0.25 * poolMask, 0.0, 1.0);
+  float aggGrain = texture2D(uNoise, vWp.xz * 2.9).g;
+  float aggFine = texture2D(uNoise, vWp.xz * 6.7 + 0.41).r;
+  float closeRoad = 1.0 - smoothstep(14.0, 45.0, distance(cameraPosition, vWp));
+  float paintRoad = smoothstep(0.26, 0.52, c.r);
+  c *= 1.0 + asphalt * closeRoad * (aggGrain - 0.5) * 0.12 * (1.0 - 0.65 * paintRoad);
+  c *= 1.0 - nightK * (1.0 - wetRoad) * asphalt * (0.07 + 0.10 * sheenTrack) * (1.0 - 0.70 * paintRoad);
+`;
+
+const freshRoughness = /* glsl */ `#include <roughnessmap_fragment>
+        float dryAsphR = mix(0.90, 0.86, 0.45 * rut + 0.35 * paintRoad + 0.20 * (aggGrain - 0.5));
+        roughnessFactor = mix(roughnessFactor, dryAsphR, asphalt);
+        float microSparkle = smoothstep(0.38, 0.88, aggGrain * 0.55 + aggFine * 0.45);
+        float nightAsphR = mix(0.50, 0.23, sheenTrack) * mix(1.06, 0.72, microSparkle * closeRoad);
+        float nightPaveR = mix(0.76, 0.54, dampPatch);
+        roughnessFactor = mix(roughnessFactor, mix(nightPaveR, nightAsphR, asphalt), nightK * (1.0 - step(1.5, kind)) * (1.0 - wetRoad));
+        roughnessFactor = mix(roughnessFactor, mix(0.48, 0.095, poolMask), wetRoad);`;
+
+/** Fine procedural aggregate normal micro-sparkle on tarmac at close range (< 45 m, behind ?look=next). */
+const freshNormal = /* glsl */ `#include <normal_fragment_maps>
+        {
+          float aggK = closeRoad * asphalt * (1.0 - 0.72 * wetRoad * poolMask);
+          if (aggK > 0.005) {
+            vec2 gA = texture2D(uNoise, vWp.xz * 2.7).rg - 0.5;
+            vec2 gB = texture2D(uNoise, vWp.xz * 7.3 + 0.37).rg - 0.5;
+            vec2 gN = (gA * 0.62 + gB * 0.38) * (0.26 + 0.18 * nightK) * aggK;
+            normal = normalize(normal + (viewMatrix * vec4(gN.x, 0.0, gN.y, 0.0)).xyz);
+          }
+        }`;
+
+/** Dry-nighttime damp specular floor: grazing Fresnel warm streetlamp glints & soft shop-sign wash (behind ?look=next). */
+const nightSheen = /* glsl */ `
+    if (nightK * (1.0 - wetRoad) > 0.005 && kind < 1.5) {
+      float camD = distance(cameraPosition, vWp);
+      if (camD < 115.0) {
+        vec3 eyeN = normalize(vWp - cameraPosition);
+        float skimN = pow(1.0 - clamp(-eyeN.y, 0.0, 1.0), 3.4);
+        float farFade = 1.0 - smoothstep(55.0, 115.0, camD);
+        float spk = mix(0.75, 0.45 + 1.15 * smoothstep(0.32, 0.86, aggGrain * 0.5 + aggFine * 0.5), closeRoad);
+        float lampSpan = town > 0.5 ? 32.0 : 48.0;
+        float lampWave = pow(0.5 + 0.5 * cos((vR.y - 6.0) * 6.28318 / lampSpan + (aggGrain - 0.5) * 0.85), 3.0);
+        float lampPool = mix(0.36, lampWave, smoothstep(0.0, 14.0, j));
+        vec3 lampGlint = vec3(1.0, 0.64, 0.26) * (0.016 + 0.055 * lampPool) * (0.35 + 0.65 * sheenTrack) * spk;
+        float shopCell = floor(vR.y / 8.5) + step(0.0, vR.x) * 37.0;
+        float shopEnv = pow(sin(fract(vR.y / 8.5) * 3.1415926), 1.5);
+        vec3 shN = texture2D(uNoise, vec2(shopCell * 0.073, 0.31)).rgb;
+        vec3 signCol = shN.r < 0.33 ? vec3(1.0, 0.42, 0.30) : shN.r < 0.66 ? vec3(0.28, 0.86, 0.96) : vec3(1.0, 0.78, 0.34);
+        float signStreak = town * shopEnv * smoothstep(0.28, 0.85, shN.g) * (0.45 + 0.55 * smoothstep(0.25, 0.95, u / max(half_, 1.0)));
+        vec3 signGlint = signCol * 0.044 * signStreak * (0.35 + 0.65 * sheenTrack) * (0.65 + 0.65 * spk);
+        vec3 skyFloor = mix(vec3(0.014, 0.020, 0.036), vec3(0.032, 0.042, 0.068), skimN) * (0.30 + 0.70 * sheenTrack);
+        totalEmissiveRadiance += (lampGlint + signGlint + skyFloor) * skimN * nightK * (1.0 - wetRoad) * mix(0.28, 1.0, asphalt) * farFade;
+      }
+    }`;
 
 /** Cars, lamps, windows and everything else in the last picture, mirrored in the wet. */
 const nearby = /* glsl */ `

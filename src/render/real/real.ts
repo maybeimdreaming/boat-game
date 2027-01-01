@@ -19,7 +19,7 @@ import { ROOM_FLEET } from '../../sim/wire.ts';
 import { label } from '../../sim/traffic.ts';
 import type { Vessel } from '../../sim/traffic.ts';
 import { facing, Sharpness } from '../view.ts';
-import type { CamMode, Pose, TowTarget, View } from '../view.ts';
+import type { CamMode, PhotoCamParams, Pose, TowTarget, View } from '../view.ts';
 import { Atmosphere, U, air } from './atmosphere.ts';
 import { BridgeModel } from '../drawbridge.ts';
 import type { BridgeSkin } from '../drawbridge.ts';
@@ -183,6 +183,28 @@ export class RealView implements View {
   private poseOff: [number, number] = [0, 0]; /** How far she is up on a raised pavement, in metres. */ private kerb = 0; private readonly looking = new THREE.Vector3();
   // What the boat's own screen shows, and the flight to it.
   private free: readonly [number, number, number, number] | null = null; private turned = 0.62; private lean2 = 0.27; /** How far up it has gone to look over the pier. */ private over = 0; private lastDt = 0; /** How far round towards the water it has gone, tied up at a pier. */ private side = 0; private near2 = 1; private deep = 0; private from: Shot | null = null; private unseen: THREE.Object3D[] = [];
+  // Studio Photo Mode free camera + max-fidelity capture state.
+  private photo = {
+    active: false,
+    target: new THREE.Vector3(),
+    curTarget: new THREE.Vector3(),
+    yaw: 0,
+    pitch: 0.25,
+    dist: 20,
+    curYaw: 0,
+    curPitch: 0.25,
+    curDist: 20,
+    fov: 48,
+    roll: 0,
+    initTarget: new THREE.Vector3(),
+    initYaw: 0,
+    initPitch: 0.25,
+    initDist: 20,
+    initFov: 48,
+  };
+  private capturing = false;
+  private captureFrame = 0;
+  private lastPose: Pose | null = null;
   // Reusable scratch objects to keep render() allocation-free
   private _to = new THREE.Vector3(); private _at = new THREE.Vector3(); private _e = new THREE.Vector3(); private _d = new THREE.Vector3(); private _mv = new THREE.Vector3();
   private foot = { x: 0, y: 0, h: 0, vx: 0, vy: 0, len: 0, beam: 0, on: false }; private _sRight = new THREE.Vector3(); private _sUp = new THREE.Vector3(); private _sPos = new THREE.Vector3();
@@ -271,7 +293,10 @@ export class RealView implements View {
   /** Draws one hidden frame and resolves when it, and every shader it needs, is finished; or after a while regardless, so a slow driver can't hold up the start. */
   async ready(w: number, h: number): Promise<void> { await Promise.race([this.prep.compile(), new Promise((ok) => setTimeout(ok, 6000))]); this.prep.touch(); const b = this.sim.boat; if (w > 1 && h > 1) this.resize(w, h); this.render({ x: b.x, y: b.y, h: b.h, z: b.heave, pitch: b.pitch, roll: b.roll }, 0, 0, 0); this.first = true; await this.prep.settled(); }
   /** Until every shape that passengers are put together from has been made, a little for each frame. */ private crewless = true;
-  setHour(h: number, instant = false) { this.atmo.setHour(h, instant || this.first); }
+  setHour(h: number, instant = false) {
+    this.atmo.setHour(h, instant || this.first);
+    if (instant && this.photo.active) this.bare = true;
+  }
   private shake = 0;
   setTowTarget(target: TowTarget | null) {
     this.towTarget = target;
@@ -341,7 +366,14 @@ export class RealView implements View {
   }
   private updateCameraOffset(w: number, h: number) {
     if (w < 1 || h < 1) return;
-    this.cam.aspect = w / h; this.cam.fov = this.free ? 34 : this.wideFov();
+    this.cam.aspect = w / h;
+    if (this.photo.active) {
+      this.cam.fov = this.photo.fov;
+      this.cam.clearViewOffset();
+      this.cam.updateProjectionMatrix();
+      return;
+    }
+    this.cam.fov = this.free ? 34 : this.wideFov();
     if (this.free) { const [x, y, fw, fh] = this.free; this.cam.setViewOffset(w, h, (0.5 - x - fw / 2) * w, (0.5 - y - fh / 2) * h, w, h); }
     else if (this.posing) this.cam.setViewOffset(w, h, -this.poseOff[0] * w, -this.poseOff[1] * h, w, h);
     else this.cam.setViewOffset(w, h, 0, this.shift(), w, h);
@@ -423,16 +455,330 @@ export class RealView implements View {
     return off;
   }
 
+  setPhotoMode(on: boolean) {
+    if (on === this.photo.active) return;
+    this.photo.active = on;
+    if (on) {
+      // Seamless handoff from exact current camera position & orientation — zero jump.
+      this.cam.updateMatrixWorld();
+      const pos = this._to.copy(this.cam.position);
+      const fwd = this.cam.getWorldDirection(this._d).normalize();
+      const b = this.sim.boat;
+      const boatY = (this.sim.ashore ? Math.max(0, b.heave) : b.heave * 0.4) + 1.8;
+      const toBoat = this._at.set(b.x - pos.x, boatY - pos.y, -b.y - pos.z);
+      const proj = toBoat.dot(fwd);
+      const dist = proj >= 3 && proj <= 120 ? proj : clamp(toBoat.length(), 6, 26);
+      const target = this.photo.target.copy(pos).addScaledVector(fwd, dist);
+      // Spherical offset from target to camera: dir = (pos - target) / dist = -fwd
+      const dirX = -fwd.x, dirY = -fwd.y, dirZ = -fwd.z;
+      const pitch = Math.asin(clamp(dirY, -0.985, 0.985));
+      const yaw = Math.atan2(dirX, dirZ);
+      const fov = clamp(Math.round(this.cam.fov), 22, 85);
+
+      this.photo.curTarget.copy(target);
+      this.photo.yaw = this.photo.curYaw = yaw;
+      this.photo.pitch = this.photo.curPitch = pitch;
+      this.photo.dist = this.photo.curDist = dist;
+      this.photo.fov = this.photo.initFov = fov;
+      this.photo.roll = 0;
+
+      this.photo.initTarget.copy(target);
+      this.photo.initYaw = yaw;
+      this.photo.initPitch = pitch;
+      this.photo.initDist = dist;
+
+      this.yacht.pane.opacity = 0.62;
+      this.yacht.pane.envMapIntensity = 1.7;
+      this.cam.near = 0.35;
+      this.updateCameraOffset(this.size[0], this.size[1]);
+      this.photoCamera(0);
+    } else {
+      this.first = true;
+      this.updateCameraOffset(this.size[0], this.size[1]);
+    }
+  }
+
+  movePhoto(dx: number, dy: number, dz: number, dyaw = 0, dpitch = 0, mode: 'orbit' | 'pan' | 'freelook' = 'orbit') {
+    if (!this.photo.active) return;
+    const ph = this.photo;
+    const cPitch = Math.cos(ph.pitch), sPitch = Math.sin(ph.pitch);
+    const sYaw = Math.sin(ph.yaw), cYaw = Math.cos(ph.yaw);
+
+    if (mode === 'freelook' && (dyaw !== 0 || dpitch !== 0)) {
+      // Rotate camera around its own eye position rather than orbiting the target.
+      const eyeX = ph.target.x + sYaw * cPitch * ph.dist;
+      const eyeY = ph.target.y + sPitch * ph.dist;
+      const eyeZ = ph.target.z + cYaw * cPitch * ph.dist;
+      ph.yaw = wrap(ph.yaw + dyaw);
+      ph.pitch = clamp(ph.pitch + dpitch, -1.35, 1.48);
+      const ncP = Math.cos(ph.pitch), nsP = Math.sin(ph.pitch);
+      const nsY = Math.sin(ph.yaw), ncY = Math.cos(ph.yaw);
+      ph.target.set(
+        eyeX - nsY * ncP * ph.dist,
+        eyeY - nsP * ph.dist,
+        eyeZ - ncY * ncP * ph.dist,
+      );
+    } else {
+      if (dyaw !== 0) ph.yaw = wrap(ph.yaw + dyaw);
+      if (dpitch !== 0) ph.pitch = clamp(ph.pitch + dpitch, -1.35, 1.48);
+    }
+
+    if (dx !== 0 || dy !== 0 || dz !== 0) {
+      const sy = Math.sin(ph.yaw), cy = Math.cos(ph.yaw);
+      // Camera-local horizontal right & forward vectors
+      const rx = cy, rz = -sy;
+      const fx = -sy, fz = -cy;
+      if (mode === 'pan') {
+        // Screen-plane truck (right) + pedestal (camera-local up)
+        const sp = Math.sin(ph.pitch), cp = Math.cos(ph.pitch);
+        const ux = fx * sp, uy = cp, uz = fz * sp;
+        ph.target.x += rx * dx + ux * dy + fx * dz;
+        ph.target.y += uy * dy;
+        ph.target.z += rz * dx + uz * dy + fz * dz;
+      } else {
+        // Horizontal WASD + world-altitude Q/E
+        ph.target.x += rx * dx + fx * dz;
+        ph.target.y += dy;
+        ph.target.z += rz * dx + fz * dz;
+      }
+    }
+
+    this.clampPhotoTarget();
+  }
+
+  zoomPhoto(delta: number) {
+    if (!this.photo.active || !Number.isFinite(delta)) return;
+    this.photo.dist = clamp(this.photo.dist * Math.exp(delta), 3, 120);
+    this.clampPhotoTarget();
+  }
+
+  setPhotoParams(p: { fov?: number; roll?: number; hour?: number }) {
+    if (p.fov !== undefined && Number.isFinite(p.fov)) {
+      this.photo.fov = clamp(p.fov, 22, 85);
+      if (this.photo.active) {
+        this.cam.fov = this.photo.fov;
+        this.cam.updateProjectionMatrix();
+      }
+    }
+    if (p.roll !== undefined && Number.isFinite(p.roll)) {
+      this.photo.roll = clamp(p.roll, -25, 25);
+    }
+    if (p.hour !== undefined && Number.isFinite(p.hour)) {
+      this.setHour(((p.hour % 24) + 24) % 24, true);
+    }
+  }
+
+  resetPhotoCam() {
+    if (!this.photo.active) return;
+    const ph = this.photo;
+    ph.target.copy(ph.initTarget);
+    ph.yaw = ph.initYaw;
+    ph.pitch = ph.initPitch;
+    ph.dist = ph.initDist;
+    ph.fov = ph.initFov;
+    ph.roll = 0;
+    this.cam.fov = ph.fov;
+    this.cam.updateProjectionMatrix();
+  }
+
+  getPhotoParams(): PhotoCamParams {
+    return { fov: this.photo.fov, roll: this.photo.roll, dist: this.photo.curDist };
+  }
+
+  /** Keeps Photo Mode focus & camera safely within 160 m of the boat and above water/terrain. */
+  private clampPhotoTarget() {
+    const ph = this.photo, b = this.sim.boat, w = this.sim.world;
+    const bx = b.x, bz = -b.y;
+    // Clamp focus within 160 m horizontally of the boat
+    const tdx = ph.target.x - bx, tdz = ph.target.z - bz;
+    const tDist = Math.hypot(tdx, tdz);
+    if (tDist > 160) {
+      const s = 160 / tDist;
+      ph.target.x = bx + tdx * s;
+      ph.target.z = bz + tdz * s;
+    }
+    const cP = Math.cos(ph.pitch), sP = Math.sin(ph.pitch);
+    const ox = Math.sin(ph.yaw) * cP * ph.dist;
+    const oy = sP * ph.dist;
+    const oz = Math.cos(ph.yaw) * cP * ph.dist;
+    let cx = ph.target.x + ox, cy = ph.target.y + oy, cz = ph.target.z + oz;
+
+    // Ensure camera eye stays within 160 m horizontally of boat so streamed city/trees remain at full LOD
+    const cdx = cx - bx, cdz = cz - bz;
+    const cDist = Math.hypot(cdx, cdz);
+    if (cDist > 160) {
+      const s = 160 / cDist;
+      const ncx = bx + cdx * s, ncz = bz + cdz * s;
+      ph.target.x += ncx - cx;
+      ph.target.z += ncz - cz;
+      cx = ncx; cz = ncz;
+    }
+    const terr = w.height(cx, -cz);
+    const sea = waveHeight(cx, -cz, this.sim.swell, this.sim.env().sea * w.shelter(cx, -cz));
+    const minY = Math.max(terr + 0.5, Math.max(0, sea) + 0.45);
+    const maxY = Math.max(145, terr + 125);
+    if (cy < minY) ph.target.y += minY - cy;
+    else if (cy > maxY) ph.target.y -= cy - maxY;
+  }
+
+  private photoCamera(dt: number) {
+    const ph = this.photo, b = this.sim.boat, w = this.sim.world;
+    const snap = dt <= 0 || this.capturing;
+    const k = snap ? 1 : 1 - Math.exp(-dt * 14);
+    ph.curTarget.lerp(ph.target, k);
+    ph.curYaw = wrap(ph.curYaw + wrap(ph.yaw - ph.curYaw) * k);
+    ph.curPitch += (ph.pitch - ph.curPitch) * k;
+    ph.curDist += (ph.dist - ph.curDist) * k;
+
+    const cP = Math.cos(ph.curPitch), sP = Math.sin(ph.curPitch);
+    const cx = ph.curTarget.x + Math.sin(ph.curYaw) * cP * ph.curDist;
+    let cy = ph.curTarget.y + sP * ph.curDist;
+    const cz = ph.curTarget.z + Math.cos(ph.curYaw) * cP * ph.curDist;
+
+    const terr = w.height(cx, -cz);
+    const sea = waveHeight(cx, -cz, this.sim.swell, this.sim.env().sea * w.shelter(cx, -cz));
+    const minY = Math.max(terr + 0.5, Math.max(0, sea) + 0.45);
+    if (cy < minY) cy = minY;
+
+    this.pos.set(cx, cy, cz);
+    this.look.copy(ph.curTarget);
+    this.cam.near = 0.35;
+    this.cam.fov = ph.fov;
+    this.cam.position.copy(this.pos);
+    this.cam.up.set(0, 1, 0);
+    this.cam.lookAt(this.look);
+    if (Math.abs(ph.roll) > 1e-4) this.cam.rotateZ((ph.roll * Math.PI) / 180);
+    U.uSee.value.set(b.x, b.heave + 1.5, -b.y, 0);
+    this.cam.updateProjectionMatrix();
+    this.cam.updateMatrixWorld();
+  }
+
+  /** Renders a maximum-visual-fidelity supersampled screenshot (4 settled TAA frames) and returns a lossless PNG data URL. */
+  capturePhoto(): string | null {
+    const b = this.sim.boat;
+    const pose: Pose = this.lastPose ?? { x: b.x, y: b.y, h: b.h, z: b.heave, pitch: b.pitch, roll: b.roll };
+    const r = this.r, post = this.post, shadow = this.atmo.sun.shadow;
+    const prevScale = this.scale;
+    const prevSize: [number, number] = [this.size[0], this.size[1]];
+    const prevTuning: Tuning = { ...this.tuning };
+    const prevPendingScale = this.pendingScale;
+    const prevPixelRatio = r.getPixelRatio();
+    const prevGlow = post?.glow ?? true;
+    const prevCorners = post?.corners ?? true;
+    const prevSamples = post?.main.samples ?? 0;
+    const prevOceanStill = this.ocean.still;
+    const prevOceanEvery = this.ocean.every;
+    const prevShadowEnabled = r.shadowMap.enabled;
+    const prevShadowIntensity = shadow.intensity;
+    const prevShadowMapSize = shadow.mapSize.x;
+
+    const cssW = Math.max(1, prevSize[0]), cssH = Math.max(1, prevSize[1]);
+    const aspect = cssW / cssH;
+    const maxTex = r.capabilities.maxTextureSize || 2048;
+    const capW = Math.min(2560, maxTex);
+    const capH = Math.min(1440, maxTex);
+    let targetW = Math.max(cssW * 2, Math.min(capW, Math.round(capH * aspect)));
+    let targetH = Math.round(targetW / aspect);
+    if (targetW > capW) { targetW = capW; targetH = Math.max(2, Math.round(targetW / aspect)); }
+    if (targetH > capH) { targetH = capH; targetW = Math.max(2, Math.round(targetH * aspect)); }
+    targetW = Math.max(2, Math.round(targetW));
+    targetH = Math.max(2, Math.round(targetH));
+
+    this.capturing = true;
+    this.pendingScale = null;
+    try {
+      // Elevate post-processing, ocean reflections, MSAA, and shadows to maximum visual fidelity.
+      if (post) {
+        post.glow = true;
+        post.corners = true;
+        const maxSamples = Math.min(4, r.capabilities.maxSamples || 0);
+        if (maxSamples > 0) post.smooth(maxSamples);
+      }
+      this.ocean.still = false;
+      this.ocean.every = 1;
+      shadow.intensity = 1;
+      const wantShadow = Math.min(2048, maxTex);
+      if (shadow.mapSize.x !== wantShadow) {
+        shadow.mapSize.setScalar(wantShadow);
+        shadow.map?.dispose();
+        shadow.map = null;
+      }
+      r.shadowMap.enabled = !this.prep.lite;
+      r.shadowMap.needsUpdate = true;
+
+      // Resize renderer, post targets, and planar water reflection to supersampled capture resolution.
+      r.setPixelRatio(1);
+      r.setSize(targetW, targetH, false);
+      this.scale = targetW / cssW;
+      post?.resize(targetW, targetH);
+      this.ocean.resize(Math.min(targetW, 1280), Math.min(targetH, 720));
+      this.cam.aspect = targetW / targetH;
+      this.cam.updateProjectionMatrix();
+
+      // Snap damped photo camera so all 4 TAA frames share the exact same world pose.
+      if (this.photo.active) {
+        this.photo.curTarget.copy(this.photo.target);
+        this.photo.curYaw = this.photo.yaw;
+        this.photo.curPitch = this.photo.pitch;
+        this.photo.curDist = this.photo.dist;
+      }
+
+      // Reset temporal history and force atmosphere + full shadow cascade rebuild at the exact capture angle.
+      post?.motion.reset();
+      post?.taa.reset();
+      this.atmo.update(0, this.clock, this.scene, 0);
+      this.bare = true;
+
+      // Render 4 settled frames for crisp Halton TAA anti-aliasing and settled eye adaptation.
+      for (let i = 0; i < 4; i++) {
+        this.captureFrame = i;
+        this.render(pose, 0, i === 0 ? 0 : 1 / 60, 0);
+      }
+
+      return r.domElement.toDataURL('image/png');
+    } catch {
+      return null;
+    } finally {
+      this.capturing = false;
+      this.captureFrame = 0;
+      this.tuning = prevTuning;
+      this.scale = prevScale;
+      this.pendingScale = prevPendingScale;
+      this.ocean.still = prevOceanStill;
+      this.ocean.every = prevOceanEvery;
+      r.shadowMap.enabled = prevShadowEnabled;
+      shadow.intensity = prevShadowIntensity;
+      if (shadow.mapSize.x !== prevShadowMapSize) {
+        shadow.mapSize.setScalar(prevShadowMapSize);
+        shadow.map?.dispose();
+        shadow.map = null;
+      }
+      if (post) {
+        post.glow = prevGlow;
+        post.corners = prevCorners;
+        post.smooth(prevSamples);
+        post.motion.reset();
+        post.taa.reset();
+      }
+      r.setPixelRatio(prevPixelRatio);
+      this.resize(prevSize[0], prevSize[1]);
+      this.bare = true;
+      this.render(pose, 0, 0, 0);
+    }
+  }
+
   /** The last picture, for wet streets to mirror. */ private wetMirror = mirrors() ? new Mirror() : null;
   /** Where she was in the last picture, if that was ashore. Put back in the water, the camera goes with her at once. */ private landed: [number, number] | null = null;
   render(p: Pose, lead: number, dt: number, rate: number) {
+    this.lastPose = p;
     if (this.landed && Math.hypot(p.x - this.landed[0], p.y - this.landed[1]) > 120) this.first = true; this.landed = this.sim.ashore ? [p.x, p.y] : null;
     if (this.crewless) this.crewless = modelled() && !readyPeople(2);
-    if (this.pendingScale !== null) {
+    if (!this.capturing && this.pendingScale !== null) {
       this.scale = this.pendingScale;
       this.pendingScale = null;
       this.resize(this.size[0], this.size[1]);
     }
+    const cleanPhoto = this.photo.active || this.capturing;
     // Up on a raised pavement she is drawn as much higher as the pavement is.
     if (this.sim.ashore) { const up = this.land.town?.rise(p.x, p.y) ?? 0; this.kerb = this.first ? up : this.kerb + (up - this.kerb) * (1 - Math.exp(-dt * 9)); if (this.kerb > 1e-3) p = { ...p, z: p.z + this.kerb }; } else this.kerb = 0;
     const { sim } = this, b = sim.boat, ap = sim.ap, w = sim.world, spec = this.yacht.spec, t = sim.swell + lead / sim.pace, env = sim.env(), sea = env.sea, sp = Math.hypot(b.vx, b.vy), dry = sim.ashore, wash = dry ? 0 : sp, H = (x: number, y: number) => waveHeight(x, y, t, sea * w.shelter(x, y)), sh = Math.sin(p.h), ch = Math.cos(p.h);
@@ -451,7 +797,8 @@ export class RealView implements View {
       at.sun.position.copy(at.sun.target.position).addScaledVector(key, 45);
     }
     roadRain.value = sky?.rain ?? 0;
-    this.camera(p, wdt); lookFrom(this.cam); this.dryness = sky ? clamp(1 - sky.rain * 6, 0, 1) : 1; if (sky) this.rain.update(rate > 0 ? dt * Math.min(fast, 2) : 0, this.cam.position, sky.rain, env.wx, env.wy, 0.5 + 0.35 * (1 - night), at.exposure, H(p.x, p.y)); if (next()) { updateWetSand(t, sea); this.surf?.update(this.cam.position.x, -this.cam.position.z, t); } const px = this.size[1] * this.scale / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); this.land.shaded(!!sim.coast); if (sim.coast && sim.coast.stems !== this.land.stems) { sim.coast.stems = this.land.stems; sim.coast.cars = () => this.land.cars.all; sim.coast.aside = (c, to) => this.land.cars.aside(c, to); } this.land.topple(wdt); this.land.update(this.pos.x, -this.pos.z, this.first ? 5000 : this.low ? 1 : 4, px, p.x, p.y); if (this.land.town) { const c = this.cam.position, f = this.foot, hits = this.land.town.hits; f.x = p.x; f.y = p.y; f.h = p.h; f.vx = b.vx; f.vy = b.vy; f.len = spec.length; f.beam = spec.beam; f.on = sim.ashore; this.land.town.update(rate > 0 ? dt * Math.min(fast, 3) : 0, c.x, -c.z, f, this.first); const T = this.land.town; if (roadRain.value > 0) T.shine(c, this.cam.getWorldDirection(this.looking)); for (const n of T.finds.notes.splice(0)) sim.emit('note', String(n)); if (T.strike) { T.strike = false; sim.emit('strike', ''); } if (this.land.town.hits > hits) sim.emit('thump', '', { zone: 'bow', cost: 0, kn: Math.min(9, sp * 0.8), x: b.x, y: b.y }); } for (const d of [this.spray, this.lidar, this.flash, ...(this.dust ? [this.dust] : [])]) d.px.value = px; { beams.start(this.pos.x, -this.pos.z, lamplit() && night > 0.02); const L = sim.bridges.list; const shore = sim.ashore ? sim.coast : null, h = sim.boat.h, hit = this.land.cars.update(wdt * Math.max(1, rate), p.x, p.y, (k) => L[k]?.state === 'shut', shore && { x: sim.boat.x, y: sim.boat.y, h: sim.boat.heave - rideOf(sim.spec), long: sim.spec.length / 2, wide: sim.spec.beam / 2 + 0.7, s: Math.sin(h), c: Math.cos(h), vx: sim.boat.vx, vy: sim.boat.vy, floor: (x, y, z) => shore.ground(x, y, z).z - 0.14 }); if (hit > 0) sim.emit('thump', '', { zone: 'bow', cost: 0, kn: hit * 1.94, x: sim.boat.x, y: sim.boat.y }); }
+    if (this.photo.active) this.photoCamera(dt); else this.camera(p, wdt);
+    lookFrom(this.cam); this.dryness = sky ? clamp(1 - sky.rain * 6, 0, 1) : 1; if (sky) this.rain.update(rate > 0 ? dt * Math.min(fast, 2) : 0, this.cam.position, sky.rain, env.wx, env.wy, 0.5 + 0.35 * (1 - night), at.exposure, H(p.x, p.y)); if (next()) { updateWetSand(t, sea); this.surf?.update(this.cam.position.x, -this.cam.position.z, t); } const px = this.size[1] * this.scale / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); this.land.shaded(!!sim.coast); if (sim.coast && sim.coast.stems !== this.land.stems) { sim.coast.stems = this.land.stems; sim.coast.cars = () => this.land.cars.all; sim.coast.aside = (c, to) => this.land.cars.aside(c, to); } this.land.topple(wdt); this.land.update(this.pos.x, -this.pos.z, this.first || (this.capturing && this.captureFrame === 0) ? 5000 : this.low ? 1 : 4, px, p.x, p.y); if (this.land.town) { const c = this.cam.position, f = this.foot, hits = this.land.town.hits; f.x = p.x; f.y = p.y; f.h = p.h; f.vx = b.vx; f.vy = b.vy; f.len = spec.length; f.beam = spec.beam; f.on = sim.ashore; this.land.town.update(rate > 0 ? dt * Math.min(fast, 3) : 0, c.x, -c.z, f, this.first); const T = this.land.town; if (roadRain.value > 0) T.shine(c, this.cam.getWorldDirection(this.looking)); for (const n of T.finds.notes.splice(0)) sim.emit('note', String(n)); if (T.strike) { T.strike = false; sim.emit('strike', ''); } if (this.land.town.hits > hits) sim.emit('thump', '', { zone: 'bow', cost: 0, kn: Math.min(9, sp * 0.8), x: b.x, y: b.y }); } for (const d of [this.spray, this.lidar, this.flash, ...(this.dust ? [this.dust] : [])]) d.px.value = px; { beams.start(this.pos.x, -this.pos.z, lamplit() && night > 0.02); const L = sim.bridges.list; const shore = sim.ashore ? sim.coast : null, h = sim.boat.h, hit = this.land.cars.update(wdt * Math.max(1, rate), p.x, p.y, (k) => L[k]?.state === 'shut', shore && { x: sim.boat.x, y: sim.boat.y, h: sim.boat.heave - rideOf(sim.spec), long: sim.spec.length / 2, wide: sim.spec.beam / 2 + 0.7, s: Math.sin(h), c: Math.cos(h), vx: sim.boat.vx, vy: sim.boat.vy, floor: (x, y, z) => shore.ground(x, y, z).z - 0.14 }); if (hit > 0) sim.emit('thump', '', { zone: 'bow', cost: 0, kn: hit * 1.94, x: sim.boat.x, y: sim.boat.y }); }
 
     // ---- other vessels ----
     for (const g of this.vessels.values()) g.visible = false; // whoever has gone ashore for the night is no longer in the list
@@ -468,13 +815,15 @@ export class RealView implements View {
       }
       if (g.userData.flash) { const on = !!sim.police?.lit(v), q = (this.clock * 2.6) % 1; (g.userData.flash as THREE.Mesh[]).forEach((m, i) => { m.visible = on && (q < 0.5 ? i === 0 : i === 1) && (q * 6) % 1 < 0.72; }); }
       const vs = Math.hypot(v.vx, v.vy); if (this.wakes?.holds(x, y) && !isThing(v.kind) && v.kind !== 'moored' && v.kind !== 'swimmer' && v.kind !== 'dredger') hulls.push({ x, y, h: v.h, len: v.len, beam: v.beam, spd: vs, id: v.id }); else if (vs > 2.5) { const L = v.len * (v.kind === 'ship' ? 2.4 : 4.5), W = v.beam * (v.kind === 'ship' ? 5 : 4.2); dc.put(D.Wake, x - Math.sin(v.h) * L * 0.46, y - Math.cos(v.h) * L * 0.46, v.h, W, L, WHITE, clamp(vs / 11, 0, 0.75)); }
-      if (sim.eyes.about(v, p)?.gone === 0 && d < (v.kind === 'ship' ? 2200 : v.kind === 'ferry' ? 1500 : 650)) near.push([d - (sim.eyes.same(ap.focus, v, p) ? 1e5 : 0), v, x, y]);
+      if (!cleanPhoto && sim.eyes.about(v, p)?.gone === 0 && d < (v.kind === 'ship' ? 2200 : v.kind === 'ferry' ? 1500 : 650)) near.push([d - (sim.eyes.same(ap.focus, v, p) ? 1e5 : 0), v, x, y]);
     }
     if (lamplit()) { beams.boat(this.yacht.group, this.yacht.group.userData.lamps); for (const g of this.vessels.values()) if (g.visible) beams.boat(g, g.userData.lamps); beams.finish(); carsBy(this.pos.x, this.pos.z, this.land.town?.parkedNear, this.land.cars.fleet?.near); }
     hulls.sort((a, c) => (a.id === 0 ? -1 : c.id === 0 ? 1 : Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(c.x - p.x, c.y - p.y))); near.sort((a, c) => a[0] - c[0]);
-    near.slice(0, 14).forEach(([, v, x, y], i) => { const d = Math.hypot(x - p.x, y - p.y), f = sim.eyes.same(ap.focus, v, p), c = f || isThing(v.kind) || v.kind === 'swimmer' ? AMBER : GREY, a = clamp((v.kind === 'ship' ? 2.2 : 1.5) - d / (v.kind === 'ship' ? 1100 : 480), 0, 1) * (f ? 1 : 0.62), vs = Math.hypot(v.vx, v.vy); dc.put(D.Ring, x, y, v.h, v.beam + 5 + v.len * 0.06, v.len + 6 + v.len * 0.05, c, a); if (vs > 0.6) { const L = vs * 12; dc.put(D.Track, x + Math.sin(v.h) * (v.len / 2 + L / 2 + 3), y + Math.cos(v.h) * (v.len / 2 + L / 2 + 3), v.h, v.beam * 0.75, L, c, a * 0.9); }
-      if (i < 5 && (f || this.show.labels) && (f || d < (v.kind === 'ship' ? 1500 : 420))) this.tag(`v${v.id}`, x, v.kind === 'ship' ? 60 : v.kind === 'ferry' ? 15 : v.kind === 'sailboat' ? v.len * 1.42 : 4.5, y, v.name || label(v).replace(/^./, (q) => q.toUpperCase()), `${Math.round(d / 10) * 10} m${vs > 0.5 ? `  ${Math.round(vs / KN)} kn` : ''}`, f ? 'focus' : 'track'); });
-    for (const h of w.meta.hazards) { const d = Math.hypot(h.x - p.x, h.y - p.y); if (d < 500) dc.put(D.Ring, h.x, h.y, 0, h.r * 2 + 5, h.r * 2 + 5, AMBER, clamp(1.3 - d / 460, 0, 0.9)); }
+    if (!cleanPhoto) {
+      near.slice(0, 14).forEach(([, v, x, y], i) => { const d = Math.hypot(x - p.x, y - p.y), f = sim.eyes.same(ap.focus, v, p), c = f || isThing(v.kind) || v.kind === 'swimmer' ? AMBER : GREY, a = clamp((v.kind === 'ship' ? 2.2 : 1.5) - d / (v.kind === 'ship' ? 1100 : 480), 0, 1) * (f ? 1 : 0.62), vs = Math.hypot(v.vx, v.vy); dc.put(D.Ring, x, y, v.h, v.beam + 5 + v.len * 0.06, v.len + 6 + v.len * 0.05, c, a); if (vs > 0.6) { const L = vs * 12; dc.put(D.Track, x + Math.sin(v.h) * (v.len / 2 + L / 2 + 3), y + Math.cos(v.h) * (v.len / 2 + L / 2 + 3), v.h, v.beam * 0.75, L, c, a * 0.9); }
+        if (i < 5 && (f || this.show.labels) && (f || d < (v.kind === 'ship' ? 1500 : 420))) this.tag(`v${v.id}`, x, v.kind === 'ship' ? 60 : v.kind === 'ferry' ? 15 : v.kind === 'sailboat' ? v.len * 1.42 : 4.5, y, v.name || label(v).replace(/^./, (q) => q.toUpperCase()), `${Math.round(d / 10) * 10} m${vs > 0.5 ? `  ${Math.round(vs / KN)} kn` : ''}`, f ? 'focus' : 'track'); });
+      for (const h of w.meta.hazards) { const d = Math.hypot(h.x - p.x, h.y - p.y); if (d < 500) dc.put(D.Ring, h.x, h.y, 0, h.r * 2 + 5, h.r * 2 + 5, AMBER, clamp(1.3 - d / 460, 0, 0.9)); }
+    }
 
     // ---- aids to navigation ----
     const fl = this.flash; fl.begin(); for (const a of this.aids) { const d = Math.hypot(a.x - p.x, a.y - p.y); a.g.visible = d < 2600; if (d > 6000) continue; if (a.g.visible && d > 500) tiny.push(a.g); const z = a.b ? H(a.x, a.y) * 0.85 : 0; if (a.g.visible && a.b) { a.g.position.y = z; a.g.rotation.set(Math.sin(t * 1.1 + a.y) * 0.08 * sea, 0, Math.sin(t * 1.3 + a.x) * 0.09 * sea); } const on = (((this.clock + a.x) % a.per) + a.per) % a.per < 0.55 ? 1 : 0; if (night > 0.05 && on) { const c = [[1, 0.08, 0.05], [0.05, 1, 0.4], [1, 0.75, 0.15], [1, 1, 1]][a.c]; fl.put(a.x, z + (a.b ? 4.05 : 5.4), -a.y, clamp(d / 260, 1.3, 16), c[0], c[1], c[2], night * clamp(1.4 - d / 6000, 0, 1)); } } fl.end();
@@ -483,25 +832,35 @@ export class RealView implements View {
 
     // ---- the plan ----
     const nr: number[][] = [], fr: number[][] = [], rb = ap.ribbon; let s0 = 0;
-    if (rb.length > 4) { let acc = 0; const pts: number[][] = [[p.x, p.y]]; for (let i = 2; i < rb.length; i += 2) if ((rb[i] - p.x) * sh + (rb[i + 1] - p.y) * ch > 5 || i > 12) pts.push([rb[i], rb[i + 1]]); for (let i = 1; i < pts.length && nr.length < 188; i++) { const [ax, ay] = pts[i - 1], [bx, by] = pts[i], L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.ceil(L / 2.6)); for (let k = i === 1 ? 0 : 1; k <= n && nr.length < 188; k++) { const s = acc + (L * k) / n; nr.push([ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n, 1.9, clamp(1.25 - s / 330, 0, 1) * clamp((s - 6.5) / 7, 0, 1)]); } acc += L; } s0 = -sim.stats.distance; }
-    const road = ap.driver; if (road && ap.path && ap.engaged) for (let s = ap.s + sim.spec.length * 0.5 + 1, k = 0; s < ap.path.length && k < 80; s += 2.6, k++) { const [x, y] = ap.path.at(s); nr.push([x, y, 1.5, clamp(k / 4, 0, 1) * clamp(1.4 - k / 58, 0, 1), Math.max(0.02, road.up(s))]); } if (road) s0 = -sim.stats.distance;
-    if (road) { if (ap.path) for (let s = ap.s + (ap.engaged ? 190 : 0), k = 0; s < ap.path.length && k < 120; s += 8, k++) { const [x, y] = ap.path.at(s); fr.push([x, y, 0.5, 0.75 * clamp(1 - k / 120, 0, 1) * clamp(k / 8, 0, 1), Math.max(0.02, road.up(s))]); } }
-    else if (ap.path && (ap.engaged ? ap.phase === 'cruise' || ap.phase === 'undock' : true)) for (let s = ap.s + (nr.length ? 40 : 0), k = 0; s < ap.path.length && k < 188; s += 8, k++) { const [x, y] = ap.path.at(s); fr.push([x, y, 0.55 + k * 0.012, 0.75 * clamp(1 - k / 188, 0, 1) * clamp(k / 14, 0, 1)]); }
-    this.near.color.copy(stopping ? GREY : PATH); this.near.set(nr, 1e5 - s0 * -1, this.clock * (4 + sp * 0.5)); this.far.set(fr, 1e4 + (ap.path ? ap.s : 0), 0);
-    const goal = ap.goal?.mode === 'hold' && ap.goal.roam ? null : ap.goal; this.beam.visible = false; if (goal) { const d = Math.hypot(goal.x - p.x, goal.y - p.y); if (d > 90) { this.beam.visible = true; this.beam.position.set(goal.x, road ? Math.max(0, w.height(goal.x, goal.y) - 1) : 0, -goal.y); const r = clamp(d / 420, 2.2, 13); this.beam.scale.set(r, clamp(d / 9, 45, 420), r); (this.beam.material as THREE.ShaderMaterial).uniforms.uA.value = clamp((d - 90) / 160, 0, 1); this.tag('goal', goal.x, clamp(d / 28, 9, 130) + (road ? Math.max(0, w.height(goal.x, goal.y)) : 0), goal.y, goal.name || 'Destination', road ? `${(d / 1609).toFixed(1)} mi` : d < 1852 ? `${Math.round(d / 10) * 10} m` : `${(d / 1852).toFixed(1)} nmi`, 'goal'); }
-      if (goal.mode === 'dock' && d < 500 && (ap.engaged || d > 25)) { const q = goal.berth; dc.put(D.Berth, q.x, q.y, Math.cos(q.h - p.h) < 0 ? q.h + Math.PI : q.h, spec.beam + 1.6, spec.length + 1.8, BLUE, clamp(1.6 - d / 340, 0, 1)); } }
-    // Open berths, the tapped point, the lamp's light ahead when you have the helm and red astern while slowing (both hardly show by day), and the next turn.
-    for (const s of this.spots) { const d = Math.hypot(s.x - p.x, s.y - p.y); dc.put(D.Arrow, s.x + s.ox * 1.2, s.y + s.oy * 1.2, Math.atan2(-s.ox, -s.oy), 4.6, 4.6, WHITE, clamp(2 - d / 230, 0, 0.95)); if (d < 420 && this.mode !== 'helm') this.tag(`s${Math.round(s.x)},${Math.round(s.y)}`, s.x, 2.2, s.y, '', '', 'spot'); }
-    if (this.pin) dc.put(D.Pin, this.pin[0], this.pin[1], 0, 9, 9, BLUE, 0.95);
-    if (!dry && !ap.engaged && !sim.moored && !sim.anchor && (sp > 0.4 || Math.abs(b.throttle) > 0.03)) { const L = 13 + sp * 2.6, bowOff = spec.length * 0.5 + 0.35; dc.put(D.Ahead, p.x + sh * (bowOff + L / 2), p.y + ch * (bowOff + L / 2), p.h, spec.beam * 2.4, L, BOW, 0.10 + 0.75 * night); }
-    const slowing = rate > 0 && dt > 0 ? clamp((this.wasSp - sp) / (dt * rate) / 0.5, 0, 1) : 0; this.wasSp = sp; this.glow += ((sp > 0.6 || ap.phase === 'dock' ? Math.max(slowing, clamp(-b.throttle * 2.4, 0, 1)) : 0) - this.glow) * (1 - Math.exp(-wdt * 3)); if (this.glow > 0.02 && !dry) { const sternOff = spec.length * 0.92; dc.put(D.Glow, p.x - sh * sternOff, p.y - ch * sternOff, p.h, spec.beam * 3.75, 13, RED, this.glow * (0.22 + 0.63 * night)); }
-    const tn = this.turn; this.sign.visible = !!tn && tn.d < 1100 && tn.d > 25; if (tn && this.sign.visible) { const k = clamp(tn.d / 9, 13, 62), dx = this.pos.x - tn.x, dz = this.pos.z + tn.y, u = (this.sign.material as THREE.ShaderMaterial).uniforms; this.sign.position.set(tn.x, k * 0.30 + 2.5, -tn.y); this.sign.rotation.y = Math.atan2(dx, dz); this.sign.scale.set(k, k, k); u.uA.value = clamp((1100 - tn.d) / 200, 0, 1) * clamp((tn.d - 25) / 40, 0, 1) * 0.95; u.uDir.value = Math.sign(wrap(tn.h - p.h)) || 1; }
+    if (!cleanPhoto) {
+      if (rb.length > 4) { let acc = 0; const pts: number[][] = [[p.x, p.y]]; for (let i = 2; i < rb.length; i += 2) if ((rb[i] - p.x) * sh + (rb[i + 1] - p.y) * ch > 5 || i > 12) pts.push([rb[i], rb[i + 1]]); for (let i = 1; i < pts.length && nr.length < 188; i++) { const [ax, ay] = pts[i - 1], [bx, by] = pts[i], L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.ceil(L / 2.6)); for (let k = i === 1 ? 0 : 1; k <= n && nr.length < 188; k++) { const s = acc + (L * k) / n; nr.push([ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n, 1.9, clamp(1.25 - s / 330, 0, 1) * clamp((s - 6.5) / 7, 0, 1)]); } acc += L; } s0 = -sim.stats.distance; }
+      const road = ap.driver; if (road && ap.path && ap.engaged) for (let s = ap.s + sim.spec.length * 0.5 + 1, k = 0; s < ap.path.length && k < 80; s += 2.6, k++) { const [x, y] = ap.path.at(s); nr.push([x, y, 1.5, clamp(k / 4, 0, 1) * clamp(1.4 - k / 58, 0, 1), Math.max(0.02, road.up(s))]); } if (road) s0 = -sim.stats.distance;
+      if (road) { if (ap.path) for (let s = ap.s + (ap.engaged ? 190 : 0), k = 0; s < ap.path.length && k < 120; s += 8, k++) { const [x, y] = ap.path.at(s); fr.push([x, y, 0.5, 0.75 * clamp(1 - k / 120, 0, 1) * clamp(k / 8, 0, 1), Math.max(0.02, road.up(s))]); } }
+      else if (ap.path && (ap.engaged ? ap.phase === 'cruise' || ap.phase === 'undock' : true)) for (let s = ap.s + (nr.length ? 40 : 0), k = 0; s < ap.path.length && k < 188; s += 8, k++) { const [x, y] = ap.path.at(s); fr.push([x, y, 0.55 + k * 0.012, 0.75 * clamp(1 - k / 188, 0, 1) * clamp(k / 14, 0, 1)]); }
+      this.near.color.copy(stopping ? GREY : PATH); this.near.set(nr, 1e5 - s0 * -1, this.clock * (4 + sp * 0.5)); this.far.set(fr, 1e4 + (ap.path ? ap.s : 0), 0);
+      const goal = ap.goal?.mode === 'hold' && ap.goal.roam ? null : ap.goal; this.beam.visible = false; if (goal) { const d = Math.hypot(goal.x - p.x, goal.y - p.y); if (d > 90) { this.beam.visible = true; this.beam.position.set(goal.x, road ? Math.max(0, w.height(goal.x, goal.y) - 1) : 0, -goal.y); const r = clamp(d / 420, 2.2, 13); this.beam.scale.set(r, clamp(d / 9, 45, 420), r); (this.beam.material as THREE.ShaderMaterial).uniforms.uA.value = clamp((d - 90) / 160, 0, 1); this.tag('goal', goal.x, clamp(d / 28, 9, 130) + (road ? Math.max(0, w.height(goal.x, goal.y)) : 0), goal.y, goal.name || 'Destination', road ? `${(d / 1609).toFixed(1)} mi` : d < 1852 ? `${Math.round(d / 10) * 10} m` : `${(d / 1852).toFixed(1)} nmi`, 'goal'); }
+        if (goal.mode === 'dock' && d < 500 && (ap.engaged || d > 25)) { const q = goal.berth; dc.put(D.Berth, q.x, q.y, Math.cos(q.h - p.h) < 0 ? q.h + Math.PI : q.h, spec.beam + 1.6, spec.length + 1.8, BLUE, clamp(1.6 - d / 340, 0, 1)); } }
+      // Open berths, the tapped point, the lamp's light ahead when you have the helm and red astern while slowing (both hardly show by day), and the next turn.
+      for (const s of this.spots) { const d = Math.hypot(s.x - p.x, s.y - p.y); dc.put(D.Arrow, s.x + s.ox * 1.2, s.y + s.oy * 1.2, Math.atan2(-s.ox, -s.oy), 4.6, 4.6, WHITE, clamp(2 - d / 230, 0, 0.95)); if (d < 420 && this.mode !== 'helm') this.tag(`s${Math.round(s.x)},${Math.round(s.y)}`, s.x, 2.2, s.y, '', '', 'spot'); }
+      if (this.pin) dc.put(D.Pin, this.pin[0], this.pin[1], 0, 9, 9, BLUE, 0.95);
+      if (!dry && !ap.engaged && !sim.moored && !sim.anchor && (sp > 0.4 || Math.abs(b.throttle) > 0.03)) { const L = 13 + sp * 2.6, bowOff = spec.length * 0.5 + 0.35; dc.put(D.Ahead, p.x + sh * (bowOff + L / 2), p.y + ch * (bowOff + L / 2), p.h, spec.beam * 2.4, L, BOW, 0.10 + 0.75 * night); }
+      const slowing = rate > 0 && dt > 0 ? clamp((this.wasSp - sp) / (dt * rate) / 0.5, 0, 1) : 0; this.wasSp = sp; this.glow += ((sp > 0.6 || ap.phase === 'dock' ? Math.max(slowing, clamp(-b.throttle * 2.4, 0, 1)) : 0) - this.glow) * (1 - Math.exp(-wdt * 3)); if (this.glow > 0.02 && !dry) { const sternOff = spec.length * 0.92; dc.put(D.Glow, p.x - sh * sternOff, p.y - ch * sternOff, p.h, spec.beam * 3.75, 13, RED, this.glow * (0.22 + 0.63 * night)); }
+      const tn = this.turn; this.sign.visible = !!tn && tn.d < 1100 && tn.d > 25; if (tn && this.sign.visible) { const k = clamp(tn.d / 9, 13, 62), dx = this.pos.x - tn.x, dz = this.pos.z + tn.y, u = (this.sign.material as THREE.ShaderMaterial).uniforms; this.sign.position.set(tn.x, k * 0.30 + 2.5, -tn.y); this.sign.rotation.y = Math.atan2(dx, dz); this.sign.scale.set(k, k, k); u.uA.value = clamp((1100 - tn.d) / 200, 0, 1) * clamp((tn.d - 25) / 40, 0, 1) * 0.95; u.uDir.value = Math.sign(wrap(tn.h - p.h)) || 1; }
+    } else {
+      this.beam.visible = false;
+      this.sign.visible = false;
+    }
+    this.near.mesh.visible = !cleanPhoto;
+    this.far.mesh.visible = !cleanPhoto;
     this.rolling(wdt); this.yacht.dress(sim, p, wdt); { const k = this.yacht.skipper; k.stance = this.posing ? 'stand' : ap.engaged || sim.moored || sim.anchor || sim.over ? 'sit' : 'steer'; k.update(wdt, 0, b.rudder, this.posing ? 0 : p.roll); } this.riders.update(this.rides, sim, p, w); this.bags.update(this.rides, t, H, (x, y) => this.spatter(x, y, 0.12)); this.custody(rate > 0 ? dt : 0); this.stranded(rate > 0 ? dt : 0); this.moor.update(sim, p, this.yacht.group, rate > 0 ? dt * Math.min(fast, 4) : 0, w, sim.charge < sim.shore.charge - 1e-4 || sim.shore.fast, H); this.dockLife.update(this.clock, rate > 0 ? dt : 0, p.x, p.y, night, H); this.others?.update(); this.marinas.update(t, p.x, p.y, sea, night); this.coastal.update(this.clock, wdt, p.x, p.y, night, at.murk, H, (x, y, k) => this.spatter(x, y, k)); if ((this.mode === 'helm' || this.deep > 0) && (this.first || this.helmT === 0 || (wdt > 0 && (this.helmT -= wdt) < 0))) { this.helmT = 0.2; this.yacht.drawHelm(sp / KN, ap.engaged, ap.status, ap.ribbon, p, sim.traffic.list, dry ? null : Math.max(0, w.depth(p.x, p.y)), sim.police?.holding ? words(sim.police.raid?.phase === 'aboard', sim.police.gap)[1] : '', this.clock); }
-    const an = sim.anchor; if (an) dc.put(D.Circle, an.x, an.y, 0, (an.horiz + spec.length) * 2, (an.horiz + spec.length) * 2, BLUE, 0.6);
+    const an = sim.anchor; if (an && !cleanPhoto) dc.put(D.Circle, an.x, an.y, 0, (an.horiz + spec.length) * 2, (an.horiz + spec.length) * 2, BLUE, 0.6);
     dc.end();
 
     // ---- close-range sensing: points on the pier faces, warmer as they get nearer ----
-    if (this.first || (wdt > 0 && (this.lidarT -= wdt) < 0)) {
+    if (cleanPhoto) {
+      this.lidar.pts.visible = false;
+    } else if (this.first || (wdt > 0 && (this.lidarT -= wdt) < 0) || !this.lidar.pts.visible) {
+      this.lidar.pts.visible = true;
       this.lidarT = 0.12; const L = this.lidar; L.begin(); const c = this._lidarC, seen = this._lidarS; seen.clear();
       if (this.show.sensing && !dry && sp < 5.5 && !(sim.moored && !ap.engaged)) {
         for (const g of w.near(p.x, p.y, 48)) {
@@ -548,15 +907,22 @@ export class RealView implements View {
     }
     this.bare = false;
     if (this.free) this.marinas.open(p.x, p.y); else this.marinas.open(); const hid = this.free ? this.clearView() : this.unseen;
-    if (!this.post) { for (const o of tiny) o.visible = true; r.shadowMap.enabled = false; r.setRenderTarget(null); curve(r, at.exposure); r.render(this.scene, this.cam); curve(r, null); for (const o of hid) o.visible = true; hid.length = 0; this.first = false; if (active && ++this.seen > 0 && document.visibilityState === 'visible' && this.tuning.sharp === 'auto' && this.sharp.tick(dt)) this.pendingScale = this.sharp.scale; return; }
+    if (!this.post) { for (const o of tiny) o.visible = true; r.shadowMap.enabled = false; r.setRenderTarget(null); curve(r, at.exposure); r.render(this.scene, this.cam); curve(r, null); for (const o of hid) o.visible = true; hid.length = 0; this.first = false; if (!this.capturing && active && ++this.seen > 0 && document.visibilityState === 'visible' && this.tuning.sharp === 'auto' && this.sharp.tick(dt)) this.pendingScale = this.sharp.scale; return; }
     r.shadowMap.enabled = true;
     r.shadowMap.autoUpdate = false;
-    const few = this.wn === 384; this.ocean.every = this.tuning.water === 'full' ? 1 : few || this.tuning.water === 'half' ? 2 : 1; for (const o of tiny) o.visible = false; this.land.mirror(true, few); this.ocean.reflect(r, this.scene, this.cam); this.land.mirror(false, few); for (const o of tiny) o.visible = true; /* specks in the water's reflection */
-    r.shadowMap.needsUpdate = this.tuning.shadows !== 'off';
+    const few = this.wn === 384; this.ocean.every = this.capturing || this.tuning.water === 'full' ? 1 : few || this.tuning.water === 'half' ? 2 : 1; for (const o of tiny) o.visible = false; this.land.mirror(true, few && !this.capturing); this.ocean.reflect(r, this.scene, this.cam); this.land.mirror(false, few && !this.capturing); for (const o of tiny) o.visible = true; /* specks in the water's reflection */
+    r.shadowMap.needsUpdate = this.capturing || this.tuning.shadows !== 'off';
     this.post.taa.applyJitter(this.cam, this.post.main.width, this.post.main.height);
     r.setRenderTarget(this.post.main); r.setClearColor(0, 1); r.clear(); r.render(this.scene, this.cam);
     this.post.taa.clearJitter(this.cam);
-    this.post.motion.update(this.cam, { dt: wdt, rain: sky?.rain ?? 0, spray: k, dive: this.deep, orbiting: this.mode === 'orbit' || !!this.free, cut: this.first });
+    this.post.motion.update(this.cam, {
+      dt: this.capturing ? (this.captureFrame === 0 ? 0 : 1 / 60) : (this.photo.active ? dt : wdt),
+      rain: sky?.rain ?? 0,
+      spray: k,
+      dive: this.deep,
+      orbiting: this.capturing ? false : (this.mode === 'orbit' || !!this.free || this.photo.active),
+      cut: this.first || (this.capturing && this.captureFrame === 0),
+    });
     this.wetMirror?.take(r, this.post.main, this.cam, roadRain.value > 0.002 && !!this.land.town?.lights.length); for (const o of hid) o.visible = true; hid.length = 0; this.post.shafts(this.cam, U.uSun.value, this.v3.copy(U.uSunC.value).multiplyScalar(0.065), clamp((at.alt + 3) / 4, 0, 1) * clamp((26 - at.alt) / 16, 0, 1) * (1 - at.murk));
     let finalExp = at.exposure;
     if (next()) {
@@ -564,11 +930,11 @@ export class RealView implements View {
       applyGrade(g);
       this.post.setSat(g.sat);
       const glare = Math.max(0, this.cam.getWorldDirection(this.looking).dot(U.uSun.value));
-      finalExp *= this.eye.update(wdt, at.alt, glare, at.murk, sky?.rain ?? 0, sim.moored ? 0.5 : 0, this.first);
+      finalExp *= this.eye.update(this.capturing ? 0 : wdt, at.alt, glare, at.murk, sky?.rain ?? 0, sim.moored ? 0.5 : 0, this.first || (this.capturing && this.captureFrame === 0));
     }
     this.post.finish(r, this.cam, finalExp, 0.055 + night * 0.06, this.clock); this.first = false;
     // Defer resolution change until the start of the next frame so resizing never clears the just-presented frame to black.
-    if (active && ++this.seen > 0 && document.visibilityState === 'visible' && this.tuning.sharp === 'auto' && this.sharp.tick(dt)) this.pendingScale = this.sharp.scale;
+    if (!this.capturing && active && ++this.seen > 0 && document.visibilityState === 'visible' && this.tuning.sharp === 'auto' && this.sharp.tick(dt)) this.pendingScale = this.sharp.scale;
   }
   private v = new THREE.Vector3(); private v3 = new THREE.Vector3(); private v2 = new THREE.Vector2();
   private tag(id: string, x: number, z: number, y: number, title: string, sub: string, kind: Tag['kind']) { if (this.sim.ashore && id[0] === 'v') return; /* boats are no concern of hers up there */ const v = this.v.set(x, z, -y).project(this.cam); if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) return; const X = ((v.x + 1) / 2) * this.size[0], Yp = ((1 - v.y) / 2) * this.size[1]; if ((X < 250 && Yp < 470) || Yp < 60) return; /* keep clear of the readouts */ this.tags.push({ id, x: X, y: Yp, title, sub, kind }); }

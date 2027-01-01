@@ -11,6 +11,8 @@ import type { World } from '../../sim/world.ts';
 import { light } from '../level.ts';
 import { next } from '../look.ts';
 import { air } from './atmosphere.ts';
+import { dress } from './surfaces.ts';
+import type { SurfaceName, Wear } from './surfaces.ts';
 
 /** Upper bound on visible triangles across all three Foghorn Bay street pools. */
 export const FOGHORN_BUDGET = 12_000;
@@ -247,9 +249,15 @@ export function foghornBollardGeometry(): THREE.BufferGeometry {
   return g;
 }
 
-/** Shared Foghorn Bay architectural material: air() haze/shade/lamps + procedural siding, shingles, pickets & night windows. */
-function foghornMaterial(key: string, roughness: number): THREE.MeshStandardMaterial {
-  return air(
+/** Shared Foghorn Bay architectural material: photographed timber/foliage PBR, ground-contact AO, Fresnel windows & warm night glow. */
+function foghornMaterial(
+  key: string,
+  roughness: number,
+  surface: SurfaceName,
+  wear: Wear,
+  guard: string,
+): THREE.MeshStandardMaterial {
+  const mat = air(
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness: 0.04 }),
     key,
     (s) => {
@@ -271,12 +279,13 @@ function foghornMaterial(key: string, roughness: number): THREE.MeshStandardMate
           `#include <color_fragment>
           {
             float pat = vTag.z;
+            float groundAo = mix(0.58, 1.0, smoothstep(-0.05, 0.50, vLp.y));
             if (pat > 0.5 && pat < 1.5) {
               // Horizontal clapboard timber siding shadow lines
               float plank = fract(vLp.y * 5.2);
               float seam = smoothstep(0.0, 0.16, plank);
               float grain = 0.94 + 0.12 * sin(vLp.x * 11.0 + vLp.z * 9.0 + floor(vLp.y * 5.2) * 3.7);
-              diffuseColor.rgb *= mix(0.76, 1.04, seam) * grain;
+              diffuseColor.rgb *= mix(0.76, 1.04, seam) * grain * groundAo;
             } else if (pat >= 1.5 && pat < 2.5) {
               // Weathered roof shingles & brick courses
               float row = floor(vLp.y * 4.5 + abs(vLp.x) * 2.2);
@@ -292,12 +301,30 @@ function foghornMaterial(key: string, roughness: number): THREE.MeshStandardMate
             } else if (pat >= 3.5 && pat < 4.5) {
               // Vertical cedar fence pickets & wooden crab-trap slats
               float slat = fract((vLp.x + vLp.z) * 5.4);
-              diffuseColor.rgb *= mix(0.48, 1.06, smoothstep(0.10, 0.24, slat));
+              diffuseColor.rgb *= mix(0.48, 1.06, smoothstep(0.10, 0.24, slat)) * groundAo;
             } else if (pat >= 4.5) {
               // Dappled Monterey cypress needle foliage
               float dapple = 0.80 + 0.34 * sin(vLp.x * 8.5 + vLp.y * 6.0) * cos(vLp.z * 9.2 - vLp.y * 5.0);
-              diffuseColor.rgb *= dapple;
+              diffuseColor.rgb *= dapple * groundAo;
+            } else if (vTag.y < 0.1) {
+              diffuseColor.rgb *= groundAo;
             }
+          }`,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+          if (vTag.z >= 2.5 && vTag.z < 3.5) roughnessFactor = 0.12;`,
+        )
+        .replace(
+          '#include <lights_fragment_end>',
+          `#include <lights_fragment_end>
+          if (vTag.z >= 2.5 && vTag.z < 3.5) {
+            vec3 wV = normalize(vWp - cameraPosition);
+            vec3 wN = normalize(inverseTransformDirection(normal, viewMatrix));
+            float wFres = pow(1.0 - clamp(dot(wN, -wV), 0.0, 1.0), 3.4);
+            vec3 wRef = reflect(wV, wN);
+            reflectedLight.indirectSpecular += skyBase(normalize(vec3(wRef.x, max(wRef.y, 0.04) + 0.06, wRef.z))) * mix(0.22, 0.88, wFres);
           }`,
         )
         .replace(
@@ -309,12 +336,28 @@ function foghornMaterial(key: string, roughness: number): THREE.MeshStandardMate
               float my = abs(fract(vLp.y * 1.9) - 0.5);
               winMask = 1.0 - step(0.44, max(mx, my));
             }
+            if (vTag.z >= 4.5) {
+              float sunUp = smoothstep(0.02, 0.25, uKey.y) * (1.0 - uNight);
+              vec3 hV = normalize(vWp - cameraPosition);
+              float sss = pow(clamp(dot(hV, uKey) * 0.5 + 0.5, 0.0, 1.0), 2.5) * smoothstep(0.15, 0.85, vLp.y);
+              totalEmissiveRadiance += uSunC * vec3(0.045, 0.095, 0.024) * sunUp * sss;
+            }
             totalEmissiveRadiance += uNight * vTag.y * winMask * vec3(1.0, 0.68, 0.30) * 3.1;
             totalEmissiveRadiance += STREETLIT * diffuseColor.rgb * vec3(1.0, 0.60, 0.28) * 0.14;
           }`,
         );
     },
   );
+  dress(mat, surface, wear);
+  const before = mat.onBeforeCompile;
+  const cacheKey = mat.customProgramCacheKey();
+  mat.onBeforeCompile = (shader, renderer) => {
+    before.call(mat, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('if (uSfK > 0.0) {', `if (uSfK > 0.0 && (${guard})) {`);
+  };
+  mat.customProgramCacheKey = () => `${cacheKey}|fog-guard`;
+  mat.needsUpdate = true;
+  return mat;
 }
 
 /** Places a single instance transform (matching city.ts bearing convention: local +Z faces world bearing `a`). */
@@ -395,9 +438,24 @@ export class FoghornStreets {
       return m;
     };
 
-    this.cottagesMesh = makePool(cg, foghornMaterial('foghorn-cottage', 0.80), maxCottages, true);
-    this.hedgesMesh = makePool(hg, foghornMaterial('foghorn-hedge', 0.88), maxHedges, false);
-    this.bollardsMesh = makePool(bg, foghornMaterial('foghorn-bollard', 0.74), maxBollards, false);
+    this.cottagesMesh = makePool(
+      cg,
+      foghornMaterial('foghorn-cottage', 0.80, 'boardwall', { tint: 0.90, bump: 0.95, vary: true }, 'vTag.y < 0.1 && (vTag.z < 2.5 || vTag.z >= 3.5)'),
+      maxCottages,
+      true,
+    );
+    this.hedgesMesh = makePool(
+      hg,
+      foghornMaterial('foghorn-hedge', 0.88, 'hedge', { tint: 0.78, bump: 1.15, vary: true }, 'vTag.z >= 4.5'),
+      maxHedges,
+      false,
+    );
+    this.bollardsMesh = makePool(
+      bg,
+      foghornMaterial('foghorn-bollard', 0.74, 'decking', { tint: 0.85, bump: 1.0 }, 'vTag.y < 0.1'),
+      maxBollards,
+      false,
+    );
   }
 
   /** Lazily generates deterministic roadside yard & waterfront placements for one 200 m patch. */

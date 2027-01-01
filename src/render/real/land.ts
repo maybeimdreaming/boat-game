@@ -140,7 +140,22 @@ export class Land {
     }
 
     // ---- grass, ferns and bushes ----
-    if (!old() && !light()) { const free = (x: number, y: number) => !taken[clamp(w.row(y), 0, w.h - 1) * w.w + clamp(w.col(x), 0, w.w - 1)]; const wild = (x: number, y: number) => free(x, y) && !town(x, y); /* only the full level has blades on its lawns */ this.growth = [grass(w, low ? wild : free), ...undergrowth(w, wild)]; for (const g of this.growth) this.group.add(g.mesh); if (next() && w.meta.id === 'foghorn') { const stands = this.cells.filter((e) => e.trees).map((e) => ({ x: e.x, y: e.y, r: e.r, at: e.trees! })); this.grove = new RedwoodGrove(w, stands, wild); this.group.add(this.grove.group); } }
+    if (!old() && !light()) {
+      const free = (x: number, y: number) => !taken[clamp(w.row(y), 0, w.h - 1) * w.w + clamp(w.col(x), 0, w.w - 1)];
+      const wild = (x: number, y: number) => free(x, y) && !town(x, y);
+      // On Full ?look=next with city kerb/building data, grow roadside lawn blades right up to 0.7 m of the kerb instead of leaving a 20 m coarse-grid bald strip.
+      const lawnFree = next() && !low && city
+        ? (x: number, y: number) => city.kerbs.edge(x, y) > 0.7 && !city.housed(x, y, 0.45) && w.structDist(x, y, 4) > 1.5
+        : free;
+      /* only the full level has blades on its lawns */
+      this.growth = [grass(w, low ? wild : lawnFree), ...undergrowth(w, wild)];
+      for (const g of this.growth) this.group.add(g.mesh);
+      if (next() && w.meta.id === 'foghorn') {
+        const stands = this.cells.filter((e) => e.trees).map((e) => ({ x: e.x, y: e.y, r: e.r, at: e.trees! }));
+        this.grove = new RedwoodGrove(w, stands, wild);
+        this.group.add(this.grove.group);
+      }
+    }
 
     // ---- street lights ----
     this.lamps = new THREE.ShaderMaterial({ uniforms: { ...U, uPx: { value: 900 } }, vertexShader: 'uniform float uPx; attribute float aC; varying float vC; varying float vA; void main() { vC = mod(aC, 10.0); vec4 p = viewMatrix * modelMatrix * vec4(position, 1.0); float d = -p.z, s = 1.5 * uPx / max(d, 1.0); vA = clamp(s / 1.6, 0.05, 1.0); if (aC > 9.0) vA *= smoothstep(240.0, 330.0, d) * min(1.0, 900.0 / d + 0.10); /* close by, the lamps of the streets are there themselves */ gl_PointSize = clamp(s, 1.6, 34.0); gl_Position = projectionMatrix * p; }', fragmentShader: `${lamplit() ? HUES_GLSL : ''} uniform float uNight; varying float vC; varying float vA; void main() { float r = length(gl_PointCoord - 0.5) * 2.0, a = exp(-r * r * 5.0) * smoothstep(1.0, 0.7, r); vec3 c = vC < 0.72 ? vec3(1.0, 0.58, 0.24) : vC < 0.94 ? vec3(1.0, 0.86, 0.66) : vec3(0.7, 0.88, 1.0); ${lamplit() ? 'c = lampHue(vC);' : ''} gl_FragColor = vec4(c * a * uNight * 2.4 * sqrt(vA), 0.0); }`, blending: THREE.AdditiveBlending, premultipliedAlpha: true, transparent: true, depthWrite: false });

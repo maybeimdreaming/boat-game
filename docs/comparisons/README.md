@@ -8,16 +8,16 @@ Every pair below was captured directly from the running game on a hardware GPU (
 
 | Scene | Frame Time (`?look=next`) | Triangles | Highlights |
 | --- | ---: | ---: | --- |
-| `forest` (Foghorn) | **8.1 ms** | 1.95M *(was 4.89M)* | Pacific redwoods, mossy nurse logs, backlit ferns, sun-dappled needle floor, sun shafts |
+| `forest` (Foghorn) | **8.7 ms** | 1.95M *(was 4.89M)* | Pacific redwoods with backlit needles, root moss AO, morning mist shafts, mossy nurse logs, ferns |
 | `at-speed` (Flamingo) | **8.1 ms** | 840k | Remodeled Skipjack 30, volumetric clouds, tropical chop, TAA anti-smear spray, gull |
-| `night-street` (Empire Harbor) | **10.6 ms** | 1.77M | NYC traffic signals, neon blade signs, deciduous street trees, mullioned towers, buses/trucks |
-| `flamingo-street` (Flamingo) | **10.2 ms** | 1.48M *(was 2.52M)* | Pastel Art Deco pavilions, hibiscus hedges, coral-stone patios, resort umbrellas, palms |
+| `night-street` (Empire Harbor) | **10.6 ms** | 1.77M | Wet-sheen night asphalt, clearcoat LED cars, glass-glaze towers, NYC traffic signals & neon signs |
+| `flamingo-street` (Flamingo) | **10.5 ms** | 1.52M *(was 2.52M)* | Photographed PBR stucco Art Deco pavilions, sandstone walls, lush curbside 3D grass, hibiscus hedges |
 | `open-sea` (Flamingo) | **7.8 ms** | 879k | Wave chop, foam, tropical palette, sculpted gulls |
 | `storm` (Foghorn) | **6.1 ms** | 874k | Open-ocean chop, Pacific emerald scatter, gulls |
 | `flamingo-shore` (Flamingo) | **9.7 ms** | 1.47M | Tropical aquamarine sandbars, mangroves, sculpted gulls |
-| `dusk-dock` (Foghorn) | **10.4 ms** | 2.18M | Calm harbor water, sharp TAA reflections, photo-dressed marina & fleet |
-| `leaks-harbor` (Great Leaks) | **10.8 ms** | 2.12M | Freshwater sapphire palette, lakeside autumn maples/oaks, calm harbor basin |
-| `skyline` (Empire Harbor) | **12.0 ms** | 2.22M | Estuary palette, TAA-stabilized skyline & harbor reflections, gulls, cinematic grade |
+| `dusk-dock` (Foghorn) | **10.5 ms** | 2.17M | Calm harbor water, sharp TAA reflections, photo-dressed marina & fleet |
+| `leaks-harbor` (Great Leaks) | **11.1 ms** | 2.11M | Freshwater sapphire palette, physically shaded marina water, lakeside maples/oaks |
+| `skyline` (Empire Harbor) | **11.8 ms** | 2.22M | Estuary palette, TAA-stabilized skyline & harbor reflections, gulls, cinematic grade |
 
 ---
 

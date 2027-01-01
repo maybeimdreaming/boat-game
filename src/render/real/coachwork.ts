@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { air } from './atmosphere.ts';
 import { light } from '../level.ts';
+import { next } from '../look.ts';
 import { CARS } from './cars3d.ts';
 import { roadRain } from './wetstreet.ts';
 
@@ -63,14 +64,15 @@ float grille(vec2 p, vec2 h, float f) { // dark bars, each kind of face with its
   if (uKind == 3) { vec2 q = vec2(p.x + p.y * 0.6, p.x - p.y * 0.6) / 0.055; q = abs(fract(q) - 0.5); return smoothstep(0.38, 0.46, max(q.x, q.y)) * 0.6; }
   if (uKind == 2) return smoothstep(0.7, 0.9, abs(fract(p.y / 0.062) - 0.5) * 2.0) * 0.5; vec2 q = abs(fract(p / vec2(0.05, 0.028)) - 0.5); return smoothstep(0.30, 0.44, max(q.x, q.y)) * 0.25; }`;
 
-const LOOK = /* glsl */ `
-  float gloss = 0.5, metal = 0.0; vec3 lamp = vec3(0.0), inside = vec3(0.0); vec3 look = normalize(vLocal - vEye), nl = normalize(vNo); float px = max(length(fwidth(vLocal)), 0.0008), wet = SAT(uRain * 1.5);
+function lookGlsl(fresh: boolean): string {
+  return /* glsl */ `
+  float gloss = 0.5, metal = 0.0${fresh ? ', coatK = 0.0, underAO = 1.0' : ''}; vec3 lamp = vec3(0.0), inside = vec3(0.0); vec3 look = normalize(vLocal - vEye), nl = normalize(vNo); float px = max(length(fwidth(vLocal)), 0.0008), wet = SAT(uRain * 1.5);
   float close_ = 1.0 - smoothstep(0.018, 0.05, px); vec2 face2 = vec2(abs(vLocal.x) + max(0.0, uShape.z - abs(vLocal.z)) * 0.9, vLocal.y); vec3 day = uAmb * 0.95 + uSunC * 0.045;
   vec3 coat = vPaint.rgb; { float facing = SAT(dot(-look, nl)); coat *= mix(1.0, mix(0.42, 1.35, facing * facing), vPaint.a); }
   // Road dirt low down, and more of it behind the wheels.
   float grime = (1.0 - smoothstep(0.12, 0.62, vLocal.y)) * (0.25 + 0.5 * ch1(vS * 4.3)) * (0.6 + 0.8 * texture2D(uNoise, vLocal.zy * vec2(0.35, 0.9) + vS).g) * (1.0 - 0.6 * wet);
   if (vK < 0.5) {
-    vec3 c = coat; float r = 0.13, q = vT.z, seam = 0.0, black = 0.0, shine = 1.0; float z = vLocal.z, y = vLocal.y, S = vT.x, s = sign(vLocal.x);
+    vec3 c = coat; float r = ${fresh ? '0.09' : '0.13'}, q = vT.z, seam = 0.0, black = 0.0, shine = 1.0; float z = vLocal.z, y = vLocal.y, S = vT.x, s = sign(vLocal.x);
     vec2 a0 = vec2(z - uAxle.x, y - uAxle.z), a1 = vec2(z - uAxle.y, y - uAxle.z); float wheelAt = min(length(a0), length(a1));
     if (abs(q) < 0.75 && S > 0.0) { // ---- along the side ----
       float slant = 0.10 * (y - 0.6), front_ = z - uDoors.z - slant + 0.10 * SAT((0.45 - y) * 2.0), post = z - uDoors.x + slant * 0.6, rear = z - uDoors.y - 0.35 * SAT((y - 0.62) * 1.6) * step(uDoors.y, uDoors.x - 0.1), floor_ = y - uSize.w - 0.09;
@@ -81,7 +83,7 @@ const LOOK = /* glsl */ `
       for (int i = 0; i < 2; i++) { float at = i == 0 ? uDoors.x + 0.17 : uDoors.y + 0.20; if (i == 1 && uDoors.y > uDoors.x - 0.1) break; vec2 h = vec2(z - at, y - (y + S - 0.115)); float d = boxy(h, vec2(0.095, 0.017), 0.015), cup = boxy(h + vec2(-0.02, 0.012), vec2(0.05, 0.028), 0.025); c = mix(c, coat * 0.35, edge(cup, px) * 0.8 * close_); c = mix(c, coat * (0.75 + 0.5 * smoothstep(-0.017, 0.017, h.y)), edge(d, px)); seam *= 1.0 - edge(d, px); }
       if (s < 0.0 && uKind != 2) seam = max(seam, edge(abs(boxy(vec2(z - uAxle.x - 0.02, S - 0.10), vec2(0.075, 0.062), 0.03)) - 0.003, px)); // filler cap
       if (uKind >= 2) { black = max(black, edge(wheelAt - uAxle.w - 0.055, px)); black = max(black, edge(y - uSize.w - (uKind == 2 ? 0.20 : 0.13), px)); } else black = edge(y - uSize.w - 0.055, px);
-      c *= 1.0 - 0.45 * smoothstep(0.035, 0.0, wheelAt - uAxle.w) * step(0.0, wheelAt - uAxle.w + 0.05); // the lip of the opening
+      c *= 1.0 - ${fresh ? '0.68' : '0.45'} * smoothstep(0.035, 0.0, wheelAt - uAxle.w) * step(0.0, wheelAt - uAxle.w + 0.05); // the lip of the opening
       float line_ = S - 0.052; c *= 1.0 - 0.10 * smoothstep(0.02, 0.0, abs(line_ + 0.006)) + 0.10 * smoothstep(0.012, 0.0, abs(line_ - 0.008)); // a pressed line under the windows
       if (vPaint.w < 0.0) { float check = step(0.5, fract((floor(z / 0.055) + floor((S - 0.25) / 0.055)) * 0.5)); vec2 e = vec2(z * s, S - 0.25); c = mix(c, vec3(0.012), check * step(0.0, e.y) * step(e.y, 0.11) * step(-1.0, z) * step(z, 0.86) * close_); float word = taxi((vec2(-s * (z - 0.36), 0.0 - S + 0.225) + vec2(0.17, 0.0)) / 0.125); c = mix(c, vec3(0.012), edge((word - 0.12) * 0.125, px)); }
       vec2 rep = vec2(z - uAxle.y + uAxle.w + 0.10, S - 0.17); if (uKind == 2) { float d = boxy(rep, vec2(0.045, 0.014), 0.012); c = mix(c, vec3(0.55, 0.16, 0.01), edge(d, px)); }
@@ -98,21 +100,25 @@ const LOOK = /* glsl */ `
       float le = edge(L, px); if (le > 0.0) { // a clear cover over a dark housing with two bright lenses and a running light
         vec3 b = vec3(0.022, 0.023, 0.026); float rr = min(h * 0.80, 0.045); vec2 e1 = g - vec2(hl * 0.22, 0.0), e2 = g + vec2(hl * 0.42, 0.0); float d1 = length(e1), d2 = length(e2), ring = max(edge(abs(d1 - rr) - 0.004, px), edge(abs(d2 - rr) - 0.004, px)), lens = max(edge(d1 - rr * 0.8, px), edge(d2 - rr * 0.8, px));
         b = mix(b, vec3(0.45, 0.47, 0.50), ring * 0.8); b = mix(b, vec3(0.16, 0.18, 0.21) + 0.45 * SAT(1.0 - length(e1 + vec2(0.010, -0.012)) / 0.016) + 0.45 * SAT(1.0 - length(e2 + vec2(0.010, -0.012)) / 0.016), lens); b += 0.10 * smoothstep(0.75, 1.0, abs(fract(g.x / 0.018) - 0.5) * 2.0) * step(hl * 0.62, g.x) * close_; float run = uKind == 3 ? edge(abs(g.y - h * 0.62) - 0.007, px) : edge(abs(g.y + h * 0.70) - 0.006, px); run *= step(-hl * 0.92, g.x) * step(g.x, hl * 0.86);
-        float on = vDrive.z > -0.5 ? 1.0 : 0.0; c = mix(c, b, le); r = mix(r, 0.05, le); black *= 1.0 - le; seam *= 1.0 - le; lamp += le * on * (vec3(0.93, 0.97, 1.0) * run * (1.5 + 3.0 * uNight) + vec3(1.0, 0.93, 0.80) * (lens * 26.0 + 1.2) * uNight); metal *= 1.0 - le; }
+        float on = vDrive.z > -0.5 ? 1.0 : 0.0; c = mix(c, b, le); r = mix(r, 0.05, le); black *= 1.0 - le; seam *= 1.0 - le; ${fresh
+          ? 'float dusk = smoothstep(0.02, 0.40, uNight), ledR2 = max(rr * rr * 1.4, px * px * 1.6), ledCore = max(exp(-d1 * d1 / ledR2), exp(-d2 * d2 / ledR2)); lamp += le * on * (vec3(0.94, 0.97, 1.0) * run * (1.8 + 5.2 * dusk) + vec3(1.0, 0.96, 0.86) * (lens * 34.0 + ledCore * 13.0 + 2.2) * dusk) + le * (1.0 - on) * vec3(0.85, 0.90, 1.0) * ring * 0.08 * dusk;'
+          : 'lamp += le * on * (vec3(0.93, 0.97, 1.0) * run * (1.5 + 3.0 * uNight) + vec3(1.0, 0.93, 0.80) * (lens * 26.0 + 1.2) * uNight);'} metal *= 1.0 - le; }
       vec2 P = vec2(vLocal.x, y - uSize.w - (uKind == 2 ? 0.32 : 0.225)); float pl = edge(boxy(P, vec2(0.155, 0.077), 0.012), px); if (pl > 0.0) { vec3 b = mix(vec3(0.62, 0.62, 0.58), vec3(0.05, 0.12, 0.30), step(0.052, P.y)); vec2 u = vec2((P.x + 0.132) / 0.044, (P.y + 0.040) / 0.075); int n = int(floor(u.x)); if (n >= 0 && n < 6 && close_ > 0.0) b = mix(b, vec3(0.04, 0.06, 0.12), glyph(int(ch1(vS * 31.0 + float(n) * 1.7) * 19.99), vec2(fract(u.x) * 1.35, 1.0 - u.y)) * close_); c = mix(c, b, pl); black *= 1.0 - pl; metal *= 1.0 - pl; r = mix(r, 0.4, pl); }
     } else { // ---- the tail ----
       vec2 p = face2; float hl = (uTail.y - uTail.x) * 0.5; vec2 g = vec2(p.x - (uTail.x + uTail.y) * 0.5, y - uTail.z); if (uKind == 0) g.y += 0.03 * SAT(1.0 - p.x); float L = boxy(g, vec2(hl, uTail.w * (uKind == 1 ? 0.75 + 0.25 * SAT(g.x / hl) : 1.0)), 0.026), le = edge(L, px);
       seam = max(edge(abs(boxy(vec2(vLocal.x, y - 0.80), vec2(0.60, uKind == 0 ? 0.15 : 0.26), 0.07)) - 0.0035, px), edge(abs(y - 0.55) - 0.0035, px)); if (uKind == 2) seam = max(edge(abs(vLocal.x) - 0.004, px) * step(0.5, y), edge(abs(y - 0.5) - 0.004, px)); black = edge(y - uSize.w - (uKind >= 2 ? 0.24 : 0.12), px);
       vec2 P = vec2(vLocal.x, y - (uKind == 0 ? 0.50 : 0.72)); float pl = edge(boxy(P, vec2(0.155, 0.077), 0.012), px), well = edge(boxy(P, vec2(0.21, 0.10), 0.03), px); c = mix(c, c * 0.45, well); if (pl > 0.0) { vec2 u = vec2((P.x * -1.0 + 0.132) / 0.044, (P.y + 0.040) / 0.075); int n = int(floor(u.x)); vec3 b = mix(vec3(0.62, 0.62, 0.58), vec3(0.05, 0.12, 0.30), step(0.052, P.y)); if (n >= 0 && n < 6) b = mix(b, vec3(0.04, 0.06, 0.12), glyph(int(ch1(vS * 31.0 + float(n) * 1.7) * 19.99), vec2(fract(u.x) * 1.35, 1.0 - u.y)) * close_); c = mix(c, b, pl); lamp += pl * vec3(0.5, 0.45, 0.38) * 0.25 * uNight; black *= 1.0 - pl; r = mix(r, 0.4, pl); }
-      if (le > 0.0) { float on = vDrive.z > -0.5 ? 1.0 : 0.0, bar = edge(abs(g.y - uTail.w * 0.35) - 0.010, px), inner = uKind == 2 ? step(g.y, -0.07) : step(g.x, -hl * 0.55) * step(0.5, uTail.x * 9.0); float rib = 0.75 + 0.25 * smoothstep(0.3, 0.9, abs(fract(g.x / 0.022) - 0.5) * 2.0) * close_; vec3 b = mix(vec3(0.17, 0.004, 0.006) * rib, vec3(0.42, 0.40, 0.40) * rib, inner); b *= 0.55 + 0.45 * smoothstep(0.0, 0.02, -L); c = mix(c, b, le); r = mix(r, 0.05, le); black *= 1.0 - le; seam *= 1.0 - le; lamp += le * vec3(1.0, 0.022, 0.010) * (bar * (0.10 + 2.6 * uNight) * on + (1.0 - inner) * (2.8 * vDrive.y + 0.35 * uNight) * on); }
+      if (le > 0.0) { float on = vDrive.z > -0.5 ? 1.0 : 0.0, bar = edge(abs(g.y - uTail.w * 0.35) - 0.010, px), inner = uKind == 2 ? step(g.y, -0.07) : step(g.x, -hl * 0.55) * step(0.5, uTail.x * 9.0); float rib = 0.75 + 0.25 * smoothstep(0.3, 0.9, abs(fract(g.x / 0.022) - 0.5) * 2.0) * close_; vec3 b = mix(vec3(0.17, 0.004, 0.006) * rib, vec3(0.42, 0.40, 0.40) * rib, inner); b *= 0.55 + 0.45 * smoothstep(0.0, 0.02, -L); c = mix(c, b, le); r = mix(r, 0.05, le); black *= 1.0 - le; seam *= 1.0 - le; ${fresh
+        ? 'float dusk = smoothstep(0.02, 0.40, uNight), barW = edge(abs(g.y - uTail.w * 0.35) - max(0.011, px * 0.65), px), rubyEdge = 0.62 + 0.38 * smoothstep(0.0, 0.028, -L); vec3 ruby = mix(vec3(0.95, 0.012, 0.010), vec3(1.0, 0.065, 0.024), barW); lamp += le * ruby * (barW * (0.16 + 4.4 * dusk) * on + (1.0 - inner) * rubyEdge * (5.2 * vDrive.y + 1.85 * dusk) * on) + le * (1.0 - on) * (1.0 - inner) * vec3(0.65, 0.012, 0.010) * 0.14 * dusk;'
+        : 'lamp += le * vec3(1.0, 0.022, 0.010) * (bar * (0.10 + 2.6 * uNight) * on + (1.0 - inner) * (2.8 * vDrive.y + 0.35 * uNight) * on);'} }
       float high_ = uKind == 0 ? 0.0 : edge(boxy(vec2(vLocal.x, y - 0.0), vec2(0.0), 0.0), px); c += high_ * 0.0;
     }
     ${'' /* wheels painted on, for the far shapes */}
     if (uFar > 0.5 && S > 0.0 && abs(q) < 0.9) { float R = uAxle.z, e = edge(wheelAt - uAxle.w, px); c = mix(c, vec3(0.006), e); black = max(black * (1.0 - e), 0.0); c = mix(c, vec3(0.016), edge(wheelAt - R, px)); c = mix(c, vec3(0.20), edge(wheelAt - R * 0.66, px) * 0.8); r = mix(r, 0.7, e); shine *= 1.0 - e; }
     c = mix(c, vec3(0.014, 0.0145, 0.016), black); r = mix(r, 0.55, black); shine *= 1.0 - 0.7 * black; c = mix(c, vec3(0.003), seam * (0.35 + 0.6 * close_)); r = mix(r, 0.8, seam); metal *= 1.0 - seam;
-    c = mix(c, vec3(0.115, 0.098, 0.078), grime); r += grime * 0.9; diffuseColor.rgb = c; gloss = r;
+    c = mix(c, vec3(0.115, 0.098, 0.078), grime); r += grime * 0.9; diffuseColor.rgb = c; gloss = r;${fresh ? ' coatK = shine * (1.0 - seam) * (1.0 - SAT(grime * 1.35));' : ''}
   } else if (vK < 1.5) { // ---- glass, posts and roof ----
-    float rise = vT.x, under_ = vT.y, row = vT.z, over = vT.w, d = 1.0, y = vLocal.y, z = vLocal.z; vec3 c = coat; float r = 0.12, seam = 0.0, trim = 0.0;
+    float rise = vT.x, under_ = vT.y, row = vT.z, over = vT.w, d = 1.0, y = vLocal.y, z = vLocal.z; vec3 c = coat; float r = ${fresh ? '0.09' : '0.12'}, seam = 0.0, trim = 0.0;
     if (over < 0.02) { float back = uPillar.x + uPillar.y * (y - uShape.x) - z; d = max(max(0.030 - rise, 0.058 - under_), back); vec2 k = max(vec2(max(0.030 - rise, 0.058 - under_), back) + 0.045, 0.0); d = min(max(d + 0.045, 0.0), 0.0) + (k.x > 0.0 && k.y > 0.0 ? length(k) : max(k.x, k.y) > 0.0 ? max(k.x, k.y) : d + 0.045) - 0.045; float post = abs(z - uDoors.x + 0.05 * (y - uShape.x)) - 0.036; trim = max(edge(d - 0.014, px) * (1.0 - edge(d, px)), edge(post, px) * edge(d - 0.01, px)); d = max(d, -post);
       if (uDoors.y < uDoors.x - 0.1 && uPillar.x < uDoors.y - 0.1) { float two = abs(z - uDoors.y - 0.05 - 0.25 * (y - uShape.x)) - 0.018; trim = max(trim, edge(two, px) * edge(d, px)); d = max(d, -two); } if (rise < 0.028) trim = max(trim, edge(rise - 0.022, px) * step(uPillar.x - 0.1, z)); }
     else { float w = abs(vLocal.x) / uShape.w, lip = 1.0 - 0.055 - 0.05 * SAT((row - uGlass.y) * 0.8), side = (w - lip) * uShape.w; float f = max(side, max(uGlass.y + 0.045 - row, 0.0) > 0.0 ? 1.0 : -1.0); float front_ = max(side, uGlass.y + 0.04 - row), rear_ = uKind == 2 ? max(max(abs(vLocal.x) - 0.62, 1.32 - y), y - 1.86) : max(side, row - uGlass.x + 0.05); if (uKind == 2 && z > 0.0) rear_ = 1.0; d = min(front_, max(rear_, row - uGlass.x + 0.02)); trim = edge(d - 0.02, px) * (1.0 - edge(d, px)); if (row > uGlass.y) trim = max(trim, 0.0);
@@ -120,21 +126,56 @@ const LOOK = /* glsl */ `
       if (uKind != 2 && ch1(vS * 8.8) > 0.55 && vPaint.w >= 0.0) { float sr = boxy(vec2(vLocal.x, z - (uGlass.y - 0.42)), vec2(0.36, 0.27), 0.05); c = mix(c, vec3(0.006), edge(sr, px)); r = mix(r, 0.05, edge(sr, px)); } seam = edge(abs(w - 0.93) - 0.006, px) * step(uGlass.x, row) * step(row, uGlass.y); }
     if (uKind == 2 && over < 0.02) { seam = max(seam, edge(abs(z + 0.92) - 0.004, px)); seam = max(seam, edge(abs(z - uDoors.x) - 0.004, px)); }
     c = mix(c, vec3(0.010), max(trim, seam)); r = mix(r, 0.35, trim);
-    float g = edge(d, px); if (g > 0.0) { r = mix(r, 0.035, g); c = mix(c, vec3(0.0), g); if (uFar < 0.5) inside = cabinLook(vLocal, look, day) * g * (uPillar.z > 0.0 && over < 0.02 && z < uDoors.x - 0.05 ? 0.35 : 0.72); else inside = day * vec3(0.030, 0.034, 0.038) * g; }
-    diffuseColor.rgb = c; gloss = r;
-  } else if (vK < 2.5) { float R = length(vSpin.yz) / uAxle.z; diffuseColor.rgb = vec3(0.017, 0.0165, 0.016) * (0.8 + 0.5 * smoothstep(0.02, 0.0, abs(R - 0.86)) * 0.4) + vec3(0.03, 0.026, 0.02) * grime; if (R > 0.965) { float tread = smoothstep(0.55, 0.8, abs(fract(vLocal.x / 0.045) - 0.5) * 2.0); diffuseColor.rgb *= 1.0 - 0.6 * tread * close_; } gloss = mix(0.82, 0.5, wet);
+    float g = edge(d, px); if (g > 0.0) { r = mix(r, ${fresh ? '0.026' : '0.035'}, g); c = mix(c, vec3(0.0), g); if (uFar < 0.5) inside = cabinLook(vLocal, look, day) * g * (uPillar.z > 0.0 && over < 0.02 && z < uDoors.x - 0.05 ? 0.35 : 0.72); else inside = day * vec3(0.030, 0.034, 0.038) * g; }
+    diffuseColor.rgb = c; gloss = r;${fresh ? ' coatK = mix(1.0 - max(trim, seam), 1.0, g);' : ''}
+  } else if (vK < 2.5) { float R = length(vSpin.yz) / uAxle.z; diffuseColor.rgb = vec3(0.017, 0.0165, 0.016) * (0.8 + 0.5 * smoothstep(0.02, 0.0, abs(R - 0.86)) * 0.4) + vec3(0.03, 0.026, 0.02) * grime; if (R > 0.965) { float tread = smoothstep(0.55, 0.8, abs(fract(vLocal.x / 0.045) - 0.5) * 2.0); diffuseColor.rgb *= 1.0 - 0.6 * tread * close_; }${fresh ? ' diffuseColor.rgb *= 1.0 - 0.50 * smoothstep(0.22, 0.01, vLocal.y); underAO = mix(0.42, 1.0, smoothstep(0.02, 0.26, vLocal.y));' : ''} gloss = mix(0.82, 0.5, wet);
   } else if (vK < 3.5) { // ---- alloy wheels ----
     vec2 p = vSpin.zy / uAxle.z; float R = length(p), n = uKind == 2 ? 8.0 : uKind == 0 ? 10.0 : 5.0, a = atan(p.y, p.x) / 6.28318 * n, blur = SAT((abs(vDrive.z) - 3.0) / 9.0); float s = abs(fract(a) - 0.5) * 2.0 * R * 3.14159 / n, wide = uKind == 1 ? 0.052 + 0.03 * smoothstep(0.35, 0.62, R) - 0.026 * smoothstep(0.45, 0.2, R) : uKind == 3 ? 0.085 - 0.05 * R : 0.028; s = uKind == 1 ? abs(s - 0.030) - 0.012 : s - wide; float w = px / uAxle.z, spoke = edge(s, w), mean_ = SAT(2.0 * wide * n / (6.28318 * max(R, 0.15)));
     if (uKind == 2) { float hole = length(vec2((fract(a) - 0.5) * 6.28318 / n * R, R - 0.47)) - 0.062; spoke = edge(-hole, w); mean_ = 0.75; } spoke = mix(spoke, mean_, max(blur, smoothstep(0.06, 0.25, w))); spoke = max(spoke, max(edge(R - 0.17, w), edge(0.615 - R, w))); float disc = step(R, 0.52) * step(0.2, R);
-    vec3 alloy = ch1(vS * 2.9) < 0.25 ? vec3(0.025) : vec3(0.40, 0.41, 0.42); vec3 back = mix(vec3(0.006), vec3(0.10, 0.098, 0.095), disc * 0.8); diffuseColor.rgb = mix(back, alloy * (0.72 + 0.28 * smoothstep(0.0, -0.02, s)), spoke); float cap = edge(abs(R - 0.075) - 0.006, w), nut = edge(length(vec2((fract(atan(p.y, p.x) / 6.28318 * 5.0) - 0.5) * 6.28318 / 5.0 * R, R - 0.125)) - 0.014, w) * close_; diffuseColor.rgb *= 1.0 - 0.7 * max(cap, nut * (1.0 - blur)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.043, 0.034), 0.35 * grime + 0.12); gloss = mix(0.6, 0.30, spoke); metal = 0.75 * spoke;
-  } else if (vK < 4.5) { diffuseColor.rgb = vec3(0.008); gloss = 0.9;
+    vec3 alloy = ch1(vS * 2.9) < 0.25 ? vec3(0.025) : vec3(0.40, 0.41, 0.42); vec3 back = mix(vec3(0.006), vec3(0.10, 0.098, 0.095), disc * 0.8); diffuseColor.rgb = mix(back, alloy * (0.72 + 0.28 * smoothstep(0.0, -0.02, s)), spoke); float cap = edge(abs(R - 0.075) - 0.006, w), nut = edge(length(vec2((fract(atan(p.y, p.x) / 6.28318 * 5.0) - 0.5) * 6.28318 / 5.0 * R, R - 0.125)) - 0.014, w) * close_; diffuseColor.rgb *= 1.0 - 0.7 * max(cap, nut * (1.0 - blur)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.043, 0.034), 0.35 * grime + 0.12);${fresh ? ' underAO = mix(0.48, 1.0, smoothstep(0.04, 0.28, vLocal.y));' : ''} gloss = mix(0.6, 0.30, spoke); metal = 0.75 * spoke;
+  } else if (vK < 4.5) { diffuseColor.rgb = vec3(0.008);${fresh ? ' underAO = 0.30;' : ''} gloss = 0.9;
   } else if (vK < 5.5) { // mirrors: glass facing back
-    float g = edge(vLocal.z - uMirror + 0.028, px); diffuseColor.rgb = mix(ch1(vS * 6.1) < 0.35 ? vec3(0.012) : coat, vec3(0.03), g); gloss = mix(0.15, 0.03, g); metal = g * 0.9;
+    float g = edge(vLocal.z - uMirror + 0.028, px); diffuseColor.rgb = mix(ch1(vS * 6.1) < 0.35 ? vec3(0.012) : coat, vec3(0.03), g); gloss = mix(0.15, 0.03, g); metal = g * 0.9;${fresh ? ' coatK = 0.85;' : ''}
   } else { vec2 p = vec2(vLocal.x * sign(vLocal.z + 0.25), vLocal.y - uShape.y - 0.045); float word = taxi((p + vec2(0.112, 0.0)) / vec2(0.083)); diffuseColor.rgb = mix(vec3(0.80, 0.72, 0.42), vec3(0.02), abs(nl.z) > 0.5 ? edge((word - 0.13) * 0.083, px) : 0.0); gloss = 0.35; lamp = diffuseColor.rgb * vec3(1.0, 0.86, 0.55) * (0.05 + 1.5 * uNight); }
-  diffuseColor.rgb *= 1.0 - 0.45 * smoothstep(0.45, 0.02, vLocal.y) * SAT(0.4 - nl.y); // the road takes light away from low panels`;
+  ${fresh
+    ? 'float lowDark = smoothstep(0.44, 0.02, vLocal.y) * SAT(0.55 - nl.y); diffuseColor.rgb *= 1.0 - 0.62 * lowDark; underAO = min(underAO, mix(0.32, 1.0, SAT(smoothstep(0.04, 0.36, vLocal.y) + 0.45 * SAT(nl.y))));'
+    : 'diffuseColor.rgb *= 1.0 - 0.45 * smoothstep(0.45, 0.02, vLocal.y) * SAT(0.4 - nl.y); // the road takes light away from low panels'}`;
+}
+
+/** Automotive clearcoat Fresnel rim, sky/horizon reflection & nighttime streetlamp streaks (behind ?look=next). */
+const CLEARCOAT_GLSL = /* glsl */ `
+  reflectedLight.indirectDiffuse *= underAO;
+  reflectedLight.indirectSpecular *= mix(0.45, 1.0, underAO);
+  if (coatK > 0.01) {
+    vec3 cN = normalize(geometryNormal), cV = normalize(geometryViewDir);
+    vec3 cR = inverseTransformDirection(reflect(-cV, cN), viewMatrix);
+    float cNdv = clamp(dot(cN, cV), 0.0, 1.0);
+    float cFres = 0.045 + 0.955 * pow(1.0 - cNdv, 4.4);
+    vec3 cSky = (mix(uHor, uZen, 1.0 - exp(-max(cR.y, 0.0) * 3.0)) + uHorS * pow(max(dot(cR, normalize(uKey)), 0.0), 10.0) * 0.25 * (1.0 - uNight)) * mix(0.35, 1.0, skyK);
+    vec3 cGnd = uAmb * 0.055 + uNight * vec3(0.024, 0.014, 0.006);
+    vec3 cEnv = mix(cGnd, cSky, smoothstep(-0.07, 0.09, cR.y));
+    float cSun = pow(max(dot(cR, normalize(uKey)), 0.0), 110.0) * (1.0 - uNight) * (0.4 + 0.6 * smoothstep(-0.02, 0.15, cR.y));
+    float cMoon = pow(max(dot(cR, normalize(uMoon)), 0.0), 56.0) * uNight * (0.45 + 0.55 * smoothstep(-0.05, 0.25, cR.y));
+    cEnv += uSunC * cSun * 0.22 * sunK + vec3(0.42, 0.54, 0.78) * cMoon * 0.95;
+    if (uNight > 0.02) {
+      float cAz = atan(cR.x, cR.z) * 4.0 + dot(vWp.xz, vec2(0.055, -0.045));
+      float cBand = smoothstep(0.04, 0.22, cR.y) * smoothstep(0.76, 0.30, cR.y);
+      float cLampS = pow(0.5 + 0.5 * sin(cAz * 2.2) * cos(cAz * 1.3 + cR.y * 5.0), 4.0);
+      vec3 cAmber = vec3(1.0, 0.66, 0.28) * cBand * (0.16 + 0.95 * cLampS);
+      float cHorBand = exp(-pow((cR.y - 0.06) * 6.5, 2.0));
+      float cWin = smoothstep(0.25, 0.85, sin(cAz * 3.7) * 0.5 + 0.5);
+      vec3 cCityBar = mix(vec3(1.0, 0.70, 0.36), vec3(0.48, 0.76, 1.0), step(0.68, fract(cAz * 0.37))) * cHorBand * cWin * 0.55;
+      float cCrown = pow(1.0 - cNdv, 3.0) * smoothstep(-0.15, 0.55, nl.y);
+      vec3 cMoonRim = vec3(0.26, 0.36, 0.58) * (0.38 + 0.62 * cCrown);
+      cEnv += (cAmber * 0.72 + cCityBar + cMoonRim) * uNight;
+    }
+    float cWeight = mix(0.24, 0.68, uNight) * (1.0 + 0.35 * wet) * mix(0.55, 1.0, underAO);
+    reflectedLight.indirectSpecular += cEnv * cFres * coatK * cWeight;
+  }`;
 
 /** One material for a kind of body. All of them share a program. */
 export function coachwork(kind = 1, far = false) {
+  const fresh = next();
   const C = CARS[kind], mid = (l: readonly (readonly [number, number])[], z: number) => { let i = 0; while (i < l.length - 2 && z > l[i + 1][0]) i++; const t = (z - l[i][0]) / (l[i + 1][0] - l[i][0]); return l[i][1] + (l[i + 1][1] - l[i][1]) * t; };
   const u = {
     uKind: { value: kind }, uFar: { value: far ? 1 : 0 }, uSize: { value: new THREE.Vector4(C.end, C.half, C.wheel, C.low) }, uAxle: { value: new THREE.Vector4(C.axles[0], C.axles[1], C.wheel, C.wheel + 0.048) },
@@ -157,18 +198,26 @@ export function coachwork(kind = 1, far = false) {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
         uniform int uKind; uniform float uFar, uMirror, uRain; uniform vec4 uSize, uAxle, uShape, uLamp, uTail; uniform vec3 uPillar, uDoors, uGrille; uniform vec2 uGlass; varying vec3 vLocal, vEye, vSpin, vNo, vUp; varying vec4 vT; flat varying vec4 vPaint; flat varying vec3 vDrive; flat varying float vK, vS;`)
       .replace('void main() {', `${GLSL}\n${NEAR}\nvoid main() {`)
-      .replace('#include <color_fragment>', LOOK)
+      .replace('#include <color_fragment>', lookGlsl(fresh))
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(gloss, 0.03, 1.0);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metal;')
       .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += lamp + inside + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.60, 0.28) * 0.16;`);
     // Lines pressed into the metal: the panel leans up above each and down below it, so light breaks along the side.
     s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       if (vK < 0.5) { float S = vT.x, y = vLocal.y, k = 0.0; if (S > 0.0) { k = 0.34 * smoothstep(0.085, 0.070, S) - 0.20 * smoothstep(0.070, 0.085, S) * smoothstep(0.30, 0.09, S) + 0.15 * smoothstep(0.075, 0.0, abs(y - uSize.w - 0.20)) * step(y, uSize.w + 0.20) + 0.15 * smoothstep(0.16, 0.0, y - uSize.w - 0.20) * step(uSize.w + 0.20, y); k *= 1.0 - smoothstep(0.35, 0.95, abs(vT.z)); } normal = normalize(normal + normalize(vUp) * k); }`);
-    if (!light()) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+    if (!light()) {
+      s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
       #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
       { // The mirrored sky knows nothing of the street: put the road under it, and roofs and lit windows round the horizon where walls stand near.
         vec3 R = inverseTransformDirection(reflect(-geometryViewDir, geometryNormal), viewMatrix); float walls = SAT((1.0 - skyK) * 3.0), az = atan(R.x, R.z) * 5.0, lot = floor(az), up = (0.10 + 0.75 * walls) * (0.55 + 0.6 * ch1(lot + 3.0)) * step(0.02, walls), soft = 0.02 + roughnessFactor * 0.7;
         vec3 road = uAmb * 0.085 + uSunC * 0.012 * sunK + uNight * vec3(0.030, 0.017, 0.007), wall = (uAmb * 0.13 + uSunC * 0.010) * (0.6 + 0.8 * ch1(lot * 1.7)); vec2 w = vec2(fract(az) * 6.0, R.y * 22.0); float pane = step(0.35, fract(w.x)) * step(0.45, fract(w.y)); wall *= 1.0 - 0.45 * pane * walls; wall += uNight * walls * pane * step(0.62, ch1(dot(floor(w), vec2(1.3, 7.7)) + lot * 5.0)) * vec3(0.30, 0.19, 0.09);
         radiance = mix(radiance, wall, smoothstep(up + soft, up - soft, R.y)); radiance = mix(road, radiance, smoothstep(-soft, soft, R.y + 0.02)); }
       #endif`);
+      if (fresh) {
+        s.fragmentShader = s.fragmentShader.replace(
+          'reflectedLight.indirectDiffuse *= skyK; reflectedLight.indirectSpecular *= skyK;',
+          `reflectedLight.indirectDiffuse *= skyK; reflectedLight.indirectSpecular *= skyK;\n${CLEARCOAT_GLSL}`
+        );
+      }
+    }
   });
 }

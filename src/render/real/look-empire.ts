@@ -11,7 +11,8 @@ import { light } from '../level.ts';
 import { next } from '../look.ts';
 import { air } from './atmosphere.ts';
 import { RISE } from './paving.ts';
-import { BLOCKS, SQUARE } from './square.ts';
+import { SQUARE, BLOCKS } from './square.ts';
+import { dress } from './surfaces.ts';
 
 export const EMPIRE_PLACE = 'empire-harbor';
 /** Whether Empire Harbor's street-level props are active in this run. */
@@ -140,12 +141,12 @@ function signalGeometry(low: boolean): THREE.BufferGeometry {
 }
 
 function signalMaterial(): THREE.MeshStandardMaterial {
-  return air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.45 }), 'empire-signal', (s) => {
+  return air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.44, metalness: 0.52 }), 'empire-signal', (s) => {
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 aTag; attribute float aPhase; varying float vTag; varying float vPhase; varying vec2 vUv;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTag = aTag.x; vPhase = aPhase; vUv = uv;');
+      .replace('#include <common>', '#include <common>\nattribute vec2 aTag; attribute float aPhase; varying float vTag; varying float vPhase; varying vec2 vUv; varying vec3 vLocal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTag = aTag.x; vPhase = aPhase; vUv = uv; vLocal = position;');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vTag; varying float vPhase; varying vec2 vUv;')
+      .replace('#include <common>', '#include <common>\nvarying float vTag; varying float vPhase; varying vec2 vUv; varying vec3 vLocal;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 sigGlow = vec3(0.0);
         if (vTag > 0.5) {
@@ -161,8 +162,12 @@ function signalMaterial(): THREE.MeshStandardMaterial {
           vec3 col = vTag > 3.5 ? mix(vec3(0.95, 0.92, 0.85), vec3(1.0, 0.34, 0.06), step(0.52, cyc)) : diffuseColor.rgb;
           diffuseColor.rgb = mix(vec3(0.025, 0.028, 0.032), col * (0.14 + 0.86 * on), disc);
           sigGlow = col * disc * (0.7 + 0.6 * core) * on * mix(1.35, 5.4, uNight);
+        } else {
+          float baseAo = mix(0.62, 1.0, smoothstep(-0.05, 0.52, vLocal.y));
+          float g = texture2D(uNoise, vWp.xz * 1.8 + vec2(vWp.y * 1.4)).g;
+          diffuseColor.rgb *= (0.90 + 0.20 * g) * baseAo;
         }`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += sigGlow + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.62, 0.30) * 0.10;');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += sigGlow + uNight * max(diffuseColor.rgb, vec3(0.06)) * vec3(0.20, 0.14, 0.09) * 0.25 + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.62, 0.30) * 0.10;');
   });
 }
 
@@ -268,7 +273,7 @@ function subwayGeometry(low: boolean): THREE.BufferGeometry {
 }
 
 function subwayMaterial(): THREE.MeshStandardMaterial {
-  return air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.42 }), 'empire-subway', (s) => {
+  const mat = air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.42 }), 'empire-subway', (s) => {
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aTag; varying float vTag; varying vec2 vUv; varying vec3 vLocal;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTag = aTag.x; vUv = uv; vLocal = position;');
@@ -276,11 +281,14 @@ function subwayMaterial(): THREE.MeshStandardMaterial {
       .replace('#include <common>', '#include <common>\nvarying float vTag; varying vec2 vUv; varying vec3 vLocal;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 subGlow = vec3(0.0);
-        if (vTag > 0.5 && vTag < 1.5) {
+        float baseAo = mix(0.60, 1.0, smoothstep(-0.05, 0.50, vLocal.y));
+        if (vTag < 0.5) {
+          diffuseColor.rgb *= baseAo;
+        } else if (vTag > 0.5 && vTag < 1.5) {
           // Cast-iron picket balusters & decorative mid-rail modulation
           float picket = smoothstep(0.18, 0.30, abs(fract(vUv.x * 14.0) - 0.5));
           float rail = step(0.82, vUv.y) + step(vUv.y, 0.16);
-          diffuseColor.rgb *= mix(0.45, 1.15, max(picket, rail));
+          diffuseColor.rgb *= mix(0.45, 1.15, max(picket, rail)) * baseAo;
         } else if (vTag > 1.5 && vTag < 2.5) {
           // Descending subterranean steps fading into warm subterranean glow
           float depth = 1.0 - vUv.y;
@@ -308,8 +316,18 @@ function subwayMaterial(): THREE.MeshStandardMaterial {
           diffuseColor.rgb = globeCol;
           subGlow = globeCol * mix(0.55, 4.2, uNight);
         }`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += subGlow + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.62, 0.30) * 0.10;');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += subGlow + uNight * max(diffuseColor.rgb, vec3(0.05)) * vec3(0.20, 0.13, 0.08) * 0.28 * step(vTag, 1.5) + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.62, 0.30) * 0.10;');
   });
+  dress(mat, 'castwall', { tint: 0.88, bump: 0.85, vary: true });
+  const before = mat.onBeforeCompile;
+  const key = mat.customProgramCacheKey();
+  mat.onBeforeCompile = (shader, renderer) => {
+    before.call(mat, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('if (uSfK > 0.0) {', 'if (uSfK > 0.0 && vTag < 1.5) {');
+  };
+  mat.customProgramCacheKey = () => `${key}|sub-stone`;
+  mat.needsUpdate = true;
+  return mat;
 }
 
 // ---- 4. Granite sidewalk tree planters, iron street bollards & NYC steam-vent pipes ----
@@ -337,7 +355,7 @@ function sidewalkGeometry(low: boolean): THREE.BufferGeometry {
 }
 
 function sidewalkMaterial(): THREE.MeshStandardMaterial {
-  return air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.25, side: THREE.DoubleSide }), 'empire-sidewalk', (s) => {
+  const mat = air(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.25, side: THREE.DoubleSide }), 'empire-sidewalk', (s) => {
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aTag; attribute float aVar; varying float vTag; varying vec2 vUv; varying vec3 vLocal;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -348,11 +366,12 @@ function sidewalkMaterial(): THREE.MeshStandardMaterial {
       .replace('#include <common>', '#include <common>\nvarying float vTag; varying vec2 vUv; varying vec3 vLocal;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 sideGlow = vec3(0.0);
+        float baseAo = mix(0.60, 1.0, smoothstep(-0.05, 0.50, vLocal.y));
         if (vTag > 0.5 && vTag < 1.5) {
           // Granite planter curb around dark soil mulch pit
           float inPit = step(abs(vLocal.x), 0.58) * step(abs(vLocal.z), 0.58) * step(0.18, vLocal.y);
           float grain = texture2D(uNoise, vWp.xz * 2.1).g;
-          vec3 granite = diffuseColor.rgb * (0.86 + 0.28 * grain);
+          vec3 granite = diffuseColor.rgb * (0.86 + 0.28 * grain) * baseAo;
           vec3 soil = vec3(0.07, 0.052, 0.036) * (0.78 + 0.44 * grain);
           diffuseColor.rgb = mix(granite, soil, inPit);
         } else if (vTag > 1.5 && vTag < 2.5) {
@@ -361,22 +380,39 @@ function sidewalkMaterial(): THREE.MeshStandardMaterial {
           float topRail = step(0.82, vUv.y);
           float botRail = step(vUv.y, 0.14);
           if (max(bar, max(topRail, botRail)) < 0.5) discard;
-          diffuseColor.rgb = vec3(0.032, 0.036, 0.042);
+          diffuseColor.rgb = vec3(0.042, 0.046, 0.054) * baseAo;
         } else if (vTag > 2.5 && vTag < 3.5) {
           // Iron bollard with high-vis pale reflective band near top
           float band = step(0.70, vLocal.y) * step(vLocal.y, 0.80);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.82, 0.64), band);
+          diffuseColor.rgb = mix(diffuseColor.rgb * baseAo, vec3(0.86, 0.82, 0.64), band);
           sideGlow = vec3(0.95, 0.84, 0.52) * band * 0.35 * uNight;
         } else if (vTag > 3.5 && vTag < 4.5) {
           // NYC orange & white diagonal striped steam-vent chimney
           float stripe = step(0.5, fract(vLocal.y * 1.45 + vUv.x * 2.0));
-          diffuseColor.rgb = mix(vec3(0.92, 0.28, 0.03), vec3(0.90, 0.90, 0.87), stripe);
+          diffuseColor.rgb = mix(vec3(0.92, 0.28, 0.03), vec3(0.90, 0.90, 0.87), stripe) * baseAo;
         } else if (vTag > 4.5) {
           // Subtle warm streetlit steam cap rim at night
           sideGlow = vec3(0.85, 0.84, 0.82) * 0.28 * uNight;
         }`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += sideGlow + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.62, 0.30) * 0.12;');
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        if (vTag > 1.5 && vTag < 3.5) roughnessFactor = 0.38;`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        if (vTag > 1.5 && vTag < 3.5) metalnessFactor = 0.65;`)
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += sideGlow + uNight * max(diffuseColor.rgb, vec3(0.05)) * vec3(0.22, 0.14, 0.08) * 0.25 + STREETLIT * diffuseColor.rgb * vec3(1.0, 0.62, 0.30) * 0.12;');
   });
+  dress(mat, 'concrete', { tint: 0.88, bump: 0.90, vary: true });
+  const before = mat.onBeforeCompile;
+  const key = mat.customProgramCacheKey();
+  mat.onBeforeCompile = (shader, renderer) => {
+    before.call(mat, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      'if (uSfK > 0.0) {',
+      'if (uSfK > 0.0 && vTag > 0.5 && vTag < 1.5 && !(abs(vLocal.x) < 0.58 && abs(vLocal.z) < 0.58 && vLocal.y > 0.18)) {',
+    );
+  };
+  mat.customProgramCacheKey = () => `${key}|side-stone`;
+  mat.needsUpdate = true;
+  return mat;
 }
 
 /** Writes one instance transform into `mesh.instanceMatrix` (local +z faces bearing `a`, matching Town.put). */

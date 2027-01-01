@@ -11,6 +11,7 @@ import type { World } from '../../sim/world.ts';
 import { light } from '../level.ts';
 import { next } from '../look.ts';
 import { air } from './atmosphere.ts';
+import { dress } from './surfaces.ts';
 
 /** Spatial patch size in metres for lazy street-side lot population. */
 const CELL = 240;
@@ -439,9 +440,22 @@ export function umbrellaGeometry(): THREE.BufferGeometry {
   return g;
 }
 
-/** Pastel Art Deco pavilion material: instanceColor tints stucco walls, white trim stays crisp, glass glints, neon glows at night. */
+/** Restricts a `dress()` PBR texture lookup to matching sub-parts (e.g., stucco/foliage only, never glass/neon/petals). */
+function guardDress<T extends THREE.Material>(mat: T, cond: string, tag: string): T {
+  const before = mat.onBeforeCompile;
+  const key = mat.customProgramCacheKey();
+  mat.onBeforeCompile = (shader, renderer) => {
+    before.call(mat, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('if (uSfK > 0.0) {', `if (uSfK > 0.0 && (${cond})) {`);
+  };
+  mat.customProgramCacheKey = () => `${key}|${tag}`;
+  mat.needsUpdate = true;
+  return mat;
+}
+
+/** Pastel Art Deco pavilion material: photographed stucco PBR, grounded plinth AO, Fresnel recessed tinted glass & night neon. */
 function pavilionMaterial(): THREE.MeshStandardMaterial {
-  return air(
+  const mat = air(
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04 }),
     'flamingo-pavilion',
     (s) => {
@@ -472,29 +486,47 @@ function pavilionMaterial(): THREE.MeshStandardMaterial {
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
+          float pavBaseAo = mix(0.58, 1.0, smoothstep(-0.05, 0.55, vLocal.y));
           if (vPart < 0.5) {
             float stripe = smoothstep(0.32, 0.68, abs(fract(vLocal.x * 0.85) - 0.5) * 2.0);
             float grain = texture2D(uNoise, vWp.xz * 0.42 + vec2(vWp.y * 0.35)).g;
             float dado = smoothstep(0.0, 0.14, abs(vLocal.y - 1.02));
-            diffuseColor.rgb *= (0.92 + 0.11 * stripe) * (0.93 + 0.14 * grain);
+            float eaveAo = 1.0 - 0.24 * smoothstep(2.44, 2.78, vLocal.y) * smoothstep(2.86, 2.79, vLocal.y);
+            float corniceAo = 1.0 - 0.22 * smoothstep(3.68, 3.92, vLocal.y) * smoothstep(4.02, 3.94, vLocal.y);
+            diffuseColor.rgb *= (0.93 + 0.10 * stripe) * (0.94 + 0.12 * grain) * pavBaseAo * eaveAo * corniceAo;
             diffuseColor.rgb = mix(diffuseColor.rgb * 0.86, diffuseColor.rgb, dado);
           } else if (vPart < 1.5) {
-            diffuseColor.rgb = mix(diffuseColor.rgb, vInst * 0.95 + 0.10, 0.08);
+            float bevel = 0.90 + 0.10 * smoothstep(0.0, 0.18, fract(vLocal.y * 2.5));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vInst * 0.95 + 0.10, 0.08) * pavBaseAo * bevel;
           } else if (vPart < 2.5) {
-            float blinds = smoothstep(0.25, 0.75, fract(vLocal.y * 9.5));
+            float blinds = smoothstep(0.22, 0.78, fract(vLocal.y * 10.5));
+            float curtain = 0.78 + 0.22 * sin(vLocal.x * 22.0 + vLocal.z * 18.0);
             float mullion = step(0.92, abs(fract(vLocal.x * 1.4) - 0.5) * 2.0);
-            diffuseColor.rgb = mix(diffuseColor.rgb * (0.75 + 0.32 * blinds), vec3(0.84, 0.82, 0.78), mullion * 0.65);
+            float recess = 0.65 + 0.35 * smoothstep(0.0, 0.28, fract(vLocal.y * 0.85));
+            diffuseColor.rgb = mix(diffuseColor.rgb * (0.48 + 0.36 * blinds * curtain) * recess, vec3(0.86, 0.84, 0.80), mullion * 0.75);
           }`,
         )
         .replace(
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
-          if (vPart > 1.5 && vPart < 2.5) roughnessFactor = 0.16;`,
+          if (vPart > 1.5 && vPart < 2.5) roughnessFactor = 0.09;`,
         )
         .replace(
           '#include <metalnessmap_fragment>',
           `#include <metalnessmap_fragment>
-          if (vPart > 1.5 && vPart < 2.5) metalnessFactor = 0.28;`,
+          if (vPart > 1.5 && vPart < 2.5) metalnessFactor = 0.22;`,
+        )
+        .replace(
+          '#include <lights_fragment_end>',
+          `#include <lights_fragment_end>
+          if (vPart > 1.5 && vPart < 2.5) {
+            vec3 gV = normalize(vWp - cameraPosition);
+            vec3 gN = normalize(inverseTransformDirection(normal, viewMatrix));
+            float gFres = pow(1.0 - clamp(dot(gN, -gV), 0.0, 1.0), 3.6);
+            vec3 gRef = reflect(gV, gN);
+            vec3 skyRef = skyBase(normalize(vec3(gRef.x, max(gRef.y, 0.04) + 0.06, gRef.z)));
+            reflectedLight.indirectSpecular += skyRef * mix(0.24, 0.95, gFres) * mix(0.85, 0.55, uNight);
+          }`,
         )
         .replace(
           '#include <emissivemap_fragment>',
@@ -503,17 +535,20 @@ function pavilionMaterial(): THREE.MeshStandardMaterial {
             vec3 neon = mix(vec3(1.0, 0.38, 0.50), vec3(0.24, 0.96, 0.90), step(0.08, vInst.g - vInst.r * 0.75));
             totalEmissiveRadiance += uNight * neon * 2.1;
           } else if (vPart > 1.5) {
-            float blinds = 0.45 + 0.55 * smoothstep(0.3, 0.7, fract(vLocal.y * 9.5));
-            totalEmissiveRadiance += uNight * vec3(1.0, 0.74, 0.42) * 0.52 * blinds;
+            float blinds = 0.42 + 0.58 * smoothstep(0.28, 0.72, fract(vLocal.y * 10.5));
+            float dusk = clamp(uNight + 0.32 * (1.0 - smoothstep(0.04, 0.32, uKey.y)), 0.0, 1.0);
+            totalEmissiveRadiance += dusk * vec3(1.0, 0.72, 0.38) * 0.58 * blinds;
           }`,
         );
     },
   );
+  dress(mat, 'stucco', { tint: 1, bump: 0.85, vary: true });
+  return guardDress(mat, 'vPart < 1.5', 'pav-stucco');
 }
 
-/** Tropical hibiscus & bougainvillea hedge material: green foliage with leafy grain + vibrant instance-colored blooms. */
+/** Tropical hibiscus & bougainvillea hedge material: photographed foliage PBR, sunlit translucency, root AO & layered blooms. */
 function hedgeMaterial(): THREE.MeshStandardMaterial {
-  return air(
+  const mat = air(
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }),
     'flamingo-hedge',
     (s) => {
@@ -541,20 +576,38 @@ function hedgeMaterial(): THREE.MeshStandardMaterial {
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
+          float rootAo = mix(0.46, 1.0, smoothstep(0.0, 0.46, vUp));
           if (vPart < 0.5) {
             float leaf = texture2D(uNoise, vWp.xz * 1.45 + vec2(vWp.y * 1.1)).g;
-            float petal = step(0.84, texture2D(uNoise, vWp.xz * 2.3 + vec2(vWp.y * 1.8)).r) * smoothstep(0.35, 0.85, vUp);
-            diffuseColor.rgb *= 0.80 + 0.40 * leaf;
-            diffuseColor.rgb = mix(diffuseColor.rgb, vInst * 1.05, petal * 0.88);
+            float petalNoise = texture2D(uNoise, vWp.xz * 2.3 + vec2(vWp.y * 1.8)).r;
+            float petal = smoothstep(0.80, 0.88, petalNoise) * smoothstep(0.32, 0.82, vUp);
+            float stamen = smoothstep(0.92, 0.97, petalNoise) * petal;
+            diffuseColor.rgb *= (0.82 + 0.36 * leaf) * rootAo;
+            vec3 bloomCol = mix(vInst * 1.08, vec3(1.0, 0.86, 0.24), stamen * 0.8);
+            diffuseColor.rgb = mix(diffuseColor.rgb, bloomCol, petal * 0.90);
+          } else {
+            diffuseColor.rgb *= 0.88 + 0.20 * vUp;
+          }`,
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+          if (vPart < 0.5) {
+            vec3 hV = normalize(vWp - cameraPosition);
+            float sunUp = smoothstep(0.02, 0.26, uKey.y) * (1.0 - uNight);
+            float sss = pow(clamp(dot(hV, uKey) * 0.5 + 0.5, 0.0, 1.0), 2.4) * smoothstep(0.18, 0.90, vUp);
+            totalEmissiveRadiance += uSunC * vec3(0.055, 0.115, 0.022) * sunUp * sss;
           }`,
         );
     },
   );
+  dress(mat, 'hedge', { tint: 0.75, bump: 1.15, vary: true });
+  return guardDress(mat, 'vPart < 0.5', 'hedge-leaf');
 }
 
-/** Coral-stone garden wall & white stucco patio deck material: ashlar joints, oolite pitting, and patio tile lines. */
+/** Coral-stone garden wall & white stucco patio deck material: photographed sandstone PBR, ashlar courses & grounded AO skirt. */
 function patioWallMaterial(): THREE.MeshStandardMaterial {
-  return air(
+  const mat = air(
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0 }),
     'flamingo-patio',
     (s) => {
@@ -572,34 +625,38 @@ function patioWallMaterial(): THREE.MeshStandardMaterial {
           '#include <color_fragment>',
           `#include <color_fragment>
           float n = texture2D(uNoise, vWp.xz * 0.72 + vec2(vWp.y * 0.65)).g;
+          float groundAo = mix(0.62, 1.0, smoothstep(-0.08, 0.48, vLocal.y));
           if (vPart < 0.5) {
             vec2 tile = abs(fract(vLocal.xz / 0.90) - 0.5);
             float grout = step(0.465, max(tile.x, tile.y));
-            diffuseColor.rgb *= (0.93 + 0.12 * n) * (1.0 - 0.14 * grout);
+            float edgeAo = 1.0 - 0.16 * smoothstep(2.35, 2.80, abs(vLocal.x)) - 0.16 * smoothstep(1.45, 1.80, abs(vLocal.z));
+            diffuseColor.rgb *= (0.93 + 0.12 * n) * (1.0 - 0.14 * grout) * max(edgeAo, 0.72);
           } else if (vPart < 1.5) {
             float course = step(0.92, fract(vLocal.y * 3.4));
             float pit = smoothstep(0.68, 0.92, texture2D(uNoise, vWp.xz * 2.1 + vec2(vWp.y * 2.4)).r);
-            diffuseColor.rgb *= (0.86 + 0.24 * n) * (1.0 - 0.16 * course) * (1.0 - 0.18 * pit);
+            diffuseColor.rgb *= (0.86 + 0.24 * n) * (1.0 - 0.16 * course) * (1.0 - 0.18 * pit) * groundAo;
           } else {
-            diffuseColor.rgb *= 0.95 + 0.08 * n;
+            diffuseColor.rgb *= (0.95 + 0.08 * n) * groundAo;
           }`,
         );
     },
   );
+  return dress(mat, 'sandstone', { tint: 0.85, bump: 1.0, vary: true });
 }
 
-/** Striped resort umbrella & lounge table material: alternating vibrant turquoise/coral & crisp white canopy stripes. */
+/** Striped resort umbrella & lounge table material: woven canvas micro-bump, sunlit fabric translucency & brushed aluminum pole. */
 function umbrellaMaterial(): THREE.MeshStandardMaterial {
   return air(
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.05, side: THREE.DoubleSide }),
     'flamingo-umbrella',
     (s) => {
       s.vertexShader = s.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float aPart;\nvarying float vPart;')
+        .replace('#include <common>', '#include <common>\nattribute float aPart;\nvarying float vPart;\nvarying vec3 vLocal;')
         .replace(
           '#include <color_vertex>',
           `#include <color_vertex>
           vPart = aPart;
+          vLocal = position;
           #ifdef USE_INSTANCING_COLOR
             #ifdef USE_COLOR
               if (aPart > 0.5) vColor.rgb = color;
@@ -607,11 +664,44 @@ function umbrellaMaterial(): THREE.MeshStandardMaterial {
           #endif`,
         );
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vPart;')
+        .replace('#include <common>', '#include <common>\nvarying float vPart;\nvarying vec3 vLocal;')
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          if (vPart < 1.5) {
+            float weave = sin(vWp.x * 62.0) * sin(vWp.z * 62.0);
+            float seam = 1.0 - 0.10 * smoothstep(0.90, 0.98, abs(fract(atan(vLocal.z, vLocal.x) * 1.2732) - 0.5) * 2.0);
+            diffuseColor.rgb *= (0.96 + 0.05 * weave) * seam;
+          } else {
+            diffuseColor.rgb *= mix(0.68, 1.0, smoothstep(-0.05, 0.38, vLocal.y));
+          }`,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+          if (vPart > 1.5) roughnessFactor = 0.26;`,
+        )
         .replace(
           '#include <metalnessmap_fragment>',
           `#include <metalnessmap_fragment>
-          if (vPart > 1.5) metalnessFactor = 0.35;`,
+          if (vPart > 1.5) metalnessFactor = 0.78;`,
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+          if (vPart < 1.5) {
+            vec2 wb = vec2(cos(vWp.x * 62.0) * sin(vWp.z * 62.0), sin(vWp.x * 62.0) * cos(vWp.z * 62.0)) * 0.045;
+            normal = normalize(normal + vec3(wb.x, wb.y, 0.0));
+          }`,
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+          if (vPart < 1.5) {
+            float sunUp = smoothstep(0.05, 0.30, uKey.y) * (1.0 - uNight);
+            float canopy = smoothstep(1.85, 2.25, vLocal.y);
+            totalEmissiveRadiance += diffuseColor.rgb * uSunC * 0.055 * sunUp * canopy;
+          }`,
         );
     },
   );

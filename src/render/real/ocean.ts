@@ -315,16 +315,23 @@ export class Ocean {
             if (pa.w > 0.0 && pb.w > 0.0) { vec2 ua = pa.xy / pa.w, ub = pb.xy / pb.w; ub = ua + (ub - ua) * min(1.0, 0.30 / max(length(ub - ua), 1e-4)); float j = texture2D(uNoise, gl_FragCoord.xy / 256.0).a, lr = clamp(log2(max(length(ub - ua) * float(textureSize(uRefl, 0).y) / float(REFLECT + 1), 1.0)), 0.0, 4.0); vec4 a = vec4(0.0);
               for (int i = 0; i < REFLECT; i++) { float x = (float(i) + j) / float(REFLECT); vec2 q = mix(ua, ub, x * sqrt(x)), e = smoothstep(vec2(0.0), vec2(0.03), q) * smoothstep(vec2(1.0), vec2(0.97), q); a += textureLod(uRefl, clamp(q, 0.002, 0.998), lr) * e.x * e.y; } a /= float(REFLECT); sky = sky * (1.0 - a.a) + a.rgb * (1.0 + 2.0 * uNight); } }
           #endif
-          vec3 Lk = uKey; float ny = max(Lk.y, 0.0), sh = sunThrough(vP) * landSun(vP, vec3(0.0), 0.8); if (vD < 40.0) { float s = 0.0; vec2 k = vec2(Lk.x, -Lk.z) / max(Lk.y, 0.22); for (int i = 1; i <= 4; i++) { vec2 p = sd + k * float(i) * 0.62 + sl * 1.5; vec2 q = vec2(dot(p, vec2(sn, cs)), dot(p, vec2(cs, -sn))) * (i > 2 ? vec2(1.5, 1.35) : vec2(1.0)); s = max(s, hull(q, 0.25)); } sh *= 1.0 - 0.8 * s; }
+          vec3 Lk = uKey; float ny = max(Lk.y, 0.0), cloudSh = sunThrough(vP), sh = cloudSh * landSun(vP, vec3(0.0), 0.8); if (vD < 40.0) { float s = 0.0; vec2 k = vec2(Lk.x, -Lk.z) / max(Lk.y, 0.22); for (int i = 1; i <= 4; i++) { vec2 p = sd + k * float(i) * 0.62 + sl * 1.5; vec2 q = vec2(dot(p, vec2(sn, cs)), dot(p, vec2(cs, -sn))) * (i > 2 ? vec2(1.5, 1.35) : vec2(1.0)); s = max(s, hull(q, 0.25)); } sh *= 1.0 - 0.8 * s; }
           vec3 sun = uSunC * sh, light = uAmb * 1.1 + sun * ny * 0.55;
+          #ifdef NEXT
+          // Cast shadows block direct solar specular & caustics, while translucent water still scatters sky light and lateral turquoise volume radiance underneath piers and canopies.
+          vec3 volLight = uAmb * mix(1.62, 1.18, sh) + uSunC * ny * (0.52 * mix(0.22, 1.0, sh) + vec3(0.18, 0.34, 0.38) * (0.38 * (1.0 - sh) * cloudSh));
+          #endif
           // Colour from within: bay green where it is shallow and stirred up, deeper blue in the channels.
           float silt = texture2D(uNoise, vQ / 5200.0 + t * 0.0002).r * 0.6 + texture2D(uNoise, vQ / 1300.0 - t * 0.0004).r * 0.4; vec3 green = mix(vec3(0.015, 0.042, 0.046), vec3(0.031, 0.056, 0.047), silt), blue = vec3(0.0070, 0.0215, 0.0375); if (uLook > 0.5) { green = mix(vec3(0.010, 0.088, 0.092), vec3(0.020, 0.102, 0.094), silt); blue = vec3(0.0035, 0.030, 0.062); } // warm water over pale sand
           #ifdef NEXT
           green = mix(uWShallow, uWSilt, silt); blue = uWDeep;
           #endif
-          vec3 body = mix(green, blue, (1.0 - exp(-dep * 0.085)) * (1.0 - 0.22 * silt)); float rel = dot(N, Lk) / max(Lk.y, 0.30); body *= light * clamp(mix(1.0, rel, 0.65), 0.35, 1.9);
+          vec3 body = mix(green, blue, (1.0 - exp(-dep * 0.085)) * (1.0 - 0.22 * silt)); float rel = dot(N, Lk) / max(Lk.y, 0.30);
           #ifdef NEXT
-          body *= mix(1.0, uWHarbor, harbor); // calm, richer dark harbor basin water
+          body *= volLight * clamp(mix(1.0, rel, 0.65 * sh), 0.45, 1.9);
+          body *= mix(1.0, mix(1.0, uWHarbor, 0.55 + 0.45 * sh), harbor); // calm, richer harbor basin water without double-darkening cast shadows
+          #else
+          body *= light * clamp(mix(1.0, rel, 0.65), 0.35, 1.9);
           #endif
           // Snell refraction into the bed. Keep optical depth separate from map depth:
           // shallow crests deepen and troughs briefly expose the sand under the same ray.
@@ -359,12 +366,16 @@ export class Ocean {
             vec3 T = exp(-(dep + 0.6 * travel) * mix(vec3(1.15, 0.60, 0.72), vec3(0.62, 0.115, 0.125), uLook));
             #endif
             T *= 1.0 - smoothstep(bedLimit * 0.72, bedLimit, dep);
+            #ifdef NEXT
+            body = mix(body, sand * (volLight + sun * ca * 0.92), T);
+            #else
             body = mix(body, sand * (light + sun * ca * 0.92), T);
+            #endif
           }
           #ifdef NEXT
           // Light comes through where the water is thin: all the way through a crest that stands between the eye and the sun, a little through every other one, and hardly at all through a hollow.
           { float high = clamp(h / (1.15 * max(vW, 0.12)) + 0.30 + max(fold.w, 0.0) * 1.5, 0.0, 1.5), lean = clamp(dot(sl, vh2) * 1.6 + 0.35, 0.0, 1.3), back = pow(max(dot(-V.xz, normalize(Lk.xz + 1e-4)), 0.0), 2.0), thin = high * high * lean;
-            vec3 glow = mix(uWGlow * 0.55, uWGlow, clamp(thin * 0.7, 0.0, 1.0)); body = body * mix(0.72, 1.0, clamp(high * 1.4, 0.0, 1.0)) + glow * (light * 0.30 + sun * smoothstep(0.0, 0.12, ny) * (0.12 + 0.55 * back * (1.0 - 0.5 * ny))) * thin * (1.0 - 0.6 * V.y * V.y); }
+            vec3 glow = mix(uWGlow * 0.55, uWGlow, clamp(thin * 0.7, 0.0, 1.0)); body = body * mix(mix(0.72, 0.94, harbor), 1.0, clamp(high * 1.4, 0.0, 1.0)) + glow * (volLight * 0.26 + sun * smoothstep(0.0, 0.12, ny) * (0.12 + 0.55 * back * (1.0 - 0.5 * ny))) * thin * (1.0 - 0.6 * V.y * V.y); }
           #else
           // Light glowing through the thin tops of waves that stand against the sun.
           { float back = pow(max(dot(-V.xz, normalize(Lk.xz + 1e-4)), 0.0), 2.0), top = clamp(h / (0.55 * max(vW, 0.12)) * 0.5 + 0.42 + dot(sl, vh2) * 1.1, 0.0, 1.6); body += vec3(0.012, 0.125, 0.105) * sun * (0.035 + back * 0.30 * (1.0 - ny * 0.6)) * top * top * smoothstep(0.0, 0.12, ny) * 0.62 * (1.0 - 0.75 * V.y * V.y); }

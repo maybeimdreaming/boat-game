@@ -11,6 +11,8 @@ import type { World } from '../../sim/world.ts';
 import { light } from '../level.ts';
 import { next } from '../look.ts';
 import { U, air } from './atmosphere.ts';
+import { dress } from './surfaces.ts';
+import type { SurfaceName, Wear } from './surfaces.ts';
 
 /** Upper bound on visible triangles across all three Great Leaks street pools. */
 export const LEAKS_BUDGET = 12_000;
@@ -208,9 +210,17 @@ export function leaksBannerLampGeometry(): THREE.BufferGeometry {
   return g;
 }
 
-/** Shared Great Leaks material: air() haze/shade/lamps + brick mortar, corrugated steel ribs, banner breeze & night glow. */
-function leaksMaterial(key: string, roughness: number, metalness: number, flutter = false): THREE.MeshStandardMaterial {
-  return air(
+/** Shared Great Leaks material: photographed brick/concrete/zinc PBR, ground-contact AO, metallic silos, Fresnel glass & night glow. */
+function leaksMaterial(
+  key: string,
+  roughness: number,
+  metalness: number,
+  flutter: boolean,
+  surface: SurfaceName,
+  wear: Wear,
+  guard: string,
+): THREE.MeshStandardMaterial {
+  const mat = air(
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness }),
     key,
     (s) => {
@@ -249,6 +259,7 @@ function leaksMaterial(key: string, roughness: number, metalness: number, flutte
           `#include <color_fragment>
           {
             float pat = vTag.z;
+            float groundAo = mix(0.58, 1.0, smoothstep(-0.05, 0.50, vLp.y));
             if (pat > 0.5 && pat < 1.5) {
               // Great Lakes red-brick mill & planter running-bond courses
               float row = floor(vLp.y * 5.8);
@@ -256,13 +267,13 @@ function leaksMaterial(key: string, roughness: number, metalness: number, flutte
               float by = fract(vLp.y * 5.8);
               float mortar = smoothstep(0.05, 0.13, bx) * smoothstep(0.08, 0.18, by);
               float tone = 0.88 + 0.22 * fract(sin(row * 17.3 + floor((vLp.x + vLp.z) * 2.4) * 31.7) * 437.5);
-              diffuseColor.rgb = mix(vec3(0.42, 0.39, 0.35), diffuseColor.rgb * tone, mortar);
+              diffuseColor.rgb = mix(vec3(0.42, 0.39, 0.35), diffuseColor.rgb * tone, mortar) * groundAo;
             } else if (pat >= 1.5 && pat < 2.5) {
               // Corrugated steel grain-silo vertical ribs & horizontal lap seams
               float ang = atan(vLp.z, vLp.x + 2.8);
               float rib = 0.84 + 0.24 * sin((vLp.x * 18.0 + vLp.z * 18.0) + ang * 16.0);
               float ring = smoothstep(0.02, 0.08, fract(vLp.y * 0.55));
-              diffuseColor.rgb *= rib * mix(0.74, 1.0, ring);
+              diffuseColor.rgb *= rib * mix(0.74, 1.0, ring) * groundAo;
             } else if (pat >= 2.5 && pat < 3.5) {
               // Industrial factory sash window mullions
               float gx = abs(fract(vLp.x * 1.4) - 0.5);
@@ -272,7 +283,7 @@ function leaksMaterial(key: string, roughness: number, metalness: number, flutte
             } else if (pat >= 3.5 && pat < 4.5) {
               // White gazebo vertical spindle balusters
               float sp = fract((vLp.x + vLp.z) * 4.8);
-              diffuseColor.rgb *= mix(0.58, 1.04, smoothstep(0.14, 0.30, sp));
+              diffuseColor.rgb *= mix(0.58, 1.04, smoothstep(0.14, 0.30, sp)) * groundAo;
             } else if (pat >= 4.5 && pat < 5.5) {
               // Planter evergreen foliage dappling
               float dapple = 0.82 + 0.30 * sin(vLp.x * 9.5 + vLp.y * 7.0) * cos(vLp.z * 8.5);
@@ -281,9 +292,34 @@ function leaksMaterial(key: string, roughness: number, metalness: number, flutte
               // Great Lakes town banner cream border & gold heraldic center band
               float edge = step(0.24, abs(vLp.x - 0.44)) + step(0.56, abs(vLp.y - 3.24));
               float band = step(abs(vLp.y - 3.24), 0.14);
+              float weave = 0.96 + 0.05 * sin(vLp.x * 58.0) * sin(vLp.y * 58.0);
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.72, 0.34), band * 0.85);
-              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.84, 0.78), clamp(edge, 0.0, 1.0) * 0.78);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.84, 0.78), clamp(edge, 0.0, 1.0) * 0.78) * weave;
+            } else if (vTag.y < 0.1) {
+              diffuseColor.rgb *= groundAo;
             }
+          }`,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+          if (vTag.z >= 1.5 && vTag.z < 2.5) roughnessFactor = 0.32;
+          else if (vTag.z >= 2.5 && vTag.z < 3.5) roughnessFactor = 0.14;`,
+        )
+        .replace(
+          '#include <metalnessmap_fragment>',
+          `#include <metalnessmap_fragment>
+          if (vTag.z >= 1.5 && vTag.z < 2.5) metalnessFactor = 0.72;`,
+        )
+        .replace(
+          '#include <lights_fragment_end>',
+          `#include <lights_fragment_end>
+          if (vTag.z >= 2.5 && vTag.z < 3.5) {
+            vec3 wV = normalize(vWp - cameraPosition);
+            vec3 wN = normalize(inverseTransformDirection(normal, viewMatrix));
+            float wFres = pow(1.0 - clamp(dot(wN, -wV), 0.0, 1.0), 3.4);
+            vec3 wRef = reflect(wV, wN);
+            reflectedLight.indirectSpecular += skyBase(normalize(vec3(wRef.x, max(wRef.y, 0.04) + 0.06, wRef.z))) * mix(0.20, 0.85, wFres);
           }`,
         )
         .replace(
@@ -295,12 +331,26 @@ function leaksMaterial(key: string, roughness: number, metalness: number, flutte
               float gy = abs(fract(vLp.y * 2.1) - 0.5);
               winMask = 1.0 - step(0.43, max(gx, gy));
             }
+            if (vTag.z >= 5.5) {
+              float sunUp = smoothstep(0.05, 0.30, uKey.y) * (1.0 - uNight);
+              totalEmissiveRadiance += diffuseColor.rgb * uSunC * 0.05 * sunUp;
+            }
             totalEmissiveRadiance += uNight * vTag.y * winMask * vec3(1.0, 0.74, 0.38) * 3.3;
             totalEmissiveRadiance += STREETLIT * diffuseColor.rgb * vec3(1.0, 0.60, 0.28) * 0.14;
           }`,
         );
     },
   );
+  dress(mat, surface, wear);
+  const before = mat.onBeforeCompile;
+  const cacheKey = mat.customProgramCacheKey();
+  mat.onBeforeCompile = (shader, renderer) => {
+    before.call(mat, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('if (uSfK > 0.0) {', `if (uSfK > 0.0 && (${guard})) {`);
+  };
+  mat.customProgramCacheKey = () => `${cacheKey}|leaks-guard`;
+  mat.needsUpdate = true;
+  return mat;
 }
 
 /** Places a single instance transform (matching city.ts bearing convention: local +Z faces world bearing `a`). */
@@ -381,9 +431,24 @@ export class LeaksStreets {
       return m;
     };
 
-    this.millsMesh = makePool(mg, leaksMaterial('leaks-mill', 0.62, 0.28, false), maxMills, true);
-    this.gazebosMesh = makePool(gg, leaksMaterial('leaks-gazebo', 0.78, 0.04, false), maxGazebos, true);
-    this.bannersMesh = makePool(bg, leaksMaterial('leaks-banner', 0.52, 0.32, true), maxBanners, false);
+    this.millsMesh = makePool(
+      mg,
+      leaksMaterial('leaks-mill', 0.62, 0.28, false, 'brick', { tint: 0.78, bump: 1.05, vary: true }, 'vTag.z > 0.5 && vTag.z < 1.5'),
+      maxMills,
+      true,
+    );
+    this.gazebosMesh = makePool(
+      gg,
+      leaksMaterial('leaks-gazebo', 0.78, 0.04, false, 'concrete', { tint: 0.90, bump: 0.85, vary: true }, 'vTag.y < 0.1 && vTag.z < 4.5'),
+      maxGazebos,
+      true,
+    );
+    this.bannersMesh = makePool(
+      bg,
+      leaksMaterial('leaks-banner', 0.40, 0.62, true, 'zinc', { tint: 0.78, bump: 0.75, vary: true }, 'vTag.y < 0.1 && vTag.z < 5.5'),
+      maxBanners,
+      false,
+    );
   }
 
   /** Lazily generates deterministic Great Lakes harbor & town placements for one 200 m patch. */

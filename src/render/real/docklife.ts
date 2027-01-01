@@ -923,8 +923,10 @@ function addKiosk(
   const vendor = randomLook(R);
   vendor.hat = R() < 0.6 ? 'cap' : 'none';
   vendor.hatColor = cA;
-  const vx = wx + 0.18 * sn;
-  const vy = wy - 0.18 * cs;
+  // Stand clear behind the wooden counter body (which extends to +0.22 * d)
+  const vBack = d * 0.36;
+  const vx = wx + vBack * sn;
+  const vy = wy - vBack * cs;
   addStaticPerson(f, vendor, vx, deckY, vy, ry, false, cB, crowd);
 }
 
@@ -1073,7 +1075,7 @@ export class DockLife {
     // With the new marinas, nobody stands or walks where their roof is held up or their things are.
     const yards = !old() && !light() ? stations(world).filter((st) => st.marina && st.berths[0]).flatMap((st) => taken(world, st)) : []; globalSpots.push(...yards);
     const lying = !old() && !light() ? mess(world) : [];
-    const blocked = (x: number, y: number, tx: number, ty: number, a: number, b: number) => yards.some((q) => { const u = Math.max(a, Math.min(b, (q.x - x) * tx + (q.y - y) * ty)); return Math.hypot(x + tx * u - q.x, y + ty * u - q.y) < q.r + 0.35; });
+    const blocked = (x: number, y: number, tx: number, ty: number, a: number, b: number) => globalSpots.some((q) => { if (q.r <= 0) return false; const u = Math.max(a, Math.min(b, (q.x - x) * tx + (q.y - y) * ty)); return Math.hypot(x + tx * u - q.x, y + ty * u - q.y) < q.r + 0.35; });
 
     for (let pi = 0; pi < places.length; pi++) {
       const placeInfo = places[pi];

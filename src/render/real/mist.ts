@@ -13,7 +13,12 @@ import { sunMaps } from './sunmaps.ts';
 /** How thick the mist is, as the light it takes away in each metre: low over water and fields, and under trees. `alt` is the sun's height in degrees. */
 export function mistiness(hour: number, alt: number, fog: number, rain: number, wind: number): { low: number; wood: number } {
   const dawn = hour < 12 ? ease(-9, -1, alt) * ease(26, 8, alt) : ease(-6, 0, alt) * ease(9, 3, alt) * 0.3, still = 1 - 0.6 * ease(3, 9, wind), night = ease(-4, -14, alt);
-  return { low: (0.00012 + 0.0034 * dawn + 0.0003 * night) * still + 0.0035 * clamp(fog, 0, 1), wood: (0.0015 + 0.0090 * dawn + 0.0006 * night) * (0.5 + 0.5 * still) + 0.006 * clamp(fog, 0, 1) + 0.003 * clamp(rain, 0, 1) };
+  const low = (0.00012 + 0.0034 * dawn + 0.0003 * night) * still + 0.0035 * clamp(fog, 0, 1);
+  if (next()) {
+    const morningWood = hour < 12 ? ease(-8, -1, alt) * ease(42, 14, alt) : ease(-6, 0, alt) * ease(14, 4, alt) * 0.35;
+    return { low, wood: (0.0022 + 0.0145 * morningWood + 0.0006 * night) * (0.5 + 0.5 * still) + 0.0075 * clamp(fog, 0, 1) + 0.0035 * clamp(rain, 0, 1) };
+  }
+  return { low, wood: (0.0015 + 0.0090 * dawn + 0.0006 * night) * (0.5 + 0.5 * still) + 0.006 * clamp(fog, 0, 1) + 0.003 * clamp(rain, 0, 1) };
 }
 /** Height in metres over which the low layer thins to about a third. */
 export const DEEP = 11;
@@ -53,19 +58,21 @@ export class Mist {
         return landShade(p, vec3(0.0), 0.5); }
       void main() { vec4 f = uBack * vec4(vUv * 2.0 - 1.0, textureLod(uDepth, vUv, 0.0).r * 2.0 - 1.0, 1.0); vec3 v = f.xyz / f.w - cameraPosition; float L = length(v); v /= max(L, 1e-3); float D = min(L, ${REACH}.0), j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         if (v.y > 0.0) D = min(D, max(0.0, 170.0 - cameraPosition.y) / max(v.y, 1e-4) + 1.0);
-        float cs = dot(v, uKey), sunUp = smoothstep(-0.02, 0.06, uKey.y), lowSun = 1.0 - smoothstep(0.08, 0.48, uKey.y), phase = 0.65 * hg(cs, 0.72) + 0.35 * hg(cs, 0.28);
-        float T = 1.0, was = 0.0, nearD = min(D, ${NEAR_REACH}.0); vec3 s = vec3(0.0), sky = skyBase(normalize(vec3(v.x, 0.10, v.z))) * 0.82 + uAmb * 0.10;
-        vec3 beam = uSunC * (0.04 + phase * mix(0.45, 0.95, lowSun)) * sunUp * sunThrough(cameraPosition + v * min(D, 300.0));
+        float cs = dot(v, uKey), sunUp = smoothstep(-0.02, 0.06, uKey.y), lowSun = 1.0 - smoothstep(0.08, 0.62, uKey.y), phase = 0.62 * hg(cs, 0.76) + 0.38 * hg(cs, 0.30);
+        float T = 1.0, was = 0.0, nearD = min(D, ${NEAR_REACH}.0), sunTh = sunThrough(cameraPosition + v * min(D, 300.0)); vec3 s = vec3(0.0), sky = skyBase(normalize(vec3(v.x, 0.10, v.z))) * 0.82 + uAmb * 0.10;
+        vec3 beam = uSunC * (0.045 + phase * mix(0.45, 1.05, lowSun)) * sunUp * sunTh;
         for (int i = 0; i < ${NEAR_STEPS + FAR_STEPS}; i++) {
           if (i == ${NEAR_STEPS} && D <= ${NEAR_REACH}.0) break;
           float t; if (i < ${NEAR_STEPS}) { float a = (float(i) + 1.0) / ${NEAR_STEPS}.0; t = nearD * (0.25 * a + 0.75 * a * a); } else { float b = float(i - ${NEAR_STEPS - 1}) / ${FAR_STEPS}.0; t = ${NEAR_REACH}.0 + (D - ${NEAR_REACH}.0) * b * b; }
           float ds = t - was, m = was + ds * j; was = t; vec3 p = cameraPosition + v * m; float up = max(p.y, 0.0);
-          float thin = exp(-up / uMist.z), w = uMist.y > 0.0 && m < 1400.0 ? wood(p) : 0.0, kBase = uMist.x * thin + uMist.y * w; if (kBase < 1e-6) continue;
+          float thin = exp(-up / uMist.z), w = uMist.y > 0.0 && m < 1400.0 ? wood(p) : 0.0, kWood = uMist.y * w, kBase = uMist.x * thin + kWood; if (kBase < 1e-6) continue;
+          float woodFrac = kWood / kBase;
           float n = textureLod(uLumps, p / vec3(310.0, 74.0, 310.0) + uT * vec3(0.0021, 0.0004, 0.0006), 0.0).b * 0.65 + textureLod(uLumps, p / vec3(97.0, 31.0, 97.0) + uT * vec3(0.004, -0.001, 0.0013), 1.0).r * 0.35;
-          float k0 = kBase * mix(0.15, 1.9, smoothstep(0.24, 0.70, n)), k = k0 * smoothstep(3.0, 22.0, m);
-          float lit = sunIn(p), e = exp(-k * ds), shaftE = 1.0 - exp(-max(k * ds, k0 * smoothstep(2.0, 10.0, m) * ds * lit));
-          vec3 amb = sky * mix(1.0, mix(0.72, 1.0, lit), sunUp * smoothstep(300.0, 140.0, m));
-          s += T * ((1.0 - e) * amb + shaftE * beam * lit); T *= e; if (T < 0.01) break; }
+          float k0 = kBase * mix(mix(0.15, 0.52, woodFrac), mix(1.9, 1.75, woodFrac), smoothstep(0.24, 0.70, n)), fadeIn = mix(smoothstep(3.0, 22.0, m), smoothstep(2.0, 6.0, m), woodFrac), k = k0 * fadeIn;
+          float lit = sunIn(p), e = exp(-k * ds), shaftE = 1.0 - exp(-max(k * ds, k0 * mix(smoothstep(2.0, 10.0, m), smoothstep(1.5, 5.0, m), woodFrac) * ds * lit));
+          vec3 wBeam = beam * (1.0 + woodFrac * mix(0.65, 1.45, lowSun)) + uSunC * vec3(1.06, 0.94, 0.72) * (0.075 * woodFrac * sunUp * sunTh * mix(0.45, 1.0, lowSun) * (0.4 + 0.6 * max(cs, 0.0)));
+          vec3 amb = sky * mix(1.0, mix(0.58, 1.0, lit), sunUp * smoothstep(300.0, 120.0, m));
+          s += T * ((1.0 - e) * amb + shaftE * wBeam * lit); T *= e; if (T < 0.01) break; }
         gl_FragColor = vec4(s, T); }`
       : `${head}
       float sunIn(vec3 p) {

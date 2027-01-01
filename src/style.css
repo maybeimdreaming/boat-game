@@ -416,11 +416,190 @@ body.posing #load { display: none; } body.posing :is(#hud, #cards, #bar, #shade,
 .ltransfer .btn.confirm { background: var(--go); color: #fff; }
 .lstatus { font-size: 14px; min-height: 1.2em; }
 .lstatus.err { color: var(--red) !important; }
-body.photo :is(#hud, #cards, #bar, #shade, #meter, #tags, #glow, #mind, #touch) { opacity: 0; pointer-events: none; visibility: hidden; }
+body.photo :is(#hud, #cards, #bar, #shade, #meter, #tags, #glow, #mind, #touch, #pick, #rattle, #held, #aim, #keys) { opacity: 0; pointer-events: none; visibility: hidden; }
 body.photo #app { grid-template-rows: minmax(0, 1fr); }
-.photobar { position: fixed; left: 50%; bottom: calc(20px + var(--sb)); transform: translateX(-50%); z-index: 40; display: flex; gap: 8px; padding: 6px; border-radius: 999px; background: var(--solid); box-shadow: 0 10px 32px rgba(0, 0, 0, .45); }
-.photobar button { min-height: 44px; padding: 0 18px; border-radius: 999px; font-size: 15px; font-weight: 600; background: var(--soft); }
-.photobar button.main { background: var(--go); color: #fff; }
+body.photo #viz { cursor: grab; }
+body.photo #viz:active { cursor: grabbing; }
+@keyframes photo-shutter {
+  0% { opacity: .92; }
+  100% { opacity: 0; }
+}
+body.photo-flash::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: #fff;
+  pointer-events: none;
+  animation: photo-shutter .26s cubic-bezier(.22, 1, .36, 1) forwards;
+}
+.photogrid {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  pointer-events: none;
+}
+.photogrid[hidden] { display: none; }
+.photogrid-v, .photogrid-h {
+  position: absolute;
+  background: rgba(255, 255, 255, .42);
+  box-shadow: 0 0 2px rgba(0, 0, 0, .65);
+}
+.photogrid-v { top: 0; bottom: 0; width: 1px; }
+.photogrid-v.v1 { left: 33.3333%; }
+.photogrid-v.v2 { left: 66.6667%; }
+.photogrid-h { left: 0; right: 0; height: 1px; }
+.photogrid-h.h1 { top: 33.3333%; }
+.photogrid-h.h2 { top: 66.6667%; }
+.photogrid-c {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  transform: translate(-50%, -50%);
+}
+.photogrid-c::before, .photogrid-c::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(255, 255, 255, .58);
+  box-shadow: 0 0 2px rgba(0, 0, 0, .7);
+}
+.photogrid-c::before { width: 18px; height: 1px; }
+.photogrid-c::after { width: 1px; height: 18px; }
+.photobar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(18px + var(--sb));
+  transform: translateX(-50%);
+  z-index: 40;
+  width: min(680px, calc(100vw - 24px - var(--sl) - var(--sr)));
+  display: grid;
+  gap: 9px;
+  padding: 12px 15px 10px;
+  border-radius: 18px;
+  color: #f4f7fc;
+  background: linear-gradient(180deg, rgba(16, 22, 34, .82), rgba(9, 13, 22, .92));
+  border: 1px solid rgba(164, 200, 255, .24);
+  box-shadow: 0 20px 56px rgba(0, 0, 0, .58), inset 0 1px 0 rgba(255, 255, 255, .1);
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+  backdrop-filter: blur(22px) saturate(1.25);
+  transition: opacity .2s ease, transform .2s ease;
+}
+.photobar[hidden] { display: none; }
+body.photo-clean .photobar {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 16px);
+}
+.photo-sliders {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.photo-slider {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.photo-shead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(214, 228, 248, .78);
+}
+.photo-shead b {
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  font-weight: 700;
+}
+.photo-slider input[type='range'] {
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  accent-color: #4b94ff;
+  cursor: pointer;
+}
+.photo-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.photo-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.photobar button {
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #eef4fc;
+  background: rgba(255, 255, 255, .09);
+  border: 1px solid rgba(255, 255, 255, .14);
+  transition: background-color .15s, border-color .15s, transform .12s;
+}
+.photobar button.pchip.on {
+  background: rgba(75, 148, 255, .26);
+  border-color: rgba(128, 184, 255, .65);
+  color: #fff;
+}
+.photobar button.main {
+  padding: 0 18px;
+  background: linear-gradient(135deg, #22c55e, #159a47);
+  border-color: rgba(134, 239, 172, .55);
+  color: #fff;
+  box-shadow: 0 6px 20px rgba(22, 163, 74, .38);
+}
+@media (hover: hover) {
+  .photobar button:hover { background: rgba(255, 255, 255, .16); border-color: rgba(255, 255, 255, .3); }
+  .photobar button.main:hover { filter: brightness(1.08); }
+}
+.photo-hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: rgba(206, 221, 244, .66);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.photopill {
+  position: fixed;
+  right: calc(16px + var(--sr));
+  bottom: calc(16px + var(--sb));
+  z-index: 41;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #eef4fc;
+  background: rgba(12, 18, 30, .74);
+  border: 1px solid rgba(164, 200, 255, .26);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .42);
+}
+.photopill[hidden] { display: none; }
+@media (max-width: 600px) {
+  .photobar { padding: 10px 12px 9px; gap: 8px; }
+  .photo-sliders { grid-template-columns: 1fr; gap: 6px; }
+  .photo-actions { justify-content: center; }
+  .photobar button { min-height: 40px; padding: 0 12px; font-size: 13px; }
+  .photo-hint { white-space: normal; line-height: 1.3; }
+}
 /* ---- Pause Menu, 3-Slot Save/Load Manager & Title Options ---- */
 #pause-menu { position: fixed; inset: 0; z-index: 25; display: grid; place-items: center; padding: calc(16px + var(--st)) calc(16px + var(--sr)) calc(16px + var(--sb)) calc(16px + var(--sl)); background: rgba(4, 8, 16, .72); animation: fade .18s; }
 #pause-menu[hidden] { display: none; }

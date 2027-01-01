@@ -287,7 +287,7 @@ test('Anti-flicker: resize guards, pre-render sharpness scaling, and deferred rA
   const tailAfterFinish = realSrc.slice(finishIdx, realSrc.indexOf('private v = new THREE.Vector3()', finishIdx));
   assert.ok(finishIdx > 0 && tailAfterFinish.length > 20);
   assert.ok(!tailAfterFinish.includes('this.resize('), 'RealView.render must not call resize() after post.finish()');
-  assert.ok(realSrc.includes('if (this.pendingScale !== null)'), 'RealView.render should apply pending Sharpness scale before drawing');
+  assert.ok(realSrc.includes('this.pendingScale !== null'), 'RealView.render should apply pending Sharpness scale before drawing');
   assert.ok(realSrc.includes('el.width !== W || el.height !== H'), 'RealView.resize must guard renderer.setSize against no-op clears');
 
   // 3. SimpleView guards setSize, uses depthTest: false on its renderOrder=-5 dome, and resets shared renderer state.
@@ -301,7 +301,7 @@ test('Anti-flicker: resize guards, pre-render sharpness scaling, and deferred rA
   assert.ok(mainSrc.includes('const syncVizSize = () =>'), 'main.ts must defer viz.resize into rAF via syncVizSize()');
   const frame = mainSrc.split("if (mode === 'reality' && !fsdCovers) {")[1]?.split('drawTags();')[0];
   assert.ok(frame, 'Missing the guarded reality frame');
-  assert.match(frame, /syncVizSize\(\);\s*(?:see\.draw\([^;]*;\s*)?viz\.render\(pose,/ /* the small picture is drawn first, and painted over */, 'syncVizSize() must run right before the live frame render');
+  assert.match(frame, /syncVizSize\(\);\s*(?:(?:if \(!photo\.active\)\s*)?see\.draw\([^;]*;\s*)?viz\.render\(pose,/ /* the small picture is drawn first, and painted over */, 'syncVizSize() must run right before the live frame render');
   assert.ok(mainSrc.includes('roStage = new ResizeObserver(fit), roMini = new ResizeObserver(fitMini)'), 'mini thumbnail must have its own ResizeObserver');
   assert.ok(mainSrc.includes('watchPicture(vizC,'), 'main.ts should handle a lost graphics context cleanly (test/revive.test.ts says how)');
 });

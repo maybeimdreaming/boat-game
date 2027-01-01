@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { World } from '../../sim/world.ts';
 import { rng } from '../../sim/traffic.ts';
 import { drawing } from '../level.ts';
+import { next } from '../look.ts';
 import { air } from './atmosphere.ts';
 import { drawnGround } from './city.ts';
 import { leafSheet } from './forest.ts';
@@ -57,7 +58,8 @@ export function cards(list: { line: [number, number, number][]; side: [number, n
 }
 /** A material for plants dealt out by Growth. `pick` is GLSL that sets `want`, from 0 to 1 how likely this one is to stand here, `size` in metres, how `high` it is for its width and `tint`, from `g` (green, dry, wood, brush), `green`, `straw`, `yard` and the plant's own `aHow`. `round` above 0: it wears the painted foliage of the trees and is lit as a round thing. */
 export function growing(key: string, far: number, sway: number, pick: string, round = 0): THREE.MeshStandardMaterial {
-  const base = air(new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide }), 'growing-' + key, (s) => {
+  const fresh = next();
+  const base = air(new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide }), 'growing-' + key + (fresh ? '-next' : ''), (s) => {
     Object.assign(s.uniforms, uLand, { uCover, uHere, uTread }); if (round) s.uniforms.uLeaf = { value: leafSheet() };
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 aAt, aHow; attribute vec2 aLean; varying vec3 vTint; varying float vUp, vBloom; varying vec2 vPic; uniform vec2 uHere; uniform vec3 uTread; uniform float uT;\n${GROWS}`)
       // Lit like the ground they stand on, with a little of the way they lean themselves.
@@ -67,22 +69,28 @@ export function growing(key: string, far: number, sway: number, pick: string, ro
         if (aHow.y < want) { vec3 q = vec3(position.x * tc - position.z * ts, position.y, position.x * ts + position.z * tc) * size * grown; q.y *= high; float up = position.y * position.y * high, ph = uT * 1.7 + aAt.x * 0.13 + aAt.z * 0.09; q.xz += up * size * ${sway.toFixed(3)} * vec2(sin(ph) + 0.6 * sin(ph * 2.7 + aAt.w), cos(ph * 0.8) * 0.7);
           vec2 off = aAt.xz + q.xz - uTread.xy; float near = 1.0 - smoothstep(uTread.z * 0.7, uTread.z, length(off)); q.y *= 1.0 - 0.85 * near; q.xz += normalize(off + 1e-4) * near * q.y * 0.6; q.y -= dot(q.xz, vec2(-aLean.x, aLean.y)); transformed = aAt.xyz + q - vec3(0.0, 0.03, 0.0); vTint = tint; } } }`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTint; varying float vUp, vBloom; varying vec2 vPic;' + (round ? ' uniform sampler2D uLeaf;' : ''))
-      .replace('#include <map_fragment>', round ? 'vec4 pic = texture2D(uLeaf, vPic); if (pic.a < 0.5) discard; diffuseColor.rgb = vTint * (0.18 + 1.45 * pic.r) * mix(vec3(1.0), vec3(1.42, 1.22, 0.72), pic.g * 0.45) * mix(vec3(0.8, 0.5, 0.45), vec3(1.0), smoothstep(0.35, 0.65, pic.b)) * mix(0.55, 1.1, smoothstep(0.0, 0.6, vUp));' : '#include <map_fragment>')
+      .replace('#include <map_fragment>', round ? `vec4 pic = texture2D(uLeaf, vPic); if (pic.a < 0.5) discard; diffuseColor.rgb = vTint * (0.18 + 1.45 * pic.r) * mix(vec3(1.0), vec3(1.42, 1.22, 0.72), pic.g * 0.45) * mix(vec3(0.8, 0.5, 0.45), vec3(1.0), smoothstep(0.35, 0.65, pic.b)) * ${fresh ? 'mix(0.48, 1.16, smoothstep(0.0, 0.65, vUp))' : 'mix(0.55, 1.1, smoothstep(0.0, 0.6, vUp))'};` : '#include <map_fragment>')
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= 0.35; material.specularColorBlended *= 0.35; material.specularF90 = 0.10;')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * uSunC * vec3(1.0, 1.0, 0.45) * 0.055 * vUp * pow(max(dot(normalize(vWp - cameraPosition), uSun), 0.0), 3.0) * smoothstep(0.0, 0.15, uSun.y);');
+      .replace('#include <emissivemap_fragment>', fresh
+        ? 'totalEmissiveRadiance += diffuseColor.rgb * uSunC * vec3(1.06, 1.0, 0.40) * (0.13 * pow(max(dot(normalize(vWp - cameraPosition), uSun), 0.0), 2.6) + 0.020 * max(uSun.y, 0.0)) * smoothstep(0.0, 0.9, vUp) * smoothstep(0.0, 0.15, uSun.y);'
+        : 'totalEmissiveRadiance += diffuseColor.rgb * uSunC * vec3(1.0, 1.0, 0.45) * 0.055 * vUp * pow(max(dot(normalize(vWp - cameraPosition), uSun), 0.0), 3.0) * smoothstep(0.0, 0.15, uSun.y);');
   }, 0.6);
   if (round) return base; const m = plant(base), before = m.onBeforeCompile;
   // The picture says how light each blade is, the place what colour. Petals keep their own.
-  m.onBeforeCompile = (s, r) => { before.call(m, s, r); s.fragmentShader = s.fragmentShader.replace('diffuseColor.rgb *= texture2D(uSfC, vSfU).rgb;', 'vec3 pic = texture2D(uSfC, vSfU).rgb; float petal = max(smoothstep(0.42, 0.60, pic.b / (pic.g + 0.02)), smoothstep(1.02, 1.25, pic.r / (pic.g + 0.02))) * step(0.5, vSfU.x) * step(vSfU.y, 0.8); if (petal * (1.0 - vBloom) > 0.3) discard; diffuseColor.rgb = mix(vTint * (0.40 + 0.60 * dot(pic, vec3(0.3, 0.6, 0.1)) / 0.12) * mix(0.70, 1.18, smoothstep(0.0, 0.8, vUp)), pic, petal);'); };
+  const aoGrad = fresh ? 'mix(0.48, 1.24, smoothstep(0.0, 0.82, vUp))' : 'mix(0.70, 1.18, smoothstep(0.0, 0.8, vUp))';
+  m.onBeforeCompile = (s, r) => { before.call(m, s, r); s.fragmentShader = s.fragmentShader.replace('diffuseColor.rgb *= texture2D(uSfC, vSfU).rgb;', `vec3 pic = texture2D(uSfC, vSfU).rgb; float petal = max(smoothstep(0.42, 0.60, pic.b / (pic.g + 0.02)), smoothstep(1.02, 1.25, pic.r / (pic.g + 0.02))) * step(0.5, vSfU.x) * step(vSfU.y, 0.8); if (petal * (1.0 - vBloom) > 0.3) discard; diffuseColor.rgb = mix(vTint * (0.40 + 0.60 * dot(pic, vec3(0.3, 0.6, 0.1)) / 0.12) * ${aoGrad}, pic, petal);`); };
   return m;
 }
 
 /** Turf: five pictures to a tuft, spread about so that one tuft grows into the next. One in fifteen is in flower. */
 export function grass(w: World, free: (x: number, y: number) => boolean): Growth {
-  const full = drawing.level === 'full', s: Spread = full ? { far: 62, dense: 2.3 } : { far: 32, dense: 1.0 }, R = rng(31);
+  const full = drawing.level === 'full', fresh = next(), s: Spread = full ? { far: 62, dense: 2.3 } : { far: 32, dense: 1.0 }, R = rng(31);
   const blades = Array.from({ length: full ? 5 : 3 }, (_, i) => { const a = i * 2.2 + R() * 0.6, t = i * 1.257 + 0.4, o = i ? 0.30 + 0.35 * R() : 0, c = Math.cos(a), z = Math.sin(a), x0 = Math.cos(t) * o, z0 = Math.sin(t) * o, k = 0.5 + 0.22 * R(), lean = 0.10 + 0.22 * R(), h = 0.72 + 0.34 * R(); return { line: [[x0, -0.06, z0], [x0 + z * lean, h, z0 - c * lean]] as [number, number, number][], side: [c * k, 0, z * k] as [number, number, number], card: i % 3 === 1 ? CARDS.flowers : CARDS.grass }; });
   // Lawns are cut short, and meadows and hay stand knee high. Wide for its height, so that it reads as turf and not as pincushions.
-  const m = growing('grass', s.far, 0.075, 'float hay = g.y / max(g.x + g.y, 1e-3), cut = smoothstep(0.15, 0.5, yard / max(g.x + g.y + yard, 1e-3)); want = max(max(g.x + g.y, yard), g.z * 0.15); size = 0.62 + 0.45 * aHow.x; high = mix(0.30 + 0.42 * aHow.w, 0.42 + 0.5 * aHow.w, hay) * mix(1.0, 0.24, cut); tint = mix(green * (1.0 + 0.3 * cut), straw * 1.12, hay) * (0.88 + 0.3 * aHow.x); vBloom = step(aHow.y, 0.07 * (1.0 - hay * 0.8) * (1.0 - cut * 0.6) * step(0.5, textureLod(uNoise, aAt.xz / 23.0, 0.0).r));');
+  const pick = fresh
+    ? 'vec3 ph2 = textureLod(uPhoto, vec2(aAt.x / (2.0 * uSize.x) + 0.5, 0.5 + aAt.z / (2.0 * uSize.y)), 0.0).rgb; float yard2 = max(yard, smoothstep(0.45, 0.85, aAt.y) * (1.0 - smoothstep(0.24, 0.34, 1.0 - inversesqrt(1.0 + dot(aLean, aLean)))) * max(smoothstep(0.001, 0.018, ph2.g - max(ph2.r, ph2.b)), lawnish(ph2, 0.08))); float hay = g.y / max(g.x + g.y, 1e-3), cut = smoothstep(0.15, 0.5, yard2 / max(g.x + g.y + yard2, 1e-3)), lawn = max(yard2, g.x); want = max(max(g.x + g.y, yard2), g.z * 0.15); if (lawn > 0.08) want = clamp(max(want, smoothstep(0.08, 0.34, lawn) * 0.96), 0.0, 1.0); size = (0.62 + 0.45 * aHow.x) * mix(1.0, 1.18, cut); high = mix(0.30 + 0.42 * aHow.w, 0.42 + 0.5 * aHow.w, hay) * mix(1.0, 0.48, cut); tint = mix(green * (1.0 + 0.22 * cut), straw * 1.12, hay) * (0.88 + 0.3 * aHow.x); vBloom = step(aHow.y, 0.07 * (1.0 - hay * 0.8) * (1.0 - cut * 0.65) * step(0.5, textureLod(uNoise, aAt.xz / 23.0, 0.0).r));'
+    : 'float hay = g.y / max(g.x + g.y, 1e-3), cut = smoothstep(0.15, 0.5, yard / max(g.x + g.y + yard, 1e-3)); want = max(max(g.x + g.y, yard), g.z * 0.15); size = 0.62 + 0.45 * aHow.x; high = mix(0.30 + 0.42 * aHow.w, 0.42 + 0.5 * aHow.w, hay) * mix(1.0, 0.24, cut); tint = mix(green * (1.0 + 0.3 * cut), straw * 1.12, hay) * (0.88 + 0.3 * aHow.x); vBloom = step(aHow.y, 0.07 * (1.0 - hay * 0.8) * (1.0 - cut * 0.6) * step(0.5, textureLod(uNoise, aAt.xz / 23.0, 0.0).r));';
+  const m = growing('grass', s.far, 0.075, pick);
   return new Growth(w, free, cards(blades), m, s, 71);
 }

@@ -193,31 +193,97 @@ export function drawLogbook(p: Panel, host: LogbookHost) {
   p.add(status);
 }
 
-// ---- Photo Mode Helper ----
+// ---- Photo Mode Studio Controller ----
 
 export interface PhotoModeOptions {
-  /** The WebGL canvas to capture. */
+  /** The WebGL canvas to capture (fallback when `capturePhoto` is not provided). */
   canvas: HTMLCanvasElement;
-  /** Optional callback to render a fresh frame immediately before capture. */
+  /** Optional callback to render a fresh frame immediately before fallback capture. */
   renderFrame?: () => void;
+  /** Maximum-fidelity supersampled screenshot capture callback (returns lossless PNG data URL). */
+  capturePhoto?: () => string | null;
   /** Filename prefix for downloaded PNG snapshots. */
   filename?: string;
   /** Called whenever Photo Mode turns on or off. */
   onChange?: (active: boolean) => void;
+  /** Reads current studio camera parameters (FOV deg, Dutch roll deg, optional hour 0..24). */
+  getParams?: () => { fov: number; roll: number; hour?: number };
+  /** Applies studio FOV (deg), roll (deg), or Time-of-Day preview hour (0..24). */
+  onParams?: (p: { fov?: number; roll?: number; hour?: number }) => void;
+  /** Resets the studio camera & preview lighting back to entry framing. */
+  onReset?: () => void;
+  /** Optional shutter click audio hook. */
+  onShutter?: () => void;
 }
 
+export function formatPhotoHour(h: number): string {
+  const norm = ((h % 24) + 24) % 24;
+  const hh = Math.floor(norm);
+  const mm = Math.floor((norm - hh) * 60);
+  const h12 = ((hh + 11) % 12) + 1;
+  return `${h12}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'am' : 'pm'}`;
+}
+
+const clampNum = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
 /**
- * Lightweight Photo Mode controller: toggles `body.photo` to hide HUD chrome,
- * displays a minimal floating Snap/Done bar, and supports Escape to exit.
+ * AAA Studio Photo Mode controller: freezes HUD chrome, manages the glassmorphic
+ * studio bar (FOV, Roll, Time-of-Day preview, Rule-of-Thirds grid, Hide UI, Reset,
+ * HD Snap, Done), shutter flash, and keyboard shortcuts (`Esc`, `H`, `G`, `R`, `Space`/`Enter`).
  */
 export class PhotoMode {
   private opts: PhotoModeOptions;
   private bar: HTMLElement | null = null;
+  private gridEl: HTMLElement | null = null;
+  private pillEl: HTMLButtonElement | null = null;
+  private fovInput: HTMLInputElement | null = null;
+  private fovVal: HTMLElement | null = null;
+  private rollInput: HTMLInputElement | null = null;
+  private rollVal: HTMLElement | null = null;
+  private hourInput: HTMLInputElement | null = null;
+  private hourVal: HTMLElement | null = null;
+  private gridBtn: HTMLButtonElement | null = null;
+  private hideBtn: HTMLButtonElement | null = null;
+  private flashTimer: ReturnType<typeof setTimeout> | null = null;
+
   private on = false;
+  private gridOn = false;
+  private hiddenUi = false;
+  private curFov = 48;
+  private curRoll = 0;
+  private curHour = 12;
+  private initFov = 48;
+  private initRoll = 0;
+  private initHour = 12;
+
   private onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') {
+    if (!this.on || e.ctrlKey || e.metaKey || e.altKey) return;
+    const key = e.key, code = e.code;
+    if (key === 'Escape' || code === 'Escape') {
       e.preventDefault();
       this.exit();
+      return;
+    }
+    if (code === 'KeyH' || key === 'h' || key === 'H') {
+      e.preventDefault();
+      this.setUiHidden(!this.hiddenUi);
+      return;
+    }
+    if (code === 'KeyG' || key === 'g' || key === 'G') {
+      e.preventDefault();
+      this.setGrid(!this.gridOn);
+      return;
+    }
+    if (code === 'KeyR' || key === 'r' || key === 'R') {
+      e.preventDefault();
+      this.reset();
+      return;
+    }
+    if (code === 'Space' || key === ' ' || code === 'Enter' || key === 'Enter') {
+      const target = e.target as { tagName?: string; dataset?: Record<string, string | undefined> } | null;
+      if (target?.tagName === 'BUTTON' && target.dataset?.act && target.dataset.act !== 'snap') return;
+      e.preventDefault();
+      this.snap();
     }
   };
 
@@ -229,52 +295,275 @@ export class PhotoMode {
     return this.on;
   }
 
+  get grid(): boolean {
+    return this.gridOn;
+  }
+
+  get uiHidden(): boolean {
+    return this.hiddenUi;
+  }
+
+  get params(): { fov: number; roll: number; hour: number } {
+    return { fov: this.curFov, roll: this.curRoll, hour: this.curHour };
+  }
+
+  private makeSlider(
+    labelText: string,
+    min: number,
+    max: number,
+    step: number,
+    value: number,
+    fmt: (v: number) => string,
+    onInput: (v: number) => void,
+  ): { wrap: HTMLElement; input: HTMLInputElement; val: HTMLElement } {
+    const wrap = el('label', 'photo-slider');
+    const head = el('span', 'photo-shead');
+    const name = el('span', '', labelText);
+    const val = el('b', '', fmt(value));
+    head.append(name, val);
+
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.min = String(min);
+    input.max = String(max);
+    input.step = String(step);
+    input.value = String(value);
+    input.setAttribute('aria-label', labelText);
+    input.oninput = () => {
+      const n = Number(input.value);
+      if (Number.isFinite(n)) onInput(n);
+    };
+
+    wrap.append(head, input);
+    return { wrap, input, val };
+  }
+
+  private syncControls() {
+    if (this.fovInput) this.fovInput.value = String(Math.round(this.curFov));
+    if (this.fovVal) this.fovVal.textContent = `${Math.round(this.curFov)}\u00b0`;
+    if (this.rollInput) this.rollInput.value = String(Math.round(this.curRoll));
+    if (this.rollVal) {
+      const r = Math.round(this.curRoll);
+      this.rollVal.textContent = `${r > 0 ? '+' : ''}${r}\u00b0`;
+    }
+    if (this.hourInput) this.hourInput.value = this.curHour.toFixed(1);
+    if (this.hourVal) this.hourVal.textContent = formatPhotoHour(this.curHour);
+    if (this.gridBtn) {
+      this.gridBtn.classList.toggle('on', this.gridOn);
+      this.gridBtn.setAttribute('aria-pressed', String(this.gridOn));
+    }
+    if (this.hideBtn) {
+      this.hideBtn.classList.toggle('on', this.hiddenUi);
+      this.hideBtn.setAttribute('aria-pressed', String(this.hiddenUi));
+    }
+    if (this.gridEl) this.gridEl.hidden = !this.gridOn;
+  }
+
+  setGrid(on: boolean) {
+    this.gridOn = !!on;
+    this.syncControls();
+  }
+
+  setUiHidden(hidden: boolean) {
+    this.hiddenUi = !!hidden;
+    document.body.classList.toggle('photo-clean', this.hiddenUi);
+    if (this.bar) this.bar.setAttribute('aria-hidden', String(this.hiddenUi));
+    if (this.pillEl) this.pillEl.hidden = !this.hiddenUi;
+    this.syncControls();
+  }
+
+  setFov(fov: number) {
+    this.curFov = clampNum(fov, 22, 85);
+    this.syncControls();
+    this.opts.onParams?.({ fov: this.curFov });
+  }
+
+  setRoll(roll: number) {
+    this.curRoll = clampNum(roll, -25, 25);
+    this.syncControls();
+    this.opts.onParams?.({ roll: this.curRoll });
+  }
+
+  setHour(hour: number) {
+    this.curHour = clampNum(hour, 0, 24);
+    this.syncControls();
+    this.opts.onParams?.({ hour: this.curHour });
+  }
+
+  reset() {
+    if (!this.on) return;
+    this.opts.onReset?.();
+    const p = this.opts.getParams?.();
+    this.curFov = clampNum(p?.fov ?? this.initFov, 22, 85);
+    this.curRoll = clampNum(p?.roll ?? this.initRoll, -25, 25);
+    this.curHour = clampNum(p?.hour ?? this.initHour, 0, 24);
+    this.syncControls();
+  }
+
   enter() {
     if (this.on) return;
     this.on = true;
+    this.gridOn = false;
+    this.hiddenUi = false;
     document.body.classList.add('photo');
+    document.body.classList.remove('photo-clean', 'photo-flash');
 
+    // Rule-of-Thirds 3x3 framing grid overlay
+    const grid = el('div', 'photogrid');
+    grid.id = 'photogrid';
+    grid.setAttribute('aria-hidden', 'true');
+    grid.hidden = true;
+    grid.append(
+      el('i', 'photogrid-v v1'),
+      el('i', 'photogrid-v v2'),
+      el('i', 'photogrid-h h1'),
+      el('i', 'photogrid-h h2'),
+      el('i', 'photogrid-c'),
+    );
+    document.body.append(grid);
+    this.gridEl = grid;
+
+    // Glassmorphic studio control bar
     const bar = el('div', 'photobar');
     bar.id = 'photobar';
-    const snapBtn = el('button', 'main', 'Snap photo');
+    bar.setAttribute('role', 'region');
+    bar.setAttribute('aria-label', 'Photo Mode studio controls');
+
+    const sliders = el('div', 'photo-sliders');
+    const fov = this.makeSlider('FOV', 22, 85, 1, this.curFov, (v) => `${Math.round(v)}\u00b0`, (v) => this.setFov(v));
+    const roll = this.makeSlider('Roll', -25, 25, 1, this.curRoll, (v) => `${v > 0 ? '+' : ''}${Math.round(v)}\u00b0`, (v) => this.setRoll(v));
+    const tod = this.makeSlider('Time of Day', 0, 24, 0.1, this.curHour, (v) => formatPhotoHour(v), (v) => this.setHour(v));
+    this.fovInput = fov.input; this.fovVal = fov.val;
+    this.rollInput = roll.input; this.rollVal = roll.val;
+    this.hourInput = tod.input; this.hourVal = tod.val;
+    sliders.append(fov.wrap, roll.wrap, tod.wrap);
+
+    const actions = el('div', 'photo-actions');
+    const util = el('div', 'photo-group');
+    const primary = el('div', 'photo-group');
+
+    const gridBtn = el('button', 'pchip', 'Grid');
+    gridBtn.type = 'button';
+    gridBtn.dataset.act = 'grid';
+    gridBtn.onclick = () => this.setGrid(!this.gridOn);
+    this.gridBtn = gridBtn;
+
+    const hideBtn = el('button', 'pchip', 'Hide UI');
+    hideBtn.type = 'button';
+    hideBtn.dataset.act = 'hide';
+    hideBtn.onclick = () => this.setUiHidden(!this.hiddenUi);
+    this.hideBtn = hideBtn;
+
+    const resetBtn = el('button', 'pchip', 'Reset');
+    resetBtn.type = 'button';
+    resetBtn.dataset.act = 'reset';
+    resetBtn.onclick = () => this.reset();
+
+    const snapBtn = el('button', 'main', 'Snap HD Photo');
     snapBtn.type = 'button';
+    snapBtn.dataset.act = 'snap';
     snapBtn.onclick = () => this.snap();
 
-    const doneBtn = el('button', '', 'Done');
+    const doneBtn = el('button', 'pdone', 'Done');
     doneBtn.type = 'button';
+    doneBtn.dataset.act = 'done';
     doneBtn.onclick = () => this.exit();
 
-    bar.append(snapBtn, doneBtn);
+    util.append(gridBtn, hideBtn, resetBtn);
+    primary.append(snapBtn, doneBtn);
+    actions.append(util, primary);
+
+    const hint = el(
+      'p',
+      'photo-hint',
+      'Drag: Orbit \u00b7 Right-Drag/WASD: Move \u00b7 Q/E: Height \u00b7 Scroll: Zoom \u00b7 H: Hide UI',
+    );
+
+    bar.append(sliders, actions, hint);
     document.body.append(bar);
     this.bar = bar;
 
+    // Minimal floating restore pill shown only while Hide UI (`H`) is active
+    const pill = el('button', 'photopill', 'Show UI (H)');
+    pill.id = 'photopill';
+    pill.type = 'button';
+    pill.hidden = true;
+    pill.onclick = () => this.setUiHidden(false);
+    document.body.append(pill);
+    this.pillEl = pill;
+
     addEventListener('keydown', this.onKey);
     this.opts.onChange?.(true);
+
+    // Sync sliders to seamless entry camera & current time-of-day after `onChange(true)` initializes the camera
+    const init = this.opts.getParams?.();
+    this.curFov = this.initFov = clampNum(init?.fov ?? 48, 22, 85);
+    this.curRoll = this.initRoll = clampNum(init?.roll ?? 0, -25, 25);
+    this.curHour = this.initHour = clampNum(init?.hour ?? 12, 0, 24);
+    this.syncControls();
   }
 
-  snap() {
+  private triggerFlash() {
+    if (this.flashTimer !== null) clearTimeout(this.flashTimer);
+    document.body.classList.remove('photo-flash');
+    void document.body.offsetWidth;
+    document.body.classList.add('photo-flash');
+    this.flashTimer = setTimeout(() => {
+      document.body.classList.remove('photo-flash');
+      this.flashTimer = null;
+    }, 260);
+  }
+
+  snap(): string | null {
+    const prevBarHidden = this.bar?.hidden ?? false;
+    const prevGridHidden = this.gridEl?.hidden ?? true;
     if (this.bar) this.bar.hidden = true;
+    if (this.gridEl) this.gridEl.hidden = true;
+    let url: string | null = null;
     try {
-      this.opts.renderFrame?.();
-      const url = this.opts.canvas.toDataURL('image/png');
-      const a = document.createElement('a');
-      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      a.download = `${this.opts.filename ?? 'sock-boy-boat'}-${stamp}.png`;
-      a.href = url;
-      a.click();
+      this.opts.onShutter?.();
+      if (this.opts.capturePhoto) {
+        url = this.opts.capturePhoto();
+      } else {
+        this.opts.renderFrame?.();
+        url = this.opts.canvas.toDataURL('image/png');
+      }
+      if (url) {
+        const a = document.createElement('a');
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        a.download = `${this.opts.filename ?? 'sock-boy-boat'}-${stamp}.png`;
+        a.href = url;
+        a.click();
+        this.triggerFlash();
+      }
     } catch {
       /* canvas tainted or unavailable */
     } finally {
-      if (this.bar) this.bar.hidden = false;
+      if (this.bar) this.bar.hidden = prevBarHidden;
+      if (this.gridEl) this.gridEl.hidden = prevGridHidden;
     }
+    return url;
   }
 
   exit() {
     if (!this.on) return;
     this.on = false;
-    document.body.classList.remove('photo');
+    this.gridOn = false;
+    this.hiddenUi = false;
+    if (this.flashTimer !== null) {
+      clearTimeout(this.flashTimer);
+      this.flashTimer = null;
+    }
+    document.body.classList.remove('photo', 'photo-clean', 'photo-flash');
     this.bar?.remove();
     this.bar = null;
+    this.gridEl?.remove();
+    this.gridEl = null;
+    this.pillEl?.remove();
+    this.pillEl = null;
+    this.fovInput = this.rollInput = this.hourInput = null;
+    this.fovVal = this.rollVal = this.hourVal = null;
+    this.gridBtn = this.hideBtn = null;
     removeEventListener('keydown', this.onKey);
     this.opts.onChange?.(false);
   }
