@@ -36,10 +36,12 @@ test('a material worn in several ways keeps one shader for each', () => {
 test('boats and bridges are made in small steps', async () => {
   const { vesselWork } = await import('../src/render/real/vessels.ts'), g = globalThis as unknown as Record<string, unknown>, was = g.document; g.document = { createElement: canvas, createElementNS: canvas }; drawing.level = 'full';
   try {
-    for (const [kind, len, beam] of [['ferry', 90, 16], ['ship', 290, 40], ['sailboat', 11, 3.4], ['powerboat', 9, 3], ['moored', 11, 3.4]] as const) {
-      whole(vesselWork(kind, len, beam, 1)); let best = 1; for (let k = 0; k < 4; k++) { const w = vesselWork(kind, len, beam, 1), from = performance.now(); let t = from, most = 0, n = 0; for (;;) { const r = w.next(), u = performance.now(); most = Math.max(most, u - t); t = u; n++; if (r.done) break; } assert.ok(n >= 8, `${kind}: ${n} steps`); if (t - from > 4) best = Math.min(best, most / (t - from)); }
-      if (best < 1) assert.ok(best < 0.4, `${kind}: one step is ${Math.round(best * 100)}% of it`);
-    }
+    // Work is counted in shapes written, not in time, so a busy computer can't fail it.
+    let wrote = 0; const P = THREE.BufferGeometry.prototype, set = P.setAttribute; P.setAttribute = function (this: THREE.BufferGeometry, k: string, a: THREE.BufferAttribute) { wrote++; return set.call(this, k, a); } as typeof set;
+    try { for (const [kind, len, beam] of [['ferry', 90, 16], ['ship', 290, 40], ['sailboat', 11, 3.4], ['powerboat', 9, 3], ['moored', 11, 3.4]] as const) {
+      whole(vesselWork(kind, len, beam, 1)); const w = vesselWork(kind, len, beam, 1); wrote = 0; let was = 0, most = 0, n = 0; for (;;) { const r = w.next(); most = Math.max(most, wrote - was); was = wrote; n++; if (r.done) break; }
+      assert.ok(n >= 8, `${kind}: ${n} steps`); assert.ok(wrote > 0 && most < 0.35 * wrote, `${kind}: one step is ${Math.round((100 * most) / wrote)}% of it`);
+    } } finally { P.setAttribute = set; }
   } finally { g.document = was; }
 });
 
