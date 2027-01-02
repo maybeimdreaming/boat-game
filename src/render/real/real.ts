@@ -60,7 +60,8 @@ import { updateWetSand } from './wetsand.ts';
 import { LightSea } from './sealight.ts';
 import type { Sea } from './sealight.ts';
 import { curve, goLean } from './lean.ts';
-import { PIXELS, drawing, light } from '../level.ts';
+import { drawing, light, pixels } from '../level.ts';
+import { sole } from '../spare.ts';
 import { fixedScale, plain } from '../tuning.ts';
 import type { Tuning } from '../tuning.ts';
 import { D, Decals, Dots, Ribbon, beacon, turnSign, uOver } from './overlay.ts';
@@ -96,7 +97,7 @@ export class Prep {
   readonly scene = new THREE.Scene(); readonly atmo: Atmosphere; readonly yacht: Yacht; readonly post: Post | null; readonly wakes: Wakes | null; readonly lite = light(); readonly wn: 768 | 384; readonly r: THREE.WebGLRenderer;
   private cam = new THREE.PerspectiveCamera(60, 1, 0.5, 26_000); private target: THREE.WebGLRenderTarget | null = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType }); private aid = new Map<string, THREE.Group>(); private samples = new THREE.Group(); private sampleAids: THREE.Group[] = []; private warmed = false; private warming: Promise<void> | null = null;
   constructor(r: THREE.WebGLRenderer, hour: number, low: boolean, boatId: BoatId = 'yacht') {
-    if (this.lite) goLean(); this.r = r; r.debug.checkShaderErrors = import.meta.env?.DEV ?? false; /* asking for the log makes the page wait for each shader in turn */ r.shadowMap.enabled = !this.lite; r.shadowMap.type = THREE.PCFShadowMap; this.atmo = new Atmosphere(r, low); this.yacht = new Yacht(boatId); this.wn = low ? 384 : 768; this.wakes = this.lite ? null : new Wakes(r, this.wn); this.post = this.lite ? null : new Post(low ? 2 : 4, low ? 5 : 7, !low); if (!old() && this.post?.main.depthTexture && this.atmo.lumps) this.post.mist = new Mist(this.post.main.depthTexture, this.atmo.lumps);
+    if (this.lite) goLean(); this.r = r; r.debug.checkShaderErrors = import.meta.env?.DEV ?? false; /* asking for the log makes the page wait for each shader in turn */ r.shadowMap.enabled = !this.lite; r.shadowMap.type = THREE.PCFShadowMap; this.atmo = new Atmosphere(r, low); this.yacht = new Yacht(boatId); this.wn = low ? 384 : 768; this.wakes = this.lite ? null : new Wakes(r, this.wn); this.post = this.lite ? null : new Post(low ? (drawing.thrift === 2 ? 0 : 2) : 4, low ? 5 : 7, !low); if (!old() && this.post?.main.depthTexture && this.atmo.lumps) this.post.mist = new Mist(this.post.main.depthTexture, this.atmo.lumps);
     const s = this.atmo.sun; s.castShadow = !this.lite; s.shadow.mapSize.setScalar(low ? 1024 : 2048); const sc = s.shadow.camera; sc.left = sc.bottom = -11; sc.right = sc.top = 11; sc.near = 1; sc.far = 90; s.shadow.bias = -0.0006; s.shadow.normalBias = 0.02; s.shadow.radius = 3;
     // One of everything that will be drawn, each in view of the camera.
     const wall = facade(uLand, low), cube = new THREE.BoxGeometry(1, 1, 1); cube.deleteAttribute('uv'); cube.setAttribute('aB', new THREE.InstancedBufferAttribute(new Float32Array(4), 4)); const one = new THREE.InstancedMesh(cube, wall, 1), many = batch([new THREE.BoxGeometry(1, 1, 1).deleteAttribute('uv').setAttribute('aB', new THREE.BufferAttribute(new Float32Array(96), 4))], wall);
@@ -171,7 +172,7 @@ export class Prep {
   private renew = () => { this.atmo.renew(); this.wakes?.renew(); if (this.ocean instanceof Ocean) this.ocean.renew(); };
   /** Leaves the canvas to whoever draws on it next. */
   dispose() { this.r.domElement.removeEventListener('webglcontextrestored', this.renew); }
-  photo(t: THREE.Texture, low: boolean) { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = Math.min(low ? 4 : 16, this.r.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; this.r.initTexture(t); }
+  photo(t: THREE.Texture, low: boolean) { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = Math.min(low ? 4 : 16, this.r.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; this.r.initTexture(sole(t)); }
 }
 
 export class RealView implements View {
@@ -360,7 +361,7 @@ export class RealView implements View {
     for (const part of [this.sunMaps, this.post, this.wakes, this.shade, this.ocean, this.atmo]) if (part) { for (const v of Object.values(part)) dig(v, 1); }
     this.post?.taa.dispose(); this.surf?.dispose(); this.coastal.dispose(); this.others?.dispose(); disposeBounce(); this.wetMirror?.dispose(); this.land.unlit(); this.scene.environment = null; this.scene.clear(); this.prep.dispose(); this.r.domElement.removeEventListener('webglcontextrestored', this.renew);
   }
-  private fit(w: number, h: number) { const P = PIXELS[drawing.level], at = (millions: number) => Math.min(devicePixelRatio, P.ratio, Math.sqrt((millions * 1e6) / (w * h))), floor = at(P.least); if (!this.seen) this.sharp.bounds(at(P.start), floor); this.sharp.bounds(at(P.best), floor); this.scale = this.fixed() ?? this.sharp.scale; }
+  private fit(w: number, h: number) { const P = pixels(), at = (millions: number) => Math.min(devicePixelRatio, P.ratio, Math.sqrt((millions * 1e6) / (w * h))), floor = at(P.least); if (!this.seen) this.sharp.bounds(at(P.start), floor); this.sharp.bounds(at(P.best), floor); this.scale = this.fixed() ?? this.sharp.scale; }
   private tuning: Tuning = plain(); private usual: { edges: number; shadows: number } | null = null; private fixed() { return fixedScale(this.tuning, devicePixelRatio, ...this.size); }
   /** Takes the player's graphics choices, on the spot. */
   tune(t: Tuning) {

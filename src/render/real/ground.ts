@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { air } from './atmosphere.ts';
 import { light } from '../level.ts';
 import { old } from '../look.ts';
+import { sole } from '../spare.ts';
 import { earth } from './earth.ts';
 import type { CityData } from './land.ts';
 
@@ -28,7 +29,7 @@ export function builtMap(c: CityData): Uint8Array {
 /** Land cover as smooth masks: R trees, G grass and scrub, B built-up. */
 export function coverTexture(c: CityData, built: Uint8Array): THREE.DataTexture {
   const d = new Uint8Array(c.cw * c.ch * 4); for (let i = 0, o = 0; i < c.cover.length; i++, o += 4) { const v = c.cover[i]; if (v === 2 || v === 6) d[o] = 255; else if (v === 3 || v === 4) d[o + 1] = 255; else if (v === 1) d[o + 2] = 255; else if (v === 5) { d[o + 1] = 150; d[o + 2] = 105; } if (built[i]) d[o + 2] = 255; d[o + 3] = 255; }
-  const t = new THREE.DataTexture(d, c.cw, c.ch, THREE.RGBAFormat); t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+  const t = new THREE.DataTexture(d, c.cw, c.ch, THREE.RGBAFormat); t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return sole(t);
 }
 
 /** The light level's ground: the aerial picture, tinted by what grows there, with rock on steep slopes and sand or rubble by the water. */

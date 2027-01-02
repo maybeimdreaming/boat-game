@@ -4,8 +4,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
-import { easier, reason } from '../src/boot.ts';
+import * as THREE from 'three';
+import { easier, gaveUp, reason } from '../src/boot.ts';
 import type { Boot } from '../src/boot.ts';
+import { PIXELS, crispLight, drawing, pixels, readSaved, thrifty } from '../src/render/level.ts';
+import type { Level } from '../src/render/level.ts';
+import { isApple, sole, soleShape, spare } from '../src/render/spare.ts';
 import { knit } from '../src/ui/knit.ts';
 import { Planner } from '../src/sim/planner.ts';
 import { MAX_CLEAR, gunzip } from '../src/sim/world.ts';
@@ -28,7 +32,7 @@ function open(kept: Map<string, string>, o: { build?: string; lacks?: string[]; 
 test('a page that is closed while loading is noticed on the next start, with where it was', () => {
   const kept = new Map<string, string>(), a = open(kept); assert.equal(a.boot.deaths, 0); assert.ok(a.els.lnote.hidden); a.boot.level = 'balanced'; a.boot.armed(); a.boot.begin('map'); a.boot.at(70); a.boot.end('map'); a.boot.begin('unpack'); a.boot.begin('graphics');
   const b = open(kept); assert.equal(b.boot.deaths, 1); assert.deepEqual([...b.boot.last!.on], ['unpack', 'graphics']); assert.match(b.els.lnote.textContent, /closed by itself while starting the graphics/); assert.match(b.boot.detail(), /^Build AAAA\. Firefox 146, iOS 18\.5, 390 by 664\./); assert.match(b.boot.detail(), /closed at unpack and graphics, 70%, balanced graphics, 1 time/);
-  assert.equal(open(kept).boot.deaths, 2, 'and it counts on'); assert.equal(open(kept, { build: 'BBBB' }).boot.deaths, 0, 'a new build starts afresh');
+  assert.equal(open(kept).boot.deaths, 2, 'and it counts on'); assert.equal(open(kept, { build: 'BBBB' }).boot.deaths, 3, 'a new build goes on from there'); kept.set('boot', JSON.stringify({ ...JSON.parse(kept.get('boot')!), s: 0 })); assert.equal(open(kept).boot.deaths, 0, 'until the steps themselves change');
 });
 test('leaving, reloading, or putting the phone away is not a crash', () => {
   for (const go of [(p: ReturnType<typeof open>) => p.fire('pagehide'), (p: ReturnType<typeof open>) => { p.document.hidden = true; p.fire('visibilitychange'); }]) { const kept = new Map<string, string>(), a = open(kept); a.boot.begin('map'); go(a); assert.equal(open(kept).boot.deaths, 0); }
@@ -39,10 +43,30 @@ test('the moment after the title counts as loading, and what worked is kept', ()
   p = open(kept); assert.equal(p.boot.deaths, 2); p.boot.done(); p.timers.at(-1)![0](); p = open(kept); assert.equal(p.boot.deaths, 2, 'the lighter start that worked is used again'); assert.equal(p.boot.last, null); p.boot.forget(); assert.equal(kept.size, 0);
   const fine = new Map<string, string>(), q = open(fine); q.boot.done(); q.timers.at(-1)![0](); assert.equal(fine.size, 0, 'nothing is left behind by a good start');
 });
-test('a phone steps down at once, a computer only after the second time, and neither goes round for ever', () => {
-  assert.deepEqual(easier('balanced', 0, true), { level: 'balanced', plain: false, stop: false }); assert.deepEqual(easier('balanced', 1, true), { level: 'light', plain: false, stop: false }); assert.deepEqual(easier('light', 2, true), { level: 'light', plain: true, stop: false }); assert.ok(easier('light', 3, true).stop);
-  assert.equal(easier('full', 1, false).level, 'full'); assert.equal(easier('full', 2, false).level, 'balanced'); assert.ok(!easier('full', 2, false).plain); assert.ok(easier('full', 4, false).stop);
-  const kept = new Map<string, string>(); open(kept); open(kept); open(kept); const p = open(kept); assert.equal(p.boot.deaths, 3); p.boot.wait(); assert.match(p.els.lmsg.textContent, /closed by itself 3 times, last while starting the game/); assert.ok(!p.els.lretry.hidden); p.els.lretry.onclick!(); assert.equal(p.reloads, 1); assert.equal(open(kept).boot.deaths, 1, 'asked to, it tries again, light');
+test('a phone gives up a little at a time, an iPhone the first of it unasked, a computer only after the second time, and nobody goes round for ever', () => {
+  const down = (level: Level, touch: boolean, apple = false) => [0, 1, 2, 3, 4].map((n) => { const e = easier(level, n, touch, apple); return e.stop ? 'stop' : e.plain ? 'plain' : `${e.level}${e.thrift || ''}`; });
+  assert.deepEqual(down('balanced', true, true), ['balanced1', 'balanced2', 'light', 'plain', 'stop']); assert.deepEqual(down('balanced', true), ['balanced', 'balanced2', 'light', 'plain', 'stop']);
+  assert.deepEqual(down('light', true, true), ['light', 'light', 'plain', 'plain', 'stop']); assert.deepEqual(down('full', false), ['full', 'full', 'balanced', 'plain', 'stop']); assert.deepEqual(down('balanced', false), ['balanced', 'balanced', 'light', 'plain', 'stop']);
+  assert.match(gaveUp(easier('balanced', 1, true, true), 'balanced'), /uses less memory\./); assert.match(gaveUp(easier('balanced', 2, true), 'balanced'), /lighter graphics/); assert.match(gaveUp(easier('balanced', 3, true), 'balanced'), /simple view/); assert.match(gaveUp(easier('full', 1, false), 'full'), /the same graphics/);
+  const kept = new Map<string, string>(); open(kept); open(kept); open(kept); open(kept); const p = open(kept); assert.equal(p.boot.deaths, 4); p.boot.wait(); assert.match(p.els.lmsg.textContent, /closed by itself 4 times, last while starting the game/); assert.ok(!p.els.lretry.hidden); p.els.lretry.onclick!(); assert.equal(p.reloads, 1); assert.equal(open(kept).boot.deaths, 3, 'asked to, it tries the simplest way once more');
+});
+test('Balanced in less room halves the maps, and Light is only sharp where the machine can draw it', () => {
+  const was = { ...drawing }; try {
+    for (const [level, thrift, map, best] of [['balanced', 0, 512, 1.6], ['balanced', 1, 256, 1.6], ['balanced', 2, 256, 1], ['full', 1, 512, 99]] as const) { Object.assign(drawing, { level, thrift, crisp: false }); assert.equal(thrifty(512), map); assert.equal(pixels().best, best); }
+    Object.assign(drawing, { level: 'light', crisp: true }); assert.equal(pixels(), PIXELS.balanced); drawing.crisp = false; assert.equal(pixels(), PIXELS.light);
+  } finally { Object.assign(drawing, was); }
+  const on = (gpu: string) => () => ({ gpu, touch: true, cores: 6, memory: 0 }), auto = readSaved(null), hand = readSaved('{"choice":"light"}');
+  assert.ok(crispLight('light', 'balanced', auto, on('Apple GPU')), 'short of room, not of speed'); assert.ok(!crispLight('light', 'light', auto, on('Apple GPU')), 'the test picture was slow'); assert.ok(crispLight('light', 'light', hand, on('Apple GPU'))); assert.ok(!crispLight('light', 'light', hand, on('Adreno (TM) 506')));
+  assert.ok(!crispLight('light', 'light', readSaved('{"choice":"auto","found":"light","gpu":"Apple GPU"}'), on('Apple GPU')), 'found too slow while sailing'); assert.ok(!crispLight('balanced', 'balanced', auto, on('Apple GPU')));
+});
+test('on an iPhone the page keeps no second copy of what the graphics card has', () => {
+  for (const [ua, touches, is] of [[UA, 5, true], ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5, true], ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 0, false], ['Mozilla/5.0 (Linux; Android 15)', 5, false]] as const) assert.equal(isApple({ userAgent: ua, maxTouchPoints: touches }), is, ua);
+  const made = () => { let closed = 0; const t = new THREE.Texture({ width: 4, height: 2, close() { closed++; } } as never); return { t, get closed() { return closed; } }; }, send = (t: THREE.Texture) => t.onUpdate?.(t);
+  const was = { ...spare }; try {
+    spare.on = false; const a = made(); sole(a.t); send(a.t); assert.equal(a.closed, 0, 'others keep it, to send again'); spare.on = true; spare.gone = false; const b = made(); sole(b.t); assert.equal(b.closed, 0, 'not before the card has it'); send(b.t); assert.equal(b.closed, 1); assert.ok(spare.gone); assert.equal((b.t.image as { width: number }).width, 4, 'its size is still known');
+    const d = new THREE.DataTexture(new Uint8Array(16), 2, 2); sole(d); send(d); assert.equal(d.image.data, null);
+    const g = new THREE.BoxGeometry(2, 2, 2), n = g.attributes.position.count; g.boundingSphere = null; soleShape(g); for (const q of [...Object.values(g.attributes), g.index!] as THREE.BufferAttribute[]) q.onUploadCallback(); assert.equal(g.attributes.position.array.length, 0); assert.equal(g.attributes.position.count, n, 'how much to draw is still known'); assert.ok(g.boundingSphere!.radius > 1.7);
+  } finally { Object.assign(spare, was); }
 });
 test('a reload of its own is told apart from a crash', () => {
   const kept = new Map<string, string>(), a = open(kept); a.boot.done(); a.boot.reloading('reloaded itself for a new version'); a.fire('pagehide'); const b = open(kept, { build: 'BBBB' }); assert.equal(b.boot.deaths, 0); assert.match(b.boot.detail(), /reloaded itself for a new version/);
@@ -79,7 +103,7 @@ test('unpacking takes the room it needs and no more, and refuses what is not gzi
 test('what can be reached by water, and the routes, are as before', () => {
   for (const { id } of PLACES.filter((p) => p.ready)) {
     const w = loadWorld(id), { clear } = w, out = new Uint8Array(w.w * w.h), q = new Int32Array(w.w * w.h); let s = 0, best = -1; for (let r = w.h * 0.4 | 0; r < w.h * 0.6; r += 5) for (let c = w.w * 0.4 | 0; c < w.w * 0.65; c += 5) { const i = r * w.w + c; if (clear[i] > best) { best = clear[i]; s = i; } }
-    let a = 0, b = 0; q[b++] = s; out[s] = 1; while (a < b) { const i = q[a++]; for (const j of [i - 1, i + 1, i - w.w, i + w.w]) if (!out[j] && clear[j] >= 10) { out[j] = 1; q[b++] = j; } } assert.ok(Buffer.from(out.buffer).equals(Buffer.from(w.reach.buffer, w.reach.byteOffset, w.reach.byteLength)), id);
+    let a = 0, b = 0; q[b++] = s; out[s] = 1; while (a < b) { const i = q[a++]; for (const j of [i - 1, i + 1, i - w.w, i + w.w]) if (!out[j] && clear[j] >= 10) { out[j] = 1; q[b++] = j; } } assert.ok(out.every((v, i) => w.reach.has(i) === (v === 1)), id);
   }
 });
 test('a planner takes no room until it is asked, and the hundredth route is the first', () => {

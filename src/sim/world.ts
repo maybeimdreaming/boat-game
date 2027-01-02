@@ -2,6 +2,7 @@
 // Coordinates: metres, x east, y north, origin at the region centre. Headings are compass radians.
 
 import type { Wild } from './hazards.ts';
+import { Bits } from './bits.ts';
 import type { Climate } from './weather.ts';
 export interface Structure { k: 'pier' | 'wall' | 'ruin' | 'pylon' | 'lowbridge' | 'hulk'; r: number; h: number; c: 0 | 1; p: number[] }
 export interface Navaid { k: 'red' | 'green' | 'yellow' | 'white' | 'mixed'; b: 0 | 1; x: number; y: number; n: string }
@@ -75,7 +76,7 @@ export class World {
   /** Distance in metres to the nearest cell the boat cannot use (capped). 0 = blocked. */
   readonly clear: Uint8Array;
   /** 1 where a cell is connected to open water for this boat. */
-  readonly reach: Uint8Array;
+  /** What a boat can get to. */ readonly reach: Bits;
   readonly segs: Seg[] = [];
   /** Not part of the clearance grid, so routes may be planned through them. */
   readonly gates: Gate[] = [];
@@ -84,7 +85,7 @@ export class World {
   private hash = new Map<number, Seg[]>();
 
   /** `done` holds the clearance and reach grids when a worker has already worked them out. */
-  constructor(meta: Meta, z: Int16Array, cur: Int8Array, done?: { clear: Uint8Array; reach: Uint8Array }, open?: Uint8Array) {
+  constructor(meta: Meta, z: Int16Array, cur: Int8Array, done?: { clear: Uint8Array; reach: Uint8Array | Bits }, open?: Uint8Array) {
     this.meta = meta; this.z = z; this.cur = cur; this.open = open ?? Uint8Array.of(255);
     this.w = meta.w; this.h = meta.h; this.dx = meta.dx; this.dy = meta.dy;
     this.halfX = (this.w * this.dx) / 2; this.halfY = (this.h * this.dy) / 2;
@@ -100,7 +101,7 @@ export class World {
     for (const { d } of this.gates) { const L = Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]) || 1, tx = (d.b[0] - d.a[0]) / L, ty = (d.b[1] - d.a[1]) / L, w = d.w / 2; for (const [[x, y], k] of [[d.a, -1], [d.b, 1]] as const) { const cx = x + tx * k * 2.4, cy = y + ty * k * 2.4, p = [cx + ty * w, cy - tx * w, cx - ty * w, cy + tx * w]; this.addSeg({ ax: p[0], ay: p[1], bx: p[2], by: p[3], r: 1.8, s: { k: 'pylon', r: 1.8, h: d.clear, c: 0, p } }); } }
     this.lowDecks(); this.hulks();
     this.clear = done?.clear ?? this.buildClearance();
-    this.reach = done?.reach ?? this.buildReach();
+    this.reach = done?.reach ? (done.reach instanceof Bits ? done.reach : new Bits(done.reach)) : this.buildReach();
   }
 
   /** A fixed road too low to pass under is as solid as a wall, all the way along to where it climbs high enough or meets an opening span. */
@@ -192,7 +193,7 @@ export class World {
   }
   reachable(x: number, y: number) {
     const c = this.col(x), r = this.row(y);
-    return c >= 0 && r >= 0 && c < this.w && r < this.h && this.reach[r * this.w + c] === 1;
+    return c >= 0 && r >= 0 && c < this.w && r < this.h && this.reach.has(r * this.w + c);
   }
 
   /** Peak-ebb current at a point, m/s [east, north]. Multiply by the tide phase. */
@@ -241,19 +242,19 @@ export class World {
     return out;
   }
 
-  private buildReach(): Uint8Array {
-    const { w, h, clear } = this, out = new Uint8Array(w * h); let q = new Int32Array(1 << 16); // goes round and round: only the edge of what has been reached is in it, never the whole map
+  private buildReach(): Bits {
+    const { w, h, clear } = this, out = new Bits(w * h); let q = new Int32Array(1 << 16); // goes round and round: only the edge of what has been reached is in it, never the whole map
     // Seed from the most open cell near the middle of the map.
     let s = 0, best = -1;
     for (let r = h * 0.4 | 0; r < h * 0.6; r += 5) for (let c = w * 0.4 | 0; c < w * 0.65; c += 5) {
       const i = r * w + c; if (clear[i] > best) { best = clear[i]; s = i; }
     }
     let a = 0, n = 0, full = q.length; const add = (j: number) => {
-      if (out[j] || clear[j] < 10) return; out[j] = 1;
+      if (clear[j] < 10 || out.has(j)) return; out.add(j);
       if (n === full) { const more = new Int32Array(full * 2); more.set(q.subarray(a)); more.set(q.subarray(0, a), full - a); q = more; a = 0; full *= 2; }
       q[(a + n++) & (full - 1)] = j;
     };
-    out[s] = 1; q[n++] = s;
+    out.add(s); q[n++] = s;
     while (n) { const i = q[a]; a = (a + 1) & (full - 1); n--; add(i - 1); add(i + 1); add(i - w); add(i + w); }
     return out;
   }

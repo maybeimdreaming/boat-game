@@ -6,8 +6,10 @@ export type Level = 'full' | 'balanced' | 'light';
 export type Choice = 'auto' | Level;
 export const LEVELS: readonly Level[] = ['light', 'balanced', 'full'];
 /** What is being drawn now. Set it before the view is built: materials and models ask once, as they are made. */
-export const drawing: { level: Level } = { level: 'full' };
+export const drawing: { level: Level; /** Balanced in less room, for a phone that closes the page when it holds too much. 1: smaller maps of clouds, shade and surfaces, which is hard to see on a phone. 2: also fewer pixels, rougher edges and a coarser picture of the land. The same things are drawn. */ thrift: 0 | 1 | 2; /** Light on a machine that is quick enough but short of memory: as sharp as Balanced. */ crisp: boolean } = { level: 'full', thrift: 0, crisp: false };
 export const light = () => drawing.level === 'light';
+/** The size of a map that may be halved to save memory: a quarter of the room. */
+export const thrifty = (n: number): number => (drawing.thrift && drawing.level === 'balanced' ? n / 2 : n);
 /** The share of the full detail that curved shapes get. */
 export const ROUND: Record<Level, number> = { full: 1, balanced: 0.72, light: 0.48 };
 
@@ -15,6 +17,8 @@ export const ROUND: Record<Level, number> = { full: 1, balanced: 0.72, light: 0.
 export const PIXELS: Record<Level, { start: number; best: number; least: number; ratio: number }> = {
   full: { start: 9, best: 99, least: 0.5, ratio: 2 }, balanced: { start: 0.9, best: 1.6, least: 0.35, ratio: 2 }, light: { start: 0.45, best: 1.0, least: 0.12, ratio: 1.5 },
 };
+/** The same for what is being drawn now. */
+export const pixels = () => (drawing.level === 'light' && drawing.crisp ? PIXELS.balanced : drawing.level === 'balanced' && drawing.thrift === 2 ? { ...PIXELS.balanced, start: 0.8, best: 1.0 } : PIXELS[drawing.level]);
 
 export interface Machine {
   /** What the driver calls the graphics, where the browser says. */ gpu: string; /** A finger rather than a mouse. */ touch: boolean;
@@ -49,5 +53,7 @@ export function readSaved(s: string | null): Saved {
   try { const v = JSON.parse(s ?? '') as Saved; const ok = (l: unknown): l is Level => LEVELS.includes(l as Level); return { choice: v.choice === 'auto' || ok(v.choice) ? v.choice : 'auto', ...(ok(v.found) && typeof v.gpu === 'string' ? { found: v.found, gpu: v.gpu } : {}) }; } catch { return { choice: 'auto' }; }
 }
 export const startLevel = (s: Saved, m: Machine): Level => (s.choice !== 'auto' ? s.choice : s.found && s.gpu === m.gpu ? s.found : pickLevel(m));
+/** Whether Light may be as sharp as Balanced: where the machine would be given more (`was`) and only ran out of room, or somebody picked Light on a good one. Not where Light is what it can manage. */
+export const crispLight = (l: Level, was: Level, s: Saved, m: () => Machine): boolean => l === 'light' && s.found !== 'light' && (was !== 'light' || (s.choice === 'light' && pickLevel(m()) !== 'light'));
 /** Whether the timed picture is worth drawing: not when a level was chosen or found before. */
 export const needsTest = (s: Saved) => s.choice === 'auto' && !s.found;

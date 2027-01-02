@@ -3,6 +3,7 @@
 // so a street, a wall, the sea or a passing boat finds out whether it is in the sun with one look-up. Both jobs are spread
 // thinly over many frames, and it all follows the sun and then the moon.
 import * as THREE from 'three';
+import { thrifty } from '../level.ts';
 import { CLOSE, REACH, SUNMAPS_GLSL, uSunMaps } from './sunmaps.ts';
 
 const SOFT = 0.022; // how blurred the sun's edge is, in radians either way
@@ -53,7 +54,7 @@ export class Shade {
   private cam: THREE.OrthographicCamera; private scene = new THREE.Scene(); private quad: THREE.Mesh; private flat = new THREE.Scene(); private lens = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private sweep: THREE.ShaderMaterial; private dir = new THREE.Vector2(); private tan = new THREE.Vector2(); private done = new THREE.Vector3(0, -1, 0); /* where the sun was at the last sweep */ private sea = new THREE.Color(-6, 0, 0); /* well under the waves, so the open sea never shades itself */
 
   constructor(low: boolean) {
-    this.size = low ? 6144 : 8192; this.n = low ? 1024 : 2048; this.steps = Math.log2(this.n); const o = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter } as const;
+    this.size = low ? 6144 : 8192; this.n = low ? thrifty(1024) : 2048; this.steps = Math.log2(this.n); const o = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter } as const;
     this.tops = [0, 1].map(() => { const t = new THREE.WebGLRenderTarget(this.n, this.n, { ...o, format: THREE.RedFormat, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); t.texture.mipmapsAutoUpdate = false; return t; });
     this.maps = [0, 1, 2].map(() => new THREE.WebGLRenderTarget(this.n, this.n, { ...o, format: THREE.RGFormat, depthBuffer: false }));
     const h = this.size / 2; this.cam = new THREE.OrthographicCamera(-h, h, h, -h, 1, 1100); this.cam.up.set(0, 0, -1); this.cam.layers.enableAll();
