@@ -4,6 +4,11 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.25.4', date: '2027-01-01', name: 'PlayStation 5 controllers everywhere', changes: [
+    'Safari on a Mac gets the finer vibration for PlayStation 5 controllers, with each knock felt on the side it came from',
+    'In Firefox before version 152 every button, stick and trigger of these controllers now does what it should, and the throttle is no longer all or nothing',
+    'Controls, Controller says what your browser can do with one. Triggers that push back still need Chrome or Edge on a computer',
+  ] },
   { v: '0.25.3', date: '2027-01-01', name: 'No saves in rooms', changes: [
     'Rooms have no saving and no loading any more, and nothing you do there goes over a save slot. Your money and boats are still kept as you go',
     'The pause menu shows the version at the bottom',

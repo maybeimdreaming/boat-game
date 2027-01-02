@@ -267,6 +267,13 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 
 ## Handoffs
 
+### PAD-02, Firefox and Safari · Claude · 2027-01-01
+
+- **What** — 0.25.4. `firefoxSony()` in `padmap.ts` puts right how Firefox numbered a DualSense before 152 (115 and 140 still do): no layout on Windows and Mac, and triggers on axes 4 and 5 on Linux. `shaker.ts` plays `feel.ts` through `vibrationActuator` when WebHID isn't there or isn't connected, for a DualSense only.
+- **Read, not tried** — Firefox's `dom/gamepad` (115, 140, 153, release 162, main), WebKit's `platform/gamepad`, the Linux driver and the controller's published descriptors. Nobody has tried it in these browsers.
+- **Not confirmed** — The order macOS lists the parts of the controller in (taken as the order it describes itself in), and the exact name Safari gives it.
+- **Firefox's `pulse`** — Not used. Its source gives every ordinary controller no shakers on all three systems, and it is due to be removed.
+
 ### SAVE-01 · Claude · 2027-01-01
 
 - **Branch** — `feat/first-playable`, 0.25.2.

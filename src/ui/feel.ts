@@ -51,6 +51,8 @@ export class Feel {
   knock(t: number, k: number, zone: string) { const [l, r] = SIDE[zone] ?? SIDE.bow, a = 0.25 + 0.75 * clamp(k, 0, 1); this.pending.length = 0; this.add(t, 50 + 50 * k, a * l, a * r); this.add(t + 0.05 + 0.05 * k, 90, a * 0.45 * l, a * 0.3 * r); if (k > 0.35) this.add(t + 0.24, 120, a * 0.25 * l, a * 0.15 * r); }
   /** Something is still to be felt. */
   get busy() { return this.shook || this.beats.length > 0 || this.pending.length > 0; }
+  /** Milliseconds until something starts or stops, for shakers that are told how long to go on. */
+  until(t: number) { let n = t + 5; for (const b of this.beats) { if (b.from > t) n = Math.min(n, b.from); else if (b.to > t) n = Math.min(n, b.to); } return (n - t) * 1000; }
   clear() { this.beats.length = this.pending.length = 0; }
   /** Everything for this moment. `t` is in seconds and only ever goes up. */
   now(t: number, h: Helm, o: Taste): Ask {
