@@ -5,7 +5,7 @@ import type { Shove } from './bump.ts';
 import { hullToHull, outline, reachOf } from './contact.ts';
 import type { Touch } from './contact.ts';
 import { boatById } from './boats.ts';
-import { QUIET, SAME, SOFT, afloat, sail } from './mates.ts';
+import { QUIET, SAME, SOFT, afloat, aloft, sail } from './mates.ts';
 import type { Blow, MateState } from './mates.ts';
 import { boatScales } from './physics.ts';
 import type { Afloat } from './physics.ts';
@@ -17,6 +17,8 @@ const KEPT = 8, MOST = 48;
 const BEFORE = 0.5, AFTER = 0.7, STEP = 1 / 30, NEAR = 2.5;
 /** Further off than this nobody has to be looked at, and from here on they are sure to have been clear of each other. */
 const CLEAR = 30, JUMP = 80;
+/** One boat is over the other, on a bridge or in the air, with more than this between their waterlines, in metres. */
+export const OVER = 2.5;
 
 interface Seat { said: MateState[]; clear: Set<number> }
 const key = (a: number, b: number) => Math.min(a, b) * 1000 + Math.max(a, b);
@@ -40,18 +42,20 @@ export class Referee {
   claim(id: number, to: number, t: number, now: number): [Blow, Blow] | null {
     const A = this.seats.get(id), B = this.seats.get(to); if (!A?.said.length || !B?.said.length || id === to || !A.clear.has(to) || !(t <= now + 2 && t > now - KEPT)) return null;
     const a0 = A.said[A.said.length - 1], b0 = B.said[B.said.length - 1]; if (a0.lost || b0.lost || a0.tied || now - a0.t! > QUIET * 1.5 || now - b0.t! > QUIET * 1.5) return null;
-    const p = this.before(A, t - 0.05), q = this.before(B, t - 0.05); if (Math.abs(p.z - q.z) > 2.5 || Math.hypot(p.x - q.x, p.y - q.y) > 400) return null;
+    const p = this.before(A, t - 0.05), q = this.before(B, t - 0.05); if (Math.hypot(p.x - q.x, p.y - q.y) > 400) return null;
+    const flies = p.up !== undefined || q.up !== undefined; if (!flies && Math.abs(p.z - q.z) > OVER) return null;
     const S = boatById(p.boat), T = boatById(q.boat), sp = boatScales(S), sq = boatScales(T), a = afloat(p), b = afloat(q), reach = reachOf(S) + reachOf(T) + NEAR, first = Math.max(p.t!, q.t!, t - BEFORE);
     for (let n = p.t!; n < first - 1e-6; n += STEP) sail(a, p, sp, Math.min(STEP, first - n)); for (let n = q.t!; n < first - 1e-6; n += STEP) sail(b, q, sq, Math.min(STEP, first - n));
-    let best: { t: number; touch: Touch; a: Afloat; b: Afloat } | null = null; for (let n = first; n < t + AFTER; n += STEP) {
-      if (Math.hypot(a.x - b.x, a.y - b.y) < reach) { const touch = hullToHull(outline(a, S), outline(b, T)); if (!best || touch.gap < best.touch.gap) best = { t: n, touch, a: { ...a }, b: { ...b } }; if (touch.gap < 0) break; } sail(a, p, sp, STEP); sail(b, q, sq, STEP);
+    let best: { t: number; touch: Touch; a: Afloat; b: Afloat; ua: number; ub: number } | null = null; for (let n = first; n < t + AFTER; n += STEP) {
+      const [za, ua] = aloft(p, n - p.t!), [zb, ub] = aloft(q, n - q.t!);
+      if (Math.hypot(a.x - b.x, a.y - b.y) < reach && (!flies || Math.abs(za - zb) <= OVER)) { const touch = hullToHull(outline(a, S), outline(b, T)); if (!best || touch.gap < best.touch.gap) best = { t: n, touch, a: { ...a }, b: { ...b }, ua: za > zb ? ua : 0, ub: zb > za ? ub : 0 }; if (touch.gap < 0) break; } sail(a, p, sp, STEP); sail(b, q, sq, STEP);
     }
-    if (!best || best.touch.gap > NEAR) return null; const s = bump(best.a, heft(S), best.b, heft(T), best.touch); if (!s || s.j < SOFT) return null;
+    if (!best || best.touch.gap > NEAR) return null; const s = bump(best.a, heft(S), best.b, heft(T), best.touch, Math.max(0, -best.ua - best.ub)); if (!s || s.j < SOFT) return null;
     const k = key(id, to), e = this.dealt.get(k); let j = s.j; if (e && t - e.t < SAME && e.t - t < SAME) { j -= e.j; if (j < SOFT) return null; e.j = s.j; } else this.dealt.set(k, { t, j: s.j });
-    return [half(best.a, best.touch, s, 1, j, best.t), half(best.b, best.touch, s, -1, j, best.t)];
+    return [half(best.a, best.touch, s, 1, j, best.t, -best.ua), half(best.b, best.touch, s, -1, j, best.t, -best.ub)];
   }
 }
-function half(b: Afloat, t: Touch, s: Shove, way: 1 | -1, j: number, at: number): Blow {
+function half(b: Afloat, t: Touch, s: Shove, way: 1 | -1, j: number, at: number, fell: number): Blow {
   const c = Math.cos(b.h), n = Math.sin(b.h), dx = t.x - b.x, dy = t.y - b.y, toward = -way * ((b.vx + b.r * dy) * t.nx + (b.vy - b.r * dx) * t.ny);
-  return { t: at, j, px: s.px * way, py: s.py * way, ahead: dx * n + dy * c, across: dx * c - dy * n, kn: s.vn / KN, ours: toward / s.vn };
+  return { t: at, j, px: s.px * way, py: s.py * way, ahead: dx * n + dy * c, across: dx * c - dy * n, kn: s.hit / KN, ours: s.hit > s.vn ? (toward * s.vn + Math.max(0, fell) ** 2) / s.hit ** 2 : toward / s.vn };
 }

@@ -8,8 +8,10 @@ import { heft } from './bump.ts';
 import type { Heft } from './bump.ts';
 import { RoomClock } from './clock.ts';
 import { strike } from './damage.ts';
+import { G, glide } from './jump.ts';
 import type { Body, Zone } from './damage.ts';
 import { NO_EXTRA, boatScales, swim } from './physics.ts';
+import { ROOM_PACE } from './pace.ts';
 import type { Afloat, Env } from './physics.ts';
 import type { Vessel } from './traffic.ts';
 import { wrap } from './world.ts';
@@ -20,6 +22,7 @@ export interface MateState {
   /** When this was so, by the room's clock. */ t?: number; /** How fast she turns, in radians a second. */ turn?: number;
   /** Throttle, rudder, side thrust and turning thrust, where they have got to. Left out when something else has hold of her: the ground, a wall, an anchor. */ helm?: number[];
   /** Which way a wall she lies against pushes her, in radians from north. */ prop?: number;
+  /** Up in the air: how fast she rises, in m/s by the player's clock. Below 0 she is coming down. */ up?: number;
 }
 /** A shove that this game gave another player's boat, kept until she says where it took her. */
 interface Nudge { t: number; vx: number; vy: number; r: number; x: number; y: number }
@@ -27,6 +30,7 @@ export interface Mate {
   id: number; spec: BoatSpec; z: number; tied: boolean; lost: boolean; /** She has been clear of us at least once. Two players often start on the same berth, and must not blow up there. */ solid: boolean;
   /** Where she is by our reckoning. */ b: Afloat; heft: Heft; /** The last that was heard of her, and when that was so. */ said: MateState; at: number;
   /** How far from there she is drawn, and how that changes: a wrong reckoning is put right over a moment. */ off: [x: number, y: number, h: number, vx: number, vy: number, r: number]; was: { x: number; y: number; z: number; h: number }; shown: MateState;
+  /** In the air: how fast she rises, and how far from her reckoned height she is drawn. */ up: number; dz: number;
   nudges: Nudge[]; /** What she has given us in return. */ took: { t: number; px: number; py: number }[]; /** The last crash with her that the server was told of. */ told: { t: number; j: number }; scales: ReturnType<typeof boatScales>;
 }
 /** Half of a crash, as the server settled it: joules, the shove in kg m/s east and north, where it landed in metres ahead of and to starboard of the middle, how fast they closed, and how much of that speed was ours. `t` is when. */
@@ -60,9 +64,12 @@ const CALM: Env = { cx: 0, cy: 0, wx: 0, wy: 0, t: 0, sea: 0 };
 export const afloat = (p: MateState): Afloat => { const [throttle = 0, rudder = 0, sway = 0, yaw = 0] = p.helm ?? []; return { x: p.x, y: p.y, h: wrap(p.h), vx: p.tied ? 0 : p.vx, vy: p.tied ? 0 : p.vy, r: p.tied ? 0 : p.turn ?? 0, throttle, rudder, sway, yaw }; };
 /** Carries her on for one step. */
 export function sail(b: Afloat, p: MateState, scales: Mate['scales'], dt: number, env: Env = CALM) {
-  if (p.tied) return; if (p.helm) { swim(b, env, dt, NO_EXTRA, scales); return; }
+  if (p.tied) return; if (p.up !== undefined) { glide(b, dt, ROOM_PACE); return; } if (p.helm) { swim(b, env, dt, NO_EXTRA, scales); return; }
   const a = b.r * dt, s = Math.sin(a), c = Math.cos(a), vx = b.vx; b.vx = vx * c + b.vy * s; b.vy = b.vy * c - vx * s; b.h = wrap(b.h + a); b.x += b.vx * dt; b.y += b.vy * dt;
 }
+
+/** How high somebody in the air is by now, and how fast she rises, `s` seconds of the game after she said so. */
+export function aloft(p: MateState, s: number): [z: number, up: number] { if (p.up === undefined) return [p.z, 0]; const t = s / ROOM_PACE, z = p.z + p.up * t - (G * t * t) / 2; return z < Math.min(0, p.z) ? [Math.min(0, p.z), 0] : [z, p.up - G * t]; }
 
 export class Mates {
   readonly list: MateBoat[] = [];
@@ -82,7 +89,7 @@ export class Mates {
       let v = this.list.find((q) => q.mate.id === p.id); if (v && v.mate.said === p) continue;
       if (!v) {
         const spec = boatById(p.boat), at = { x: p.x, y: p.y, z: p.z, h: p.h };
-        v = { id: -5000 - p.id, kind: 'powerboat', x: p.x, y: p.y, h: p.h, spd: 0, vx: 0, vy: 0, len: 0, beam: 0, name: '', seg: 0, dir: 1, wait: 0, cruise: 0, off: 0, seen: false, mate: { id: p.id, spec, z: p.z, tied: false, lost: false, solid: false, b: afloat(p), heft: heft(spec), said: p, at: -Infinity, off: [0, 0, 0, 0, 0, 0], was: at, shown: { ...p }, nudges: [], took: [], told: { t: -1e9, j: 0 }, scales: boatScales(spec) } };
+        v = { id: -5000 - p.id, kind: 'powerboat', x: p.x, y: p.y, h: p.h, spd: 0, vx: 0, vy: 0, len: 0, beam: 0, name: '', seg: 0, dir: 1, wait: 0, cruise: 0, off: 0, seen: false, mate: { id: p.id, spec, z: p.z, tied: false, lost: false, solid: false, b: afloat(p), heft: heft(spec), said: p, at: -Infinity, off: [0, 0, 0, 0, 0, 0], was: at, shown: { ...p }, up: 0, dz: 0, nudges: [], took: [], told: { t: -1e9, j: 0 }, scales: boatScales(spec) } };
         this.list.push(v);
       }
       this.heard(v, p);
@@ -92,6 +99,7 @@ export class Mates {
   private heard(v: MateBoat, p: MateState) {
     const m = v.mate, now = this.clock.t, t = Math.min(p.t ?? now, now), fresh = m.at === -Infinity; if (!fresh && p.t !== undefined && t < m.at && m.at - t < 60) return; // older than what we know
     const was = { ...m.b }, [ox, oy, oh, ovx, ovy, or] = m.off; if (p.boat !== m.said.boat) { m.spec = boatById(p.boat); m.heft = heft(m.spec); m.scales = boatScales(m.spec); }
+    if (p.up !== undefined) { const [z, up] = aloft(p, now - t); m.up = up; m.dz = fresh ? 0 : m.z - z; } else m.up = 0;
     m.said = p; m.at = t; m.tied = p.tied; m.lost = p.lost; m.b = afloat(p); m.nudges = m.nudges.filter((n) => n.t > t);
     let k = 0; for (let s = Math.max(t, now - LONGEST); s < now - 1e-6; ) { const dt = Math.min(STEP, now - s); sail(m.b, p, m.scales, dt, this.env); s += dt; for (; k < m.nudges.length && m.nudges[k].t <= s + 1e-6; k++) this.push(m, m.nudges[k]); }
     const b = m.b, x = was.x + ox - b.x, y = was.y + oy - b.y;
@@ -107,7 +115,8 @@ export class Mates {
     for (const v of this.list) {
       const m = v.mate, o = m.off; m.was.x = v.x; m.was.y = v.y; m.was.z = m.z; m.was.h = v.h; if (!this.quiet(m)) sail(m.b, m.said, m.scales, dt, this.env);
       if (o[0] || o[1] || o[2] || o[3] || o[4] || o[5]) for (let i = 0; i < 3; i++) { o[i + 3] += (-2 * EASE * o[i + 3] - EASE * EASE * o[i]) * dt; o[i] += o[i + 3] * dt; }
-      m.z += (m.said.z - m.z) * Math.min(1, dt * 4); this.place(v);
+      if (m.said.up === undefined) m.z += (m.said.z - m.z) * Math.min(1, dt * 4); else { const [z, up] = aloft(m.said, this.clock.t - m.at); m.up = up; m.z = z + (m.dz *= 1 - Math.min(1, dt * 2)); }
+      this.place(v);
     }
   }
   /** Nothing has been heard of her for so long that where she is would only be a guess. */

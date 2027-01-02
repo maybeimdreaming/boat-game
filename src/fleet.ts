@@ -18,22 +18,22 @@ const FASTEST = 40;
 
 export function position(value: unknown): Position | null {
   if (!value || typeof value !== 'object') return null;
-  const { boat, x, y, z, h, vx, vy, tied, lost, t, turn, helm, prop } = value as Position;
+  const { boat, x, y, z, h, vx, vy, tied, lost, t, turn, helm, prop, up } = value as Position;
   if (!BOATS.some(b => b.id === boat) || ![x, y, z, h, vx, vy].every(Number.isFinite) || typeof tied !== 'boolean' || typeof lost !== 'boolean' || Math.hypot(vx, vy) > FASTEST
     || Math.abs(x) > 32768 || Math.abs(y) > 32768 || Math.abs(z) > 4096 || Math.abs(h) > 2 * Math.PI) return null;
   // These help the others carry her on until they hear more.
-  if ((t !== undefined && !Number.isFinite(t)) || (turn !== undefined && !(Math.abs(turn) < 5)) || (prop !== undefined && !(Math.abs(prop) < 7))
+  if ((t !== undefined && !Number.isFinite(t)) || (turn !== undefined && !(Math.abs(turn) < 5)) || (prop !== undefined && !(Math.abs(prop) < 7)) || (up !== undefined && !(Math.abs(up) < 60))
     || (helm !== undefined && !(Array.isArray(helm) && helm.length === 4 && helm.every(v => Math.abs(v) <= 2)))) return null;
-  return { boat, x, y, z, h, vx, vy, tied, lost, ...(t !== undefined && { t }), ...(turn !== undefined && { turn }), ...(helm && { helm }), ...(prop !== undefined && { prop }) };
+  return { boat, x, y, z, h, vx, vy, tied, lost, ...(t !== undefined && { t }), ...(turn !== undefined && { turn }), ...(helm && { helm }), ...(prop !== undefined && { prop }), ...(up !== undefined && { up }) };
 }
-/** The same in as few letters as will do, for those close by, who hear it twenty times a second. Their name and boat they know already. */
+/** The same in as few letters as will do, for those close by, who hear it twenty times a second. Their name and boat they know already. In the air she has no helm, and how fast she rises stands alone at the end. */
 export type Brief = [id: number, x: number, y: number, z: number, h: number, vx: number, vy: number, tied: number, t: number | null, turn: number | null, prop: number | null, ...helm: number[]];
-export const brief = (c: Captain): Brief => [c.id, c.x, c.y, c.z, c.h, c.vx, c.vy, c.tied ? 1 : 0, c.t ?? null, c.turn ?? null, c.prop ?? null, ...(c.helm ?? [])];
+export const brief = (c: Captain): Brief => [c.id, c.x, c.y, c.z, c.h, c.vx, c.vy, c.tied ? 1 : 0, c.t ?? null, c.turn ?? null, c.prop ?? null, ...(c.up !== undefined ? [c.up] : c.helm ?? [])];
 /** And back, for somebody already known. */
 export function unfold(q: unknown, known: readonly Captain[]): Captain | null {
   if (!Array.isArray(q)) return null;
   const [id, x, y, z, h, vx, vy, tied, t, turn, prop, ...helm] = q as Brief, was = known.find(p => p.id === id);
-  const p = was && position({ boat: was.boat, lost: was.lost, x, y, z, h, vx, vy, tied: tied === 1, t: t ?? undefined, turn: turn ?? undefined, prop: prop ?? undefined, helm: helm.length ? helm : undefined });
+  const p = was && position({ boat: was.boat, lost: was.lost, x, y, z, h, vx, vy, tied: tied === 1, t: t ?? undefined, turn: turn ?? undefined, prop: prop ?? undefined, ...(helm.length === 1 ? { up: helm[0] } : { helm: helm.length ? helm : undefined }) });
   return p ? { ...p, id, name: was.name } : null;
 }
 /** One player's half of a crash, as the server settled it. */

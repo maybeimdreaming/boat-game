@@ -26,6 +26,8 @@ const TAR = 0.14, CELL = 50, key = (i: number, j: number) => (j + 5000) * 10000 
 /** How far the waterline is above the ground when she stands on her wheels. */
 export const rideOf = (s: BoatSpec) => s.draft + 0.5;
 
+/** From the top of a bridge's deck to its underside. */
+const THICK = 1.6;
 /** How high a railing is, and half the width of a tyre. */
 const RAIL = 0.95, TYRE = 0.2;
 /** How far along a stretch of deck a point is, 0 to 1, how far to the right of its middle, and which way right is. */
@@ -90,6 +92,10 @@ export class Shore {
       // Whichever side of the railing the middle of her is on, that is where the wheel belongs.
       const deep = m < half ? Math.abs(o) + TYRE - half : half + 0.4 + TYRE - Math.abs(o), way = m < half ? -side : side; if (deep > 0 && deep < 2 && (!hit || -deep < hit.gap)) hit = { gap: -deep, nx: nx * way, ny: ny * way, x, y };
     } return hit;
+  }
+  /** The bridge deck in the way of something that reaches from `lo` to `hi` at a point, if there is one: its top, its underside, and the way out to the side that (mx, my) is on. */
+  overhead(x: number, y: number, lo: number, hi: number, mx: number, my: number): { top: number; under: number; nx: number; ny: number } | null {
+    for (const d of this.decks.get(key(Math.floor(x / CELL), Math.floor(y / CELL))) ?? []) { if (d.gate !== undefined && !this.flat(d.gate)) continue; const [t, o, nx, ny] = across(d, x, y); if (t < 0 || t > 1 || Math.abs(o) > d.half + (d.then - d.half) * t + 0.4) continue; const top = d.ah + (d.bh - d.ah) * t + TAR, under = top - THICK; if (under >= hi || top <= lo) continue; const side = along(d, mx, my)[1] < 0 ? -1 : 1; return { top, under, nx: nx * side, ny: ny * side }; } return null;
   }
   /** How much of the way from one point to another is clear of buildings, 0 to 1. Points are east, north, up. */
   sight(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number {
