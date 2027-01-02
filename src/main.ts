@@ -96,7 +96,7 @@ import { Quiet } from './ui/quiet.ts';
 import { drawChangelog } from './ui/changelog.ts';
 import { Panel, icon } from './ui/controls.ts';
 import { Pads, arrowTo, pagesOf } from './ui/pad.ts'; import type { Scope } from './ui/pad.ts';
-import { B, brandOf, doingIn, readPrefs } from './ui/padmap.ts'; import type { Action } from './ui/padmap.ts'; import { Prompts, drawPad, notAsking } from './ui/padhints.ts'; import type { Hint, PadPage } from './ui/padhints.ts';
+import { B, brandOf, doingIn, readPrefs } from './ui/padmap.ts'; import type { Action } from './ui/padmap.ts'; import { Prompts, drawPad, notAsking } from './ui/padhints.ts'; import { Sense } from './ui/sense.ts'; import type { Hid } from './ui/dslink.ts'; import type { Hint, PadPage } from './ui/padhints.ts';
 import { Swipes } from './ui/swipes.ts';
 import { Mind } from './ui/mind.ts';
 import { Trips } from './ui/trips.ts';
@@ -1139,8 +1139,9 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
 
   // ---- controller ----
   const pp = readPrefs(store.get('pad')), prompts = new Prompts(document.body); let padId = '', aiming = false, hudRing = false; const padBrand = () => (pp.names === 'auto' ? brandOf(padId) : pp.names);
-  const padPage: PadPage = { prefs: pp, brand: padBrand, name: () => padId.replace(/\s*\((?:standard gamepad)?.*\)\s*$/i, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim(), save: () => { store.set('pad', JSON.stringify(pp)); if (prompts.on) prompts.show(true, padBrand(), pp); }, redraw: () => { redrawTab('Controller'); if (pauseMenu.currentView === 'pad') pauseMenu.draw(); }, catch: (f) => { pads.catch = f; }, test: () => rumble(220) };
-  const rumble = (ms: number) => { if (!pp.rumble || !prompts.on) return; try { for (const g of navigator.getGamepads()) if (g?.id === padId) void g.vibrationActuator?.playEffect?.('dual-rumble', { duration: Math.min(400, ms * 1.5), strongMagnitude: Math.min(1, 0.25 + ms / 300), weakMagnitude: 0.4 })?.catch(() => {}); } catch { /* cannot shake */ } }; onRumble(rumble);
+  const padPage: PadPage = { prefs: pp, brand: padBrand, name: () => padId.replace(/\s*\((?:standard gamepad)?.*\)\s*$/i, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim(), save: () => { store.set('pad', JSON.stringify(pp)); if (prompts.on) prompts.show(true, padBrand(), pp); }, redraw: () => { redrawTab('Controller'); if (pauseMenu.currentView === 'pad') pauseMenu.draw(); }, catch: (f) => { pads.catch = f; }, test: () => { sense.show(performance.now()); rumble(220); }, triggers: (p) => sense.draw(p, () => performance.now(), padPage.save, padId) };
+  const nav = navigator as Navigator & { hid?: Hid; userAgentData?: { platform: string } }, sense = new Sense(nav.hid ?? null, nav.userAgentData?.platform || nav.platform, pp, () => padPage.redraw()); setInterval(() => sense.watch(performance.now()), 1000); addEventListener('blur', () => sense.rest()); addEventListener('pagehide', () => sense.rest()); document.addEventListener('visibilitychange', () => { if (document.hidden) sense.rest(); });
+  const rumble = (ms: number, pattern: number | number[] = ms) => { if (!pp.rumble || sense.tap(pattern) || !prompts.on) return; try { for (const g of navigator.getGamepads()) if (g?.id === padId) void g.vibrationActuator?.playEffect?.('dual-rumble', { duration: Math.min(400, ms * 1.5), strongMagnitude: Math.min(1, 0.25 + ms / 300), weakMagnitude: 0.4 })?.catch(() => {}); } catch { /* cannot shake */ } }; onRumble(rumble);
   const usingPad = (on: boolean) => { if (prompts.on === on) return; prompts.show(on, padBrand(), pp); if (!on) { hudRing = false; aiming = false; pads.drop(); if (pads.catch) { pads.catch = null; notAsking(); padPage.redraw(); } } };
   addEventListener('pointerdown', () => usingPad(false), true); addEventListener('keydown', () => usingPad(false), true); addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && Math.abs(e.movementX) + Math.abs(e.movementY) > 4) usingPad(false); }, { passive: true });
   const speedBy = (d: number) => { step(d); if (!together()) alerts.show(`Game speed ${rate}\u00d7`, '', 'plain', 1000); }, capBy = (d: number) => { setCap(capKn() + d); alerts.show(`Top speed ${$('capv').textContent} ${unit()}`, '', 'plain', 900); };
@@ -1176,7 +1177,9 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (ride && !aiming) l.push([[B.left, B.right], 'Answer'], [[B.a], 'Select']); else if (s && !ride) { l.push([[B.a], 'Select']); if (s.back) l.push([[B.b], 'Back']); if (!ring && pagesOf(s.root).length) l.push([[B.lb, B.rb], 'Pages']); }
     prompts.hints(l, aiming && (!s || ride) ? 'aim' : !s || ride || ring ? 'top' : !s.whole ? 'bar' : s.root === $('tbox') ? 'title' : 'menu');
   };
-  const pollPads = (now: number, dt: number) => { let l: readonly (Gamepad | null)[] = []; try { l = navigator.getGamepads?.() ?? []; } catch { /* not allowed here */ } if (l.some(Boolean) || pads.used) pads.step(l, now, dt, document.hasFocus()); if (talkWith >= 0 && !pads.down.has(talkWith)) { talkWith = -1; crew?.voice.release('pad'); } padHints(); };
+  const pollPads = (now: number, dt: number) => { let l: readonly (Gamepad | null)[] = []; try { l = navigator.getGamepads?.() ?? []; } catch { /* not allowed here */ } if (l.some(Boolean) || pads.used) pads.step(l, now, dt, document.hasFocus()); if (talkWith >= 0 && !pads.down.has(talkWith)) { talkWith = -1; crew?.voice.release('pad'); } padHints();
+    if (sense.link.on) sense.step(now, sim, { here: prompts.on && document.hasFocus(), live: prompts.on && !paused && !asleep && !posing && !photo.active && !sim.over && document.hasFocus() && !document.body.classList.contains('titled') && !padScope()?.whole, idle: ap.engaged || !!sim.moored || !!sim.tying || !!sim.anchor, share: together() || sim.ashore ? 1 : clamp((sim.pace - PACE.dock) / (PACE.open - PACE.dock), 0, 1) /* softer by a dock, where the world goes by more slowly */ }, padId, pp.layout);
+  };
 
   // ---- when a trip is over ----
   // The view stays live in slow cinematic orbit behind the Incident Dossier, firing a red distress flare when stranded.
