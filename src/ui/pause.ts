@@ -2,6 +2,7 @@
 import { holdFocus } from './a11y.ts';
 import { Rows } from './controls.ts';
 import { markSaved, type Badge } from './offline.ts';
+import { CHANGELOG } from '../changelog.ts';
 import { PLACES } from '../places.ts';
 import type { PlaceInfo } from '../places.ts';
 import { boatById } from '../sim/boats.ts';
@@ -32,6 +33,8 @@ export interface PauseOptionsHost {
 export interface PauseMenuHost {
   /** Whether the game is currently on the Title Screen (vs active gameplay). */
   isTitle(): boolean;
+  /** Playing in a room with others, where there is no saving and no loading. */
+  roomed(): boolean;
   /** Current map info. */
   here(): PlaceInfo;
   /** True for the real view, which needs more files saved than the simple one. */
@@ -245,7 +248,7 @@ export class PauseMenu {
 
     if (this.view === 'pause') {
       this.headTitle.textContent = 'Paused';
-      this.headSub.textContent = [sum.boat, sum.place, sum.cash, sum.slot ? `Slot ${sum.slot}` : 'Unsaved']
+      this.headSub.textContent = [sum.boat, sum.place, sum.cash, this.host.roomed() ? 'In a room' : sum.slot ? `Slot ${sum.slot}` : 'Unsaved']
         .filter(Boolean)
         .join(' \u00b7 ');
       this.drawPause();
@@ -294,7 +297,7 @@ export class PauseMenu {
     };
 
     const act = this.host.activeSlot();
-    const hasAny = this.host.slots().some(Boolean);
+    const hasAny = this.host.slots().some(Boolean), room = this.host.roomed();
     if (this.flashMsg) { const msg = el('p', 'pflash', this.flashMsg); msg.setAttribute('role', 'status'); stack.append(msg); }
 
     stack.append(
@@ -302,12 +305,12 @@ export class PauseMenu {
         this.host.tap();
         this.close();
       }),
-      makeBtn('Save Game', act ? `You\u2019re playing in Slot ${act}. Save there or pick another` : 'Store your voyage in Slot 1, 2, or 3', '', () =>
+      ...(room ? [] : [makeBtn('Save Game', act ? `You\u2019re playing in Slot ${act}. Save there or pick another` : 'Store your voyage in Slot 1, 2, or 3', '', () =>
         this.go('save'),
       ),
       makeBtn('Load Game', hasAny ? 'Switch to another saved slot or delete saves' : 'No saved slots yet', '', () =>
         this.go('load'),
-      ),
+      )]),
       makeBtn('Options & Controls', 'Self-driving, cameras, display, sound, and logbook', '', () => {
         this.host.tap();
         this.dismissSilent();
@@ -320,17 +323,17 @@ export class PauseMenu {
         this.dismissSilent();
         this.host.openPhotoMode();
       }),
-      makeBtn('Return to Title Screen', act ? `Saves to Slot ${act} and opens the title menu` : 'Saves your voyage and opens the title menu', 'subtle', () => {
+      makeBtn('Return to Title Screen', room ? 'Leaves the room and opens the title menu' : act ? `Saves to Slot ${act} and opens the title menu` : 'Saves your voyage and opens the title menu', 'subtle', () => {
         this.host.tap();
         this.leave('title', (sure) => this.host.returnToTitle(sure));
       }),
-      makeBtn('Save and Quit', act ? `Saves to Slot ${act} and closes the game` : 'Saves your voyage and closes the game', 'subtle', () => {
+      makeBtn(room ? 'Quit' : 'Save and Quit', room ? 'Leaves the room and closes the game' : act ? `Saves to Slot ${act} and closes the game` : 'Saves your voyage and closes the game', 'subtle', () => {
         this.host.tap();
         this.leave('quit', () => this.host.quit());
       }),
     );
 
-    this.body.replaceChildren(stack);
+    this.body.replaceChildren(stack, el('p', 'pver', `Version ${CHANGELOG[0].v}`));
   }
 
   private drawSlots(mode: 'save' | 'load' | 'new') {

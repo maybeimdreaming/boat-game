@@ -9,6 +9,8 @@ import type { Place } from '../sim/world.ts';
 import type { Panel } from './controls.ts';
 
 export interface LogbookHost {
+  /** Whether there is saving and loading, which a room has not. */
+  saves: boolean;
   logbook: Logbook;
   /** Current map ID (e.g. `world.meta.id` / `here.id`). */
   placeId: string;
@@ -98,6 +100,7 @@ export function drawLogbook(p: Panel, host: LogbookHost) {
   p.button('Hide HUD & snap photo', () => host.enterPhotoMode());
 
   // ---- Cross-Device Transfer Save (Phone <-> Desktop) ----
+  if (!host.saves) return;
   p.head('Transfer Save', 'Phone \u2194 Desktop');
   p.note('Copy your save code to move cash, fleet, upgrades, and discoveries between devices.');
 

@@ -614,6 +614,7 @@ body.photo-clean .photobar {
 @media (hover: hover) { .pback:hover, .pclose:hover { background: rgba(255, 255, 255, .14); } }
 .pbody { padding: 14px 18px 16px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .pstack { display: grid; gap: 7px; }
+.pver { margin: 12px 0 0; text-align: center; font-size: 13px; color: var(--dim); }
 .pbtn { display: grid; gap: 2px; padding: 10px 14px; border-radius: 11px; background: rgba(255, 255, 255, .06); border: 1px solid var(--line); text-align: left; transition: background-color .15s, border-color .15s, transform .14s; }
 .pbtn b { font-size: 16px; font-weight: 600; }
 .pbtn small { font-size: 12.5px; color: var(--dim); }
