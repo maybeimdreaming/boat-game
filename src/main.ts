@@ -85,7 +85,7 @@ import { Quiet } from './ui/quiet.ts';
 import { drawChangelog } from './ui/changelog.ts';
 import { Panel, icon } from './ui/controls.ts';
 import { Pads, arrowTo, pagesOf } from './ui/pad.ts'; import type { Scope } from './ui/pad.ts';
-import { B, brandOf, doingIn, readPrefs } from './ui/padmap.ts'; import type { Action } from './ui/padmap.ts'; import { Prompts, drawPad, notAsking } from './ui/padhints.ts'; import { Sense } from './ui/sense.ts'; import type { Hid } from './ui/dslink.ts'; import type { Hint, PadPage } from './ui/padhints.ts';
+import { B, brandOf, doingIn, readPrefs } from './ui/padmap.ts'; import type { Action } from './ui/padmap.ts'; import { spoken } from './ui/padmap.ts'; import { Prompts, drawPad, notAsking } from './ui/padhints.ts'; import { Sense } from './ui/sense.ts'; import type { Hid } from './ui/dslink.ts'; import type { Hint, PadPage } from './ui/padhints.ts';
 import { Swipes } from './ui/swipes.ts';
 import { Mind } from './ui/mind.ts';
 import { Trips } from './ui/trips.ts';
@@ -226,13 +226,15 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   function leaveRoom() {
     fleet?.leave();
     fleet = map.fleet = mini.fleet = undefined;
+    deckGun?.remove();
+    deckGun = undefined;
     crew?.remove();
     crew = undefined;
     tab.set('');
     career.exit(rawStorage.getItem('place') ?? here.id);
     roomGame?.clear();
   }
-  let fleetViews: import('./render/fleet.ts').FleetViews | undefined;
+  let fleetViews: import('./render/fleet.ts').FleetViews | undefined, deckGun: import('./ui/gun.ts').DeckGun | undefined, gunWords: typeof import('./ui/gun.ts').gunHelp | undefined;
   if (inRoom) {
     const endpoint = new URL('/sail', location.href);
     endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -244,6 +246,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     fleet.onHit = (from, blow) => { if (!asleep) sim.struck(from, blow); };
     fleet.onTime = (t, at, first) => sim.mates.clock.hear(t, at, first); fleet.reckon = (heard) => { sim.mates.sync(heard); return sim.mates.drawn(acc / DT); };
     void import('./render/fleet.ts').then(m => { fleetViews = new m.FleetViews(); });
+    void import('./ui/gun.ts').then(m => { if (!fleet) return; gunWords = m.gunHelp; deckGun = new m.DeckGun({ sim, fleet, stage, canvas: $('viz'), ready: (to, o, done) => { if (real && to === real.scene) real.ahead(o, done); else done(); }, say: (title, text, tone, ms) => alerts.show(title, text, tone, ms), away: () => asleep }); });
     addEventListener('pagehide', e => { if (!e.persisted) fleet?.leave(); });
   }
 
@@ -971,7 +974,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       p.head('Keyboard'); p.stats([['Start self-driving or take over', 'Space'], ['Throttle and rudder', 'W A S D'], ['Side thrusters', 'Q E'], ['Tie up or drop anchor', 'T'], ['Map, Calm Mode', 'M, K'], ['Camera, and how this screen looks', 'C, V'], ['Horn, and ask a drawbridge to open', 'H'], ['Pause, slower, faster', 'P , .'], ['Talk, in a room', 'B']]);
       p.head('The map'); p.note(here.about); p.link('Licenses for the code and lettering used here', './licenses.txt'); drawChangelog(p);
     } },
-    { icon: 'key', name: 'Cheats', hidden: () => !cheats.unlocked, draw: (p: Panel) => drawCheats(p, { cheats, use: useCheats, clock: drawClock, hide: () => { cheats.unlocked = false; useCheats(); panel.open('Self-Driving'); chime.tap(); alerts.show('Back to the normal game', '', 'plain', 3000); }, sky: () => sky.name, cash: (n) => { purse.earn(n); bank(); chime.tap(); alerts.show('Wallet', usd(purse.cash), 'plain', 1600); } }) },
+    { icon: 'key', name: 'Cheats', hidden: () => !cheats.unlocked, draw: (p: Panel) => drawCheats(p, { cheats, use: useCheats, gunHelp: () => gunWords?.(touch, prompts.on && pp.binds.faster !== null ? spoken(pp.binds.faster, padBrand()) : '') ?? '', clock: drawClock, hide: () => { cheats.unlocked = false; useCheats(); panel.open('Self-Driving'); chime.tap(); alerts.show('Back to the normal game', '', 'plain', 3000); }, sky: () => sky.name, cash: (n) => { purse.earn(n); bank(); chime.tap(); alerts.show('Wallet', usd(purse.cash), 'plain', 1600); } }) },
   ]).map((t) => ({ ...t, draw: (p: Panel) => { live = null; t.draw(p); } })));
   tapsOpen($('cbody'), () => panel.tab === 'About', unlock);
   panel.onToggle = (o) => { pageTurned(); $('bboat').classList.toggle('on', o); if (o) closeOverlays('panel'); else live = null; };
@@ -1171,7 +1174,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       if (mode === 'map' && !hudRing) { // on the chart, the middle of the screen is what gets picked
         if (b === B.up || b === B.down) { map.zoomBy(b === B.up ? 1.6 : 1 / 1.6); return; } if (aiming && b === B.a) { if (pick) $('pick').querySelector('button')!.click(); else offer(map.x, map.y); return; } if (aiming && b === B.b) { if (pick) hidePick(); else { aiming = false; $('recent').click(); } return; }
       }
-      const a = doingIn(pp.binds, b, together()); if (a === 'talk') talkWith = b; if (a) DOES[a]();
+      const a = doingIn(pp.binds, b, together()); if (a === 'faster' && cheats.now.gun) return; /* in a room time has one speed, so that button fires */ if (a === 'talk') talkWith = b; if (a) DOES[a]();
     },
     flick: (d) => { oneStep(d); }, hello: (id) => { padId = id; wake(); usingPad(true); if (!document.body.classList.contains('titled')) alerts.show('Controller ready', 'Change what the buttons do in Controls, Controller', 'plain', 4500); },
   });
@@ -1581,6 +1584,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       if (simple) fleetViews.update(simple.scene, fleet?.players ?? [], pose.x, pose.y);
       if (!fleet) fleetViews = undefined;
     }
+    deckGun?.step({ dt, on: cheats.now.gun, play: mode === 'reality' && stageW > 1 && screen.stage !== 'on' && !paused && !asleep && !posing && !photo.active && !document.body.classList.contains('titled'), view: viz, scene: viz === real ? real.scene : simple?.scene ?? real!.scene, pose, w: stageW, h: stageH, pad: pp.binds.faster !== null && pads.down.has(pp.binds.faster) && !padScope() });
     const loadEl = $('load'), fsdCovers = !!startScreen && !loadEl.classList.contains('done') && !loadEl.classList.contains('telling') && !posing;
     if (mode === 'reality' && !fsdCovers) {
       if (sim.over && !paused && !asleep) {
