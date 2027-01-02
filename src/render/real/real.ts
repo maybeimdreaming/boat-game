@@ -825,7 +825,7 @@ export class RealView implements View {
   render(p: Pose, lead: number, dt: number, rate: number) {
     this.lastPose = p;
     if (this.landed && Math.hypot(p.x - this.landed[0], p.y - this.landed[1]) > 120) this.first = true; this.landed = this.sim.ashore ? [p.x, p.y] : null;
-    if (this.crewless) this.crewless = modelled() && !readyPeople(chores.waiting ? 1 : 2); if (!this.capturing) { chores.run(this.crewless ? 1 : 2); this.arrivals.step(); }
+    if (this.crewless) this.crewless = modelled() && !readyPeople(chores.waiting ? 1 : 2); if (!this.capturing) { if (!chores.run(this.crewless ? 1 : 2)) this.arrivals.step(); /* never two lots of new shapes in one picture */ }
     if (!this.capturing && this.pendingScale !== null) {
       this.scale = this.pendingScale;
       this.pendingScale = null;

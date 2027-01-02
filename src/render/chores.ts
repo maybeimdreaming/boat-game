@@ -17,14 +17,14 @@ export class Chores {
   /** Milliseconds worked since somebody last set this back to 0. */ spent = 0;
   get waiting() { return this.list.length + (this.now ? 1 : 0); }
   add<T>(work: Work<T>, done: (made: T) => void, near: () => number = () => 0) { this.list.push({ work, done: done as Chore['done'], near }); }
-  /** One picture's worth. Always gets at least one step done, however slow the machine. */
-  run(ms = SHARE) {
-    if (!this.now && !this.list.length) return; const from = performance.now(); let t = from;
+  /** One picture's worth. Always gets at least one step done, however slow the machine. Says whether something was finished, which then goes to the graphics card with this picture. */
+  run(ms = SHARE): boolean {
+    if (!this.now && !this.list.length) return false; let made = false; const from = performance.now(); let t = from;
     do {
       if (!this.now) { let k = 0, d = Infinity; for (let i = 0; i < this.list.length; i++) { const q = this.list[i].near(); if (q < d) { d = q; k = i; } } this.now = this.list[k]; this.list[k] = this.list[this.list.length - 1]; this.list.pop(); }
-      const c = this.now; let r: IteratorResult<void, unknown>; try { r = c.work.next(); if (r.done) { this.now = null; c.done(r.value as never); } } catch (e) { this.now = null; console.error(e); break; /* one thing missing is better than a game that stands still */ } const u = performance.now(); if (u - t > this.worst) this.worst = u - t; t = u;
+      const c = this.now; let r: IteratorResult<void, unknown>; try { r = c.work.next(); if (r.done) { this.now = null; made = true; c.done(r.value as never); } } catch (e) { this.now = null; console.error(e); break; /* one thing missing is better than a game that stands still */ } const u = performance.now(); if (u - t > this.worst) this.worst = u - t; t = u;
       if (r.done && ms < 100) break; // what was made has yet to go to the graphics card, so that is enough for this picture
-    } while (t - from < ms && (this.now || this.list.length)); this.spent += t - from;
+    } while (t - from < ms && (this.now || this.list.length)); this.spent += t - from; return made;
   }
   /** Finishes everything there is. */
   finish() { while (this.waiting) this.run(1e9); }
