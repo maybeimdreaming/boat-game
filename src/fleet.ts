@@ -4,6 +4,7 @@ import { BOATS } from './sim/boats.ts';
 import { jinxed, socked } from './sim/jinx.ts';
 import type { Blow, MateState } from './sim/mates.ts';
 import { ROOM_RATE } from './sim/pace.ts';
+import { shot, type Burst, type Shot } from './sim/gun.ts';
 import type { Act, News } from './sim/wire.ts';
 import { SIZE, isPiece } from './voice.ts';
 
@@ -78,6 +79,10 @@ export class Fleet {
   onName: (message: string) => void = () => {};
   /** We and another player's boat have hit each other: our half of it. */
   onHit: (from: number, blow: Blow) => void = () => {};
+  /** Somebody has fired a deck gun, perhaps us, as the server settled it. */
+  onShot: (shot: Shot) => void = () => {};
+  /** Whether this server settles shots. Older ones hang up on anybody who fires. */
+  private armed = false;
   /** A piece of speech from another player. */
   onVoice: (from: number, piece: Uint8Array) => void = () => {};
   /** Whether this server passes voices on. Older ones hang up on anybody who tries. */
@@ -124,6 +129,9 @@ export class Fleet {
     this.next = 0;
   }
 
+  /** Tells the server what our deck gun fired at. */
+  fire(b: Burst) { if (this.id && this.armed && this.socket?.readyState === 1) this.socket.send(JSON.stringify({ gun: b })); }
+
   private captain(row: Captain): Captain | null {
     const p = position(row);
     return p && !nameError(row.name) && Number.isInteger(row.id) && row.id > 0 && row.id <= LIMIT && row.id !== this.id ? { ...p, id: row.id, name: row.name } : null;
@@ -157,6 +165,7 @@ export class Fleet {
       if (Number.isInteger(data?.welcome) && data.welcome >= 1 && data.welcome <= LIMIT) {
         this.id = data.welcome;
         this.voices = data.voice === 1;
+        this.armed = data.gun === 1;
         if (Number.isFinite(data.rate)) this.rate = Math.min(20, Math.max(1, data.rate));
         if (typeof data.dock === 'string') this.dock = data.dock;
         this.delay = 1000;
@@ -171,6 +180,7 @@ export class Fleet {
         if (b && Number.isInteger(data.hit.from)) this.onHit(data.hit.from, b);
         return;
       }
+      if (data?.gun) { const s = this.id ? shot(data.gun) : null; if (s) this.onShot(s); return; }
       if (data?.world) { if (this.id) this.onWorld(data.world, this.id, performance.now()); return; }
       if (data?.chat && !nameError(data.chat.name) && !chatError(data.chat.text)) {
         this.onChat(data.chat);

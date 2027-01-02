@@ -13,6 +13,9 @@ const TALL: Partial<Record<Kind, number>> = { powerboat: 5, patrol: 6, ferry: 18
 /** Seconds before another boat takes the place of one that sank, and how far off the player must be, in metres. */
 const REPLACED = 300, UNSEEN = 1800;
 
+/** Whether a boat of her kind can be broken at all. */
+export const breakable = (v: Vessel) => HULL[v.kind] !== undefined;
+
 /** Seconds from her decks going under until there is nothing left to see. */
 export const goingDown = (v: Vessel) => clamp(16 + v.len * 0.6, 20, 80);
 /** How far through going down she is, 0 to 1. */

@@ -36,6 +36,11 @@ export class Referee {
 
   /** What somebody last said before `t`. */
   private before(s: Seat, t: number) { for (let i = s.said.length - 1; i >= 0; i--) if (s.said[i].t! <= t) return s.said[i]; return s.said[0]; }
+  /** Where somebody was at `t`, going by what they had said before it, and that word itself. Null if it can't be told. */
+  where(id: number, t: number, now: number): { at: Afloat; p: MateState } | null {
+    const s = this.seats.get(id); if (!s?.said.length || !(t <= now + 2 && t > now - KEPT)) return null; const p = this.before(s, t); if (t - p.t! > QUIET) return null;
+    const at = afloat(p), k = boatScales(boatById(p.boat)); for (let n = p.t!; n < t - 1e-6; n += STEP) sail(at, p, k, Math.min(STEP, t - n)); return { at, p };
+  }
   /** `id` says they ran into `to` at `t`. Null if they can't have, or if it has been counted already. Otherwise each one's half of it. */
   claim(id: number, to: number, t: number, now: number): [Blow, Blow] | null {
     const A = this.seats.get(id), B = this.seats.get(to); if (!A?.said.length || !B?.said.length || id === to || !A.clear.has(to) || !(t <= now + 2 && t > now - KEPT)) return null;

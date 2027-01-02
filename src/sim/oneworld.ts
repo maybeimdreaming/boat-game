@@ -14,7 +14,8 @@ import type { Vessel } from './traffic.ts';
 import { Weather } from './weather.ts';
 import { FETCHED, PACE, ROOM_FLEET, SHARED, hourAt, packBody, phaseNo, reckon, sane, wayOf } from './wire.ts';
 import type { Act, Fell, News, Row, State, Way } from './wire.ts';
-import { Wrecks, batter } from './wreck.ts';
+import { weight } from './gun.ts';
+import { Wrecks, batter, breakable } from './wreck.ts';
 import { clamp, wrap } from './world.ts';
 import type { World } from './world.ts';
 
@@ -60,6 +61,13 @@ export class OneWorld {
   }
   leave(id: number) { this.skippers.delete(id); this.drop(id); for (const [v, h] of this.held) if (h.id === id) this.held.delete(v); }
   private drop(id: number) { const v = this.fetched.get(id), i = v ? this.traffic.list.indexOf(v) : -1; if (i >= 0) this.traffic.list.splice(i, 1); this.fetched.delete(id); }
+  /** Up on her wheels. */
+  dry(id: number) { return !!this.skippers.get(id)?.dry; }
+  /** Rounds from a captain's deck gun (gunnery.ts). `sees` says whether they could have got to her. Gives back where on her they landed, or null if they didn't. */
+  shot(id: number, to: number, rounds: number, ahead: number, across: number, sees: (v: Vessel, len: number) => boolean): [number, number] | null {
+    const v = this.find(to); if (!v || v.id >= FETCHED || v.own || v.sunk !== undefined || v.dockPhase === 'docked' || !breakable(v) || !sees(v, v.len)) return null;
+    const f = clamp(ahead, -v.len / 2, v.len / 2), q = clamp(across, -v.beam / 2, v.beam / 2), s = Math.sin(v.h), c = Math.cos(v.h); batter(v, weight(rounds), v.x + s * f + c * q, v.y + c * f - s * q); if (v.body) this.culprit.set(v, id); return [f, q];
+  }
   private find(id: number) { return this.traffic.list.find((v) => wireId(v) === id); }
   private bump(id: number, me: MateState, [to, dx, dy, px, py, j, x, y, halt]: NonNullable<Act['bump']>[number]) {
     const v = this.find(to); if (!v || v.id >= FETCHED || Math.hypot(v.x - me.x, v.y - me.y) > v.len / 2 + REACH) return; const W = this.world;

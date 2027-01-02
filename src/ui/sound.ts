@@ -520,6 +520,7 @@ function tone(freq: number, at: number, len: number, gain = 0.12, type: Oscillat
   o.stop(t + len + 0.05);
 }
 
+let shotTake: AudioBuffer | null = null;
 export const chime = {
   engage() { tone(523, 0, 0.25); tone(784, 0.13, 0.5); },
   disengage() { tone(659, 0, 0.22); tone(440, 0.13, 0.5); },
@@ -640,6 +641,23 @@ export const chime = {
     o.start(t);
     o.stop(t + 0.7);
   },
+  /** Rounds from a deck gun, `n` of them, `k` how near (0..1) and `pan` which side. One recipe is worked out once and played again. */
+  shots(n: number, k = 1, pan = 0) {
+    const c = k > 0.02 ? open('boat') : null;
+    if (!c) return;
+    if (!shotTake || shotTake.sampleRate !== c.sampleRate) {
+      const len = Math.round(c.sampleRate * 0.22), d = (shotTake = c.createBuffer(1, len, c.sampleRate)).getChannelData(0);
+      for (let i = 0, low = 0; i < len; i++) { const t = i / c.sampleRate; low += ((Math.random() * 2 - 1) - low) * (0.55 * Math.exp(-t * 26) + 0.06); d[i] = clamp(low * 1.5 * Math.exp(-t * 24) + 0.7 * Math.sin(2 * Math.PI * (52 * t + 1.7 * (1 - Math.exp(-t * 40)))) * Math.exp(-t * 30), -1, 1); }
+    }
+    const f = c.createBiquadFilter(), g = c.createGain();
+    f.type = 'lowpass';
+    f.frequency.value = 500 + 9000 * k * k;
+    g.gain.value = 0.42 * k;
+    f.connect(g).connect(route('boat', pan));
+    for (let i = 0; i < n; i++) { const s = c.createBufferSource(); s.buffer = shotTake; s.playbackRate.value = 0.94 + 0.12 * Math.random(); s.connect(f); s.start(c.currentTime + i / 9); }
+  },
+  /** A round on a hull, hers or somebody else's. */
+  ping(k: number, pan = 0) { if (k < 0.05 || !open('boat')) return; const to = route('boat', pan), f = 900 + 700 * Math.random(); tone(f, 0, 0.07, 0.16 * k, 'square', to); tone(f * 2.7, 0, 0.16, 0.05 * k, 'triangle', to); tone(130, 0, 0.1, 0.2 * k, 'triangle', to); },
   /** Deep marine air horn, optional stereo `pan` -1..1. */
   horn(pan?: number) {
     const c = open('boat');
