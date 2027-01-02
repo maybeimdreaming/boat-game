@@ -4,7 +4,7 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
-  { v: '0.24.1', date: '2027-01-01', name: 'Saves you can rely on', changes: [
+  { v: '0.25.1', date: '2027-01-01', name: 'Saves you can rely on', changes: [
     'A new game starts fresh, a loaded save opens where and how it was saved, and a deleted save stays gone. The game you were leaving used to write its last position over them',
     'Going to another slot first saves the game you are playing in its own slot. Loading the slot you are in asks first if it would lose something',
     'A save holds the time of day, every mile and a dock bill on credit too',
@@ -13,6 +13,12 @@ export const CHANGELOG: readonly Release[] = [
     'Continue after choosing another place goes there, and no longer back to an older save',
     'Giving up the boat leads to the title screen, where Continue opens your last save. In a room it leads to the character screen, and you join again at a new dock',
     'A save code goes into an empty slot if there is one, and brings your miles along',
+  ] },
+  { v: '0.25.0', date: '2027-01-01', name: 'Feel the water', changes: [
+    'PlayStation 5 controllers: the triggers push back with the load on the motors in Chrome and Edge on a computer. The throttle is heaviest as she climbs onto the plane, then eases, and is softer by a dock',
+    'Reverse drops into gear and holds like a brake while she still runs ahead. A line round the propeller, an empty battery and running aground each feel different',
+    'Finer vibration on the same controllers, with every knock felt on the side it came from',
+    'Connect it once in Controls, Controller, which also has the strength and an off switch. Everything else keeps the vibration it had',
   ] },
   { v: '0.24.0', date: '2027-01-01', name: 'Room to bump', changes: [
     'In a room, other captains are shown where they are now, and not a boat length or more behind. They move smoothly on slow connections too',

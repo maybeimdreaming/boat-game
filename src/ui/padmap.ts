@@ -20,12 +20,12 @@ export const LAYOUTS = [['standard', 'Standard'], ['stick', 'One stick'], ['left
 export type Layout = (typeof LAYOUTS)[number][0];
 export const BRANDS = ['xbox', 'sony', 'nintendo'] as const;
 export type Brand = (typeof BRANDS)[number];
-export interface PadPrefs { layout: Layout; names: Brand | 'auto'; invert: boolean; look: number; rumble: boolean; /** Labels on the buttons on screen, and the line in menus. */ hints: boolean; binds: Binds }
-export const fresh = (): PadPrefs => ({ layout: 'standard', names: 'auto', invert: false, look: 1, rumble: true, hints: false, binds: { ...BINDS } });
+export interface PadPrefs { layout: Layout; names: Brand | 'auto'; invert: boolean; look: number; rumble: boolean; /** A DualSense's triggers push back, and how strongly, 1 being usual. */ pull: boolean; force: number; /** Labels on the buttons on screen, and the line in menus. */ hints: boolean; binds: Binds }
+export const fresh = (): PadPrefs => ({ layout: 'standard', names: 'auto', invert: false, look: 1, rumble: true, pull: true, force: 1, hints: false, binds: { ...BINDS } });
 /** Saved choices, with anything missing, unknown or used twice put right. */
 export function readPrefs(text: string | null): PadPrefs {
   const p = fresh(); let o: Partial<PadPrefs> | null = null; try { o = JSON.parse(text ?? 'null'); } catch { /* not ours */ } if (!o || typeof o !== 'object') return p;
-  if (LAYOUTS.some(([k]) => k === o.layout)) p.layout = o.layout!; if (BRANDS.includes(o.names as Brand)) p.names = o.names!; p.invert = o.invert === true; p.rumble = o.rumble !== false; p.hints = o.hints === true; if (Number.isFinite(o.look)) p.look = Math.min(2, Math.max(0.4, o.look!));
+  if (LAYOUTS.some(([k]) => k === o.layout)) p.layout = o.layout!; if (BRANDS.includes(o.names as Brand)) p.names = o.names!; p.invert = o.invert === true; p.rumble = o.rumble !== false; p.pull = o.pull !== false; if (Number.isFinite(o.force)) p.force = Math.min(1.4, Math.max(0.4, o.force!)); p.hints = o.hints === true; if (Number.isFinite(o.look)) p.look = Math.min(2, Math.max(0.4, o.look!));
   const b = o.binds as Partial<Binds> | undefined; if (b && typeof b === 'object') { const used = new Set<number>(); for (const [a] of ACTIONS) { const v = b[a]; if (v === undefined) p.binds[a] = null; else if (v !== null && FREE.includes(v) && !used.has(v)) { used.add(v); p.binds[a] = v; } else p.binds[a] = null; } }
   return p;
 }
