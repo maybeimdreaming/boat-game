@@ -91,6 +91,8 @@ const ray = new THREE.Raycaster(), p2 = new THREE.Vector2(), p3 = new THREE.Vect
 export function waterAt(cam: THREE.PerspectiveCamera, px: number, py: number, w: number, h: number, up = 0): [number, number] | null {
   ray.setFromCamera(p2.set((px / w) * 2 - 1, 1 - (py / h) * 2), cam); sea.constant = -up; const p = ray.ray.intersectPlane(sea, p3); return p && p.distanceTo(cam.position) < 4000 ? [p.x, -p.z] : null;
 }
+/** Which way a point on the screen looks, in radians from north. */
+export function bearingAt(cam: THREE.PerspectiveCamera, px: number, py: number, w: number, h: number): number { ray.setFromCamera(p2.set((px / w) * 2 - 1, 1 - (py / h) * 2), cam); return Math.atan2(ray.ray.direction.x, -ray.ray.direction.z); }
 /** Where a point in the world falls on screen, or null when it is behind the camera or out of frame. */
 export function screenAt(cam: THREE.PerspectiveCamera, x: number, y: number, z: number, w: number, h: number): [number, number] | null {
   p3.set(x, z, -y).project(cam); return p3.z > 1 || Math.abs(p3.x) > 1.05 || Math.abs(p3.y) > 1.05 ? null : [((p3.x + 1) / 2) * w, ((1 - p3.y) / 2) * h];

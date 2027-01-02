@@ -7,6 +7,8 @@ import { loadWorld } from './world.ts';
 import { Breath, speak } from './voice.ts';
 import { Ear, OneWorld } from '../src/sim/oneworld.ts';
 import { Referee } from '../src/sim/referee.ts';
+import { burst } from '../src/sim/gun.ts';
+import { Gunnery } from '../src/sim/gunnery.ts';
 import { PACE, act } from '../src/sim/wire.ts';
 import type { World } from '../src/sim/world.ts';
 import { CLOSE, LIMIT, STEP_MS, brief, freeDock, position, validRoom, type Captain } from '../src/fleet.ts';
@@ -28,7 +30,7 @@ export function sailing(server: Server, origin?: string, worldOf: (place: string
   const options = { noServer: true, maxPayload: 4096, perMessageDeflate: false, closeTimeout: 2000 };
   const sockets = new WebSocketServer(options);
   const send = ({ socket }: Peer, m: object | string) => { if (socket.readyState === WebSocket.OPEN && socket.bufferedAmount < 16384) socket.send(typeof m === 'string' ? m : JSON.stringify(m)); };
-  const rooms = new Map<string, Room>(), seas = new Map<string, Sea>(), referees = new Map<string, Referee>();
+  const rooms = new Map<string, Room>(), seas = new Map<string, Sea>(), referees = new Map<string, Referee>(), ranges = new Map<string, Gunnery>();
   let before = performance.now();
   /** The room's time just now, in seconds of the game. Without maps there is no world to keep it. */
   const timeOf = (key: string, now = performance.now()) => { const w = seas.get(key)?.world; return w ? w.now + Math.min(1, (now - before) / 1000) * PACE : (now / 1000) * PACE; };
@@ -51,6 +53,8 @@ export function sailing(server: Server, origin?: string, worldOf: (place: string
     rooms.set(key, members);
     const referee = referees.get(key) ?? new Referee();
     referees.set(key, referee);
+    const range = ranges.get(key) ?? new Gunnery(referee);
+    ranges.set(key, range);
     let id = 1;
     while (members.has(id)) id++;
     const peer: Peer = { socket: ws, last: performance.now(), ear: new Ear() };
@@ -85,7 +89,7 @@ export function sailing(server: Server, origin?: string, worldOf: (place: string
         const taken = [...members.values()].flatMap(p => p.pose ?? p.dock ?? []);
         const dock = w ? freeDock(w.meta.places.filter(p => p.mode === 'dock'), taken) : undefined;
         peer.dock = dock;
-        ws.send(JSON.stringify({ welcome: id, rate: ROOM_RATE, dock: dock?.n, voice: 1 }));
+        ws.send(JSON.stringify({ welcome: id, rate: ROOM_RATE, dock: dock?.n, voice: 1, gun: 1 }));
         return;
       }
       if (data && typeof data === 'object' && 'chat' in data) {
@@ -108,12 +112,22 @@ export function sailing(server: Server, origin?: string, worldOf: (place: string
         if (!to.pose.tied) send(to, { hit: { from: id, ...halves[1] } });
         return;
       }
+      if (data && typeof data === 'object' && 'gun' in data) {
+        const b = burst(data.gun);
+        if (!b) return ws.close(1008, 'Invalid shot');
+        const shot = range.settle(id, b, timeOf(key, now), seas.get(key)?.world ?? null);
+        if (!shot) return;
+        const line = JSON.stringify({ gun: shot });
+        for (const p of members.values()) if (p.name) send(p, line);
+        return;
+      }
       const next = position(data), did = data?.act === undefined ? null : act(data.act);
       if (!next || (data.act !== undefined && !did)) return ws.close(1008, 'Invalid position');
       peer.last = now;
       peer.pose = { ...next, id, name: peer.name };
       const time = timeOf(key, now);
       referee.pose(id, peer.pose, time);
+      range.pose(id, peer.pose, time);
       seas.get(key)?.world.pose(id, peer.pose, did);
       // Those close by are told at once, and the rest with the next full account.
       if (next.lost) return;
@@ -124,7 +138,8 @@ export function sailing(server: Server, origin?: string, worldOf: (place: string
       members.delete(id);
       seas.get(key)?.world.leave(id);
       referee.leave(id);
-      if (!members.size) { rooms.delete(key); referees.delete(key); }
+      range.leave(id);
+      if (!members.size) { rooms.delete(key); referees.delete(key); ranges.delete(key); }
     });
   }
 
