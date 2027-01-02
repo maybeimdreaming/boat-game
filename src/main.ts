@@ -242,7 +242,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     fleet.onHit = (from, blow) => { if (!asleep) sim.struck(from, blow); };
     fleet.onTime = (t, at, first) => sim.mates.clock.hear(t, at, first); fleet.reckon = (heard) => { sim.mates.sync(heard); return sim.mates.drawn(acc / DT); };
     void import('./render/fleet.ts').then(m => { fleetViews = new m.FleetViews(); });
-    void import('./ui/gun.ts').then(m => { if (!fleet) return; gunWords = m.gunHelp; deckGun = new m.DeckGun({ sim, fleet, stage, canvas: $('viz'), ready: (to, o, done) => { if (real && to === real.scene) real.ahead(o, done); else done(); }, say: (title, text, tone, ms) => alerts.show(title, text, tone, ms) }); });
+    void import('./ui/gun.ts').then(m => { if (!fleet) return; gunWords = m.gunHelp; deckGun = new m.DeckGun({ sim, fleet, stage, canvas: $('viz'), ready: (to, o, done) => { if (real && to === real.scene) real.ahead(o, done); else done(); }, say: (title, text, tone, ms) => alerts.show(title, text, tone, ms), away: () => asleep }); });
     addEventListener('pagehide', e => { if (!e.persisted) fleet?.leave(); });
   }
 

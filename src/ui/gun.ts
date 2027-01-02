@@ -14,7 +14,7 @@ import { label } from '../sim/traffic.ts';
 import type { Sim } from '../sim/sim.ts';
 import { chime, vibrate } from './sound.ts';
 
-export interface GunHost { sim: Sim; fleet: Fleet; stage: HTMLElement; /** Where the picture is pressed and dragged. */ canvas: HTMLElement; /** Readies something new for the view that is on, and then calls back. */ ready(scene: THREE.Scene, o: THREE.Object3D, done: () => void): void; say(title: string, text: string, tone: 'red' | 'plain' | 'blue', ms: number): void }
+export interface GunHost { sim: Sim; fleet: Fleet; stage: HTMLElement; /** Where the picture is pressed and dragged. */ canvas: HTMLElement; /** Readies something new for the view that is on, and then calls back. */ ready(scene: THREE.Scene, o: THREE.Object3D, done: () => void): void; say(title: string, text: string, tone: 'red' | 'plain' | 'blue', ms: number): void; /** Nothing can happen to her just now. */ away?(): boolean }
 /** What is on just now. `play`: the world is in view and nothing covers it. */
 export interface GunFrame { dt: number; on: boolean; play: boolean; view: View; scene: THREE.Scene; pose: Pose; w: number; h: number; /** The button on a controller is down. */ pad: boolean }
 
@@ -36,7 +36,7 @@ export class DeckGun {
   private burst(from: number, b: Burst) { this.shooters.set(from, { way: b[2], t: this.t }); this.rounds.fire(from, b); const d = this.deck(from); if (!d) return; const [k, pan] = from === this.o.fleet.id ? [0.8, 0] : this.ear(d.x, d.y); chime.shots(b[1], k, pan); }
   /** The server has settled somebody's burst. Our own has been seen already. */
   heard(s: Shot) {
-    const { sim, fleet } = this.o, [from, , , , , to, k, ahead, across] = s; this.gun.settled(s, fleet.id); if (from !== fleet.id) this.burst(from, s.slice(1) as Burst); if (to !== fleet.id || !k) return;
+    const { sim, fleet } = this.o, [from, , , , , to, k, ahead, across] = s; this.gun.settled(s, fleet.id); if (from !== fleet.id) this.burst(from, s.slice(1) as Burst); if (to !== fleet.id || !k || this.o.away?.()) return;
     const hull = sim.body.hull; sim.shot(from, k, ahead, across); if (sim.body.hull >= hull) return; vibrate(30); const who = fleet.players.find((p) => p.id === from);
     if (who && this.t - this.said > WORD && !sim.over) { this.said = this.t; this.o.say(`${who.name} is shooting at you`, `Your hull ${Math.round(sim.body.hull * 100)}%. Get away, or tie up at a dock`, 'red', 4500); }
   }
