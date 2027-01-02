@@ -46,20 +46,25 @@ export interface PauseMenuHost {
   tap(): void;
   /** Resume gameplay (closes pause menu). */
   resume(): void;
-  /** Saves current live progress into `slot` and returns updated slot data. */
-  saveToSlot(slot: SlotId): SaveSlotData;
-  /** Loads `slot` into live game (may reload into saved map). */
-  loadSlot(slot: SlotId): void;
+  // Each of these answers with what to tell the player if it was not done, or null. What they do leaves the page, so the menu only closes then.
+  /** Saves current live progress into `slot`. */
+  saveToSlot(slot: SlotId): string | null;
+  /** Opens `slot` as it was saved. `sure`: also if the game being played is lost by it. */
+  loadSlot(slot: SlotId, sure: boolean): string | null;
+  /** Whether opening `slot` loses something that has not been saved. */
+  loses(slot: SlotId): boolean;
+  /** Whether `slot` holds something that this version can't read. */
+  unreadable(slot: SlotId): boolean;
   /** Permanently deletes `slot`. */
-  deleteSlot(slot: SlotId): void;
+  deleteSlot(slot: SlotId): string | null;
   /** Starts a fresh New Game in `placeId` and `slot`. */
-  startNewGame(placeId: string, slot: SlotId): void;
+  startNewGame(placeId: string, slot: SlotId, sure: boolean): string | null;
   /** Opens full in-game Controls/Options panel when in gameplay. */
   openControls(): void;
   /** Enters Photo Mode from Pause Menu. */
   openPhotoMode(): void;
-  /** Returns to Title Screen from Pause Menu. */
-  returnToTitle(): void;
+  /** Saves and returns to Title Screen from Pause Menu. `sure`: also if it can't be saved. */
+  returnToTitle(sure: boolean): string | null;
   /** Options controls used on the Title Screen Options modal. */
   options: PauseOptionsHost;
   /** The controller page. */
@@ -69,7 +74,7 @@ export interface PauseMenuHost {
   /** The sound page. */
   drawSound(p: Rows): void;
   /** Saves and closes the game, as far as the browser allows. */
-  quit(): void;
+  quit(): string | null;
   onToggle?(open: boolean, view: MenuView): void;
 }
 
@@ -103,7 +108,10 @@ export class PauseMenu {
   private confirmDel: SlotId | null = null;
   private confirmOver: SlotId | null = null;
   private pickedPlace: string;
+  private confirmLoad: SlotId | null = null;
   private flashMsg = '';
+  /** What could not be done a moment ago, and will be done without if asked again. */
+  private sure = '';
 
   constructor(root: HTMLElement, host: PauseMenuHost) {
     this.root = root;
@@ -164,9 +172,7 @@ export class PauseMenu {
   open(view: MenuView = 'pause') {
     this.origin = this.host.isTitle() ? 'title' : 'pause';
     this.view = view;
-    this.confirmDel = null;
-    this.confirmOver = null;
-    this.flashMsg = '';
+    this.disarm();
     this.pickedPlace = this.host.here().id;
     this.root.hidden = false;
     this.body.scrollTop = 0;
@@ -175,9 +181,7 @@ export class PauseMenu {
   }
 
   back() {
-    this.confirmDel = null;
-    this.confirmOver = null;
-    this.flashMsg = '';
+    this.disarm();
     if (this.deeper) { this.go(this.from); return; }
     if (this.origin === 'pause' && this.view !== 'pause') {
       this.view = 'pause';
@@ -190,9 +194,7 @@ export class PauseMenu {
 
   close() {
     if (this.root.hidden) return;
-    this.confirmDel = null;
-    this.confirmOver = null;
-    this.flashMsg = '';
+    this.disarm();
     this.root.hidden = true;
     this.host.onToggle?.(false, this.view);
     if (this.origin === 'pause') this.host.resume();
@@ -201,18 +203,33 @@ export class PauseMenu {
   /** Closes the modal without calling host.resume() (used when transitioning to Controls/Photo/Title). */
   dismissSilent() {
     if (this.root.hidden) return;
-    this.confirmDel = null;
-    this.confirmOver = null;
-    this.flashMsg = '';
+    this.disarm();
     this.root.hidden = true;
     this.host.onToggle?.(false, this.view);
   }
 
+  private disarm() {
+    this.confirmDel = this.confirmOver = this.confirmLoad = null;
+    this.flashMsg = this.sure = '';
+  }
+
+  /** Puts a message above the slots. */
+  say(text: string) {
+    this.flashMsg = text;
+    this.draw();
+  }
+
+  /** Does something that leaves the page. If it can't, the menu stays and says why, and the same press a second time is taken as an answer to that. */
+  private leave(what: string, act: (sure: boolean) => string | null) {
+    const why = act(this.sure === what);
+    if (why === null) { this.dismissSilent(); return; }
+    this.sure = what;
+    this.say(why);
+  }
+
   private go(view: MenuView) {
     this.host.tap();
-    this.confirmDel = null;
-    this.confirmOver = null;
-    this.flashMsg = '';
+    this.disarm();
     this.view = view;
     this.body.scrollTop = 0;
     this.draw();
@@ -234,15 +251,15 @@ export class PauseMenu {
       this.drawPause();
     } else if (this.view === 'save') {
       this.headTitle.textContent = 'Save Game';
-      this.headSub.textContent = 'Choose one of 3 save slots to store your voyage, fleet, and upgrades';
+      this.headSub.textContent = 'Your game goes on in the slot you save to, and the other slots stay as they are';
       this.drawSlots('save');
     } else if (this.view === 'load') {
       this.headTitle.textContent = 'Load Game';
-      this.headSub.textContent = 'Select a saved voyage to continue, or delete old slots';
+      this.headSub.textContent = 'Each slot opens as it was last saved. The game you leave is saved in its own slot first';
       this.drawSlots('load');
     } else if (this.view === 'new') {
       this.headTitle.textContent = 'New Voyage';
-      this.headSub.textContent = 'Pick your starting waters and a save slot for a fresh career';
+      this.headSub.textContent = 'Pick your starting waters and a slot. A new voyage starts with nothing from the others';
       this.drawNewGame();
     } else if (this.deeper) {
       const [title, sub, draw] = DEEP[this.view as keyof typeof DEEP];
@@ -278,13 +295,14 @@ export class PauseMenu {
 
     const act = this.host.activeSlot();
     const hasAny = this.host.slots().some(Boolean);
+    if (this.flashMsg) { const msg = el('p', 'pflash', this.flashMsg); msg.setAttribute('role', 'status'); stack.append(msg); }
 
     stack.append(
       makeBtn('Resume Voyage', 'Return immediately to the helm', 'primary', () => {
         this.host.tap();
         this.close();
       }),
-      makeBtn('Save Game', act ? `Quick-save to Slot ${act} or pick another slot` : 'Store your voyage in Slot 1, 2, or 3', '', () =>
+      makeBtn('Save Game', act ? `You\u2019re playing in Slot ${act}. Save there or pick another` : 'Store your voyage in Slot 1, 2, or 3', '', () =>
         this.go('save'),
       ),
       makeBtn('Load Game', hasAny ? 'Switch to another saved slot or delete saves' : 'No saved slots yet', '', () =>
@@ -302,15 +320,13 @@ export class PauseMenu {
         this.dismissSilent();
         this.host.openPhotoMode();
       }),
-      makeBtn('Return to Title Screen', 'Auto-saves your active slot and opens the title menu', 'subtle', () => {
+      makeBtn('Return to Title Screen', act ? `Saves to Slot ${act} and opens the title menu` : 'Saves your voyage and opens the title menu', 'subtle', () => {
         this.host.tap();
-        this.dismissSilent();
-        this.host.returnToTitle();
+        this.leave('title', (sure) => this.host.returnToTitle(sure));
       }),
       makeBtn('Save and Quit', act ? `Saves to Slot ${act} and closes the game` : 'Saves your voyage and closes the game', 'subtle', () => {
         this.host.tap();
-        this.dismissSilent();
-        this.host.quit();
+        this.leave('quit', () => this.host.quit());
       }),
     );
 
@@ -332,13 +348,13 @@ export class PauseMenu {
     for (let i = 0; i < SLOT_IDS.length; i++) {
       const id = SLOT_IDS[i];
       const data = list[i];
-      const isActive = act === id;
+      const isActive = act === id, odd = !data && this.host.unreadable(id);
       const card = el('article', data ? `scard${isActive ? ' active' : ''}` : 'scard empty');
 
       const top = el('div', 'stop');
       const tagWrap = el('span', 'stag-wrap');
       tagWrap.append(el('span', 'stag', `SLOT ${id}`));
-      if (isActive && data) tagWrap.append(el('span', 'sactive', 'Active'));
+      if (isActive && data) tagWrap.append(el('span', 'sactive', 'Playing'));
       top.append(tagWrap);
       if (data) {
         top.append(el('time', 'stime', formatSlotTime(data.meta.savedAt)));
@@ -369,20 +385,20 @@ export class PauseMenu {
         card.append(stats);
       } else {
         card.append(
-          el('p', 'sempty-t', 'Empty Save Slot'),
-          el('small', 'sempty-s', mode === 'load' ? 'No voyage recorded here yet.' : 'Ready for a fresh save.'),
+          el('p', 'sempty-t', odd ? 'This save can\u2019t be read' : 'Empty Save Slot'),
+          el('small', 'sempty-s', odd ? 'It is damaged, or from a newer version of the game.' : mode === 'load' ? 'No voyage recorded here yet.' : 'Ready for a fresh save.'),
         );
       }
 
       const actions = el('div', 'sact');
 
       if (mode === 'save') {
-        const needsConfirm = !!data && !isActive;
+        const needsConfirm = (!!data && !isActive) || odd;
         const armed = this.confirmOver === id;
         const saveBtn = el(
           'button',
           armed ? 'sbtn warn' : 'sbtn primary',
-          armed ? `Confirm Overwrite Slot ${id}` : data ? (isActive ? `Save Slot ${id}` : `Overwrite Slot ${id}`) : `Save to Slot ${id}`,
+          armed ? `Confirm Overwrite Slot ${id}` : data || odd ? (isActive && !odd ? `Save Slot ${id}` : `Overwrite Slot ${id}`) : `Save to Slot ${id}`,
         );
         saveBtn.type = 'button';
         saveBtn.onclick = () => {
@@ -395,19 +411,23 @@ export class PauseMenu {
           }
           this.confirmOver = null;
           this.confirmDel = null;
-          this.host.saveToSlot(id);
-          this.flashMsg = `Voyage saved to Slot ${id}.`;
-          this.draw();
+          this.say(this.host.saveToSlot(id) ?? (act !== null && act !== id ? `Saved to Slot ${id}. You\u2019re playing in Slot ${id} now, and Slot ${act} stays as it was.` : `Saved to Slot ${id}.`));
         };
         actions.append(saveBtn);
       } else if (mode === 'load') {
-        const loadBtn = el('button', data ? 'sbtn primary' : 'sbtn', data ? `Load Slot ${id}` : 'Empty');
+        const armed = this.confirmLoad === id, what = `load ${id}`;
+        const loadBtn = el('button', armed ? 'sbtn warn' : data ? 'sbtn primary' : 'sbtn', armed ? (isActive ? 'Confirm Load' : `Load Slot ${id} Anyway`) : data ? `Load Slot ${id}` : 'Empty');
         loadBtn.type = 'button';
         loadBtn.disabled = !data;
         loadBtn.onclick = () => {
           this.host.tap();
-          this.dismissSilent();
-          this.host.loadSlot(id);
+          if (!armed && this.host.loses(id)) {
+            this.disarm();
+            this.confirmLoad = id;
+            this.say(isActive ? `You\u2019ve played on since you last saved this slot. Loading it loses what you did since then.` : 'The game you are playing is in none of the slots, and there is no empty one for it. Loading another loses it.');
+            return;
+          }
+          this.leave(what, (sure) => this.host.loadSlot(id, sure || armed));
         };
         actions.append(loadBtn);
       } else {
@@ -416,24 +436,23 @@ export class PauseMenu {
         const startBtn = el(
           'button',
           armed ? 'sbtn warn' : 'sbtn primary',
-          armed ? `Confirm Overwrite Slot ${id}` : data ? `Overwrite Slot ${id} & Start` : `Start in Slot ${id}`,
+          armed ? `Confirm Overwrite Slot ${id}` : data || odd ? `Overwrite Slot ${id} & Start` : `Start in Slot ${id}`,
         );
         startBtn.type = 'button';
         startBtn.onclick = () => {
           this.host.tap();
-          if (data && !armed) {
+          if ((data || odd) && !armed) {
             this.confirmOver = id;
             this.confirmDel = null;
             this.draw();
             return;
           }
-          this.dismissSilent();
-          this.host.startNewGame(this.pickedPlace, id);
+          this.leave(`new ${id}`, (sure) => this.host.startNewGame(this.pickedPlace, id, sure));
         };
         actions.append(startBtn);
       }
 
-      if (data && (this.host.isTitle() || id !== this.host.activeSlot())) { // the one being played can only go from the title screen
+      if ((data || odd) && (this.host.isTitle() || id !== this.host.activeSlot())) { // the one being played can only go from the title screen
         const delArmed = this.confirmDel === id;
         const delBtn = el('button', delArmed ? 'sbtn danger' : 'sbtn ghost', delArmed ? 'Confirm Delete' : 'Delete');
         delBtn.type = 'button';
@@ -446,9 +465,7 @@ export class PauseMenu {
             return;
           }
           this.confirmDel = null;
-          this.host.deleteSlot(id);
-          this.flashMsg = `Deleted Slot ${id}.`;
-          this.draw();
+          this.say(this.host.deleteSlot(id) ?? `Deleted Slot ${id}.`);
         };
         actions.append(delBtn);
       }

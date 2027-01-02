@@ -2,6 +2,7 @@
 import './hunt.css';
 import { Hunt, type Milestone } from '../sim/hunt.ts';
 import type { Sim } from '../sim/sim.ts';
+import type { StoreKey } from '../sim/slots.ts';
 import type { Alerts } from './alerts.ts';
 import type { Panel } from './controls.ts';
 import { chime } from './sound.ts';
@@ -10,7 +11,7 @@ import { chatSheet, logSheet, postcard, showSheets, type Sheet } from './tablet.
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 export interface HuntHost {
   /** Shows that something under the dash is loose. */ rattle(): void;
-  sim: Sim; alerts: Alerts; get(k: string): string | null; set(k: string, v: string): void; panel(): Panel;
+  sim: Sim; alerts: Alerts; get(k: StoreKey): string | null; set(k: StoreKey, v: string): void; panel(): Panel;
   /** Points a spot out on the map, ready to be sailed to. */
   show(x: number, y: number, dock: string | null): void;
   /** Looks down at the compartment as it opens, then calls back; and goes back to how things were. */
