@@ -72,6 +72,7 @@ import { Mirror, mirrors } from './mirror.ts';
 import { corners, dive, ease, inTheWay } from '../dive.ts';
 import type { Shot } from '../dive.ts';
 import { CASTAWAY_ID, realNavaid, realVessel, vesselWork } from './vessels.ts';
+import { rehearse } from '../../sim/rollout.ts';
 import { chores } from '../chores.ts';
 import { Arrivals } from './arrivals.ts';
 import { Wakes } from './wakes.ts';
@@ -223,7 +224,7 @@ export class RealView implements View {
   private _acc = new THREE.Color(); private _lidarC = new THREE.Color(); private _lidarS = new Set<Seg>();
 
   constructor(r: THREE.WebGLRenderer, sim: Sim, city: CityData, photo: THREE.Texture, low: boolean, prep: Prep, town: City | null = null) {
-    chores.clear(); this.r = r; this.prep = prep; this.scene = prep.scene; this.arrivals = new Arrivals(r, this.scene, (o) => prep.one(o)); this.atmo = prep.atmo; this.yacht = prep.yacht; this.sim = sim; const w = sim.world; this.low = low; this.scale = Math.min(devicePixelRatio, low ? 1.6 : 1.75); this.sharp = new Sharpness(low ? Math.min(devicePixelRatio, 2) : Math.max(1.4, Math.min(devicePixelRatio * 1.4, 2)), this.scale, low ? MOBILE_SHARPNESS_FLOOR : DESKTOP_SHARPNESS_FLOOR); this.sharp.relief = (last) => this.lighten(last); /* a fast machine draws more finely than the screen can show, which steadies edges and far windows */ this.cam.layers.enable(FAR); this.scene.matrixWorldAutoUpdate = false; /* done once a frame, below */
+    chores.clear(); chores.add(rehearse(), () => {}, () => 1e9); this.r = r; this.prep = prep; this.scene = prep.scene; this.arrivals = new Arrivals(r, this.scene, (o) => prep.one(o)); this.atmo = prep.atmo; this.yacht = prep.yacht; this.sim = sim; const w = sim.world; this.low = low; this.scale = Math.min(devicePixelRatio, low ? 1.6 : 1.75); this.sharp = new Sharpness(low ? Math.min(devicePixelRatio, 2) : Math.max(1.4, Math.min(devicePixelRatio * 1.4, 2)), this.scale, low ? MOBILE_SHARPNESS_FLOOR : DESKTOP_SHARPNESS_FLOOR); this.sharp.relief = (last) => this.lighten(last); /* a fast machine draws more finely than the screen can show, which steadies edges and far windows */ this.cam.layers.enable(FAR); this.scene.matrixWorldAutoUpdate = false; /* done once a frame, below */
     if (sim.moored) this.orbit = Math.sign(facing(sim)) * 0.6; /* round from the bow, on the side of the water */
     this.his = seat(w); if (this.his && !sim.moored && Math.hypot(sim.boat.x - this.his.x, sim.boat.y - this.his.y) < EARSHOT) this.orbit = 0; /* straight at the man on the shore */
     { const g = townGlow(city); U.uTown.value.set(g.x, -g.y, g.r, g.k); } this.wn = prep.wn; this.wakes = prep.wakes; this.post = prep.post; this.ocean = prep.sea(w); this.ocean.setHull(this.yacht.spec); this.splash.setBoat(this.yacht.spec); setLook(w); this.land = new Land(w, city, photo, low, town); this.land.update(sim.boat.x, sim.boat.y, 5000, 900); this.shade = prep.lite ? null : new Shade(low);

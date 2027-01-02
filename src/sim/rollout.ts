@@ -36,3 +36,11 @@ export function passBy(xy: ArrayLike<number>, at: number, ob: Float64Array, e0: 
   }
   met.least = least; met.first = first; met.worst = worst; met.near = near; met.nearAt = nearAt; met.bow = bow; met.gapAt = gapAt; met.tight = tight;
 }
+/** Goes round both loops with made-up numbers, in steps. A browser only makes code fast once it has been round it some hundred times, so without this the first boat that self-driving has to think about costs twice what the next one does. */
+export function* rehearse(): Generator<void, void, void> {
+  const n = 60, out = new Float64Array(n * ROLL), R = new Float64Array(n * 7).fill(3), M = new Float64Array(n * 5).fill(0.1), xy = new Float64Array(n * 2), ob = new Float64Array(n * 4);
+  for (let i = 0; i < 1500; i++) {
+    rollHull(out, R, M, n, (i % 21) - 10, 0, 0.1, 0.1, 0, 1.2, 1, 1); for (let k = 0; k < n; k++) { xy[2 * k] = k * 3; xy[2 * k + 1] = out[k * ROLL]; }
+    passBy(xy, 0, ob, 0, 0, n - 1, 300, 5, 2, 1, 6, 60, 4, 3, 0.5); if (i % 15 === 14) yield;
+  }
+}
