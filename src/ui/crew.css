@@ -45,3 +45,25 @@
 #crew-dialog input { flex: 1; min-width: 0; padding: 10px; font: inherit; font-size: 16px; border: 1px solid #55677f; border-radius: 10px; color: white; background: #07121f; user-select: text; }
 #crew-dialog form button { border-radius: 10px; background: #1464dc; padding: 0 18px; min-height: 46px; }
 #crew-dialog > button { margin-top: 10px; color: #c9dcf7; min-height: 40px; }
+
+/* ---- voices ---- */
+/* Nobody can change the speed of time in a room, so the talk button has the place of the buttons for it. */
+body.voices #ctl :is(#slow, #pause, #fast, #ratev) { display: none !important; }
+#ctl #talk { order: -1; display: flex; align-items: center; justify-content: center; gap: 5px; width: 96px; height: 46px; border-radius: 12px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#talk > * { pointer-events: none; } #talk svg { width: 21px; height: 21px; } #talk b { width: min-content; font-size: 12.5px; line-height: 1.1; font-weight: 600; text-align: left; }
+:is([data-screen='off'], [data-screen='go']) #ctl #talk { width: 88px; height: 52px; }
+#talk .no, #mic-sign .no { display: none; } #talk:is([data-mic='off'], [data-mic='asking']) .no { display: inline; } #talk[data-mic='asking'] { opacity: .6; }
+#ctl #talk:is([data-mic='ready'], [data-mic='open']) { box-shadow: inset 0 0 0 2px var(--blue); color: var(--blue); } #ctl #talk[data-mic='talking'] { background: #d92d20; color: #fff; text-shadow: none; }
+@media (max-width: 700px) and (orientation: portrait) { [data-screen='on'] #ctl #talk { grid-row: 1; grid-column: 3 / 5; align-self: center; } }
+@media (max-height: 520px) and (orientation: landscape) {
+  :is([data-screen='off'], [data-screen='go']) #ctl #talk { height: 50px; }
+  /* at a dock the row along the bottom is taken, so she goes beside the chat */
+  body.voices:not(.underway) [data-screen='off'] #stage #ctl { display: flex; right: calc(150px + var(--sr)); bottom: auto; top: calc(118px + var(--st)); } body.voices:not(.underway) [data-screen='off'] #ctl #talk { height: 46px; }
+}
+#mic-sign { position: fixed; z-index: 80; left: 50%; top: calc(6px + env(safe-area-inset-top, 0px)); translate: -50% 0; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 13px 0 9px; border-radius: 16px; background: #d92d20; color: #fff; font-size: 13px; box-shadow: 0 2px 12px rgba(3, 6, 12, .35); } #mic-sign svg { width: 18px; height: 18px; }
+#crew-chat em { flex: none; display: flex; gap: 0 6px; overflow: hidden; white-space: nowrap; font-style: normal; } #crew-chat em::after { content: 'speaking'; color: var(--dim); }
+#crew-dialog #crew-voice { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; } #crew-voice[hidden] { display: none !important; }
+#crew-voice button { min-height: 42px; padding: 0 14px; border-radius: 10px; background: #22324a; font-size: 14px; } #crew-voice > button { background: #1464dc; } #crew-voice > button.on { background: #d92d20; }
+#crew-voice > div { display: flex; gap: 2px; } #crew-voice > div button { background: #1a2739; color: #b9c8db; } #crew-voice > div .on { background: #35507a; color: #fff; }
+#crew-voice p { width: 100%; color: #b9c8db; font-size: 13px; line-height: 1.4; } #crew-voice ul { width: 100%; list-style: none; margin: 0; padding: 0; max-height: 26dvh; overflow-y: auto; }
+#crew-voice li { display: flex; align-items: center; gap: 10px; padding: 5px 0; border-top: 1px solid #354357; font-size: 14px; } #crew-voice li span { flex: 1; color: #b9c8db; } #crew-voice li.speaking span { color: #7fe08a; } #crew-voice li button { min-height: 34px; font-size: 13px; }

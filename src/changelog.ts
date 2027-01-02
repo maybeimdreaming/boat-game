@@ -4,6 +4,12 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.23.0', date: '2027-01-01', name: 'Ahoy there', changes: [
+    'Talk to other captains in a room. Voices get louder as your boats get closer, come from the side they are on, and fade out past 400 m',
+    'Hold the microphone button, B on a keyboard or D-pad left on a controller to talk, or pick an open microphone. It stays off until you press it, and shows for as long as it is on',
+    'The chatbox shows who is speaking. Press it to see how far off everybody is and to mute anyone',
+    'Voices have a volume of their own in the sound settings',
+  ] },
   { v: '0.22.2', date: '2027-01-01', name: 'An easier start', changes: [
     'Loading takes less memory, most of all on the bigger maps, which helps phones',
     'If a phone closes the page while the game loads, the next start uses lighter graphics by itself. Pick a level in Controls, Display to go back',

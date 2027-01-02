@@ -11,6 +11,7 @@ export const KINDS: readonly { g: Group; name: string; note: string }[] = [
   { g: 'animals', name: 'Wildlife', note: 'Birds, crickets and whatever lives in the water' },
   { g: 'boat', name: 'Horn, ropes and bumps', note: 'Everything your boat does, apart from the motor' },
   { g: 'chimes', name: 'Alerts and messages', note: 'Ride requests, texts, warnings and buttons' },
+  { g: 'voices', name: 'Voices', note: 'Captains near you in a room, louder the closer they are' },
 ];
 const pc = (v: number) => (v > 0 ? `${Math.round(v * 100)}%` : 'Off');
 export function drawSound(p: Rows, o: SoundPage) {

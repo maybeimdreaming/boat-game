@@ -5,7 +5,7 @@ import type { Action, Brand, PadPrefs } from './padmap.ts';
 import type { Rows } from './controls.ts';
 
 /** The button on screen that does the same as each action. */
-const ON_SCREEN: Partial<Record<Action, string[]>> = { drive: ['start', 'go'], tie: ['tie', 'qanchor'], cam: ['bcam', 'qcam'], horn: ['bhorn', 'qhorn'], map: ['bmap'], find: ['tnav'], slower: ['slow'], faster: ['fast'], capup: ['capp'], capdown: ['capm'], rides: ['bsch'], controls: ['menu', 'bboat'], calm: ['bcalm'], sky: ['bsky'], stop: ['pause'], mute: ['bvol'] };
+const ON_SCREEN: Partial<Record<Action, string[]>> = { drive: ['start', 'go'], tie: ['tie', 'qanchor'], cam: ['bcam', 'qcam'], horn: ['bhorn', 'qhorn'], map: ['bmap'], find: ['tnav'], slower: ['slow'], faster: ['fast'], capup: ['capp'], capdown: ['capm'], rides: ['bsch'], controls: ['menu', 'bboat'], calm: ['bcalm'], sky: ['bsky'], stop: ['pause'], mute: ['bvol'], talk: ['talk'] };
 const key = (n: number, brand: Brand) => { const k = document.createElement('kbd'); k.textContent = short(n, brand); k.dataset.b = brand === 'xbox' ? ({ [B.a]: 'a', [B.b]: 'b', [B.x]: 'x', [B.y]: 'y' }[n] ?? '') : ''; return k; };
 export type Hint = [buttons: number[], text: string];
 export class Prompts {
@@ -36,7 +36,7 @@ export function drawPad(p: Rows, o: PadPage) {
   const list = document.createElement('div'); list.className = 'binds'; for (const [a, text] of ACTIONS) {
     const b = document.createElement('button'), t = document.createElement('span'), k = document.createElement('b'), n = f.binds[a]; b.type = 'button'; t.textContent = text; k.textContent = asking === a ? 'Press a button' : spoken(n, brand); if (asking === a) b.className = 'on'; b.append(t, k);
     b.onclick = () => { if (asking === a) { asking = null; o.catch(null); o.redraw(); return; } asking = a; o.catch((hit) => { asking = null; if (hit !== B.start) f.binds = bind(f.binds, a, hit); done(); }); o.redraw(); }; list.append(b);
-  } p.add(list); p.stats([['Pause', spoken(B.start, brand)], ['In menus: move, choose, back', `D-pad or stick, ${short(B.a, brand)}, ${short(B.b, brand)}`], ['In menus: next page', `${short(B.lb, brand)}, ${short(B.rb, brand)}`]]);
+  } p.add(list); if (f.binds.talk === null && f.binds.slower !== null) p.note(`In a room with others, ${spoken(f.binds.slower, brand)} talks, as time has only one speed there.`); p.stats([['Pause', spoken(B.start, brand)], ['In menus: move, choose, back', `D-pad or stick, ${short(B.a, brand)}, ${short(B.b, brand)}`], ['In menus: next page', `${short(B.lb, brand)}, ${short(B.rb, brand)}`]]);
   p.head('Button names'); p.seg([['auto', 'Automatic'], ['xbox', 'Xbox'], ['sony', 'PlayStation'], ['nintendo', 'Nintendo']] as const, () => f.names, (v) => { f.names = v; done(); });
   p.button('Back to the usual buttons', () => { asking = null; o.catch(null); Object.assign(f, fresh()); done(); });
 }

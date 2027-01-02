@@ -169,10 +169,10 @@ function getNoiseBank(c: BaseAudioContext): NoiseBank {
 
 let ctx: AudioContext | null = null, out: GainNode | null = null, limiter: DynamicsCompressorNode | null = null;
 /** The kinds of sound that can be turned up and down on their own. */
-export const GROUPS = ['water', 'motor', 'town', 'animals', 'boat', 'chimes'] as const;
+export const GROUPS = ['water', 'motor', 'town', 'animals', 'boat', 'chimes', 'voices'] as const;
 export type Group = typeof GROUPS[number];
 export type Mix = Record<Group, number>;
-export const evenMix = (): Mix => ({ water: 1, motor: 1, town: 1, animals: 1, boat: 1, chimes: 1 });
+export const evenMix = (): Mix => ({ water: 1, motor: 1, town: 1, animals: 1, boat: 1, chimes: 1, voices: 1 });
 /** Reads what was saved. `weather` and `nearby` are the two switches there were before, `'0'` for off. */
 export function readMix(saved: string | null, weather: string | null = null, nearby: string | null = null): Mix {
   const m = evenMix();
@@ -194,6 +194,8 @@ let mix = evenMix(), buses: Partial<Record<Group, GainNode>> = {};
 /** A kind of sound played for a moment while its volume is being set, though the game may be paused. */
 let trial: { g: Group; from: number } | null = null;
 let vol = 0.7, on = true, hushed = false, plain = false, activeBoat: BoatId = 'yacht', lastSlam = -Infinity;
+/** Everything but voices goes through here once somebody in a room has been heard, so that it can step back while they speak. */
+let under: GainNode | null = null;
 let bed: { wash: GainNode; washF: BiquadFilterNode; drive: Drive; around: Soundscape } | null = null;
 
 /** What the electric drive is doing: motor power -1..1, boat speed in m/s, side thrusters 0..1, and whether she is plugged in. */
@@ -378,9 +380,23 @@ const open = (g: Group) => (on && mix[g] > 0 ? audio() : null);
 /** Where a kind of sound goes in, at the volume chosen for it. Only once there is audio. */
 function bus(g: Group): GainNode {
   let b = buses[g];
-  if (!b) { b = buses[g] = ctx!.createGain(); b.gain.value = mix[g]; b.connect(out!); }
+  if (!b) { b = buses[g] = ctx!.createGain(); b.gain.value = mix[g]; b.connect(g === 'voices' ? out! : under ?? out!); }
   return b;
 }
+/** Where voices go in, and the audio they need. Null where there is none. */
+export function voiceWay(): { c: AudioContext; to: AudioNode } | null {
+  const c = audio();
+  if (!c) return null;
+  if (!under) {
+    under = c.createGain();
+    under.connect(out!);
+    for (const g of GROUPS) if (g !== 'voices' && buses[g]) { buses[g]!.disconnect(); buses[g]!.connect(under); }
+    if (bed) { bed.wash.disconnect(); bed.wash.connect(under); }
+  }
+  return { c, to: bus('voices') };
+}
+/** Turns the rest of the game down a little while somebody near speaks. */
+export const stepBack = (v: boolean) => { if (ctx) under?.gain.setTargetAtTime(v ? 0.55 : 1, ctx.currentTime, v ? 0.08 : 0.4); };
 
 /** Optional stereo panning destination (-1 port .. +1 starboard), falling back cleanly to the middle. */
 function route(g: Group, pan?: number): AudioNode {
@@ -424,8 +440,33 @@ export const setMix = (m: Mix) => {
 export function sample(g: Group) {
   if (g === 'chimes') { trial = null; chime.text(); }
   else if (g === 'boat') { trial = null; chime.horn(); }
+  else if (g === 'voices') { trial = null; hail(); }
   else trial = open(g) && { g, from: trial?.g === g ? trial.from : ctx!.currentTime };
   if (trial) trialEnd = ctx!.currentTime + TRIAL;
+}
+/** Something like a far-off “ahoy”, to set the volume of voices by. */
+function hail() {
+  const c = open('voices');
+  if (!c) return;
+  const t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(150, t);
+  o.frequency.linearRampToValueAtTime(205, t + 0.3);
+  o.frequency.linearRampToValueAtTime(135, t + 0.75);
+  g.gain.setValueAtTime(0.0001, t);
+  for (const [at, v] of [[0.05, 0.5], [0.16, 0.45], [0.24, 0.1], [0.32, 0.6], [0.55, 0.5], [0.78, 0.0001]]) g.gain.linearRampToValueAtTime(v, t + at);
+  for (const [from, to, level] of [[720, 420, 1], [1150, 1900, 0.5]]) { // the two tones that make a vowel, from “ah” to “oy”
+    const f = c.createBiquadFilter(), k = c.createGain();
+    f.type = 'bandpass';
+    f.Q.value = 7;
+    f.frequency.setValueAtTime(from, t);
+    f.frequency.linearRampToValueAtTime(to, t + 0.7);
+    k.gain.value = level;
+    o.connect(f).connect(k).connect(g);
+  }
+  g.connect(bus('voices'));
+  o.start(t);
+  o.stop(t + 0.8);
 }
 const TRIAL = 4;
 let trialEnd = 0;
@@ -452,6 +493,7 @@ export function resetAudio(): void {
   ctx = null;
   out = null;
   limiter = null;
+  under = null;
   bed = null;
   vol = 0.7;
   on = true;
@@ -992,7 +1034,7 @@ export function wake() {
     f.frequency.value = freq;
     f.Q.value = q;
     g.gain.value = 0;
-    s.connect(f).connect(g).connect(out!);
+    s.connect(f).connect(g).connect(under ?? out!);
     s.start(0, Math.random() * 2.5);
     return { f, g };
   };

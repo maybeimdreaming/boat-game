@@ -8,13 +8,13 @@ export const B = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, back: 8, 
 export const ACTIONS = [
   ['drive', 'Start self-driving or take over'], ['horn', 'Horn, also asks drawbridges to open'], ['tie', 'Tie up or drop anchor'], ['cam', 'Camera'], ['map', 'Map'], ['find', 'Navigate'], ['hud', 'Pick a button on the screen'],
   ['slower', 'Game speed, slower'], ['faster', 'Game speed, faster'], ['capup', 'Top speed, up'], ['capdown', 'Top speed, down'],
-  ['rides', 'Schlooper'], ['controls', 'The boat\u2019s screen'], ['calm', 'Calm Mode'], ['sky', 'Time of day'], ['stop', 'Freeze time'], ['photo', 'Photo Mode'], ['mute', 'Sound on or off'],
+  ['rides', 'Schlooper'], ['controls', 'The boat\u2019s screen'], ['calm', 'Calm Mode'], ['sky', 'Time of day'], ['stop', 'Freeze time'], ['photo', 'Photo Mode'], ['mute', 'Sound on or off'], ['talk', 'Talk to captains near you'],
 ] as const;
 export type Action = (typeof ACTIONS)[number][0];
 export type Binds = Record<Action, number | null>;
 /** Buttons that can be given away. Menu always pauses, and the triggers and shoulder buttons always move the boat. */
 export const FREE: readonly number[] = [B.a, B.b, B.x, B.y, B.back, B.l3, B.r3, B.up, B.down, B.left, B.right];
-export const BINDS: Binds = { drive: B.a, horn: B.b, tie: B.x, cam: B.y, map: B.r3, find: B.l3, hud: B.back, slower: B.left, faster: B.right, capup: B.up, capdown: B.down, rides: null, controls: null, calm: null, sky: null, stop: null, photo: null, mute: null };
+export const BINDS: Binds = { drive: B.a, horn: B.b, tie: B.x, cam: B.y, map: B.r3, find: B.l3, hud: B.back, slower: B.left, faster: B.right, capup: B.up, capdown: B.down, rides: null, controls: null, calm: null, sky: null, stop: null, photo: null, mute: null, talk: null };
 
 export const LAYOUTS = [['standard', 'Standard'], ['stick', 'One stick'], ['lefty', 'Left-handed']] as const;
 export type Layout = (typeof LAYOUTS)[number][0];
@@ -32,6 +32,9 @@ export function readPrefs(text: string | null): PadPrefs {
 /** Gives a button to an action. Whatever had it gets the old one, so nothing is lost by accident. */
 export function bind(b: Binds, a: Action, n: number): Binds { if (!FREE.includes(n)) return b; const out = { ...b }; for (const [k] of ACTIONS) if (out[k] === n) out[k] = b[a]; out[a] = n; return out; }
 export const doing = (b: Binds, n: number): Action | null => ACTIONS.find(([a]) => b[a] === n)?.[0] ?? null;
+
+/** The same in a room, where time has one speed: the button for slower time talks there, unless talking has a button of its own. */
+export const doingIn = (b: Binds, n: number, room: boolean): Action | null => { const a = doing(b, n); return room && a === 'slower' && b.talk === null ? 'talk' : a; };
 
 /** Whose controller it is, from the name the browser gives. */
 export function brandOf(id: string): Brand {

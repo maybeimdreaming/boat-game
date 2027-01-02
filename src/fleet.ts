@@ -4,6 +4,7 @@ import { BOATS } from './sim/boats.ts';
 import { jinxed, socked } from './sim/jinx.ts';
 import { ROOM_RATE, type Blow, type MateState } from './sim/mates.ts';
 import type { Act, News } from './sim/wire.ts';
+import { SIZE, isPiece } from './voice.ts';
 
 export const LIMIT = 8, STEP_MS = 100;
 export const validRoom = (s: string) => /^[a-zA-Z0-9_-]{8,48}$/.test(s);
@@ -67,6 +68,10 @@ export class Fleet {
   onName: (message: string) => void = () => {};
   /** Another player's boat has hit ours. */
   onHit: (from: number, blow: Blow) => void = () => {};
+  /** A piece of speech from another player. */
+  onVoice: (from: number, piece: Uint8Array) => void = () => {};
+  /** Whether this server passes voices on. Older ones hang up on anybody who tries. */
+  voices = false;
   /** News of the world that the room shares. Servers from before there was one never send any. */
   onWorld: (news: News, me: number, now: number) => void = () => {};
   /** What to say about that world along with our position, each time it is sent. */
@@ -103,19 +108,34 @@ export class Fleet {
     if (this.id && this.socket?.readyState === 1) this.socket.send(JSON.stringify({ hit: { to, ...b } }));
   }
 
+  /** Sends a piece of speech, or drops it if the connection is behind, so that positions never wait for it. */
+  speak(piece: Uint8Array): boolean {
+    const ws = this.socket;
+    if (!this.id || !this.voices || ws?.readyState !== 1 || ws.bufferedAmount > 6 * SIZE) return false;
+    ws.send(piece as Uint8Array<ArrayBuffer>);
+    return true;
+  }
+
   private connect(now: number) {
     let ws: WebSocket;
     try { ws = this.dial(this.address); }
     catch { this.status = 'Unavailable'; this.retry = Infinity; return; }
     this.socket = ws;
+    ws.binaryType = 'arraybuffer';
     this.received = now;
-    ws.onopen = () => { if (this.socket === ws) ws.send(JSON.stringify({ join: this.name })); };
+    ws.onopen = () => { if (this.socket === ws) ws.send(JSON.stringify({ join: this.name, voice: 1 })); };
     ws.onmessage = event => {
       if (this.socket !== ws) return;
+      if (event.data instanceof ArrayBuffer) {
+        const raw = new Uint8Array(event.data), piece = raw.subarray(1);
+        if (this.id && raw[0] !== this.id && isPiece(piece)) this.onVoice(raw[0], piece);
+        return;
+      }
       let data;
       try { data = JSON.parse(event.data); } catch { ws.close(); return; }
       if (Number.isInteger(data?.welcome) && data.welcome >= 1 && data.welcome <= LIMIT) {
         this.id = data.welcome;
+        this.voices = data.voice === 1;
         if (Number.isFinite(data.rate)) this.rate = Math.min(20, Math.max(1, data.rate));
         if (typeof data.dock === 'string') this.dock = data.dock;
         this.delay = 1000;

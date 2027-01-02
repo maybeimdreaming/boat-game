@@ -10,13 +10,13 @@ export interface PadState { axes: readonly number[]; buttons: readonly { pressed
 export interface Reading {
   /** What the helm is being asked for, -1 to 1. */ throttle: number; rudder: number; sway: number;
   /** The right stick, -1 to 1. */ lookX: number; lookY: number;
-  /** Buttons that have just gone down. */ hit: Set<number>;
+  /** Buttons that have just gone down, and all that are down. */ hit: Set<number>; down: ReadonlySet<number>;
   /** A fresh push of the D-pad, or a flick of the right stick. */ flick: Dir | null;
   /** The D-pad again, repeating while it is held, for menus. */ move: Dir | null;
   /** The steering stick used the same way, for menus that have the whole screen. */ nudge: Dir | null;
   /** Something moved or was pressed. */ busy: boolean;
 }
-const DEAD = 0.16, ARROWS: [number, Dir][] = [[B.up, 'up'], [B.down, 'down'], [B.left, 'left'], [B.right, 'right']];
+const NONE: ReadonlySet<number> = new Set(), DEAD = 0.16, ARROWS: [number, Dir][] = [[B.up, 'up'], [B.down, 'down'], [B.left, 'left'], [B.right, 'right']];
 /** Sticks never rest at quite nothing, so the middle counts as nothing and the rest is spread out again. */
 export const soft = (v: number) => { const a = Math.abs(v || 0); return a < DEAD ? 0 : (Math.sign(v) * Math.min(1, a - DEAD)) / (1 - DEAD); };
 export class PadReader {
@@ -34,7 +34,7 @@ export class PadReader {
     const sx = ax(0), sy = ax(1), lean = Math.max(Math.abs(sx), Math.abs(sy)), to: Dir = Math.abs(sx) > Math.abs(sy) ? (sx > 0 ? 'right' : 'left') : sy > 0 ? 'down' : 'up'; let nudge: Dir | null = null;
     if (lean < 0.4) this.tilt = null; else if (lean > 0.6 && (this.tilt !== to || now >= this.tiltAt)) { this.tiltAt = now + (this.tilt === to ? 130 : 420); nudge = this.tilt = to; }
     const one = layout === 'stick', slide = (on(B.rb) ? 1 : 0) - (on(B.lb) ? 1 : 0), throttle = one ? soft(-ax(1)) : pull(B.rt) - pull(B.lt), rudder = soft(ax(0)), sway = one ? Math.max(-1, Math.min(1, slide + pull(B.rt) - pull(B.lt))) : slide, lookX = soft(x), lookY = soft(y);
-    return { throttle, rudder, sway, lookX, lookY, hit, flick, move, nudge, busy: hit.size > 0 || !!nudge || !!(throttle || rudder || sway || lookX || lookY) };
+    return { throttle, rudder, sway, lookX, lookY, hit, down, flick, move, nudge, busy: hit.size > 0 || !!nudge || !!(throttle || rudder || sway || lookX || lookY) };
   }
 }
 
@@ -86,6 +86,7 @@ export function arrowTo(root: HTMLElement, d: Dir, at: Element | null = document
 export class Pads {
   private readers = new Map<number, PadReader>(); private cursor = new Cursor(); private host: PadHost; private root: HTMLElement | null = null; private using = -1; private moving = false; private rest = true; private slack = false; private guess = new Guess();
   /** Takes the next button that goes down, and nothing else happens. For choosing what a button does. */ catch: ((b: number) => void) | null = null;
+  /** Buttons that are down right now on the controller in use. */ down: ReadonlySet<number> = new Set();
   constructor(host: PadHost) { this.host = host; }
   /** True once a controller has been used. */
   get used() { return this.using >= 0; }
@@ -96,9 +97,9 @@ export class Pads {
   private turn(s: Scope, by: number) { const l = pagesOf(s.root); if (!l.length) return; const i = l.findIndex((e) => e.getAttribute('aria-selected') === 'true' || e.getAttribute('aria-current') === 'page'), to = l[(Math.max(0, i) + by + l.length) % l.length]; to.click(); this.cursor.go(to, this.spots(s)); }
   /** Once a frame. `focused` is false while another window has the keyboard: then the pad is somebody else's. */
   step(pads: readonly (Gamepad | null)[], now: number, dt: number, focused = true) {
-    let r: Reading | null = null; for (const p of pads) {
+    let r: Reading | null = null; this.down = NONE; for (const p of pads) {
       if (!p || !p.connected) continue; const st = this.guess.read(p); if (!st) continue; let q = this.readers.get(p.index); if (!q) this.readers.set(p.index, (q = new PadReader())); if (!focused) { q.reset(); continue; }
-      const got = q.read(st, now, this.host.layout?.()); if (got.busy && p.index !== this.using) { const first = !this.used; this.using = p.index; if (first) this.host.hello(p.id); } if (got.busy) this.host.used?.(p.id); if (p.index === this.using) r = got;
+      const got = q.read(st, now, this.host.layout?.()); if (got.busy && p.index !== this.using) { const first = !this.used; this.using = p.index; if (first) this.host.hello(p.id); } if (got.busy) this.host.used?.(p.id); if (p.index === this.using) { r = got; this.down = got.down; }
     }
     if (!r) { this.steer(0, 0, 0); return; } this.act(r, dt);
   }

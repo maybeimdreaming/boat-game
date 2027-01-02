@@ -95,7 +95,7 @@ import { Quiet } from './ui/quiet.ts';
 import { drawChangelog } from './ui/changelog.ts';
 import { Panel, icon } from './ui/controls.ts';
 import { Pads, arrowTo, pagesOf } from './ui/pad.ts'; import type { Scope } from './ui/pad.ts';
-import { B, brandOf, doing, readPrefs } from './ui/padmap.ts'; import type { Action } from './ui/padmap.ts'; import { Prompts, drawPad, notAsking } from './ui/padhints.ts'; import type { Hint, PadPage } from './ui/padhints.ts';
+import { B, brandOf, doingIn, readPrefs } from './ui/padmap.ts'; import type { Action } from './ui/padmap.ts'; import { Prompts, drawPad, notAsking } from './ui/padhints.ts'; import type { Hint, PadPage } from './ui/padhints.ts';
 import { Swipes } from './ui/swipes.ts';
 import { Mind } from './ui/mind.ts';
 import { Trips } from './ui/trips.ts';
@@ -917,7 +917,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         p.note(`${c.due ? `You owe ${usd(c.due)}. It comes out once you have it. ` : `Next bill in ${left} min. `}The price goes by your boat${c.accidents ? ` and the ${c.accidents === 1 ? 'accident' : `${c.accidents} accidents`} on your record` : ' and any accidents you cause'}. A day without one takes one off. If somebody else sinks you, it pays ${COVERED * 100}% of the claim.`);
         const invite = new URL('/', location.origin);
         invite.search = new URLSearchParams({ title: '0', place: here.id, room }).toString();
-        p.button('Room chat', () => { panel.close(); crew?.chat(); });
+        p.button('Chat, voice and captains', () => { panel.close(); crew?.chat(); });
         p.button('Copy invite link', async () => {
           try { await navigator.clipboard.writeText(invite.href); alerts.show('Invite link copied'); }
           catch { window.prompt('Copy this invite link', invite.href); }
@@ -955,7 +955,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     { icon: 'pad', name: 'Controller', draw: (p: Panel) => drawPad(p, padPage) },
     { icon: 'info', name: 'About', draw: (p: Panel) => {
       p.head('Sock Boy\u2019s Boat Adventure'); p.note(`A boat that drives itself. You are sailing ${here.name}.`); if (prompt) p.button('Install app', () => void install());
-      p.head('Keyboard'); p.stats([['Start self-driving or take over', 'Space'], ['Throttle and rudder', 'W A S D'], ['Side thrusters', 'Q E'], ['Tie up or drop anchor', 'T'], ['Map, Calm Mode', 'M, K'], ['Camera, and how this screen looks', 'C, V'], ['Horn, and ask a drawbridge to open', 'H'], ['Pause, slower, faster', 'P , .']]);
+      p.head('Keyboard'); p.stats([['Start self-driving or take over', 'Space'], ['Throttle and rudder', 'W A S D'], ['Side thrusters', 'Q E'], ['Tie up or drop anchor', 'T'], ['Map, Calm Mode', 'M, K'], ['Camera, and how this screen looks', 'C, V'], ['Horn, and ask a drawbridge to open', 'H'], ['Pause, slower, faster', 'P , .'], ['Talk, in a room', 'B']]);
       p.head('The map'); p.note(here.about); p.link('Licenses for the code and lettering used here', './licenses.txt'); drawChangelog(p);
     } },
     { icon: 'key', name: 'Cheats', hidden: () => !cheats.unlocked, draw: (p: Panel) => drawCheats(p, { cheats, use: useCheats, clock: drawClock, hide: () => { cheats.unlocked = false; useCheats(); panel.open('Self-Driving'); chime.tap(); alerts.show('Back to the normal game', '', 'plain', 3000); }, sky: () => sky.name, cash: (n) => { purse.earn(n); bank(); chime.tap(); alerts.show('Wallet', usd(purse.cash), 'plain', 1600); } }) },
@@ -1069,7 +1069,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const up = (e: PointerEvent) => { const had = vp.delete(e.pointerId); vs = vspan(); vMid = vcenter(); if (had && !photo.active && e.type === 'pointerup' && fingers === 1 && travel <= 6 && performance.now() - downT < 450) { const r = vizC.getBoundingClientRect(); tap(e.clientX - r.left, e.clientY - r.top); } };
   vizC.onpointerdown = down; vizC.onpointermove = move; vizC.onpointerup = vizC.onpointercancel = up;
   vizC.addEventListener('contextmenu', (e) => { if (photo.active) e.preventDefault(); });
-  const swipes = new Swipes(), OWN = '#controls, #marina, #marina-btn, #pause-menu, #photobar, #photopill, #schlooper, #search, #stick, #thr, #arrive, #load, #me, #over, #debt, #places2, #tablet, #fsd-wheel, #fsd-faults, input'; // places where a swipe scrolls, steers or means nothing
+  const swipes = new Swipes(), OWN = '#talk, #controls, #marina, #marina-btn, #pause-menu, #photobar, #photopill, #schlooper, #search, #stick, #thr, #arrive, #load, #me, #over, #debt, #places2, #tablet, #fsd-wheel, #fsd-faults, input'; // places where a swipe scrolls, steers or means nothing
   addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') swipes.start(e.pointerId, e.clientX, e.clientY, performance.now(), mode !== 'calm' && !posing && !photo.active && !document.body.classList.contains('titled') && !(e.target as Element).closest?.(OWN), e.isPrimary); }, true);
   addEventListener('pointermove', (e) => swipes.move(e.pointerId, e.clientX, e.clientY), true); for (const k of ['pointerup', 'pointercancel'] as const) addEventListener(k, (e) => { const d = swipes.end(e.pointerId, performance.now()); if (d) oneStep(d); }, true);
   vizC.addEventListener('wheel', (e) => {
@@ -1134,9 +1134,10 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const usingPad = (on: boolean) => { if (prompts.on === on) return; prompts.show(on, padBrand(), pp); if (!on) { hudRing = false; aiming = false; pads.drop(); if (pads.catch) { pads.catch = null; notAsking(); padPage.redraw(); } } };
   addEventListener('pointerdown', () => usingPad(false), true); addEventListener('keydown', () => usingPad(false), true); addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && Math.abs(e.movementX) + Math.abs(e.movementY) > 4) usingPad(false); }, { passive: true });
   const speedBy = (d: number) => { step(d); if (!together()) alerts.show(`Game speed ${rate}\u00d7`, '', 'plain', 1000); }, capBy = (d: number) => { setCap(capKn() + d); alerts.show(`Top speed ${$('capv').textContent} ${unit()}`, '', 'plain', 900); };
-  const DOES: Record<Action, () => void> = { drive: () => { if (!paused) toggle(); }, horn: () => { if (!paused) sim.horn(); }, tie: tieUp, cam: () => { if (!paused) nextCam(); }, map: () => $('bmap').click(), find: openSearch, hud: () => { hudRing = !hudRing; }, slower: () => speedBy(-1), faster: () => speedBy(1), capup: () => capBy(1), capdown: () => capBy(-1), rides: () => $('bsch').click(), controls: () => { if (screen.stage === 'on') $('bboat').click(); else screen.enter(); }, calm: () => $('bcalm').click(), sky: nextTime, stop: playPause, photo: () => { void enterPhotoMode(); }, mute: () => $('bvol').click() };
+  const DOES: Record<Action, () => void> = { drive: () => { if (!paused) toggle(); }, horn: () => { if (!paused) sim.horn(); }, tie: tieUp, cam: () => { if (!paused) nextCam(); }, map: () => $('bmap').click(), find: openSearch, hud: () => { hudRing = !hudRing; }, slower: () => speedBy(-1), faster: () => speedBy(1), capup: () => capBy(1), capdown: () => capBy(-1), rides: () => $('bsch').click(), controls: () => { if (screen.stage === 'on') $('bboat').click(); else screen.enter(); }, calm: () => $('bcalm').click(), sky: nextTime, stop: playPause, photo: () => { void enterPhotoMode(); }, mute: () => $('bvol').click(), talk: () => crew?.voice.press('pad') };
   const padScope = (): Scope | null => {
       const dark = document.getElementById('dark'); if (dark) return { root: dark, whole: true }; const tablet = document.getElementById('tablet'), open = (id: string) => !$(id).hidden; if (open('bye')) return { root: $('bye'), whole: true }; if (tablet) return { root: tablet, whole: true }; if (open('places2')) return { root: $('places2'), whole: true, back: () => { $('places2').hidden = true; }, scroll: $('places2').querySelector<HTMLElement>('.sheet') ?? $('places2') }; if (open('debt')) return { root: $('debt'), whole: true }; if (posing) return { root: $('me'), whole: true, back: backMe, scroll: $('mebody') };
+      if (crew?.window) return { root: crew.window, whole: true, back: crew.back };
       if (pauseMenu.isOpen) return { root: $('pause-menu'), whole: true, back: () => pauseMenu.back(), scroll: pauseMenu.scrollEl };
       if (document.body.classList.contains('titled')) return { root: $(open('story') ? 'story' : 'tbox'), whole: true }; if (open('over')) return { root: $('over'), whole: true };
       if (photo.active) return { root: document.getElementById('photobar') ?? stage, whole: true, back: () => photo.exit() };
@@ -1144,6 +1145,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       if (panel.isOpen) return { root: $('controls'), whole: false, back: () => panel.close(), scroll: $('cbody') }; if (schloop.isOpen) return { root: $('schlooper'), whole: false, back: () => schloop.close(), scroll: $('schlooper').querySelector<HTMLElement>('.sbody')! }; if (open('search')) return { root: $('search'), whole: false, back: closeSearch, scroll: $('places') };
       if (open('arrive')) return { root: $('arrive'), whole: false, back: () => { $('arrive').hidden = true; } }; if (screen.stage === 'on' && mode === 'reality') return { root: app, whole: false, back: leaveScreen }; if (hudRing) return { root: app, whole: false, back: () => { hudRing = false; } }; return open('ride') && open('rbtn') ? { root: $('rbtn'), whole: false, back: () => {} } : null;
   };
+  /** The button that is being held to talk. */ let talkWith = -1;
   const pads = new Pads({
     scope: padScope, layout: () => pp.layout, used: (id) => { if (id !== padId) { padId = id; prompts.on = false; padPage.redraw(); } usingPad(true); },
     idle: () => ap.engaged || !!sim.moored || !!sim.tying || !!sim.anchor, steer: (throttle, rudder, sway) => { Object.assign(lever, { throttle, rudder, sway }); readKeys(); },
@@ -1153,7 +1155,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       if (mode === 'map' && !hudRing) { // on the chart, the middle of the screen is what gets picked
         if (b === B.up || b === B.down) { map.zoomBy(b === B.up ? 1.6 : 1 / 1.6); return; } if (aiming && b === B.a) { if (pick) $('pick').querySelector('button')!.click(); else offer(map.x, map.y); return; } if (aiming && b === B.b) { if (pick) hidePick(); else { aiming = false; $('recent').click(); } return; }
       }
-      const a = doing(pp.binds, b); if (a) DOES[a]();
+      const a = doingIn(pp.binds, b, together()); if (a === 'talk') talkWith = b; if (a) DOES[a]();
     },
     flick: (d) => { oneStep(d); }, hello: (id) => { padId = id; wake(); usingPad(true); if (!document.body.classList.contains('titled')) alerts.show('Controller ready', 'Change what the buttons do in Controls, Controller', 'plain', 4500); },
   });
@@ -1164,7 +1166,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (ride && !aiming) l.push([[B.left, B.right], 'Answer'], [[B.a], 'Select']); else if (s && !ride) { l.push([[B.a], 'Select']); if (s.back) l.push([[B.b], 'Back']); if (!ring && pagesOf(s.root).length) l.push([[B.lb, B.rb], 'Pages']); }
     prompts.hints(l, aiming && (!s || ride) ? 'aim' : !s || ride || ring ? 'top' : !s.whole ? 'bar' : s.root === $('tbox') ? 'title' : 'menu');
   };
-  const pollPads = (now: number, dt: number) => { let l: readonly (Gamepad | null)[] = []; try { l = navigator.getGamepads?.() ?? []; } catch { /* not allowed here */ } if (l.some(Boolean) || pads.used) pads.step(l, now, dt, document.hasFocus()); padHints(); };
+  const pollPads = (now: number, dt: number) => { let l: readonly (Gamepad | null)[] = []; try { l = navigator.getGamepads?.() ?? []; } catch { /* not allowed here */ } if (l.some(Boolean) || pads.used) pads.step(l, now, dt, document.hasFocus()); if (talkWith >= 0 && !pads.down.has(talkWith)) { talkWith = -1; crew?.voice.release('pad'); } padHints(); };
 
   // ---- when a trip is over ----
   // The view stays live in slow cinematic orbit behind the Incident Dossier, firing a red distress flare when stranded.
@@ -1547,7 +1549,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     while (acc >= DT) { prev.x = b.x; prev.y = b.y; prev.h = b.h; prev.z = b.heave; prev.pitch = b.pitch; prev.roll = b.roll; sim.step(); if (document.body.classList.contains('titled')) sim.shore.charge = sim.shore.mend = 0; /* nothing is used up or billed behind the title */ else till(); acc -= DT; if (++n >= 80) { acc = 0; break; } }
     const a = acc / DT, pose = { x: prev.x + (b.x - prev.x) * a, y: prev.y + (b.y - prev.y) * a, h: prev.h + wrap(b.h - prev.h) * a, z: prev.z + (b.heave - prev.z) * a, pitch: prev.pitch + (b.pitch - prev.pitch) * a, roll: prev.roll + (b.roll - prev.roll) * a }; steady(pose, dt);
     if (fleet && !document.body.classList.contains('titled') && madeMe()) {
-      crew ??= crewUI(fleet, here.name, leaveFleet);
+      crew ??= crewUI(fleet, here.name, leaveFleet, { me: () => sim.boat, say: (title, text) => alerts.show(title, text, 'blue', 4500), store });
       fleet.tick(now, { boat: sim.spec.id, x: pose.x, y: pose.y, z: pose.z, h: wrap(pose.h), vx: b.vx, vy: b.vy, tied: !!(sim.moored || sim.tying), lost: !!sim.over });
     }
     if (!document.body.classList.contains('titled')) { meetRoom(); insure(dt); pester(dt); }
