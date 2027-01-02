@@ -20,16 +20,16 @@ const STEP_L = [1, 1, 1, 1, 1.4142, 1.4142, 1.4142, 1.4142];
 
 export class Planner {
   readonly g: Grid;
-  private cost: Float32Array; private from: Int8Array; private mark: Uint32Array; private stamp = 1;
+  private cost = new Float32Array(0); private from = new Int8Array(0); /** What a cell is in this search. Small numbers, so that it takes a byte a cell; wiped now and then. */ private mark = new Uint8Array(0); private stamp = 1;
   private pen = new Float32Array(256);
-  private heapI: Int32Array; private heapF: Float32Array; private n = 0;
+  private heapI = new Int32Array(0); private heapF = new Float32Array(0); private n = 0;
   expanded = 0;
 
   constructor(g: Grid) {
-    const n = g.w * g.h; this.g = g;
-    this.cost = new Float32Array(n); this.from = new Int8Array(n); this.mark = new Uint32Array(n);
-    this.heapI = new Int32Array(1 << 20); this.heapF = new Float32Array(1 << 20);
+    this.g = g;
   }
+  /** Room to search in, six bytes a cell, taken the first time a route is asked for and not while the game loads. */
+  private room() { const n = this.g.w * this.g.h; if (this.cost.length === n) return; this.cost = new Float32Array(n); this.from = new Int8Array(n); this.mark = new Uint8Array(n); this.heapI = new Int32Array(1 << 16); this.heapF = new Float32Array(1 << 16); }
   private push(i: number, f: number) {
     if (this.n >= this.heapI.length) {
       const a = new Int32Array(this.n * 2), b = new Float32Array(this.n * 2);
@@ -71,7 +71,7 @@ export class Planner {
     };
     const S = snap(sx, sy), G = snap(gx, gy);
     if (S < 0 || G < 0) return null;
-    if (this.stamp >= 0xfffffffc) { this.mark.fill(0); this.stamp = 1; }
+    this.room(); if (this.stamp >= 254) { this.mark.fill(0); this.stamp = 1; }
     const open = this.stamp, closed = open + 1; this.stamp += 2;
     this.n = 0; this.expanded = 0;
     const gr = (G / w) | 0, gc = G - gr * w;

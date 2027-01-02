@@ -104,7 +104,7 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | F-01d | P0 | Review | Claude (`feat/first-playable`), asked by the owner (size S) | **Shadows keep their own colour.** The colour pass turns every dark area navy. Files: `real/grade.ts`, `real/post.ts`. Needs: F-01a, F-01b. | Black stays black and red paint stays red in all four places, which still differ. |
 | F-02a | P0 | Open, wave 3 | Unclaimed (size M) | **Light graphics.** New shapes in their simplest form. Files: `real/lean.ts`, `real/sealight.ts`. Needs: Wave 2. | Today's limits in `test/level.test.ts` hold. |
 | F-02b | P0 | Open, wave 3 | Unclaimed (size M) | **Phones.** Looks, heat, battery, memory. Files: `render/level.ts`, `render/tuning.ts`. Needs: Wave 2. | The owner's phone, 15 minutes. |
-| LOAD-01 | **P0** | In progress | Claude (`feat/first-playable`), asked by the owner | **Loads on an iPhone (owner: "loading on firefox on iphone still doesn't work").** What WebKit treats differently at start, memory while loading, and a loading screen that says which step stopped. Files: start-up in `src/main.ts` (`load`, `scenery`, the end of the file), `src/render/machine.ts`, `src/ui/knit.ts`, `index.html`, new `public/boot.js`, the service worker in `vite.config.ts`, memory in `src/sim/planner.ts` and `src/sim/world.ts`. | The owner sees it load on her iPhone. |
+| LOAD-01 | **P0** | Review | Claude (`feat/first-playable`), asked by the owner | **Loads on an iPhone (owner: "loading on firefox on iphone still doesn't work").** What WebKit treats differently at start, memory while loading, and a loading screen that says which step stopped. Files: start-up in `src/main.ts` (`load`, `scenery`, the end of the file), `src/render/machine.ts`, `src/ui/knit.ts`, `index.html`, new `public/boot.js`, the service worker in `vite.config.ts`, memory in `src/sim/planner.ts` and `src/sim/world.ts`. | The owner sees it load on her iPhone. |
 | F-02c | P0 | Open, wave 3 | Unclaimed (size S) | **Loading and offline.** Order, progress, what is kept. Files: `vite.config.ts`, the service worker. Needs: Wave 2. | Start no slower than today. |
 | F-03a | P0 | Open, wave 3 | Unclaimed (size S) | **New title film.** All ten shots again. Files: `tools/film/`, `public/title/`. Needs: F-01, F-02. | Wide and tall cuts. |
 | F-03b | P0 | Open, wave 3 | Unclaimed (size S) | **Changelog, docs and last look.** All twelve views on every level. Files: `src/changelog.ts`, `docs/`. Needs: F-03a. | Owner signs off. |
@@ -254,6 +254,17 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 | 2026-12-28 | Claude (G) → All | G-04 | `yacht.ts` is split first, then `atmosphere.ts`, `land.ts`, `real.ts` and `vessels.ts`, each in one push of its own with nothing else in it. Each row turns to Done when that file has moved. Until then keep edits in those five files to a line or two. |
 
 ## Handoffs
+
+### LOAD-01 · Claude · 2027-01-01
+
+- **Report** — The owner, in Firefox on an iPhone: "reloads after loading". Every iPhone browser normally runs on WebKit, so Safari may do the same. Nobody has checked.
+- **Two causes fit, neither proven on her phone** — (1) The page reloaded itself for each new build, up to 15 seconds after the title, which on a phone means the whole load twice. (2) The phone closes the page for using too much memory and the browser opens it again. No page is told about that.
+- **Proven and fixed** — A page opened with no width yet (a tab behind another) threw in `src/ui/knit.ts` and stayed on "Loading" for ever, with no message.
+- **Changes** — `public/boot.js` runs before the game and keeps a note in `localStorage` (`boot`) of the step it is on. `src/boot.ts` is the game's side. Closed once on a phone: the next start is Light. Twice: Simple View. Three times: it waits to be asked. What worked is kept until the next build or until somebody picks a level. The title then shows one line of details. Any failure names the step. New steps of loading go through `during()`.
+- **Updates** — A phone is never reloaded once the heavy part of loading is done, it gets the button. Nothing reloads itself twice in 5 minutes. On a first visit the service worker starts after the title. It leaves range requests alone.
+- **Memory while loading** — The route planner takes its room with the first route and 6 bytes a cell, not 9. Less at once in `gunzip` and `buildReach`. 70 MB less on Foghorn Bay, 76 on Empire Harbor, 160 on Flamingo Coast, 227 on Great Leaks. Routes and reach are the same, tested.
+- **Checks** — Typecheck, build and every test. The real start run in Node up to the title, also with no WebGL, a broken map, a missing map, no scenery and after 1 to 3 closings.
+- **Not checked** — An iPhone.
 
 ### ROADS-03 · Claude · 2026-12-29
 

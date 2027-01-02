@@ -13,6 +13,7 @@ import { frameGap, readTuning } from './render/tuning.ts'; import { drawGraphics
 import { below, drawing, light, needsTest, readSaved, startLevel } from './render/level.ts';
 import type { Choice, Level } from './render/level.ts';
 import { probe } from './render/machine.ts';
+import { boot, easier, reason, during } from './boot.ts';
 import { filterPlaces, fsdFaults, fsdSlowReason, fsdWheelState, nextRate, weatherSymbol } from './ui/hud.ts';
 import type { PlaceFilter } from './ui/hud.ts';
 import { World, clamp, gunzip, wrap } from './sim/world.ts';
@@ -84,7 +85,7 @@ import { knit } from './ui/knit.ts';
 import { HuntPages } from './ui/hunt.ts';
 import { SALESMAN } from './sim/hunt.ts';
 import { BoatScreen, roomForMap } from './ui/screen.ts';
-import { pictureGone, watchPicture } from './ui/revive.ts';
+import { PATIENCE, pictureGone, watchPicture } from './ui/revive.ts';
 import { beat, depthTone, See } from './ui/see.ts';
 import { Schlooper } from './ui/schlooper.ts';
 import { Lockdown } from './ui/lockdown.ts';
@@ -126,12 +127,14 @@ if (isNewGame) {
 }
 
 // The knitted name greets you while the place loads and stays for the title screen. Links that already say where to go skip it.
-const titled = q.get('title') !== '0' && !q.has('to') && !isNewGame, wordmark = () => { const wide = innerWidth > innerHeight; knit($<HTMLCanvasElement>('knit'), wide ? [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT ADVENTURE', rows: 10 }] : [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT', rows: 13 }, { text: 'ADVENTURE', rows: 13 }], Math.min(innerWidth - 32, wide ? Math.min(620, innerWidth * 0.46, innerHeight * 0.95) : 460)); };
+const titled = q.get('title') !== '0' && !q.has('to') && !isNewGame, wordmark = () => { const wide = innerWidth > innerHeight; try { knit($<HTMLCanvasElement>('knit'), wide ? [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT ADVENTURE', rows: 10 }] : [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT', rows: 13 }, { text: 'ADVENTURE', rows: 13 }], Math.min(innerWidth - 32, wide ? Math.min(620, innerWidth * 0.46, innerHeight * 0.95) : 460)); } catch (e) { boot.note(e); /* only the lettering */ } };
 if (!titled) { $('lmsg').textContent = `Loading ${here.name}`; } // the title belongs to the whole game, so it names no place
-wordmark(); void document.fonts.load("850 40px 'Inter Variable'").then(wordmark); addEventListener('resize', () => { if (!$('load').classList.contains('done')) wordmark(); });
+wordmark(); void document.fonts.load("850 40px 'Inter Variable'").then(wordmark, () => { /* the plain letters do */ }); addEventListener('resize', () => { if (!$('load').classList.contains('done')) wordmark(); });
 
 // How much to draw, settled before anything is: a weak machine starts light instead of stuttering first.
 const graphics = readSaved(store.get('graphics')); { const asked = readSaved(JSON.stringify({ choice: q.get('graphics') })).choice; if (asked !== 'auto') graphics.choice = asked; drawing.level = startLevel(graphics, graphics.choice === 'auto' ? probe(needsTest(graphics)) : { gpu: '', touch: false, cores: 0, memory: 0 }); }
+// A page that closed by itself while loading asks for less this time.
+const eased = easier(drawing.level, boot.deaths, matchMedia('(pointer: coarse)').matches); drawing.level = boot.level = eased.level; const told = `Last time the page closed by itself. This time it uses ${eased.plain ? 'the simple view' : eased.level === 'light' ? 'lighter graphics' : 'the same graphics'}.`; if (boot.last && !eased.stop) boot.say(told);
 const tuning = readTuning(store.get('tuning')), lower = () => drawing.level !== 'full'; document.documentElement.dataset.gfx = drawing.level;
 // The film behind the title, and the boat you were last in, if she is still yours.
 const initGarage = new Garage(store.get('garage'));
@@ -142,41 +145,41 @@ if (!q.has('boat') && !initOwned.includes(chosenBoat)) chosenBoat = initOwned[0]
 let startScreen: StartScreen | null = null, onBoatPick: ((id: BoatId) => void) | null = null;
 if (titled) {
   startScreen = new StartScreen($<HTMLVideoElement>('film'), drawing.level);
-  startScreen.start();
+  if (!boot.deaths) startScreen.start(); // no film either where the page has closed by itself
   const hold = $('tfilm'), show = (held: boolean) => { hold.setAttribute('aria-pressed', String(held)); hold.querySelector('use')!.setAttribute('href', held ? '#i-play' : '#i-pause'); };
-  hold.hidden = !startScreen.moves; if (store.get('film') === '0') show(startScreen.hold(true));
+  hold.hidden = !startScreen.moves || boot.deaths > 0; if (store.get('film') === '0') show(startScreen.hold(true));
   hold.onclick = () => { if (!startScreen) return; const held = startScreen.hold(); store.set('film', held ? '0' : '1'); show(held); };
 }
 
-const phone = matchMedia('(pointer: coarse)').matches, wantReal = () => q.get('view') !== 'simple' /* Simple View is for the boat's own screen; a link can still ask for nothing else */;
+const phone = matchMedia('(pointer: coarse)').matches, wantReal = () => !eased.plain && q.get('view') !== 'simple' /* Simple View is for the boat's own screen; a link can still ask for nothing else */;
 const simpleCode = () => import('./render/simple.ts').then((m) => m.SimpleView); // each way of drawing loads only when it's wanted
 let drawer: THREE.WebGLRenderer | null = null; const renderer = () => (drawer ??= new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('viz'), antialias: phone ? drawing.level === 'light' : !lower() || !wantReal(), powerPreference: 'high-performance' }));
 interface Scenery { city: CityData; /** Its streets, where it has them. */ town: (w: World) => City | null; photo: THREE.Texture; make: (sim: Sim) => Promise<RealView> }
 let sceneryP: Promise<Scenery> | null = null, mapP: ReturnType<typeof load> | null = null;
 const scenery = () => (sceneryP ??= (async () => {
-  const get = async (f: string) => { const r = await fetch(`./data/${f}`); if (!r.ok) throw new Error(`${f} ${r.status}`); return r; };
-  const code = import('./render/real/real.ts'), prep: Promise<Prep> = code.then((m) => new m.Prep(renderer(), startHour(), lower(), chosenBoat)); void Promise.all([mapP, prep]).then(([w, p]) => { if (w) p.sea(w.world); }).catch(() => { /* the main load reports it */ }); const [m, p, city, streets, photo] = await Promise.all([code, prep, get(here.city).then((r) => r.arrayBuffer()).then(gunzip).then(async (b) => (await code).unpackCity(b)), here.streets ? get(here.streets).then((r) => r.arrayBuffer()).then(gunzip).then(unpackStreets).catch(() => null) : null /* the town does without */, get(lower() ? here.landSmall : here.land).then((r) => r.blob()).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then(async (i) => { const pr = await prep, maxTex = pr.r.capabilities.maxTextureSize || 4096, fit = fitImageSize(i.width, i.height, lower() ? Math.min(4096, maxTex) : maxTex); let img = i; if (fit) { img = await createImageBitmap(i, { resizeWidth: fit[0], resizeHeight: fit[1], resizeQuality: 'high' }); i.close(); } const t = new THREE.Texture(img); pr.photo(t, lower()); return t; })]);
+  boot.begin('land');   const get = async (f: string) => { const r = await fetch(`./data/${f}`); if (!r.ok) throw new Error(`${f} ${r.status}`); return r; };
+  const code = import('./render/real/real.ts'), prep: Promise<Prep> = code.then((m) => during('graphics', async () => new m.Prep(renderer(), startHour(), lower(), chosenBoat))); void Promise.all([mapP, prep]).then(([w, p]) => { if (w) p.sea(w.world); }).catch(() => { /* the main load reports it */ }); const [m, p, city, streets, photo] = await Promise.all([code, prep, get(here.city).then((r) => r.arrayBuffer()).then(gunzip).then(async (b) => (await code).unpackCity(b)), here.streets ? get(here.streets).then((r) => r.arrayBuffer()).then(gunzip).then(unpackStreets).catch(() => null) : null /* the town does without */, get(lower() ? here.landSmall : here.land).then((r) => r.blob()).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then(async (i) => { const pr = await prep, maxTex = pr.r.capabilities.maxTextureSize || 4096, fit = fitImageSize(i.width, i.height, lower() ? Math.min(4096, maxTex) : maxTex); let img = i; if (fit) { img = await createImageBitmap(i, { resizeWidth: fit[0], resizeHeight: fit[1], resizeQuality: 'high' }); i.close(); } const t = new THREE.Texture(img); pr.photo(t, lower()); return t; })]); boot.end('land');
   const warm = () => p.warm();
-  void warm(); let made: City | null = null; const town = (w: World) => (made?.world === w ? made : (made = streets && new City(w, streets, city))); return { city, town, photo, make: async (sim: Sim) => { p.sea(sim.world); await warm(); const v = new m.RealView(renderer(), sim, city, photo, lower(), p, town(sim.world)); v.setBoat(sim.spec.id); const box = $('stage').getBoundingClientRect(); await v.ready(box.width, box.height); return v; } };
+  void warm(); let made: City | null = null; const town = (w: World) => (made?.world === w ? made : (made = streets && new City(w, streets, city))); return { city, town, photo, make: async (sim: Sim) => { p.sea(sim.world); await during('graphics', warm); const v = new m.RealView(renderer(), sim, city, photo, lower(), p, town(sim.world)); v.setBoat(sim.spec.id); const box = $('stage').getBoundingClientRect(); await v.ready(box.width, box.height); return v; } };
 })().catch((e) => { sceneryP = null; throw e; }));
 
 const startHour = () => { const raw = q.get('hour') ?? store.get('hour'), n = raw === null ? 18.35 : Number(raw); return clamp(Number.isFinite(n) ? n : 18.35, 0, 24); };
 
 /** Moves the loading bar on, never back, and says what is happening. */
-function loaded(pc: number, what = '') { const p = $('lprog'), v = Math.max(Number(p.getAttribute('aria-valuenow')), Math.round(pc)); p.setAttribute('aria-valuenow', String(v)); $('lbar').style.width = `${v}%`; if (what) $('lmsg').textContent = what; }
+function loaded(pc: number, what = '') { const p = $('lprog'), v = Math.max(Number(p.getAttribute('aria-valuenow')), Math.round(pc)); p.setAttribute('aria-valuenow', String(v)); boot.at(v); $('lbar').style.width = `${v}%`; if (what) $('lmsg').textContent = what; }
 
 /** Downloads the map and has a worker unpack it; the same worker then plans routes. */
 async function load(): Promise<{ world: World; plan: PlanFn }> {
   const wk = new Worker(new URL('./planner.worker.ts', import.meta.url), { type: 'module' });
   try {
-    const [meta, bin] = await Promise.all([fetch(`./data/${here.map}`).then((r) => { if (!r.ok) throw new Error(`map ${r.status}`); return r.json() as Promise<Meta>; }), (async () => {
+    boot.begin('map'); const [meta, bin] = await Promise.all([fetch(`./data/${here.map}`).then((r) => { if (!r.ok) throw new Error(`map ${r.status}`); return r.json() as Promise<Meta>; }), (async () => {
       const r = await fetch(`./data/${here.bin}`); if (!r.ok || !r.body) throw new Error(`map ${r.status}`); const total = Number(r.headers.get('content-length')) || 1_700_000, rd = r.body.getReader(), parts: Uint8Array[] = []; let n = 0;
       for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; loaded(Math.min(70, (n / total) * 70)); }
       return new Blob(parts as BlobPart[]).arrayBuffer();
     })()]);
-    loaded(74, wantReal() ? 'Loading the scenery' : 'Reading the chart');
+    boot.end('map'); boot.begin('unpack'); loaded(74, wantReal() ? 'Loading the scenery' : 'Reading the chart');
     const g = await new Promise<{ z: Int16Array; cur: Int8Array; clear: Uint8Array; reach: Uint8Array; open: Uint8Array }>((ok, no) => { wk.onmessage = (e) => (e.data.error ? no(new Error(e.data.error)) : ok(e.data)); wk.onerror = (e) => no(new Error(e.message || 'worker')); wk.postMessage({ meta, bin }, [bin]); });
-    return { world: new World(meta, g.z, g.cur, g, g.open), plan: workerPlanner(wk) };
+    const world = new World(meta, g.z, g.cur, g, g.open); boot.end('unpack'); return { world, plan: workerPlanner(wk) };
   } catch (e) {
     wk.terminate();
     throw e;
@@ -206,7 +209,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const sky = sim.weather!, link = WISHES.find((w) => w === q.get('weather')) ?? 'changing'; let bolts = sky.flashes; if (link !== 'changing') sky.ask(link, sim.boat.x, sim.boat.y, true);
   const touch = phone, vizC = $<HTMLCanvasElement>('viz'), mapC = $<HTMLCanvasElement>('map'), stage = $('stage'), map = new ChartMap(mapC, sim), miniC = $<HTMLCanvasElement>('mini'), mini = new ChartMap(miniC, sim, true);
   let real: RealView | null = null, simple: SimpleView | null = null, Simple: Awaited<ReturnType<typeof simpleCode>> | null = null, viz!: View, camMode: CamMode = 'chase', loadingReal: Promise<void> | null = null;
-  if (land) try { real = await land.make(sim); real.dress(player(store.get('me'))); real.setCosmetics(garage.cosmeticsFor(sim.spec.id)); real.tune(tuning); } catch (e) { console.error(e); } if (!real) Simple = await simpleCode();
+  if (land) try { real = await during('build', () => land!.make(sim)); real.dress(player(store.get('me'))); real.setCosmetics(garage.cosmeticsFor(sim.spec.id)); real.tune(tuning); } catch (e) { console.error(e); boot.note(e); } if (!real) Simple = await simpleCode();
   const ears = new Earshot(world); let heard = QUIET; if (land) ears.town(land.city); setPlain(light());
   const alerts = new Alerts($('alert'), $('glow')), lockdown = new Lockdown($('alert')), trips = new Trips(sim, store.get, store.set);
   const room = q.get('room') ?? '', /** The world everybody in the room has, once the server tells of it. */ shared = new Follow(sim);
@@ -332,7 +335,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (old) { real = null; old.dispose(); } drawing.level = root.dataset.gfx = l; land = sceneryP = null; rested = false;
     if (old) try { await showView('real'); if (!real) await showView('simple'); if (screen.stage === 'on') { await showView(onScreen()); screen.refit(); } } finally { swapping = false; if (showing) setPause(held); }
   };
-  const chooseGraphics = (c: Choice) => { graphics.choice = c; delete graphics.found; delete graphics.gpu; store.set('graphics', JSON.stringify(graphics)); return setLevel(c === 'auto' ? startLevel(graphics, probe()) : c); };
+  const chooseGraphics = (c: Choice) => { boot.forget(); graphics.choice = c; delete graphics.found; delete graphics.gpu; store.set('graphics', JSON.stringify(graphics)); return setLevel(c === 'auto' ? startLevel(graphics, probe()) : c); };
   const gfxPage: GraphicsPage = { tuning, level: () => drawing.level, choice: () => graphics.choice, choose: chooseGraphics, view: () => (real ? 'real' : 'simple'), apply: () => { store.set('tuning', JSON.stringify(tuning)); real?.tune(tuning); }, redraw: () => { redrawTab('Display'); if (pauseMenu.currentView === 'graphics') pauseMenu.draw(); } };
   /** When even the last economies were not enough: draws nothing for a moment to see whether the drawing really is what takes the time (and not a screen or a battery saver that only shows 30 a second), and if so moves down a level for good. True while it looks. */
   const tooMuch = (dt: number): boolean => {
@@ -1119,6 +1122,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     fitSplit(); fitMini();
   };
   const picture = watchPicture(vizC, { away: () => document.hidden, hold: () => { const was = paused; setPause(true); keepTrip(); return () => { vizDirty = true; if (!was) setPause(false); }; }, tell: (w) => { pictureGone(w === false, () => { keepTrip(); location.reload(); }); alerts.hold('picture', w === true, 'Getting the picture back', 'The graphics card stopped for a moment', 'blue'); } });
+  // It can also have gone while loading, before anybody was watching.
+  { const gone = () => renderer().getContext().isContextLost(); if (gone()) { boot.note('graphics lost while loading'); setTimeout(() => { if (gone()) pictureGone(true, () => { keepTrip(); boot.lighter(); location.reload(); }); }, PATIENCE); } }
   const roStage = new ResizeObserver(fit), roMini = new ResizeObserver(fitMini);
   roStage.observe(stage); roMini.observe(miniC.parentElement!); showFlags(); map.setPhoto((land?.photo.image as CanvasImageSource | undefined) ?? null, flag('sat')); $('sat').hidden = !land; $('sat').classList.toggle('on', map.sat); await showView(real ? 'real' : 'simple'); setCam(CAMS.find((c) => c[0] === q.get('cam'))?.[0] ?? 'chase'); if (q.get('mode') === 'map' || q.get('mode') === 'calm') setMode(q.get('mode') as Mode);
 
@@ -1765,7 +1770,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const setSail = () => {
     if (!document.body.classList.contains('titled') && !isNewGame) return;
     if (!storyDone) { story(); return; }
-    chime.shanty();
+    chime.shanty(); if (!real && q.get('view') !== 'simple') alerts.show('Simple view', eased.plain ? 'The detailed view closed the page while loading' : 'The detailed view didn\u2019t load this time', 'plain', 9000);
     document.body.classList.remove('titled');
     $('load').classList.remove('title');
     $('load').classList.add('done');
@@ -1802,7 +1807,13 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
 }
 
 let startedAt = 0; // when the game began (0: still loading) - see the update check below
-Promise.all([(mapP = load()), wantReal() ? scenery().catch((e) => { console.error(e); return null; }) : null]).then(([w, land]) => { loaded(92, 'Getting the boat ready'); return new Promise((ok) => setTimeout(ok, 30)).then(() => start(w, land)).then(() => { loaded(100); startedAt = performance.now(); requestAnimationFrame(() => requestAnimationFrame(() => { if (titled) ($('tcont').hidden ? $('tnew') : $('tcont')).focus({ preventScroll: true }); else if (!isNewGame) $('load').classList.add('done'); })); }); }).catch((e) => { console.error(e); $('load').classList.add('err'); $('lmsg').textContent = navigator.onLine ? 'The map didn\u2019t load. Check your connection.' : `You\u2019re offline, and ${here.name} isn\u2019t saved on this device yet.`; const b = $('lretry'); b.hidden = false; b.onclick = () => location.reload(); addEventListener('online', () => location.reload(), { once: true }); if ($('tplace').hidden) choosePlace($('tplace'), $('places2'), here, () => {}, wantReal); b.focus({ preventScroll: true }); });
+const settled = eased.stop ? new Promise<void>((ok) => { boot.wait(); setTimeout(ok, 100); }) : Promise.all([(mapP = load()), wantReal() ? scenery().catch((e) => { console.error(e); boot.note(e); return null; }) : null]).then(async ([w, land]) => {
+  loaded(92, 'Getting the boat ready'); await new Promise((ok) => setTimeout(ok, 30)); await during('boat', () => start(w, land)); if (boot.failed) return; loaded(100); startedAt = performance.now(); boot.done(told);
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (titled) ($('tcont').hidden ? $('tnew') : $('tcont')).focus({ preventScroll: true }); else if (!isNewGame) $('load').classList.add('done'); }));
+}).catch((e) => {
+  console.error(e); const { text, lighter } = reason(e, navigator.onLine, here.name); boot.fail(null, e, text, lighter);
+  addEventListener('online', () => location.reload(), { once: true }); if ($('tplace').hidden) choosePlace($('tplace'), $('places2'), here, () => {}, wantReal);
+});
 
 // ---- installable, offline-capable app, kept up to date ----
 // The service worker serves the saved copy first (that's what makes it work offline), so on every
@@ -1813,16 +1824,21 @@ Promise.all([(mapP = load()), wantReal() ? scenery().catch((e) => { console.erro
 const JUST_STARTED_MS = 15_000;
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   const hadCopy = !!navigator.serviceWorker.controller;
+  /** At most one reload by itself in a while: loading twice at once is a lot to ask of a phone, and it must never go round in circles. */
+  const mayReload = () => { if (phone && Number($('lprog').getAttribute('aria-valuenow')) >= 74) return false; /* the heavy part is done: a phone keeps what it has, and is offered the button */ try { const t = Date.now(); if (t - Number(sessionStorage.getItem('updated') ?? 0) < 300_000) return false; sessionStorage.setItem('updated', String(t)); return true; } catch { return false; /* nowhere to remember it */ } };
   let switching = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadCopy || switching) return;
-    if (!startedAt || performance.now() - startedAt < JUST_STARTED_MS) { switching = true; location.reload(); return; }
+    if ((!startedAt || performance.now() - startedAt < JUST_STARTED_MS) && !boot.failed && mayReload()) { switching = true; boot.reloading('reloaded itself for a new version'); location.reload(); return; }
     if (document.getElementById('bupdate')) return;
     const b = document.createElement('div');
     b.id = 'bupdate'; b.setAttribute('role', 'status'); const go = document.createElement('button'), no = document.createElement('button'); go.textContent = 'A new version is ready. Update now'; go.onclick = () => { switching = true; location.reload(); }; no.className = 'shut'; no.setAttribute('aria-label', 'Not now'); no.append(icon('close')); no.onclick = () => b.remove(); /* the next visit gets it anyway */ b.append(go, no);
     document.body.append(b);
   });
-  void navigator.serviceWorker.ready.then((r) => r.active?.postMessage({ keep: (wantReal() ? [here.map, here.bin, here.city, lower() ? here.landSmall : here.land, ...(here.streets ? [here.streets] : [])] : [here.map, here.bin]).map((f) => `data/${f}`) })); // saves this place for sailing with no connection
-  void navigator.serviceWorker.register('./sw.js').then((r) => r.update()).catch(() => { /* offline: the saved copy it is */ });
+  // Saving waits until the game is up, and on a first visit so does the worker itself, so that loading has the memory and the line to itself.
+  const later = settled.then(() => new Promise((ok) => setTimeout(ok, 8000)));
+  void Promise.all([navigator.serviceWorker.ready, later]).then(([r]) => r.active?.postMessage({ keep: (wantReal() ? [here.map, here.bin, here.city, lower() ? here.landSmall : here.land, ...(here.streets ? [here.streets] : [])] : [here.map, here.bin]).map((f) => `data/${f}`) })); // saves this place for sailing with no connection
+  void (hadCopy ? Promise.resolve() : later).then(() => navigator.serviceWorker.register('./sw.js')).then((r) => r.update()).catch(() => { /* offline: the saved copy it is */ });
 }
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e as typeof prompt; });
+boot.armed();

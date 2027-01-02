@@ -4,6 +4,12 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.22.2', date: '2027-01-01', name: 'An easier start', changes: [
+    'Loading takes less memory, most of all on the bigger maps, which helps phones',
+    'If a phone closes the page while the game loads, the next start uses lighter graphics by itself. Pick a level in Controls, Display to go back',
+    'When the game can\u2019t load, the screen says which step stopped, with a line of details to pass on',
+    'The title no longer gets stuck when the page was opened in a tab behind another one',
+  ] },
   { v: '0.22.1', date: '2027-01-01', name: 'The whole fleet', changes: [
     'The Skipjack 30 now matches the other three boats, with stitched seats, a laid teak deck, real glass and a new dash. She handles the same, and your paint, name and flag carry over',
     'Boats tied up at marinas and the boats of other captains in a room have the new look too, in their own colors, with lamps at night',

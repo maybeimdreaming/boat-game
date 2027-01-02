@@ -12,6 +12,7 @@ function mask(text: string, rows: number): { w: number; h: number; on: Uint8Arra
 
 /** Draws the lines centred in the canvas, `width` CSS pixels across, and sizes it to fit. */
 export function knit(cv: HTMLCanvasElement, lines: { text: string; rows: number }[], width: number) {
+  if (!(width > 40)) return; // a page opened out of sight can have no width yet, and is drawn when it gets one
   const D = Math.min(devicePixelRatio || 1, 2), M = lines.map((l) => mask(l.text, l.rows)), across = Math.max(...M.map((m) => m.w)), sx = width / (across + 1), sy = sx * 0.86, gap = 3.2, tall = M.reduce((a, m) => a + m.h, 0) + gap * (M.length - 1) + 2;
   cv.width = Math.round(width * D); cv.height = Math.round(tall * sy * D); cv.style.width = `${width}px`; cv.style.height = `${tall * sy}px`; const g = cv.getContext('2d')!; g.scale(D, D); g.lineCap = 'round';
   let y0 = 1; M.forEach((m, n) => {

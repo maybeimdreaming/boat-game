@@ -242,17 +242,19 @@ export class World {
   }
 
   private buildReach(): Uint8Array {
-    const { w, h, clear } = this, out = new Uint8Array(w * h), q = new Int32Array(w * h);
+    const { w, h, clear } = this, out = new Uint8Array(w * h); let q = new Int32Array(1 << 16); // goes round and round: only the edge of what has been reached is in it, never the whole map
     // Seed from the most open cell near the middle of the map.
     let s = 0, best = -1;
     for (let r = h * 0.4 | 0; r < h * 0.6; r += 5) for (let c = w * 0.4 | 0; c < w * 0.65; c += 5) {
       const i = r * w + c; if (clear[i] > best) { best = clear[i]; s = i; }
     }
-    let a = 0, b = 0; q[b++] = s; out[s] = 1;
-    while (a < b) {
-      const i = q[a++];
-      for (const j of [i - 1, i + 1, i - w, i + w]) if (!out[j] && clear[j] >= 10) { out[j] = 1; q[b++] = j; }
-    }
+    let a = 0, n = 0, full = q.length; const add = (j: number) => {
+      if (out[j] || clear[j] < 10) return; out[j] = 1;
+      if (n === full) { const more = new Int32Array(full * 2); more.set(q.subarray(a)); more.set(q.subarray(0, a), full - a); q = more; a = 0; full *= 2; }
+      q[(a + n++) & (full - 1)] = j;
+    };
+    out[s] = 1; q[n++] = s;
+    while (n) { const i = q[a]; a = (a + 1) & (full - 1); n--; add(i - 1); add(i + 1); add(i - w); add(i + w); }
     return out;
   }
 }
@@ -267,7 +269,9 @@ export function unpack(meta: Meta, raw: Uint8Array): World {
   return new World(meta, z, new Int8Array(raw.buffer, raw.byteOffset + 2 * n, curW * curH * 2), undefined, open);
 }
 
-export async function gunzip(buf: ArrayBuffer): Promise<Uint8Array> {
-  const s = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(s).arrayBuffer());
+/** Unpacks a gzip file. Its last four bytes say how big it gets, so the room is taken once and not grown into, which needs double. */
+export async function gunzip(buf: ArrayBuffer): Promise<Uint8Array<ArrayBuffer>> {
+  const rd = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip')).getReader(), says = buf.byteLength < 18 ? 0 : new DataView(buf).getUint32(buf.byteLength - 4, true); let out = new Uint8Array(Math.min(says, buf.byteLength * 1040 /* more than gzip can manage, so the file is not one */)), n = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; if (n + value.length > out.length) { const more = new Uint8Array(Math.max(out.length * 2, n + value.length)); more.set(out); out = more; } out.set(value, n); n += value.length; }
+  return n === out.length ? out : out.slice(0, n);
 }

@@ -24,7 +24,7 @@ const keep=async f=>{const c=await caches.open(P),k=tag(f);const r=await c.match
 self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(F)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{const k=await caches.keys();await Promise.all(k.filter(x=>x.startsWith('boat-')&&x!==V).slice(0,-1).map(x=>caches.delete(x)));const c=await caches.open(P),ok=new Set(Object.keys(D).map(tag));for(const q of await c.keys())if(!ok.has(q.url))await c.delete(q);await self.clients.claim()})()));
 self.addEventListener('message',e=>{const l=e.data?.keepModels?Object.keys(D).filter(f=>/^(models|assets\\/(model-loaders|pier)-)/.test(f)):(e.data&&e.data.keep||[]).filter(f=>D[f]);e.waitUntil(Promise.all(l.map(f=>keep(f).catch(()=>{}))))});
-self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;const f=name(e.request.url);if(D[f]){e.respondWith(keep(f));return}const o={ignoreSearch:true,ignoreVary:true};e.respondWith(caches.open(V).then(c=>c.match(e.request,o)).then(r=>r||caches.match(e.request,o)).then(r=>r||fetch(e.request)))});
+self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||e.request.headers.has('range')||new URL(e.request.url).origin!==location.origin)return;const f=name(e.request.url);if(D[f]){e.respondWith(keep(f));return}const o={ignoreSearch:true,ignoreVary:true};e.respondWith(caches.open(V).then(c=>c.match(e.request,o)).then(r=>r||caches.match(e.request,o)).then(r=>r||fetch(e.request)))});
 ` });
     },
   };
