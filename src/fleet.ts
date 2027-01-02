@@ -213,7 +213,7 @@ export class Fleet {
         return;
       }
       this.status = full ? 'Session full' : nobody ? 'No server here' : 'Reconnecting';
-      this.notice(this.status + ' · Solo play continues');
+      this.notice(full || nobody ? this.status : 'Reconnecting · You can sail on');
       this.retry = full || nobody ? Infinity : performance.now() + this.delay;
       this.delay = Math.min(30000, this.delay * 2);
     };

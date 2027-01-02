@@ -9,6 +9,7 @@ import type { Hid, HidDevice } from '../src/ui/dslink.ts';
 import { Feel, calm, load, pulls } from '../src/ui/feel.ts';
 import type { Helm } from '../src/ui/feel.ts';
 import { Sense } from '../src/ui/sense.ts';
+import { Shaker, shakerOf } from '../src/ui/shaker.ts';
 import { fresh, readPrefs } from '../src/ui/padmap.ts';
 
 const hex = (a: Uint8Array) => Buffer.from(a).toString('hex'), wait = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -96,7 +97,25 @@ test('at the helm of a real boat: few reports, and loose the moment nobody is st
 test('the Controller page only offers it for a DualSense, and says plainly what is in the way', async () => {
   const page = (s: Sense, name: string) => { const text: string[] = [], keys: Record<string, () => void> = {}; const p = { head: (a: string) => { text.push(a); return () => {}; }, note: (a: string) => text.push(a), button: (a: string, f: () => void) => { keys[a] = f; }, toggle: (a: string) => text.push(a), slider: () => {} }; s.draw(p as never, () => 0, () => {}, name); return { text: text.join(' '), keys: Object.keys(keys) }; };
   const can = new Sense(hid(made()), 'Linux x86_64', fresh()); assert.deepEqual(page(can, 'Xbox 360 Controller (Vendor: 045e Product: 028e)'), { text: '', keys: [] }); assert.deepEqual(page(can, NAME).keys, ['Connect']); assert.match(page(can, 'Microsoft X-Box 360 pad 0 (Vendor: 28de Product: 11ff)').text, /Steam/);
-  const fox = page(new Sense(null, 'Linux x86_64', fresh()), '054c-0ce6-DualSense Wireless Controller'); assert.deepEqual(fox.keys, []); assert.match(fox.text, /Chrome or Edge/);
+  const fox = page(new Sense(null, 'Linux x86_64', fresh()), '054c-0ce6-DualSense Wireless Controller'); assert.deepEqual(fox.keys, []); assert.match(fox.text, /Chrome and Edge/);
   const said = [fox.text, page(can, NAME).text]; for (const [os, d] of [['Linux x86_64', made(CABLE, { refuse: true })], ['Win32', made(CABLE, { refuse: true })], ['MacIntel', made(AIR)], ['Win32', null]] as const) { const s = new Sense(hid(d), os, fresh()); await s.link.connect(); const g = page(s, NAME); assert.deepEqual(g.keys, ['Connect'], os); said.push(g.text); }
   assert.match(said[2], /steam-devices/); assert.doesNotMatch(said[3], /steam-devices/); assert.match(said[4], /cable/); await can.link.connect(); const on = page(can, NAME); assert.deepEqual(on.keys, ['Try the triggers']); said.push(on.text); assert.equal(new Set(said).size, said.length); for (const s of said) assert.doesNotMatch(s, /[\u2013\u2014]|undefined/);
+});
+
+/** A browser's own shaker that writes down what it is asked. */
+const shakes = (o: object = { canPlayEffectType: (t: string) => t === 'dual-rumble' }) => { const calls: { low: number; high: number; ms: number }[] = []; let resets = 0; return { calls, get resets() { return resets; }, playEffect: async (type: string, e: { duration: number; strongMagnitude: number; weakMagnitude: number }) => { assert.equal(type, 'dual-rumble'); assert.ok(e.duration > 0 && e.duration <= 1000 && e.strongMagnitude >= 0 && e.strongMagnitude <= 1 && e.weakMagnitude >= 0 && e.weakMagnitude <= 1); calls.push({ low: e.strongMagnitude, high: e.weakMagnitude, ms: e.duration }); throw new Error('browsers may refuse'); }, reset: async () => { resets++; }, ...o }; };
+test('only a browser that says it can shake is asked to, in whichever way it says so', () => {
+  const has = (o: object) => !!shakerOf({ vibrationActuator: o }); assert.ok(has(shakes()) && has(shakes({ effects: ['dual-rumble', 'trigger-rumble'] })) && has(shakes({})));
+  assert.ok(!has(shakes({ effects: [] })) && !has(shakes({ canPlayEffectType: () => false })) && !has({ type: 'vibration', pulse: async () => true }), 'Firefox\u2019s old pulse is left alone'); for (const p of [null, undefined, {}, { vibrationActuator: null }]) assert.equal(shakerOf(p), null);
+});
+test('a shaker is called when the strength changes, and told to stop only if it would go on', () => {
+  const a = shakes(), s = new Shaker(); s.set(a, 0.5, 0.2, 0, 100); s.set(a, 0.5, 0.2, 33, 67); assert.equal(a.calls.length, 1); s.set(a, 0.2, 0.1, 66, 90); assert.equal(a.calls.length, 2); s.stop(100); assert.equal(a.resets, 1); s.stop(110); assert.equal(a.resets, 1); s.set(a, 1, 1, 200, 50); s.stop(300); assert.equal(a.resets, 1, 'over by itself'); s.set(a, 1, 1, 400, 9e9); assert.equal(a.calls.at(-1)!.ms, 1000);
+});
+test('without a way to the triggers, as in Safari, knocks still have a side, and the page says what it can do', async () => {
+  const w = await loadWorld(), sim = makeSim(w), s = new Sense(null, 'MacIntel', fresh()), a = shakes(), ID = 'DualSense Wireless Controller Extended Gamepad', pad = { vibrationActuator: a }; let now = 1000; const go = (n: number, hands = { live: true, idle: false, here: true }, p: object | null = pad, id = ID) => { for (let i = 0; i < n; i++) s.step((now += 1000 / 60), sim, hands, id, 'standard', p); };
+  const seen = () => { let t = ''; s.draw({ head: () => () => {}, note: (v: string) => { t += v; }, button: () => assert.fail('no button that can\u2019t work'), toggle: () => {}, slider: () => {} } as never, () => now, () => {}, ID); return t; };
+  assert.ok(s.minds(ID) && !s.minds('Xbox Wireless Controller Extended Gamepad')); go(5); assert.equal(a.calls.length, 0, 'nothing to feel yet'); assert.match(seen(), /has no way to move the triggers/);
+  sim.emit('collision', 'Hit a pier', { zone: 'starboard', cost: 0.2, kn: 20, x: 0, y: 0 }); go(90); assert.ok(a.calls.length >= 2 && a.calls.length <= 8, `${a.calls.length} calls`); assert.ok(a.calls[0].high > a.calls[0].low); const n = a.calls.length; go(120); assert.equal(a.calls.length, n, 'and then quiet');
+  assert.ok(s.tap([40, 30, 80])); go(30); assert.ok(a.calls.length > n); s.tap([400]); go(4); const r = a.resets; s.rest(); assert.equal(a.resets, r + 1, 'stops when the page is left');
+  go(3, undefined, {}); assert.equal(s.tap([40]), false, 'nothing here can shake'); assert.match(seen(), /can\u2019t shake the controller or move its triggers/); const p = fresh(); p.rumble = false; const off2 = new Sense(null, '', p), b = shakes(); off2.step(1, sim, { live: true, idle: false }, ID, 'standard', { vibrationActuator: b }); off2.tap([90]); off2.step(50, sim, { live: true, idle: false }, ID, 'standard', { vibrationActuator: b }); assert.equal(b.calls.length, 0);
 });

@@ -55,7 +55,7 @@ import { LocationEggs, hornReply } from './sim/eggs.ts';
 import { Shipwrecked, offshore } from './sim/shipwrecked.ts';
 import { Gigs, unmanned } from './sim/gigs.ts';
 import { CLEAN_DOCK_BONUS, Logbook, encodeTransfer, rankFor } from './sim/progress.ts';
-import { Career, PAGE_KEY, excuse } from './career.ts'; import type { Meta as SlotCard } from './career.ts';
+import { Career, PAGE_KEY, RoomGame, excuse } from './career.ts'; import type { Meta as SlotCard } from './career.ts';
 import { isCareerKey, isPerPlace, listSlots, livePlayed, mostRecentSlot } from './sim/slots.ts';
 import type { SlotId, SlotStorage, StoreKey } from './sim/slots.ts';
 import { PauseMenu } from './ui/pause.ts';
@@ -110,26 +110,29 @@ const rawStorage: SlotStorage = {
   setItem: (k, v) => localStorage.setItem(k, v),
   removeItem: (k) => { try { localStorage.removeItem(k); } catch { /* private mode */ } },
 };
+/** A room with other players. Everybody starts fresh in it, in a game apart from their own (`RoomGame`). A page loaded again in the same tab goes on with it. */
+const room = q.get('room') ?? '', inRoom = validRoom(room) && here.ready, berthed = `${here.id}:${room}`, session = (() => { try { return sessionStorage; } catch { return null; } })();
+const roomGame = inRoom ? new RoomGame(session, session?.getItem('room') === berthed, rawStorage.getItem('me')) : null, live: SlotStorage = roomGame ?? rawStorage;
 /** The game being played, and the only way to another one (career.ts). `pen` is how it reaches the game once there is one. Everything of the game goes through `store.set`, which is silent once the page has been left. */
 const pen = { write: () => {}, meta: (): SlotCard => ({ placeId: here.id, placeName: here.name, boatId: STARTER_BOAT, boatName: '', cash: 0, moneyOn: true, rank: '', odoNm: 0, ownedBoats: 1, harbors: 0, dockName: '' }), ended: () => false, room: () => false, lost: () => {}, failed: () => {} };
 const career = new Career({
-  storage: rawStorage, write: () => pen.write(), meta: () => pen.meta(), ended: () => pen.ended(), room: () => pen.room(), lost: () => pen.lost(), failed: () => pen.failed(),
+  storage: live, write: () => pen.write(), meta: () => pen.meta(), ended: () => pen.ended(), room: () => pen.room(), lost: () => pen.lost(), failed: () => pen.failed(),
   go: (place, params) => {
     const u = new URL(location.href); for (const k of ['from', 'to', 'go', 'place', 'title', 'newgame', 'boat', 'room', 'seed', 'hour', 'day', 'rate', 'weather', 'gig', 'egg', 'deckster']) u.searchParams.delete(k); // whatever a link had set up is for the game it opened
     u.searchParams.set('place', place); for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v); location.replace(u.href); // not a page to come back to with Back
   },
 });
-const store = { get: (k: StoreKey) => rawStorage.getItem(key(k)), set: (k: StoreKey, v: string) => { if (isCareerKey(k)) career.set(k, key(k), v); else try { rawStorage.setItem(key(k), v); } catch { /* only a setting */ } } };
+const store = { get: (k: StoreKey) => (isCareerKey(k) ? live : rawStorage).getItem(key(k)), set: (k: StoreKey, v: string) => { if (isCareerKey(k)) career.set(k, key(k), v); else try { rawStorage.setItem(key(k), v); } catch { /* only a setting */ } } };
 // Links can also set the pace, the weather, the boat or a guest, for trying things out. In a room with other players that would not be fair.
-if (validRoom(q.get('room') ?? '')) for (const k of ['rate', 'weather', 'boat', 'gig', 'egg', 'deckster']) q.delete(k);
+if (inRoom) for (const k of ['rate', 'weather', 'boat', 'gig', 'egg', 'deckster']) q.delete(k);
 /** Also when the page was loaded again before the story was over. */
-const isNewGame = q.get('newgame') === '1' || (q.get('title') === '0' && !q.has('to') && !q.has('room') && career.slot !== null && !livePlayed(rawStorage));
+const isNewGame = q.get('newgame') === '1' || (q.get('title') === '0' && !q.has('to') && !inRoom && career.slot !== null && !livePlayed(rawStorage));
 if (isNewGame) {
   try { const u = new URL(location.href); u.searchParams.delete('newgame'); history.replaceState(null, '', u.href); } catch { /* ignore */ }
 }
 
 // The knitted name greets you while the place loads and stays for the title screen. Links that already say where to go skip it.
-const titled = q.get('title') !== '0' && !q.has('to') && !isNewGame, wordmark = () => { const wide = innerWidth > innerHeight; try { knit($<HTMLCanvasElement>('knit'), wide ? [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT ADVENTURE', rows: 10 }] : [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT', rows: 13 }, { text: 'ADVENTURE', rows: 13 }], Math.min(innerWidth - 32, wide ? Math.min(620, innerWidth * 0.46, innerHeight * 0.95) : 460)); } catch (e) { boot.note(e); /* only the lettering */ } }; if (!titled) career.play();
+const titled = q.get('title') !== '0' && !q.has('to') && !isNewGame && !inRoom, wordmark = () => { const wide = innerWidth > innerHeight; try { knit($<HTMLCanvasElement>('knit'), wide ? [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT ADVENTURE', rows: 10 }] : [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT', rows: 13 }, { text: 'ADVENTURE', rows: 13 }], Math.min(innerWidth - 32, wide ? Math.min(620, innerWidth * 0.46, innerHeight * 0.95) : 460)); } catch (e) { boot.note(e); /* only the lettering */ } }; if (!titled) career.play();
 if (!titled) { $('lmsg').textContent = `Loading ${here.name}`; } // the title belongs to the whole game, so it names no place
 wordmark(); void document.fonts.load("850 40px 'Inter Variable'").then(wordmark, () => { /* the plain letters do */ }); addEventListener('resize', () => { if (!$('load').classList.contains('done')) wordmark(); });
 
@@ -215,24 +218,25 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   if (land) try { real = await during('build', () => land!.make(sim)); real.dress(player(store.get('me'))); real.setCosmetics(garage.cosmeticsFor(sim.spec.id)); real.tune(tuning); } catch (e) { console.error(e); boot.note(e); } if (!real) Simple = await simpleCode();
   const ears = new Earshot(world); let heard = QUIET; if (land) ears.town(land.city); setPlain(light());
   const alerts = new Alerts($('alert'), $('glow')), lockdown = new Lockdown($('alert')), trips = new Trips(sim, store.get, store.set);
-  const room = q.get('room') ?? '', /** The world everybody in the room has, once the server tells of it. */ shared = new Follow(sim);
+  const /** The world everybody in the room has, once the server tells of it. */ shared = new Follow(sim);
   /** The room this browser tab is in, so reloading the page carries on from where she was. */
   const tab = { get: () => { try { return sessionStorage.getItem('room') ?? ''; } catch { return ''; } }, set: (v: string) => { try { sessionStorage.setItem('room', v); } catch { /* private mode */ } } };
-  const berthed = here.id + ':' + room, again = { name: '', dock: '' }; let reloaded = !!saved && tab.get() === berthed; if (!validRoom(room)) tab.set('');
+  const again = { name: '', dock: '' }; let reloaded = !!saved && tab.get() === berthed; if (!inRoom) tab.set('');
   let fleet: Fleet | undefined, crew: ReturnType<typeof crewUI> | undefined;
-  function leaveFleet() {
+  /** Out of the room, for good: the game played in it ends with it, and the title has her own. */
+  function leaveRoom() {
     fleet?.leave();
     fleet = map.fleet = mini.fleet = undefined;
     deckGun?.remove();
     deckGun = undefined;
     crew?.remove();
     crew = undefined;
-    q.delete('room');
     tab.set('');
-    history.replaceState(null, '', '?' + q.toString());
+    career.exit(rawStorage.getItem('place') ?? here.id);
+    roomGame?.clear();
   }
   let fleetViews: import('./render/fleet.ts').FleetViews | undefined, deckGun: import('./ui/gun.ts').DeckGun | undefined, gunWords: typeof import('./ui/gun.ts').gunHelp | undefined;
-  if (validRoom(room) && here.ready) {
+  if (inRoom) {
     const endpoint = new URL('/sail', location.href);
     endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     endpoint.search = new URLSearchParams({ room, place: here.id }).toString();
@@ -249,11 +253,11 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
 
   /** In a room with other players: time runs at one speed for everybody, nobody can stop it, and most of the hidden page is off. */
   const together = () => !!fleet?.together;
-  /** Playing in a room, where there are no save slots, and not only on the title of one. */
-  const roomed = () => together() && !document.body.classList.contains('titled');
+  let givenUp = false;
   let wasTogether = false; const downed = new Set<number>();
   const meetRoom = () => {
     if (shared.on && (!together() || shared.stale(performance.now()))) shared.leave();
+    if (fleet && !together() && !givenUp) { givenUp = true; alerts.show(fleet.status === 'Session full' ? 'This room is full' : 'This room doesn\u2019t answer', 'Back to the title in a moment', 'blue', 6000); setTimeout(() => { if (fleet) leaveRoom(); }, 4000); }
     const yes = together(), all = yes ? fleet!.players : []; if (!all.length) sim.mates.sync(all);
     for (const p of all) if (p.lost !== downed.has(p.id)) { if (p.lost) { downed.add(p.id); alerts.show(`${p.name} is out of action`, 'Back at a marina soon', 'plain', 4000); } else downed.delete(p.id); }
     for (const { mate, x, y, vx, vy } of sim.mates.list) if (mate.slap) { const k = mate.slap, dx = x - sim.boat.x, dy = y - sim.boat.y, d = Math.hypot(dx, dy); mate.slap = 0; if (d > 500 || paused) continue; chime.slam((0.3 + k * 0.7) * (1 - d / 520), clamp((dx * Math.cos(sim.boat.h) - dy * Math.sin(sim.boat.h)) / 60, -1, 1)); if (viz === real) real!.spatter(x, y, k * 0.8, vx, vy); }
@@ -933,7 +937,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         const session = fleet, status = p.head('Multiplayer', session.status);
         live = () => status(session.id ? 'Boat ' + session.id + ' · ' + (1 + session.players.length) + '/8' : session.status);
         live();
-        p.note('Sail together on ' + here.name + '. Look for colored flags and numbered chart markers. Everybody starts at a dock of their own, and has the same weather and traffic. Your boats can hit, damage and sink each other, except at a dock. Time runs at one speed for everyone. Careers stay your own.');
+        p.note('Sail together on ' + here.name + '. Look for colored flags and numbered chart markers. Everybody starts at a dock of their own, and has the same weather and traffic. Your boats can hit, damage and sink each other, except at a dock. Time runs at one speed for everyone. Everybody starts fresh in a room, and your own game stays as you left it.');
         const c = garage.policy, left = Math.max(1, Math.ceil((POLICY_DAY - c.t) / 60));
         p.head('Insurance', `${usd(policyRate())} a day`);
         p.note(`${c.due ? `You owe ${usd(c.due)}. It comes out once you have it. ` : `Next bill in ${left} min. `}The price goes by your boat${c.accidents ? ` and the ${c.accidents === 1 ? 'accident' : `${c.accidents} accidents`} on your record` : ' and any accidents you cause'}. A day without one takes one off. If somebody else sinks you, it pays ${COVERED * 100}% of the claim.`);
@@ -945,8 +949,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
           catch { window.prompt('Copy this invite link', invite.href); }
         });
         p.button('Leave session', () => {
-          leaveFleet();
           panel.close();
+          leaveRoom();
         });
       }
       drawLogbook(p, {
@@ -959,13 +963,13 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         stats: { odo: trips.odo, rides: rides.count, harbors: logbook.totalFound(), ownedBoats: garage.owned.size, cleanDocks: logbook.cleanDocks },
         sailTo: (spot) => { panel.close(); if (go(spot.x, spot.y, spot.n, spot.mode) && !ap.engaged && sim.selfDriving) engage(); },
         enterPhotoMode: () => { void enterPhotoMode(); },
-        saves: !roomed(),
+        saves: !inRoom,
         exportSave: () => { pen.write(); return encodeTransfer((k) => rawStorage.getItem(k)); },
         importSave: (data) => { const f = career.adopt(data, here.id); return f ? excuse(f) : null; },
       });
       p.head('This session');
       p.stats([['Odometer', n(trips.odo)], ['Self-driven', `${s.distance > 1 ? Math.floor((s.selfDriven / s.distance) * 100 + 0.01) : 0}%`], ['Current streak', n(sim.streak)], ['Best streak', n(trips.best)], ['Interventions', String(s.interventions)], ['Contacts', String(s.collisions + s.groundings)], ['Trips cut short', String(s.failures)], ['Closest pass', Number.isFinite(s.minSep) ? `${Math.max(0, Math.round(s.minSep))} m` : 'None yet']]);
-      if ($('tplace').dataset.many) p.button('Sail somewhere else', () => { panel.close(); keepTrip(); $('tplace').click(); });
+      if ($('tplace').dataset.many && !inRoom) p.button('Sail somewhere else', () => { panel.close(); keepTrip(); $('tplace').click(); });
     } },
     { icon: 'pad', name: 'Controller', draw: (p: Panel) => drawPad(p, padPage) },
     { icon: 'info', name: 'About', draw: (p: Panel) => {
@@ -1107,8 +1111,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     return making === 'done';
   };
   /** Escape, or back on a controller. While joining it means sailing alone instead, as it does on the page for the name. */
-  const backMe = () => { if (making === 'yes') { leaveFleet(); making = 'no'; labelMe(false); } doneMe(); };
-  const doneMe = () => { if (!posing) return; if (making === 'yes') { making = 'done'; store.set('me', JSON.stringify(me)); labelMe(false); } posing = false; $('me').hidden = true; document.body.classList.remove('posing'); real!.portrait(false); viz.zoom = 1; viz.setHour(hour, true); viz.setCam(document.body.classList.contains('titled') ? 'orbit' : camMode); if (!wasPaused) setPause(false); if (simpleBefore) void showView('simple'); if (modeBefore !== mode) setMode(modeBefore); if (document.body.classList.contains('titled')) startScreen?.start(); fit(); };
+  const backMe = () => { if (making === 'yes') { making = 'no'; labelMe(false); doneMe(); leaveRoom(); return; } doneMe(); };
+  const doneMe = () => { if (!posing) return; if (making === 'yes') { making = 'done'; store.set('me', JSON.stringify(me)); if (inRoom && !rawStorage.getItem('me')) try { rawStorage.setItem('me', JSON.stringify(me)); } catch { /* she makes one again next time */ } labelMe(false); } posing = false; $('me').hidden = true; document.body.classList.remove('posing'); real!.portrait(false); viz.zoom = 1; viz.setHour(hour, true); viz.setCam(document.body.classList.contains('titled') ? 'orbit' : camMode); if (!wasPaused) setPause(false); if (simpleBefore) void showView('simple'); if (modeBefore !== mode) setMode(modeBefore); if (document.body.classList.contains('titled')) startScreen?.start(); fit(); };
   $('medone').onclick = doneMe; $('mereset').onclick = () => { Object.assign(me, fresh()); real?.dress(me); store.set('me', JSON.stringify(me)); chime.tap(); drawMe(); };
   $('me').addEventListener('keydown', (e) => { if (e.key === 'Escape') backMe(); e.stopPropagation(); });
 
@@ -1146,7 +1150,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
 
   // ---- controller ----
   const pp = readPrefs(store.get('pad')), prompts = new Prompts(document.body); let padId = '', aiming = false, hudRing = false; const padBrand = () => (pp.names === 'auto' ? brandOf(padId) : pp.names);
-  const padPage: PadPage = { prefs: pp, brand: padBrand, name: () => padId.replace(/\s*\((?:standard gamepad)?.*\)\s*$/i, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim(), save: () => { store.set('pad', JSON.stringify(pp)); if (prompts.on) prompts.show(true, padBrand(), pp); }, redraw: () => { redrawTab('Controller'); if (pauseMenu.currentView === 'pad') pauseMenu.draw(); }, catch: (f) => { pads.catch = f; }, test: () => { sense.show(performance.now()); rumble(220); }, triggers: (p) => sense.draw(p, () => performance.now(), padPage.save, padId) };
+  const padPage: PadPage = { prefs: pp, brand: padBrand, name: () => padId.replace(/\s*\((?:standard gamepad)?.*\)\s*$/i, '').replace(/ (?:extended )?gamepad$/i, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim(), save: () => { store.set('pad', JSON.stringify(pp)); if (prompts.on) prompts.show(true, padBrand(), pp); }, redraw: () => { redrawTab('Controller'); if (pauseMenu.currentView === 'pad') pauseMenu.draw(); }, catch: (f) => { pads.catch = f; }, test: () => { sense.show(performance.now()); rumble(220); }, triggers: (p) => sense.draw(p, () => performance.now(), padPage.save, padId) };
   const nav = navigator as Navigator & { hid?: Hid; userAgentData?: { platform: string } }, sense = new Sense(nav.hid ?? null, nav.userAgentData?.platform || nav.platform, pp, () => padPage.redraw()); setInterval(() => sense.watch(performance.now()), 1000); addEventListener('blur', () => sense.rest()); addEventListener('pagehide', () => sense.rest()); document.addEventListener('visibilitychange', () => { if (document.hidden) sense.rest(); });
   const rumble = (ms: number, pattern: number | number[] = ms) => { if (!pp.rumble || sense.tap(pattern) || !prompts.on) return; try { for (const g of navigator.getGamepads()) if (g?.id === padId) void g.vibrationActuator?.playEffect?.('dual-rumble', { duration: Math.min(400, ms * 1.5), strongMagnitude: Math.min(1, 0.25 + ms / 300), weakMagnitude: 0.4 })?.catch(() => {}); } catch { /* cannot shake */ } }; onRumble(rumble);
   const usingPad = (on: boolean) => { if (prompts.on === on) return; prompts.show(on, padBrand(), pp); if (!on) { hudRing = false; aiming = false; pads.drop(); if (pads.catch) { pads.catch = null; notAsking(); padPage.redraw(); } } };
@@ -1185,7 +1189,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     prompts.hints(l, aiming && (!s || ride) ? 'aim' : !s || ride || ring ? 'top' : !s.whole ? 'bar' : s.root === $('tbox') ? 'title' : 'menu');
   };
   const pollPads = (now: number, dt: number) => { let l: readonly (Gamepad | null)[] = []; try { l = navigator.getGamepads?.() ?? []; } catch { /* not allowed here */ } if (l.some(Boolean) || pads.used) pads.step(l, now, dt, document.hasFocus()); if (talkWith >= 0 && !pads.down.has(talkWith)) { talkWith = -1; crew?.voice.release('pad'); } if (sim.jump.on) { const both = pads.down.has(B.lb) && pads.down.has(B.rb), s = both ? padScope() : null, ok = both && (!s || s.root === $('rbtn')); if (ok !== padHop) { padHop = ok; readKeys(); } } padHints();
-    if (sense.link.on) sense.step(now, sim, { here: prompts.on && document.hasFocus(), live: prompts.on && !paused && !asleep && !posing && !photo.active && !sim.over && document.hasFocus() && !document.body.classList.contains('titled') && !padScope()?.whole, idle: ap.engaged || !!sim.moored || !!sim.tying || !!sim.anchor, share: together() || sim.ashore ? 1 : clamp((sim.pace - PACE.dock) / (PACE.open - PACE.dock), 0, 1) /* softer by a dock, where the world goes by more slowly */ }, padId, pp.layout);
+    if (sense.minds(padId)) sense.step(now, sim, { here: prompts.on && document.hasFocus(), live: prompts.on && !paused && !asleep && !posing && !photo.active && !sim.over && document.hasFocus() && !document.body.classList.contains('titled') && !padScope()?.whole, idle: ap.engaged || !!sim.moored || !!sim.tying || !!sim.anchor, share: together() || sim.ashore ? 1 : clamp((sim.pace - PACE.dock) / (PACE.open - PACE.dock), 0, 1) /* softer by a dock, where the world goes by more slowly */ }, padId, pp.layout, l.find((p) => p?.id === padId));
   };
 
   // ---- when a trip is over ----
@@ -1290,7 +1294,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     }
 
     const hasAnySave = listSlots(rawStorage).some((s) => s !== null);
-    $('oload').hidden = !hasAnySave || roomed(); $('otitle').hidden = o.kind === 'broke'; if (o.kind === 'broke' && hasAnySave) text('over-record', 'Your last save is as you left it');
+    $('oload').hidden = !hasAnySave || inRoom; $('otitle').hidden = o.kind === 'broke'; if (o.kind === 'broke' && hasAnySave && !inRoom) text('over-record', 'Your last save is as you left it');
 
     closeOverlays();
     overEl.hidden = false;
@@ -1310,8 +1314,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (!sim.over) return;
     if (sim.over.kind === 'broke') {
       // Alone, that is the end of this game: the title, with the last save to go on from. In a room she joins it again with nothing, as if for the first time.
-      if (!fleet || !together()) { chime.tap(); const f = career.giveUp(here.id); if (f === 'elsewhere') career.toTitle(here.id); else if (f) alerts.show('The last save didn\u2019t open', excuse(f), 'blue', 6000); return; }
-      career.unslot(); // the new start must not go over the save of the old game
+      if (inRoom && !together()) { leaveRoom(); return; }
+      if (!fleet) { chime.tap(); const f = career.giveUp(here.id); if (f === 'elsewhere') career.toTitle(here.id); else if (f) alerts.show('The last save didn\u2019t open', excuse(f), 'blue', 6000); return; }
       purse.reset(); sub.reset(); rides.reset(); law.tickets = law.rest = 0; for (const p of PLACES) career.set('owed', keyFor(p, 'owed'), ''); garage.reset(); garage.setHomePort(home.n, true); saveGarage();
       chosenBoat = STARTER_BOAT; store.set('boat', STARTER_BOAT); onBoatPick?.(STARTER_BOAT);
       if (hunt.hunt.open) { garage.grantFsd(); saveGarage(); } sub.free = cheats.now.freeDriving || garage.hasLifetimeFsd(); store.set('ridden', ''); store.set('reviews', ''); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('gigs', gigs.save()); store.set('plan', sub.left.toFixed(0));
@@ -1348,7 +1352,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     chime.tap();
     pauseMenu.open('load');
   };
-  $('otitle').onclick = () => { chime.tap(); career.toTitle(here.id, validRoom(room) && fleet ? { room } : {}, true); };
+  $('otitle').onclick = () => { chime.tap(); if (inRoom) leaveRoom(); else career.toTitle(here.id, true); };
 
   // ---- readouts ----
   const ARROW = { left: 'M19 20v-8a5 5 0 0 0-5-5H5M9 3L5 7l4 4', right: 'M5 20v-8a5 5 0 0 1 5-5h9M15 3l4 4-4 4', pin: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 10.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z' };
@@ -1575,7 +1579,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     const simmed = performance.now(); late.took('think', spent.think); late.took('look', spent.look); late.took('sim', simmed - began - spent.think - spent.look);
     const a = acc / DT, pose = { x: prev.x + (b.x - prev.x) * a, y: prev.y + (b.y - prev.y) * a, h: prev.h + wrap(b.h - prev.h) * a, z: prev.z + (b.heave - prev.z) * a, pitch: prev.pitch + (b.pitch - prev.pitch) * a, roll: prev.roll + (b.roll - prev.roll) * a }; steady(pose, dt);
     if (fleet && !document.body.classList.contains('titled') && madeMe()) {
-      crew ??= crewUI(fleet, here.name, leaveFleet, { me: () => sim.boat, say: (title, text) => alerts.show(title, text, 'blue', 4500), store });
+      crew ??= crewUI(fleet, here.name, leaveRoom, { me: () => sim.boat, say: (title, text) => alerts.show(title, text, 'blue', 4500), store });
       if (again.name) { crew.rejoin(again.name); again.name = ''; }
       fleet.tick(now, () => sim.say(pose.z));
     }
@@ -1643,7 +1647,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     };
   };
 
-  pen.meta = buildSlotMeta; pen.ended = () => !!sim.over; pen.room = () => roomed();
+  pen.meta = buildSlotMeta; pen.ended = () => !!sim.over; pen.room = () => inRoom;
   /** All of the game at once, for a slot. */
   pen.write = () => { bank(true); saveGarage(); saveLogbook(); keepRides(); trips.keep(); store.set('boat', sim.spec.id); store.set('place', here.id); store.set('plan', sub.left.toFixed(0)); ownTime(); writeTrip(); };
   const loadSlot = (slot: SlotId, sure: boolean) => { const f = career.load(slot, sure); return f && excuse(f); };
@@ -1659,7 +1663,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
 
   const pauseMenu = new PauseMenu($('pause-menu'), {
     isTitle: () => document.body.classList.contains('titled'),
-    roomed,
+    roomed: () => inRoom,
     here: () => here,
     real: wantReal,
     summary: () => ({
@@ -1685,7 +1689,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     startNewGame: (placeId, slot, sure) => { const f = career.begin(placeId, slot, sure); return f && excuse(f); },
     openControls: () => { if (!pausedBeforeMenu) setPause(false); panel.open('Display'); },
     openPhotoMode: () => { void enterPhotoMode(pausedBeforeMenu); },
-    returnToTitle: (sure) => { const f = career.toTitle(here.id, validRoom(room) && fleet ? { room } : {}, sure); return f && excuse(f); },
+    returnToTitle: (sure) => { if (inRoom) { leaveRoom(); return null; } const f = career.toTitle(here.id, sure); return f && excuse(f); },
     options: {
       getView: () => style,
       setView: (v) => void setStyle(v),
@@ -1701,7 +1705,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   });
 
   // A game from before there were slots gets one, and so does one whose first save never came. A new game shows up in its slot right away.
-  if (isNewGame) career.seed(); else if (!validRoom(room)) career.settle();
+  if (isNewGame) career.seed(); else if (!inRoom) career.settle();
 
   /** Saves, then closes the window. Browsers only let a page close windows it opened itself (or an installed app), so otherwise it says that it is safe to close. */
   const quit = (): string | null => {
@@ -1709,7 +1713,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     setPause(true); startScreen?.stop(); chime.tap(); window.close();
     setTimeout(() => { text('byet', fault ? excuse(fault, slot) : slot ? 'Saved. See you soon.' : 'See you soon.'); $('bye').hidden = false; $('byeback').focus(); }, 200); return null;
   };
-  $('byeback').onclick = () => { if (career.state === 'left') location.reload(); else career.toTitle(here.id); }; $('tquit').onclick = () => void quit();
+  $('byeback').onclick = () => { if (inRoom) leaveRoom(); else career.exit(here.id); }; $('tquit').onclick = () => void quit();
   const refreshTitleMenu = () => {
     const allSlots = listSlots(rawStorage);
     const used = allSlots.filter(Boolean).length;
@@ -1720,7 +1724,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     contBtn.hidden = !any;
     contBtn.classList.toggle('tprimary', any);
     newBtn.classList.toggle('tprimary', !any);
-    if (any) { const m = live ? pen.meta() : cont!.meta, n = live ? career.slot : cont!.meta.slot; text('tcont-sub', `${live && fleet ? 'Back to the room' : n ? `Slot ${n}` : 'Not in a slot yet'} \u00b7 ${m.placeName}${m.moneyOn ? ` \u00b7 ${usd(Math.floor(m.cash))}` : ''}`); }
+    if (any) { const m = live ? pen.meta() : cont!.meta, n = live ? career.slot : cont!.meta.slot; text('tcont-sub', `${n ? `Slot ${n}` : 'Not in a slot yet'} \u00b7 ${m.placeName}${m.moneyOn ? ` \u00b7 ${usd(Math.floor(m.cash))}` : ''}`); }
     text('tnew-sub', used >= 3 ? 'Choose region & overwrite a slot' : 'Pick waters & start fresh');
     text('tquit-t', any ? 'Save and Quit' : 'Quit'); text('tload-sub', used ? `${used} of 3 slots saved` : 'No saved slots yet');
   };

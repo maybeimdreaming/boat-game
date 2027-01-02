@@ -267,6 +267,14 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 
 ## Handoffs
 
+### PAD-02, Firefox and Safari · Claude · 2027-01-01
+
+- **What** — 0.25.4. `firefoxSony()` in `padmap.ts` puts right how Firefox numbered a DualSense before 152 (115 and 140 still do): no layout on Windows and Mac, and triggers on axes 4 and 5 on Linux. `shaker.ts` plays `feel.ts` through `vibrationActuator` when WebHID isn't there or isn't connected, for a DualSense only.
+- **Read, not tried** — Firefox's `dom/gamepad` (115, 140, 153, release 162, main), WebKit's `platform/gamepad`, the Linux driver and the controller's published descriptors. Nobody has tried it in these browsers.
+- **Not confirmed** — The order macOS lists the parts of the controller in (taken as the order it describes itself in), and the exact name Safari gives it.
+- **Firefox's `pulse`** — Not used. Its source gives every ordinary controller no shakers on all three systems, and it is due to be removed.
+
+
 ### ROOM-01 · Claude · 2027-01-02
 
 - **Keep quiet about it** — Not in the changelog, README, docs, help, key lists or tips. It went in without a new version number for that reason.
@@ -279,9 +287,9 @@ before publishing to `feat/first-playable` (which auto-deploys to `boatgame.mayb
 - **Not checked** — A real phone, controller, ears, or two people.
 ### SAVE-01 · Claude · 2027-01-01
 
-- **Branch** — `feat/first-playable`, 0.25.2.
+- **Branch** — `feat/first-playable`, 0.25.2 to 0.25.5.
 - **Cause** — `loadSlot` and `startNewGame` changed the live storage and then left the page, whose `pagehide` wrote the running trip back over it.
-- **Changes** — New `src/career.ts` is the only writer of the game being played and the only way to another one. Everything of the game goes through `store.set` in `src/main.ts`, which is silent once the page has been left. `store` takes only keys listed in `src/sim/slots.ts`: a new one goes in `CAREER_GLOBAL_KEYS`, `CAREER_PLACE_KEYS` or `SETTING_KEYS`. Never write career keys with `localStorage`, and never set `location` in `src/main.ts`. `Fleet.restart()` leaves a room to join it again as new. The server is unchanged.
+- **Changes** — New `src/career.ts` is the only writer of the game being played and the only way to another one. Everything of the game goes through `store.set` in `src/main.ts`, which is silent once the page has been left. `store` takes only keys listed in `src/sim/slots.ts`: a new one goes in `CAREER_GLOBAL_KEYS`, `CAREER_PLACE_KEYS` or `SETTING_KEYS`. Never write career keys with `localStorage`, and never set `location` in `src/main.ts`. `Fleet.restart()` leaves a room to join it again as new. The server is unchanged. Since 0.25.5 a room is a game of its own (`RoomGame`, kept in the tab): career keys go through `live` in `src/main.ts`, which is that or the browser's storage, so never read them from `localStorage`. `leaveRoom()` is the way out of a room.
 - **Verified** — `test/career.test.ts` (20 tests, one with 8,000 random steps over slots, tabs, full storage and dying pages), the full suite and build, and 24 runs of the real start, menus and storage in Node, of which 14 of the first 17 failed before.
 - **Next** — The owner tries it on her devices.
 
