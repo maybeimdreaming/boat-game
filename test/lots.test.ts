@@ -55,3 +55,8 @@ test('the map of the lawns follows the camera and agrees with the town', () => w
   const g = lawn(w, F, () => false); assert.ok(g.mesh.geometry.attributes.position.count > 0); g.mesh.geometry.dispose(); T.dispose(); F.dispose(); assert.equal(uTurf.value.image.width, 1);
 }));
 test('a tuft of lawn is a few short blades', () => { const g = bladeShape(11), p = g.attributes.position; assert.equal(g.index!.count / 3, 22); let top = 0; for (let i = 0; i < p.count; i++) top = Math.max(top, p.getY(i)); assert.ok(top > 0.6 && top <= 1); assert.ok(drawnGround(town('flamingo').w, 0, 0) > -100); });
+test('lots ahead are worked out a little with every picture, and come out the same', () => {
+  const { w, city } = town('flamingo'), [x, y] = SPOTS.flamingo, slow = new Lots(w, city), L = new Lots(w, city), a = Math.floor(x / SQUARE), b = Math.floor(y / SQUARE), housed = city.housed; let asked = 0, most = 0; city.housed = function (...q: Parameters<typeof housed>) { asked++; return housed.apply(this, q); };
+  try { for (let i = 0; i < 6000; i++) { asked = 0; L.prepare(x, y, 0); most = Math.max(most, asked); } } finally { city.housed = housed; } assert.ok(most > 0 && most < 400, `${most} places looked at in one picture`);
+  for (let i = -6; i <= 6; i++) for (let j = -6; j <= 6; j++) assert.deepEqual(L.lot(a + i, b + j), slow.lot(a + i, b + j));
+});

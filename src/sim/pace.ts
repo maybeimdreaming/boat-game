@@ -10,6 +10,8 @@ import { stations } from './stations.ts';
 export const PACE = { open: 5, dock: 3, land: 2, step: 1.5 } as const;
 /** The same in a room with other players. It never changes there, wherever anybody is or whatever they are doing. */
 export const ROOM_PACE = 4;
+/** How time runs in a room on top of that, for everyone in it. Boats only meet fairly if a second is as long for one as for the other. The server hands this out. */
+export const ROOM_RATE = 1;
 /** Metres from the nearest berth within which it is all dock, and beyond which it is all open water. */
 const NEAR = 90, FAR = 260;
 

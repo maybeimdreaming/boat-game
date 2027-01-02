@@ -4,11 +4,18 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
-  { v: '0.24.0', date: '2027-01-01', name: 'Feel the water', changes: [
+  { v: '0.25.0', date: '2027-01-01', name: 'Feel the water', changes: [
     'PlayStation 5 controllers: the triggers push back with the load on the motors in Chrome and Edge on a computer. The throttle is heaviest as she climbs onto the plane, then eases, and is softer by a dock',
     'Reverse drops into gear and holds like a brake while she still runs ahead. A line round the propeller, an empty battery and running aground each feel different',
     'Finer vibration on the same controllers, with every knock felt on the side it came from',
     'Connect it once in Controls, Controller, which also has the strength and an off switch. Everything else keeps the vibration it had',
+  ] },
+  { v: '0.24.0', date: '2027-01-01', name: 'Room to bump', changes: [
+    'In a room, other captains are shown where they are now, and not a boat length or more behind. They move smoothly on slow connections too',
+    'Boats in a room bump, slide along each other, push and spin the same way on both screens, and you can shove a boat that lies still',
+    'Crashes between captains are settled by the server, so the damage, the blame and the insurance always agree, and whoever is run into no longer gets the blame',
+    'Other captains leave wakes, which rock your boat and push floating debris aside',
+    'A short hole in your connection no longer throws you out of the room',
   ] },
   { v: '0.23.0', date: '2027-01-01', name: 'Ahoy there', changes: [
     'Talk to other captains in a room. Voices get louder as your boats get closer, come from the side they are on, and fade out past 400 m',

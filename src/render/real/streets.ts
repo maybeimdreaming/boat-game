@@ -79,9 +79,9 @@ export class Traffic {
   private room(c: Car | Loose, list: readonly (Car | Loose)[]): number {
     let near = 1e9; for (const o of list) { const x = o.x - c.x, y = o.y - c.y; if (o === c || Math.abs(x) > 48 || Math.abs(y) > 48) continue; const on = x * c.dx + y * c.dy; if (on > 1 && on < near && Math.abs(x * c.dy - y * c.dx) < 1.5) near = on; } return near - 4.7;
   }
-  /** `down` tells whether an opening span is shut, by its place on the map's list, and `block` is anything big out on the road. Returns how hard that hit a car, in m/s. */
-  update(dt: number, x: number, y: number, down: (gate: number) => boolean, block: Block | null = null): number {
-    if (!this.cars.lanes.length) return 0; this.cars.block = block; const hard = this.cars.step(dt, x, y, down), list = this.all, n = Math.min(list.length, this.most); this.fleet?.start(x, y); this.heavy?.start(x, y);
+  /** `down` tells whether an opening span is shut, by its place on the map's list, `block` is anything big out on the road and `others` are more of the same. Returns how hard that hit a car, in m/s. */
+  update(dt: number, x: number, y: number, down: (gate: number) => boolean, block: Block | null = null, others: readonly Block[] = []): number {
+    if (!this.cars.lanes.length) return 0; this.cars.block = block; this.cars.others = others; const hard = this.cars.step(dt, x, y, down), list = this.all, n = Math.min(list.length, this.most); this.fleet?.start(x, y); this.heavy?.start(x, y);
     for (let i = 0; i < n; i++) {
       const c = list[i], m = this.plain ? this.plain.instanceMatrix.array : this.at, a = this.plain ? i * 16 : 0, f = Math.hypot(c.dx, c.dy) || 1; m[a] = -c.dy / f; m[a + 1] = 0; m[a + 2] = -c.dx / f; m[a + 3] = 0; m[a + 4] = -c.dh * c.dx / f; m[a + 5] = f; m[a + 6] = c.dh * c.dy / f; m[a + 7] = 0; m[a + 8] = c.dx; m[a + 9] = c.dh; m[a + 10] = -c.dy; m[a + 11] = 0; m[a + 12] = c.x; m[a + 13] = c.h + 0.14; m[a + 14] = -c.y; m[a + 15] = 1;
       if (this.look) { this.look.setX(i, c.look); continue; }

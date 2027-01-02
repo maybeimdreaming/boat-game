@@ -14,7 +14,7 @@ import { Follow } from '../src/sim/follow.ts';
 import { DT } from '../src/sim/sim.ts';
 import { PACE } from '../src/sim/wire.ts';
 import { FleetView } from '../src/render/fleet.ts';
-import { Fleet, blow, freeDock, interpolate, LIMIT, position } from '../src/fleet.ts';
+import { Fleet, blow, freeDock, LIMIT, position } from '../src/fleet.ts';
 
 const origin = 'http://harbor.test';
 const path = '/sail?room=boatclub&place=foghorn';
@@ -104,18 +104,16 @@ test('rooms are bounded and excessive updates disconnect the sender', async t =>
   await Promise.all(players.map(p => once(p, 'open')));
   assert.equal((await once(join(), 'close'))[0], 4001);
   const closed = once(players[0], 'close');
-  for (let i = 0; i < 40; i++) players[0].send(JSON.stringify(pose));
+  for (let i = 0; i < 160; i++) players[0].send(JSON.stringify(pose));
   assert.equal((await closed)[0], 1008);
 });
 
-test('poses interpolate along the short turn and snap across a respawn', () => {
-  const a = { ...pose, id: 1, name: 'Boat1' }, b = { ...a, h: -3.1, x: 14 };
-  const mid = interpolate(a, b, 0.5);
-  assert.equal(mid.x, 12);
-  assert.ok(Math.abs(mid.h - Math.PI) < 0.001);
-  assert.equal(interpolate(a, { ...b, x: 500 }, 0.1).x, 500);
+test('a position is checked, and so is what is said along with it', () => {
+  const a = { ...pose, id: 1, name: 'Boat1' }, full = { ...pose, t: 12.5, turn: -0.2, helm: [1, -1, 0, 0.5] };
   assert.equal(position({ ...a, z: NaN }), null);
   assert.equal(position({ ...a, h: 6.2 })?.h, 6.2);
+  assert.deepEqual(position(full), full);
+  for (const bad of [{ t: 'now' }, { turn: 40 }, { helm: [1] }, { helm: [1, 0, 0, NaN] }, { helm: [9, 0, 0, 0] }, { prop: 99 }]) assert.equal(position({ ...full, ...bad }), null);
 });
 
 test('two game clients exchange poses, exclude themselves and stop sharing on leave', async t => {
@@ -211,31 +209,32 @@ test('name checks allow ordinary maritime names and catch common disguises', () 
   assert.ok(chatError('x'.repeat(181)));
 });
 
-test('a hit reaches the player it names, unless they are docked, far off or it makes no sense', async t => {
-  const { join, rooms, broadcast } = fleet(t);
-  const connect = () => new Fleet(new URL(path, origin), () => {}, url =>
-    join(new URL(url).pathname + new URL(url).search, origin, '') as unknown as globalThis.WebSocket);
-  const a = connect(), b = connect(), hit = { j: 90000, px: 1000, py: -20, ahead: 2, across: -1, kn: 11 };
-  let where = { ...pose, x: 30 }; const got: unknown[] = [];
-  a.name = 'Nori';
-  b.name = 'Rae';
-  b.onHit = (from, blow) => got.push([from, blow]);
-  const settle = async (n = 40) => { for (let k = 0; k < n; k++) { a.tick(performance.now(), pose); b.tick(performance.now(), where); broadcast(); await new Promise(done => setTimeout(done, 5)); } };
+test('a crash is settled by the server for both, unless it can\u2019t have been', async t => {
+  const { join, rooms, seas } = fleet(t);
+  const connect = (name: string) => {
+    const f = new Fleet(new URL(path, origin), () => {}, url => join(new URL(url).pathname + new URL(url).search, origin, '') as unknown as globalThis.WebSocket);
+    f.name = name; f.onHit = (from, b) => got.push([f.id, from, b.j, b.ours]); return f;
+  };
+  const got: number[][] = [], a = connect('Nori'), b = connect('Rae'), now = () => seas.get('foghorn:boatclub')?.world.now ?? 0;
+  let where = { ...pose, x: 400 };
+  const settle = async (n = 30) => { for (let k = 0; k < n; k++) { a.tick(performance.now(), { ...pose, t: now() }); b.tick(performance.now(), { ...where, t: now() }); await new Promise(done => setTimeout(done, 8)); } };
   await settle();
   assert.equal(a.rate, 1);
   assert.equal([...rooms.values()][0].size, 2);
-  a.hit(b.id, hit);
+  a.hit(b.id, now());
   await settle();
-  assert.deepEqual(got, [[a.id, hit]]);
-  for (const next of [{ ...where, tied: true }, { ...where, x: 900 }, { ...where, lost: true }]) {
-    where = next;
-    await settle();
-    a.hit(b.id, hit);
-    await settle();
-  }
-  assert.equal(got.length, 1);
-  assert.equal(blow({ ...hit, j: -1 }), null);
-  assert.equal(blow({ ...hit, px: Infinity }), null);
+  assert.equal(got.length, 0, 'nowhere near');
+  // b comes at a from the side.
+  const from = now(), run = () => { const d = 12 - (now() - from) * 8; where = { ...pose, x: pose.x + Math.max(d, 1.5), y: pose.y, h: 1.5 * Math.PI, vx: -8 }; };
+  for (let k = 0; k < 40; k++) { run(); await settle(1); }
+  b.hit(a.id, from + 1.1);
+  await settle(10);
+  assert.deepEqual(got.map(g => g.slice(0, 2)).sort(), [[1, 2], [2, 1]]);
+  assert.equal(got[0][2], got[1][2]);
+  assert.ok(got.find(g => g[0] === b.id)![3] > 0.9);
+  const half = { t: 1, j: 90000, px: 1000, py: -20, ahead: 2, across: -1, kn: 11, ours: 0.4 };
+  assert.deepEqual(blow(half), half);
+  for (const bad of [{ j: -1 }, { px: Infinity }, { ours: NaN }, { ahead: 50 }]) assert.equal(blow({ ...half, ...bad }), null);
   assert.equal(position({ ...pose, vx: 90 }), null);
   a.leave();
   assert.equal(a.together, false);

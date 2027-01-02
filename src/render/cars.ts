@@ -31,15 +31,16 @@ export function centre(r: Road, step = 6): { x: number; y: number; h: number; tx
 
 export class Cars {
   readonly lanes: Lane[] = []; readonly list: Car[] = []; readonly junctions = new Map<number, Junction>(); /** Places where a car can join, so that new ones can be put in at a distance. */ private slots: { l: Lane; s: number; x: number; y: number }[] = [];
-  /** Something big in the road that they stop for, if there is one: where it is, its height and half its length and width. */ block: Block | null = null;
+  /** Something big in the road that they stop for, if there is one: where it is, its height and half its length and width. */ block: Block | null = null; /** More of them: other players on their wheels. */ others: readonly Block[] = [];
   /** Cars she has shoved off the road. They slide, spin and come to rest, and are gone once she has left them behind. */ readonly loose: Loose[] = [];
   /** How far ahead of a car the thing in the road is, or a very long way. */
-  private ahead(c: Car): number {
-    const b = this.block; if (!b) return 1e9; const dx = b.x - c.x, dy = b.y - c.y; if (Math.abs(dx) > 60 || Math.abs(dy) > 60 || Math.abs(b.h - c.h) > 4) return 1e9; const f = Math.hypot(c.dx, c.dy) || 1, ux = c.dx / f, uy = c.dy / f, on = dx * ux + dy * uy, off = Math.abs(dx * uy - dy * ux), k = Math.abs(ux * b.s + uy * b.c), q = Math.sqrt(Math.max(0, 1 - k * k)); // how far it reaches along the car's way, and across it
+  private ahead(c: Car): number { let d = this.before(c, this.block); for (const b of this.others) d = Math.min(d, this.before(c, b)); return d; }
+  private before(c: Car, b: Block | null): number {
+    if (!b) return 1e9; const dx = b.x - c.x, dy = b.y - c.y; if (Math.abs(dx) > 60 || Math.abs(dy) > 60 || Math.abs(b.h - c.h) > 4) return 1e9; const f = Math.hypot(c.dx, c.dy) || 1, ux = c.dx / f, uy = c.dy / f, on = dx * ux + dy * uy, off = Math.abs(dx * uy - dy * ux), k = Math.abs(ux * b.s + uy * b.c), q = Math.sqrt(Math.max(0, 1 - k * k)); // how far it reaches along the car's way, and across it
     return on > 0 && off < b.long * q + b.wide * k + 1.3 ? Math.max(0, on - b.long * k - b.wide * q) : 1e9;
   }
   /** Where a car stands against the thing in the road, if they touch: metres to its right and ahead of its middle. */
-  private touch(c: { x: number; y: number; h: number }): [number, number] | null { const b = this.block!, dx = c.x - b.x, dy = c.y - b.y, f = dx * b.s + dy * b.c, a = dx * b.c - dy * b.s; return Math.abs(f) < b.long + 1.2 && Math.abs(a) < b.wide + 1.1 && Math.abs(c.h - b.h) < 3.5 ? [a, f] : null; }
+  private touch(c: { x: number; y: number; h: number }, b: Block): [number, number] | null { const dx = c.x - b.x, dy = c.y - b.y, f = dx * b.s + dy * b.c, a = dx * b.c - dy * b.s; return Math.abs(f) < b.long + 1.2 && Math.abs(a) < b.wide + 1.1 && Math.abs(c.h - b.h) < 3.5 ? [a, f] : null; }
   /** Has a car pull over to a spot, to let her by. Without one it is taken off the road. */
   aside(c: object, to: [number, number] | null) {
     const l = this.loose.find((q) => q === c); if (l) { if (to) { l.to = to; l.t = 0; } else this.loose.splice(this.loose.indexOf(l), 1); return; }
@@ -47,12 +48,12 @@ export class Cars {
   }
   /** Sends whatever she runs into out of her way. Returns how fast the hardest of them was hit. */
   private shove(dt: number): number {
-    const b = this.block; let hard = 0; if (b) for (let i = this.list.length - 1; i >= 0; i--) { const c = this.list[i], at = this.touch(c); if (!at) continue; const v = Math.hypot(b.vx - c.dx * c.v, b.vy - c.dy * c.v); if (v < 0.5) continue; hard = Math.max(hard, v); this.drop(i); const side = (Math.sign(at[0]) || 1) * (1 + v * 0.3); this.loose.push({ x: c.x, y: c.y, h: c.h, dx: c.dx, dy: c.dy, dh: 0, look: c.look, vx: b.vx * 1.15 + b.c * side, vy: b.vy * 1.15 - b.s * side, vh: Math.min(4, v * 0.28), spin: (Math.sign(at[0]) || 1) * Math.min(5, v * 0.35), t: 0 }); }
+    const own = this.block; let hard = 0; for (const b of own ? [own, ...this.others] : this.others) for (let i = this.list.length - 1; i >= 0; i--) { const c = this.list[i], at = this.touch(c, b); if (!at) continue; const v = Math.hypot(b.vx - c.dx * c.v, b.vy - c.dy * c.v); if (v < 0.5) continue; if (b === own) hard = Math.max(hard, v); this.drop(i); const side = (Math.sign(at[0]) || 1) * (1 + v * 0.3); this.loose.push({ x: c.x, y: c.y, h: c.h, dx: c.dx, dy: c.dy, dh: 0, look: c.look, vx: b.vx * 1.15 + b.c * side, vy: b.vy * 1.15 - b.s * side, vh: Math.min(4, v * 0.28), spin: (Math.sign(at[0]) || 1) * Math.min(5, v * 0.35), t: 0 }); }
     for (let i = this.loose.length - 1; i >= 0; i--) {
       const c = this.loose[i]; c.t += dt; if ((c.t > 12 && Math.hypot(c.x - this.bx, c.y - this.by) > 160) || this.loose.length > 24) { this.loose.splice(i, 1); continue; }
       if (c.to) { const dx = c.to[0] - c.x, dy = c.to[1] - c.y, d = Math.hypot(dx, dy), v = Math.min(2.6, d * 1.6 + 0.2); if (d < 0.1) c.to = undefined; else { c.x += (dx / d) * Math.min(d, v * dt); c.y += (dy / d) * Math.min(d, v * dt); } }
-      const at = b && this.touch(c); if (at) { const side = Math.sign(at[0]) || 1, out = b.wide + 1.15 - Math.abs(at[0]); c.x += b.c * side * out * Math.min(1, dt * 8); c.y -= b.s * side * out * Math.min(1, dt * 8); c.vx = b.vx + b.c * side * 2; c.vy = b.vy - b.s * side * 2; }
-      const floor = b ? b.floor(c.x, c.y, c.h) : c.h; c.vh -= 9.81 * dt; c.h += c.vh * dt; if (c.h <= floor) { c.h = Math.min(floor, c.h + 6 * dt); c.vh = c.vh < -2 ? -c.vh * 0.25 : 0; const v = Math.hypot(c.vx, c.vy), k = v > 0 ? Math.max(0, 1 - (7 * dt) / v) : 0; c.vx *= k; c.vy *= k; c.spin *= Math.exp(-dt * 2.2) * (k ? 1 : 0); }
+      let b = own, at = b && this.touch(c, b); for (const o of this.others) { if (at) break; b = o; at = this.touch(c, o); } if (at && b) { const side = Math.sign(at[0]) || 1, out = b.wide + 1.15 - Math.abs(at[0]); c.x += b.c * side * out * Math.min(1, dt * 8); c.y -= b.s * side * out * Math.min(1, dt * 8); c.vx = b.vx + b.c * side * 2; c.vy = b.vy - b.s * side * 2; }
+      const floor = own ? own.floor(c.x, c.y, c.h) : c.h; c.vh -= 9.81 * dt; c.h += c.vh * dt; if (c.h <= floor) { c.h = Math.min(floor, c.h + 6 * dt); c.vh = c.vh < -2 ? -c.vh * 0.25 : 0; const v = Math.hypot(c.vx, c.vy), k = v > 0 ? Math.max(0, 1 - (7 * dt) / v) : 0; c.vx *= k; c.vy *= k; c.spin *= Math.exp(-dt * 2.2) * (k ? 1 : 0); }
       c.x += c.vx * dt; c.y += c.vy * dt; const s = Math.sin(c.spin * dt), k = Math.cos(c.spin * dt), dx = c.dx * k + c.dy * s; c.dy = c.dy * k - c.dx * s; c.dx = dx; const m = Math.hypot(c.dx, c.dy) || 1; c.dx /= m; c.dy /= m; c.dh = 0;
     }
     return hard;
@@ -136,7 +137,7 @@ export class Cars {
   /** `shut` tells whether an opening span is down and clear to drive on. Returns how hard the thing in the road ran into anybody, in m/s. */
   step(dt: number, x: number, y: number, shut: (gate: number) => boolean): number {
     this.bx = x; this.by = y; if (!this.slots.length || !(dt > 0)) return 0; if (Math.hypot(x - this.cx, y - this.cy) > this.reach * 0.6) this.fill(x, y, true); else if ((this.wait -= dt) <= 0) { this.wait = 0.4; this.fill(x, y, false); }
-    const n = Math.min(4, Math.ceil(dt / 0.05)), d = Math.min(dt, 0.4) / n; let hard = 0; for (let k = 0; k < n; k++) { this.move(d, shut); if (this.block || this.loose.length) hard = Math.max(hard, this.shove(d)); } return hard;
+    const n = Math.min(4, Math.ceil(dt / 0.05)), d = Math.min(dt, 0.4) / n; let hard = 0; for (let k = 0; k < n; k++) { this.move(d, shut); if (this.block || this.others.length || this.loose.length) hard = Math.max(hard, this.shove(d)); } return hard;
   }
   private busy = new Set<Junction>();
   private move(dt: number, shut: (gate: number) => boolean) {

@@ -2,11 +2,13 @@
 import { chatError, nameError, type ChatLine } from './crew.ts';
 import { BOATS } from './sim/boats.ts';
 import { jinxed, socked } from './sim/jinx.ts';
-import { ROOM_RATE, type Blow, type MateState } from './sim/mates.ts';
+import type { Blow, MateState } from './sim/mates.ts';
+import { ROOM_RATE } from './sim/pace.ts';
 import type { Act, News } from './sim/wire.ts';
 import { SIZE, isPiece } from './voice.ts';
 
-export const LIMIT = 8, STEP_MS = 100;
+/** Milliseconds between one word of where a boat is and the next, and how near another has to be, in metres, for hers to go out at the quicker rate. */
+export const LIMIT = 8, STEP_MS = 100, QUICK_MS = 50, CLOSE = 200;
 export const validRoom = (s: string) => /^[a-zA-Z0-9_-]{8,48}$/.test(s);
 /** Speeds are in game metres a second, never worked out from positions, since game time can run faster than the clock. */
 export type Position = Omit<MateState, 'id' | 'name'>;
@@ -16,25 +18,31 @@ const FASTEST = 40;
 
 export function position(value: unknown): Position | null {
   if (!value || typeof value !== 'object') return null;
-  const { boat, x, y, z, h, vx, vy, tied, lost } = value as Position;
+  const { boat, x, y, z, h, vx, vy, tied, lost, t, turn, helm, prop } = value as Position;
   if (!BOATS.some(b => b.id === boat) || ![x, y, z, h, vx, vy].every(Number.isFinite) || typeof tied !== 'boolean' || typeof lost !== 'boolean' || Math.hypot(vx, vy) > FASTEST
     || Math.abs(x) > 32768 || Math.abs(y) > 32768 || Math.abs(z) > 4096 || Math.abs(h) > 2 * Math.PI) return null;
-  return { boat, x, y, z, h, vx, vy, tied, lost };
+  // These help the others carry her on until they hear more.
+  if ((t !== undefined && !Number.isFinite(t)) || (turn !== undefined && !(Math.abs(turn) < 5)) || (prop !== undefined && !(Math.abs(prop) < 7))
+    || (helm !== undefined && !(Array.isArray(helm) && helm.length === 4 && helm.every(v => Math.abs(v) <= 2)))) return null;
+  return { boat, x, y, z, h, vx, vy, tied, lost, ...(t !== undefined && { t }), ...(turn !== undefined && { turn }), ...(helm && { helm }), ...(prop !== undefined && { prop }) };
 }
-/** The other half of a crash, checked before it is passed on and again before it hurts anyone. */
+/** The same in as few letters as will do, for those close by, who hear it twenty times a second. Their name and boat they know already. */
+export type Brief = [id: number, x: number, y: number, z: number, h: number, vx: number, vy: number, tied: number, t: number | null, turn: number | null, prop: number | null, ...helm: number[]];
+export const brief = (c: Captain): Brief => [c.id, c.x, c.y, c.z, c.h, c.vx, c.vy, c.tied ? 1 : 0, c.t ?? null, c.turn ?? null, c.prop ?? null, ...(c.helm ?? [])];
+/** And back, for somebody already known. */
+export function unfold(q: unknown, known: readonly Captain[]): Captain | null {
+  if (!Array.isArray(q)) return null;
+  const [id, x, y, z, h, vx, vy, tied, t, turn, prop, ...helm] = q as Brief, was = known.find(p => p.id === id);
+  const p = was && position({ boat: was.boat, lost: was.lost, x, y, z, h, vx, vy, tied: tied === 1, t: t ?? undefined, turn: turn ?? undefined, prop: prop ?? undefined, helm: helm.length ? helm : undefined });
+  return p ? { ...p, id, name: was.name } : null;
+}
+/** One player's half of a crash, as the server settled it. */
 export function blow(value: unknown): Blow | null {
   if (!value || typeof value !== 'object') return null;
-  const { j, px, py, ahead, across, kn } = value as Blow;
-  if (![j, px, py, ahead, across, kn].every(Number.isFinite) || j <= 0 || j > 2e7 || Math.hypot(px, py) > 2e6
+  const { t, j, px, py, ahead, across, kn, ours } = value as Blow;
+  if (![t, j, px, py, ahead, across, kn, ours].every(Number.isFinite) || j <= 0 || j > 2e7 || Math.hypot(px, py) > 2e6
     || Math.abs(ahead) > 20 || Math.abs(across) > 20 || kn < 0 || kn > 160) return null;
-  return { j, px, py, ahead, across, kn };
-}
-
-export function interpolate(a: Captain, b: Captain, fraction: number): Captain {
-  if (a.name !== b.name || a.boat !== b.boat || Math.hypot(b.x - a.x, b.y - a.y) > 80) return b;
-  const t = Math.min(1, Math.max(0, fraction)), dh = b.h - a.h;
-  return { ...b, x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y),
-    z: a.z + t * (b.z - a.z), h: a.h + t * Math.atan2(Math.sin(dh), Math.cos(dh)) };
+  return { t, j, px, py, ahead, across, kn, ours };
 }
 
 /** How near a harbor another player may be before nobody else is started there, in metres. Harbors are more than a kilometre apart, and a berth up to 300 m from the middle of one. */
@@ -49,6 +57,9 @@ export function freeDock<T extends { x: number; y: number }>(docks: readonly T[]
 
 export const colors = ['#00caba', '#ff9450', '#63a3ff', '#eb62b2', '#ffd545', '#a591ff', '#99db52', '#ff6363'];
 
+/** The later of two words from the same boat. */
+const newer = (a: Captain, b: Captain) => a.t !== undefined && b.t !== undefined && a.name === b.name && b.t <= a.t && a.t - b.t < 60 ? a : b;
+
 export class Fleet {
   private socket?: WebSocket;
   private next = 0;
@@ -57,7 +68,6 @@ export class Fleet {
   /** Tries at a server that has never answered. */
   private tries = 0;
   private received = 0;
-  private before = new Map<number, Captain>();
   private latest: Captain[] = [];
   private address: string;
   private notice: (message: string) => void;
@@ -66,12 +76,17 @@ export class Fleet {
   onChat: (line: ChatLine) => void = () => {};
   onError: (message: string) => void = () => {};
   onName: (message: string) => void = () => {};
-  /** Another player's boat has hit ours. */
+  /** We and another player's boat have hit each other: our half of it. */
   onHit: (from: number, blow: Blow) => void = () => {};
   /** A piece of speech from another player. */
   onVoice: (from: number, piece: Uint8Array) => void = () => {};
   /** Whether this server passes voices on. Older ones hang up on anybody who tries. */
   voices = false;
+  /** The room's time when the server sent something, and when it came, in milliseconds by this machine's clock. `first` is the first since connecting. */
+  onTime: (t: number, now: number, first: boolean) => void = () => {};
+  private untold = true;
+  /** Where everybody is by now, from the last that was heard of them. */
+  reckon: ((heard: Captain[]) => Captain[]) | null = null;
   /** News of the world that the room shares. Servers from before there was one never send any. */
   onWorld: (news: News, me: number, now: number) => void = () => {};
   /** What to say about that world along with our position, each time it is sent. */
@@ -103,9 +118,15 @@ export class Fleet {
   /** In a room, or trying to get back into one. False once that has been given up. */
   get together() { return this.retry !== Infinity; }
 
-  /** Tells another player their boat has been hit. */
-  hit(to: number, b: Blow) {
-    if (this.id && this.socket?.readyState === 1) this.socket.send(JSON.stringify({ hit: { to, ...b } }));
+  /** Tells the server that we ran into another player, at `t` by the room's clock. Where we are now goes out right behind it. */
+  hit(to: number, t: number) {
+    if (this.id && this.socket?.readyState === 1) this.socket.send(JSON.stringify({ hit: { to, t } }));
+    this.next = 0;
+  }
+
+  private captain(row: Captain): Captain | null {
+    const p = position(row);
+    return p && !nameError(row.name) && Number.isInteger(row.id) && row.id > 0 && row.id <= LIMIT && row.id !== this.id ? { ...p, id: row.id, name: row.name } : null;
   }
 
   /** Sends a piece of speech, or drops it if the connection is behind, so that positions never wait for it. */
@@ -155,17 +176,22 @@ export class Fleet {
         this.onChat(data.chat);
         return;
       }
+      // Somebody near by, between one full account and the next.
+      if (data?.near) {
+        const p = this.id ? unfold(data.near, this.latest) : null;
+        if (p) this.latest = this.latest.map(q => q.id === p.id ? newer(q, p) : q);
+        return;
+      }
       if (!this.id || !Array.isArray(data?.players) || data.players.length > LIMIT) return;
       const next: Captain[] = [];
       for (const row of data.players) {
-        const p = position(row);
-        if (p && !nameError(row.name) && Number.isInteger(row.id) && row.id > 0 && row.id <= LIMIT && row.id !== this.id)
-          next.push({ ...p, id: row.id, name: row.name });
+        const p = this.captain(row), was = p && this.latest.find(q => q.id === p.id);
+        if (p) next.push(was ? newer(was, p) : p);
       }
       if (next.length !== this.latest.length) this.notice(next.length ? (next.length + 1) + ' boats in session' : 'You’re sailing alone');
-      this.before = new Map(this.latest.map(p => [p.id, p]));
       this.latest = next;
       this.received = performance.now();
+      if (Number.isFinite(data.t)) { this.onTime(data.t, this.received, this.untold); this.untold = false; }
     };
     ws.onclose = event => {
       if (ws !== this.socket) return;
@@ -185,9 +211,9 @@ export class Fleet {
 
   private reset() {
     this.socket = undefined;
+    this.untold = true;
     this.id = 0;
     this.latest = [];
-    this.before.clear();
     this.players = [];
   }
 
@@ -199,20 +225,22 @@ export class Fleet {
     ws?.close();
   }
 
-  tick(now: number, pose: Position) {
+  /** `where` is only asked for when it is time to say so. */
+  tick(now: number, where: Position | (() => Position)) {
     if (!this.name) return;
     if (!this.socket && now >= this.retry) this.connect(now);
     const ws = this.socket;
     if (!ws) return;
     if (now - this.received > 10000) { ws.close(); return; }
     if (!this.id) return;
-    this.players = this.latest.map(p => interpolate(this.before.get(p.id) ?? p, p, (now - this.received) / STEP_MS));
+    this.players = this.reckon ? this.reckon(this.latest) : this.latest;
     // Only on joining: after a dropped connection she is still where she was.
-    // `pose` is from before the move, so the first one goes out next time.
+    // `where` is from before the move, so the first one goes out next time.
     if (!this.landed && this.dock && this.onDock) { this.landed = this.onDock(this.dock); return; }
     this.landed = true;
     if (now >= this.next && ws.readyState === 1 && ws.bufferedAmount < 4096) {
-      this.next = now + STEP_MS;
+      const pose = typeof where === 'function' ? where() : where;
+      this.next = now + (this.latest.some(o => Math.hypot(o.x - pose.x, o.y - pose.y) < CLOSE) ? QUICK_MS : STEP_MS) - 4; // a picture is never drawn just on time
       const p = position(pose);
       const act = p && this.act?.(this.id);
       if (p) ws.send(JSON.stringify(act ? { ...p, act } : p));

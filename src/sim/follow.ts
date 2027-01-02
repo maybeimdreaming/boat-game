@@ -1,23 +1,27 @@
 // The room's world as one game follows it. The server (oneworld.ts) decides what the weather, the bridges and everyone else's boats do; this carries
 // it all on smoothly between one piece of news and the next, and tells the server when the player's own boat has knocked into something.
 import type { Berth } from './berths.ts';
+import { RoomClock } from './clock.ts';
 import type { Sim } from './sim.ts';
+import type { Stem } from './shore.ts';
 import { stations } from './stations.ts';
 import { vessel } from './traffic.ts';
 import type { Vessel } from './traffic.ts';
-import { BUMPS, FETCHED, HOLDS, PACE, hourAt, phaseOf, reckon, sane, unpackBody, wayOf } from './wire.ts';
-import type { Act, Bump, Hold, News, Row, State, Way } from './wire.ts';
+import { BUMPS, FELLS, FETCHED, HOLDS, PACE, hourAt, phaseOf, reckon, sane, unpackBody, wayOf } from './wire.ts';
+import type { Act, Bump, Fell, Hold, News, Row, State, Way } from './wire.ts';
 import { clamp, wrap } from './world.ts';
 
 /** Seconds of the game in which a boat that was drawn in the wrong place slides over to the right one, and how far off is too far to slide, in metres. */
 const SLIDE = 0.45 * PACE, JUMP = 45;
-/** How much quicker or slower the clock may run to come into step, and how far out it has to be to be put right at once, in seconds. */
-const SLEW = 0.25, LEAP = 5;
+/** How near a tree that somebody else drove over has to be before it falls here. */
+const SEEN = 900;
 interface Rec { v: Vessel; way: Way; t: number; /** How far from there she is drawn. */ ox: number; oy: number; oh: number; /** Where she was left at the last step. */ lx: number; ly: number }
 
 export class Follow {
-  /** The room's clock, in game seconds since it began. */ t = 0;
-  private sim: Sim; private recs = new Map<number, Rec>(); private lead = 0; private slew = 0; private stash: { list: Vessel[]; tide: number } | null = null; private bumps = new Map<number, Bump>(); private blew = false; private heard = 0; private at = { x: 0, y: 0, h: 0, vx: 0, vy: 0 };
+  /** The room's clock, in game seconds since it began. */ get t() { return this.clock.t; }
+  private clock = new RoomClock(); private sim: Sim; private recs = new Map<number, Rec>(); private stash: { list: Vessel[]; tide: number } | null = null; private bumps = new Map<number, Bump>(); private blew = false; private felled: Fell[] = []; private down: Fell[] = []; private turn = 0;
+  /** Every tree and post near a point, from whoever draws them. */ stems: ((x: number, y: number, rad: number) => Stem[]) | null = null;
+  private heard = 0; private at = { x: 0, y: 0, h: 0, vx: 0, vy: 0 };
   constructor(sim: Sim) { this.sim = sim; }
   /** Whether the room's world is the one she is in. */
   get on() { return !!this.stash; }
@@ -30,19 +34,19 @@ export class Follow {
   }
   /** Back to her own world, out of the way of anyone who lies where she is now. */
   leave() {
-    const s = this.sim, was = this.stash; if (!was) return; this.stash = null; this.recs.clear(); this.bumps.clear(); s.shared = null; s.tide = was.tide; if (s.weather) s.weather.led = false; s.police?.follow(false);
+    const s = this.sim, was = this.stash; if (!was) return; this.stash = null; this.recs.clear(); this.bumps.clear(); this.felled.length = this.down.length = 0; s.shared = null; s.tide = was.tide; if (s.weather) s.weather.led = false; s.police?.follow(false);
     const list = s.traffic.list; list.length = 0; for (const v of was.list) if (v !== s.astern?.v && (v.own || v.kind === 'patrol' || Math.hypot(v.x - s.boat.x, v.y - s.boat.y) > v.len / 2 + (s.moored ? 15 : 60))) list.push(v); if (s.astern) list.push(s.astern.v); s.eyes.forget();
   }
 
   /** News from the server, at `now` by this machine's clock in milliseconds. `me` is this player's number. */
   hear(n: News, me: number, now: number) {
     if (!n || !Number.isFinite(n.t)) return; const s = this.sim, first = !!n.all; if (!first && !this.on) return; this.heard = now;
-    const lead = n.t - (now / 1000) * PACE; if (first) { this.enter(Number.isFinite(n.all!.tide) ? n.all!.tide : 0); this.lead = lead; this.t = n.t; } else this.lead = lead > this.lead ? lead : this.lead + (lead - this.lead) * 0.01; // the quickest news tells the time best
+    if (first) this.enter(Number.isFinite(n.all!.tide) ? n.all!.tide : 0); this.clock.hear(n.t, now, first);
     if (first) { const live = new Set((n.v ?? []).map((r) => r[0])); for (const id of [...this.recs.keys()]) if (!live.has(id)) this.drop(id); }
     for (const r of n.v ?? []) if (Array.isArray(r) && Number.isInteger(r[0]) && r.slice(1, 8).every(Number.isFinite) && sane(r.slice(1, 8) as number[])) this.row(r, n.t, me);
     for (const id of n.gone ?? []) this.drop(id);
     for (const b of n.b ?? []) if (Array.isArray(b)) s.bridges.told(s, b[0], b.slice(1), first);
-    if (n.sky && s.weather) s.weather.follow(n.sky); if (n.bolt) s.weather?.flash(s.boat.x, s.boat.y); this.patrols();
+    if (n.sky && s.weather) s.weather.follow(n.sky); if (n.bolt) s.weather?.flash(s.boat.x, s.boat.y); for (const f of n.fell ?? []) if (Array.isArray(f) && f.length === 4 && f.every(Number.isFinite)) this.down.push(f); this.patrols();
   }
   private patrols() { const p = this.sim.police; if (!p) return; p.follow(true); p.units.length = 0; for (const { v } of this.recs.values()) if (v.kind === 'patrol') p.units.push(v); }
   private drop(id: number) { const r = this.recs.get(id), list = this.sim.traffic.list, i = r ? list.indexOf(r.v) : -1; if (i >= 0) list.splice(i, 1); this.recs.delete(id); this.bumps.delete(id); }
@@ -69,13 +73,13 @@ export class Follow {
   private mine(v: Vessel) { return v.kind === 'patrol' && !v.by && !!this.sim.police?.claimed.includes(v); }
 
   /** Before the steps of a picture: how far the clock is from the server's. */
-  aim(now: number) { const off = this.lead + (now / 1000) * PACE - this.t; if (Math.abs(off) > LEAP) { this.t += off; this.slew = 0; } else this.slew = clamp(off * 0.05, -SLEW, SLEW); }
+  aim(now: number) { this.clock.aim(now); }
   /** True once the server has been silent for so long that following it is only guesswork. */
   stale(now: number) { return this.on && now - this.heard > 10_000; }
 
   step(dt: number) {
     if (this.sim.police?.led === false) this.patrols(); // switched on after she joined
-    this.t += dt * (1 + this.slew); const s = this.sim, k = Math.exp(-dt / SLIDE), held = s.police?.claimed ?? []; s.bridges.drift(s, dt);
+    this.clock.step(dt); const s = this.sim, k = Math.exp(-dt / SLIDE), held = s.police?.claimed ?? []; s.bridges.drift(s, dt); this.topple();
     for (const r of this.recs.values()) {
       const v = r.v; if (v.sunk !== undefined) v.sunk += dt;
       if (held.length && held.includes(v) && !v.by) { r.way = wayOf(v); r.t = this.t; r.ox = r.oy = r.oh = 0; r.lx = v.x; r.ly = v.y; continue; }
@@ -93,10 +97,18 @@ export class Follow {
     b[1] = clamp(b[1] + dx, -4, 4); b[2] = clamp(b[2] + dy, -4, 4); b[3] = clamp(b[3] + px, -14, 14); b[4] = clamp(b[4] + py, -14, 14); if (j > b[5]) { b[5] = j; b[6] = x; b[7] = y; } if (halt) b[8] = 1;
   }
   horn() { this.blew = true; }
+  /** She has driven over a tree or a lamp post. */
+  fell(q: Stem) { if (q.fell && this.felled.length < 60) this.felled.push([Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, Math.round(q.fell[0] * 1000) / 1000, Math.round(q.fell[1] * 1000) / 1000]); }
+  /** What others drove over goes down here too once she is near enough to see it, one look at a time. Some computers draw fewer trees, and then there is nothing to fall. */
+  private topple() {
+    if (!this.down.length || !this.stems) return; const i = this.turn++ % this.down.length, [x, y, dx, dy] = this.down[i], b = this.sim.boat; if (Math.hypot(x - b.x, y - b.y) > SEEN) return;
+    this.down.splice(i, 1); let best: Stem | null = null, near = 0.8; for (const q of this.stems(x, y, 1)) { const d = Math.hypot(q.x - x, q.y - y); if (d < near) { near = d; best = q; } } if (best && !best.fell) { best.fell = [dx, dy]; this.stems(x, y, 1); }
+  }
   /** What the server should hear along with where she is. Said once. */
   act(me: number): Act | undefined {
     if (!this.on) return; const s = this.sim, hold: Hold[] = (s.police?.claimed ?? []).filter((v) => !v.by && this.recs.has(v.id)).map((v) => [v.id, ...wayOf(v), s.police!.lit(v) ? 1 : 0] as Hold); if (s.astern) hold.push([FETCHED + me, ...wayOf(s.astern.v), 0]);
     const bump = [...this.bumps.values()].map((b) => b.map((q) => Math.round(q * 1000) / 1000) as Bump); this.bumps.clear(); const horn = this.blew; this.blew = false;
-    return { t: Math.round(this.t * 1000) / 1000, ...(bump.length && { bump }), ...(hold.length && { hold: hold.slice(0, HOLDS) }), ...(horn && { horn: 1 as const }), ...(s.ashore && { dry: 1 as const }) };
+    const fell = this.felled.splice(0, FELLS);
+    return { ...(fell.length && { fell }), t: Math.round(this.t * 1000) / 1000, ...(bump.length && { bump }), ...(hold.length && { hold: hold.slice(0, HOLDS) }), ...(horn && { horn: 1 as const }), ...(s.ashore && { dry: 1 as const }) };
   }
 }
