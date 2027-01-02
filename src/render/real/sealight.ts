@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { BoatSpec } from '../../sim/boats.ts';
 import type { World } from '../../sim/world.ts';
 import { U } from './atmosphere.ts';
+import { drawing } from '../level.ts';
 import { HAZE_VERT, LEAN_GLSL, HAZE_HEAD } from './lean.ts';
 import { BOW_GLSL, CUT_GLSL, HULL_GLSL, WAVE_GLSL, WAVE_HEAD, seaGeometry, seaMaps, uWave4 } from './ocean.ts';
 import type { Ocean } from './ocean.ts';
@@ -13,12 +14,18 @@ export type Sea = Pick<Ocean, 'mesh' | 'dry' | 'still' | 'every' | 'setHull' | '
 export const LIGHT_SEA = { rings: 54, seg: 84 };
 const TRAIL = 40, STEP = 3.2, LIFETIME = 14;
 
+/** Small ripples, for a machine with time to spare: without them the water near the boat looks out of focus. */
+const FINE = ` + (texture2D(uNoise, mat2(0.966, 0.259, -0.259, 0.966) * q / 2.35 + uSimT * vec2(0.07, -0.05)).rg + texture2D(uNoise, mat2(0.5, -0.866, 0.866, 0.5) * q.yx / 3.9 - uSimT * vec2(0.04, 0.06)).gr - 1.0) * (0.20 + 0.34 * wind) * (1.0 - smoothstep(60.0, 260.0, L)) * 0.5`;
+/** Pulls the ripples about a little from place to place, so that no rows of them show far off. */
+const WANDER = ' + 9.0 * sin(vQ.yx / 43.0 + 1.7 * sin(vQ / 71.0)) + 21.0 * sin(vQ.yx / vec2(131.0, 117.0) + 2.0)';
+
 export class LightSea implements Sea {
   /** She is up on land, so the water keeps its place where she would be. */ dry = false;
   readonly mesh: THREE.Mesh; still = true; every = 1; private mat: THREE.ShaderMaterial; private uni: Record<string, THREE.IUniform>;
   /** Where the stern has been, newest first: position, speed and simulation time. */ private been: number[][] = []; private wake: THREE.Mesh; private wp = new Float32Array((TRAIL + 1) * 3 * 3); private wa = new Float32Array((TRAIL + 1) * 3 * 3); private len = 12.5; private beam = 4;
 
   constructor(w: World, maxTex?: number) {
+    const crisp = drawing.crisp;
     const tex = seaMaps(w, 4, maxTex), g = seaGeometry(LIGHT_SEA.rings, LIGHT_SEA.seg);
     const share = this.uni = { ...U, ...uWave4, uSimT: { value: 0 }, uRain: { value: 0 }, uO: { value: new THREE.Vector2() }, uZ: { value: tex }, uShip: { value: new THREE.Vector4() }, uAcc: { value: new THREE.Vector3() }, uAtt: { value: new THREE.Vector3() }, uHullScale: { value: new THREE.Vector2(1, 1) }, uHullMode: { value: 0 }, uDrift: { value: new THREE.Vector4() } };
     this.mat = new THREE.ShaderMaterial({ uniforms: share,
@@ -32,10 +39,10 @@ export class LightSea implements Sea {
         void main() {
           ${CUT_GLSL}
           float dep = max(vP.y - texture2D(uZ, vec2(vQ.x / (2.0 * uHalf.x) + 0.5, 0.5 - vQ.y / (2.0 * uHalf.y))).r, 0.0), wind = min(vW, 1.3) * 0.72 + 0.20; vec3 V = cameraPosition - vP; float L = length(V); V /= L;
-          // Two sheets of ripples sliding over each other. Far off they blur to flat by themselves, and count as roughness instead.
-          vec4 a = texture2D(uNoise, vQ / 21.0 + uDrift.xy), b = texture2D(uNoise, vQ.yx / 7.3 + uDrift.zw);
+          // Two sheets of ripples sliding over each other, turned so that their repeats never line up. Far off they blur to flat by themselves, and count as roughness instead.
+          vec2 q = vQ${WANDER}; vec4 a = texture2D(uNoise, mat2(0.819, 0.574, -0.574, 0.819) * q / 21.0 + uDrift.xy), b = texture2D(uNoise, mat2(0.342, -0.940, 0.940, 0.342) * q / 7.3 + uDrift.zw);
           // Rain roughens the short waves and broadens the sun's reflection.
-          vec2 rip = (a.rg + b.gr - 1.0) * (wind + 0.32 * uRain) * 0.36, sl = vS + rip; float far = smoothstep(30.0, 500.0, L);
+          vec2 rip = (a.rg + b.gr - 1.0) * (wind + 0.32 * uRain) * 0.36${crisp ? FINE : ''}, sl = vS + rip; float far = smoothstep(30.0, 500.0, L);
           vec3 N = normalize(vec3(-sl.x, 1.0, sl.y)); float nv = clamp(dot(N, V), 0.02, 1.0), f1 = 1.0 - nv, f2 = f1 * f1, F = (0.02 + 0.98 * f2 * f2 * f1) * (1.0 - 0.42 * far * wind);
           vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.02 + 0.24 * wind * far; vec3 sky = skyBase(normalize(R)); float ny = max(uKey.y, 0.0); vec3 light = uAmb * 1.1 + uSunC * ny * 0.50;
           // Colour from within, as in the full sea: green where it is shallow, blue in the channels, and the bottom showing through.
@@ -50,7 +57,7 @@ export class LightSea implements Sea {
           vec3 H = normalize(V + uKey); float nh = max(dot(N, H), 0.0), tight = mix(420.0 - 135.0 * uRain, 90.0, far); vec3 c = mix(body, sky, F) + uSunC * pow(nh, tight) * (0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0)) * tight * 0.028 * smoothstep(0.0, 0.05, uKey.y) * mix(1.0, 0.5, uNight);
           float foam = smoothstep(0.62, 1.1, vH / (0.62 * max(vW, 0.05)) + (a.r - 0.5) * 1.9) * smoothstep(0.55, 1.05, vW) * 0.55; if (dep < 2.2) { float ph = dep * 5.5 + uSimT * 0.55 + a.r * 7.0; foam = max(foam, max(smoothstep(0.55, 0.0, dep + 0.10 * sin(uSimT * 0.55 + a.r * 7.0)) * 0.75, pow(0.5 + 0.5 * sin(ph), 7.0) * smoothstep(1.7, 0.25, dep) * 0.45 * b.g * 1.6)); }
           c = mix(c, uAmb * 0.80 + uSunC * (0.04 + ny * 0.175), clamp(foam * (0.45 + b.b), 0.0, 0.9)); if (vD < 60.0) { vec2 st = sl0 + vec2(7.8 * uHullScale.x, 0.0); c += (exp(-dot(st * vec2(0.62, 1.0), st * vec2(0.62, 1.0)) * 0.16) * 0.34 + exp(-max(length(ls / vec2(2.6, 1.0)) - 2.4, 0.0) * 0.9) * 0.10) * vec3(0.12, 0.75, 0.90) * mix(dot(uAcc, vec3(0.33)), 1.0, 0.0) * (0.4 + a.r); }
-          if (vD < 12.0 * hMax) { vec2 sh = uKey.xz / max(uKey.y, 0.25) * vec2(1.0, -1.0) * 1.5; vec2 s1 = sl0 + vec2(dot(sh, vec2(sn, cs)), dot(sh, vec2(cs, -sn))); c *= 1.0 - max(0.45 * hull(sl0, 0.8), 0.34 * (1.0 - uNight) * (1.0 - uMurk) * hull(s1, 0.7)); } gl_FragColor = vec4(mix(c, vHz.rgb, vHz.a), 1.0); }` });
+          if (vD < 12.0 * hMax) { vec2 sh = uKey.xz / max(uKey.y, 0.25) * vec2(1.0, -1.0) * 1.5; vec2 s1 = sl0 + vec2(dot(sh, vec2(sn, cs)), dot(sh, vec2(cs, -sn))); c *= 1.0 - max(0.45 * hull(sl0, 0.8), 0.34 * (1.0 - uNight) * (1.0 - uMurk) * hull(s1, 0.7)) * (1.0 - smoothstep(8.0 * hMax, 12.0 * hMax, vD)); } gl_FragColor = vec4(mix(c, vHz.rgb, vHz.a), 1.0); }` });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 50;
     // The wake: a band laid where she has been, white behind the screws and spreading to two arms.
     const wg = new THREE.BufferGeometry(), wi: number[] = []; wg.setAttribute('position', new THREE.BufferAttribute(this.wp, 3).setUsage(THREE.DynamicDrawUsage)); wg.setAttribute('aW', new THREE.BufferAttribute(this.wa, 3).setUsage(THREE.DynamicDrawUsage)); for (let i = 0; i < TRAIL; i++) for (let k = 0; k < 2; k++) { const p = i * 3 + k; wi.push(p, p + 1, p + 3, p + 1, p + 4, p + 3); } wg.setIndex(wi);

@@ -1,6 +1,7 @@
 // Clouds with real depth. A slab of sky is marched through a little at a time into a map of the whole sky, which the dome,
 // the water and the haze then share, so deep sunlit clouds cost no more to look at than a painted backdrop.
 import * as THREE from 'three';
+import { thrifty } from '../level.ts';
 import { old } from '../look.ts';
 import { LUMPS, marcher } from './cloudscape.ts';
 import { COVER_GLSL } from './cover.ts';
@@ -21,7 +22,7 @@ export class Clouds {
   private maps: THREE.WebGLRenderTarget[] = []; private job = 0; private mat: THREE.ShaderMaterial; private scene = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private at = new THREE.Vector2(1e9, 0); private U: Record<string, THREE.IUniform>; private w: number; private h: number; private sunWas = new THREE.Vector3(); private low: boolean; private fine = !old(); private rows = TY; private ready = false; private vol: THREE.WebGL3DRenderTarget; private quad = new THREE.Mesh<THREE.PlaneGeometry, THREE.Material>(new THREE.PlaneGeometry(2, 2));
 
   constructor(r: THREE.WebGLRenderer, U: Record<string, THREE.IUniform>, low: boolean) {
-    this.U = U; this.low = low; this.w = low ? 2048 : this.fine ? 4096 : 3072; this.h = low ? 512 : this.fine ? 1024 : 768; if (this.fine && !low) this.rows = 16; /* a finer map, in many more and smaller pieces, so that no picture has more to do than before */
+    this.U = U; this.low = low; this.w = low ? thrifty(2048) : this.fine ? 4096 : 3072; this.h = low ? thrifty(512) : this.fine ? 1024 : 768; if (this.fine && !low) this.rows = 16; /* a finer map, in many more and smaller pieces, so that no picture has more to do than before */
     for (let i = 0; i < 3; i++) { const m = new THREE.WebGLRenderTarget(this.w, this.h, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, depthBuffer: false }); m.texture.mipmapsAutoUpdate = false; this.maps.push(m); }
     const N = low ? 48 : this.fine ? 96 : 64; this.vol = new THREE.WebGL3DRenderTarget(N, N, N, { depthBuffer: false, type: THREE.UnsignedByteType }); const vol = this.vol; vol.texture.wrapS = vol.texture.wrapT = vol.texture.wrapR = THREE.RepeatWrapping; vol.texture.minFilter = vol.texture.magFilter = THREE.LinearFilter; this.quad.frustumCulled = false; this.scene.add(this.quad); this.billow(r);
     const vs = VS3;

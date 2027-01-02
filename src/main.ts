@@ -10,10 +10,10 @@ import { BOATS, boatById } from './sim/boats.ts';
 import type { BoatId } from './sim/boats.ts';
 import { fitImageSize } from './render/texfit.ts';
 import { frameGap, readTuning } from './render/tuning.ts'; import { drawGraphics } from './ui/graphics.ts'; import { drawSound } from './ui/soundpage.ts'; import type { SoundPage } from './ui/soundpage.ts'; import type { GraphicsPage } from './ui/graphics.ts';
-import { below, drawing, light, needsTest, readSaved, startLevel } from './render/level.ts';
+import { below, crispLight, drawing, light, needsTest, readSaved, startLevel } from './render/level.ts';
 import type { Choice, Level } from './render/level.ts';
 import { probe } from './render/machine.ts';
-import { boot, easier, reason, during } from './boot.ts';
+import { boot, easier, gaveUp, reason, during } from './boot.ts'; import { isApple, spare as oneCopy } from './render/spare.ts';
 import { filterPlaces, fsdFaults, fsdSlowReason, fsdWheelState, nextRate, weatherSymbol } from './ui/hud.ts';
 import type { PlaceFilter } from './ui/hud.ts';
 import { World, clamp, gunzip, wrap } from './sim/world.ts';
@@ -133,8 +133,9 @@ wordmark(); void document.fonts.load("850 40px 'Inter Variable'").then(wordmark,
 
 // How much to draw, settled before anything is: a weak machine starts light instead of stuttering first.
 const graphics = readSaved(store.get('graphics')); { const asked = readSaved(JSON.stringify({ choice: q.get('graphics') })).choice; if (asked !== 'auto') graphics.choice = asked; drawing.level = startLevel(graphics, graphics.choice === 'auto' ? probe(needsTest(graphics)) : { gpu: '', touch: false, cores: 0, memory: 0 }); }
-// A page that closed by itself while loading asks for less this time.
-const eased = easier(drawing.level, boot.deaths, matchMedia('(pointer: coarse)').matches); drawing.level = boot.level = eased.level; const told = `Last time the page closed by itself. This time it uses ${eased.plain ? 'the simple view' : eased.level === 'light' ? 'lighter graphics' : 'the same graphics'}.`; if (boot.last && !eased.stop) boot.say(told);
+// A page that closed by itself gives something up this time.
+const picked = drawing.level, eased = easier(picked, boot.deaths, matchMedia('(pointer: coarse)').matches, oneCopy.on = isApple()), told = gaveUp(eased, picked); drawing.level = eased.level; drawing.thrift = eased.thrift; if (boot.last && !eased.stop) boot.say(told);
+drawing.crisp = !eased.plain && crispLight(drawing.level, picked, graphics, () => probe(false)); boot.level = `${drawing.thrift ? `lean ${drawing.thrift} ` : drawing.crisp ? 'sharp ' : ''}${drawing.level}`;
 const tuning = readTuning(store.get('tuning')), lower = () => drawing.level !== 'full'; document.documentElement.dataset.gfx = drawing.level;
 // The film behind the title, and the boat you were last in, if she is still yours.
 const initGarage = new Garage(store.get('garage'));
@@ -158,7 +159,7 @@ interface Scenery { city: CityData; /** Its streets, where it has them. */ town:
 let sceneryP: Promise<Scenery> | null = null, mapP: ReturnType<typeof load> | null = null;
 const scenery = () => (sceneryP ??= (async () => {
   boot.begin('land');   const get = async (f: string) => { const r = await fetch(`./data/${f}`); if (!r.ok) throw new Error(`${f} ${r.status}`); return r; };
-  const code = import('./render/real/real.ts'), prep: Promise<Prep> = code.then((m) => during('graphics', async () => new m.Prep(renderer(), startHour(), lower(), chosenBoat))); void Promise.all([mapP, prep]).then(([w, p]) => { if (w) p.sea(w.world); }).catch(() => { /* the main load reports it */ }); const [m, p, city, streets, photo] = await Promise.all([code, prep, get(here.city).then((r) => r.arrayBuffer()).then(gunzip).then(async (b) => (await code).unpackCity(b)), here.streets ? get(here.streets).then((r) => r.arrayBuffer()).then(gunzip).then(unpackStreets).catch(() => null) : null /* the town does without */, get(lower() ? here.landSmall : here.land).then((r) => r.blob()).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then(async (i) => { const pr = await prep, maxTex = pr.r.capabilities.maxTextureSize || 4096, fit = fitImageSize(i.width, i.height, lower() ? Math.min(4096, maxTex) : maxTex); let img = i; if (fit) { img = await createImageBitmap(i, { resizeWidth: fit[0], resizeHeight: fit[1], resizeQuality: 'high' }); i.close(); } const t = new THREE.Texture(img); pr.photo(t, lower()); return t; })]); boot.end('land');
+  const code = import('./render/real/real.ts'), prep: Promise<Prep> = code.then((m) => during('graphics', async () => new m.Prep(renderer(), startHour(), lower(), chosenBoat))); void Promise.all([mapP, prep]).then(([w, p]) => { if (w) p.sea(w.world); }).catch(() => { /* the main load reports it */ }); const [m, p, city, streets, photo] = await Promise.all([code, prep, get(here.city).then((r) => r.arrayBuffer()).then(gunzip).then(async (b) => (await code).unpackCity(b)), here.streets ? get(here.streets).then((r) => r.arrayBuffer()).then(gunzip).then(unpackStreets).catch(() => null) : null /* the town does without */, get(lower() ? here.landSmall : here.land).then((r) => r.blob()).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then(async (i) => { const pr = await prep, maxTex = pr.r.capabilities.maxTextureSize || 4096, fit = fitImageSize(i.width, i.height, lower() ? Math.min(drawing.thrift === 2 ? 1024 : 4096, maxTex) : maxTex); let img = i; if (fit) { img = await createImageBitmap(i, { resizeWidth: fit[0], resizeHeight: fit[1], resizeQuality: 'high' }); i.close(); } const t = new THREE.Texture(img); pr.photo(t, lower()); return t; })]); boot.end('land');
   const warm = () => p.warm();
   void warm(); let made: City | null = null; const town = (w: World) => (made?.world === w ? made : (made = streets && new City(w, streets, city))); return { city, town, photo, make: async (sim: Sim) => { p.sea(sim.world); await during('graphics', warm); const v = new m.RealView(renderer(), sim, city, photo, lower(), p, town(sim.world)); v.setBoat(sim.spec.id); const box = $('stage').getBoundingClientRect(); await v.ready(box.width, box.height); return v; } };
 })().catch((e) => { sceneryP = null; throw e; }));
@@ -332,7 +333,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   /** Changes how much is drawn, on the spot: the last picture stays up, with the world held still, while the new view is made. */
   const setLevel = async (l: Level) => {
     if (l === drawing.level || swapping || loadingReal || posing) return; const old = real, showing = !!old && viz === old, held = paused; swapping = showing; if (showing) setPause(true);
-    if (old) { real = null; old.dispose(); } drawing.level = root.dataset.gfx = l; land = sceneryP = null; rested = false;
+    if (old) { real = null; old.dispose(); } drawing.level = root.dataset.gfx = l; drawing.thrift = l === 'balanced' && oneCopy.on ? 1 : 0; drawing.crisp = crispLight(l, l, graphics, () => probe(false)); land = sceneryP = null; rested = false;
     if (old) try { await showView('real'); if (!real) await showView('simple'); if (screen.stage === 'on') { await showView(onScreen()); screen.refit(); } } finally { swapping = false; if (showing) setPause(held); }
   };
   const chooseGraphics = (c: Choice) => { boot.forget(); graphics.choice = c; delete graphics.found; delete graphics.gpu; store.set('graphics', JSON.stringify(graphics)); return setLevel(c === 'auto' ? startLevel(graphics, probe()) : c); };
@@ -962,7 +963,9 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   ]).map((t) => ({ ...t, draw: (p: Panel) => { live = null; t.draw(p); } })));
   tapsOpen($('cbody'), () => panel.tab === 'About', unlock);
   panel.onToggle = (o) => { pageTurned(); $('bboat').classList.toggle('on', o); if (o) closeOverlays('panel'); else live = null; };
-  const setSat = (v: boolean) => { setFlag('sat', v); map.setPhoto((land?.photo.image as CanvasImageSource | undefined) ?? null, v); $('sat').hidden = !land; $('sat').classList.toggle('on', map.sat); paint(); };
+  /** The picture of the land for the chart. Where the page keeps only one copy of things, it is fetched when the chart wants it and let go when it doesn't. */ let aerial: ImageBitmap | null = null;
+  const chartPhoto = (v: boolean) => { if (!oneCopy.on) { map.setPhoto((land?.photo.image as CanvasImageSource | undefined) ?? null, v); return; } map.setPhoto(v ? aerial : null, v); if (!v) { aerial?.close(); aerial = null; } else if (land && !aerial) void fetch(`./data/${here.landSmall}`).then((r) => r.blob()).then((b) => createImageBitmap(b)).then((i) => { if (!flag('sat')) { i.close(); return; } aerial = i; setSat(true); panel.redraw(); }).catch(() => { /* the plain chart stays */ }); };
+  const setSat = (v: boolean) => { setFlag('sat', v); chartPhoto(v); $('sat').hidden = !land; $('sat').classList.toggle('on', map.sat); paint(); };
 
   // ---- buttons ----
   const nextCam = () => { if (mode !== 'reality') setMode('reality'); const i = CAMS.findIndex((c) => c[0] === camMode), [m, n] = CAMS[(i + 1) % CAMS.length]; setCam(m); alerts.show(n, '', 'plain', 1000); redrawTab('Display'); };
@@ -1121,11 +1124,11 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (mode === 'map') { const portrait = innerWidth < innerHeight && innerWidth <= 700; map.pad = clamp(r.bottom - (portrait ? $('corner') : $('side')).getBoundingClientRect().top + 8, 0, r.height * 0.6); map.resize(r.width, r.height, D); }
     fitSplit(); fitMini();
   };
-  const picture = watchPicture(vizC, { away: () => document.hidden, hold: () => { const was = paused; setPause(true); keepTrip(); return () => { vizDirty = true; if (!was) setPause(false); }; }, tell: (w) => { pictureGone(w === false, () => { keepTrip(); location.reload(); }); alerts.hold('picture', w === true, 'Getting the picture back', 'The graphics card stopped for a moment', 'blue'); } });
+  const picture = watchPicture(vizC, { away: () => document.hidden, hold: () => { const was = paused; setPause(true); keepTrip(); return () => { vizDirty = true; if (!was) setPause(false); }; }, tell: (w) => { if (w === null && oneCopy.gone) { keepTrip(); boot.reloading('opened again after the phone took the graphics away'); location.reload(); return; } /* not everything could go up again */ pictureGone(w === false, () => { keepTrip(); location.reload(); }); alerts.hold('picture', w === true, 'Getting the picture back', 'The graphics card stopped for a moment', 'blue'); } });
   // It can also have gone while loading, before anybody was watching.
   { const gone = () => renderer().getContext().isContextLost(); if (gone()) { boot.note('graphics lost while loading'); setTimeout(() => { if (gone()) pictureGone(true, () => { keepTrip(); boot.lighter(); location.reload(); }); }, PATIENCE); } }
   const roStage = new ResizeObserver(fit), roMini = new ResizeObserver(fitMini);
-  roStage.observe(stage); roMini.observe(miniC.parentElement!); showFlags(); map.setPhoto((land?.photo.image as CanvasImageSource | undefined) ?? null, flag('sat')); $('sat').hidden = !land; $('sat').classList.toggle('on', map.sat); await showView(real ? 'real' : 'simple'); setCam(CAMS.find((c) => c[0] === q.get('cam'))?.[0] ?? 'chase'); if (q.get('mode') === 'map' || q.get('mode') === 'calm') setMode(q.get('mode') as Mode);
+  roStage.observe(stage); roMini.observe(miniC.parentElement!); showFlags(); chartPhoto(flag('sat')); $('sat').hidden = !land; $('sat').classList.toggle('on', map.sat); await showView(real ? 'real' : 'simple'); setCam(CAMS.find((c) => c[0] === q.get('cam'))?.[0] ?? 'chase'); if (q.get('mode') === 'map' || q.get('mode') === 'calm') setMode(q.get('mode') as Mode);
 
   // ---- controller ----
   const pp = readPrefs(store.get('pad')), prompts = new Prompts(document.body); let padId = '', aiming = false, hudRing = false; const padBrand = () => (pp.names === 'auto' ? brandOf(padId) : pp.names);

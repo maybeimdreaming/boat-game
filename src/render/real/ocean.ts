@@ -7,6 +7,7 @@ import { SKY_GLSL, U } from './atmosphere.ts';
 import { Ripples, TILES, TURN } from './ripples.ts';
 import { CHOP_GLSL, Chop, PINCH, RISE, spindrift } from './chop.ts';
 import { next, old } from '../look.ts';
+import { sole } from '../spare.ts';
 import { foamTexture } from './textures.ts';
 import { MAX_WORLD_TEX, downsampleU8, downsampleZHalf, fitStep } from '../texfit.ts';
 import { placeInfo } from '../../places.ts';
@@ -104,13 +105,13 @@ const UP_Y = new THREE.Vector3(0, 1, 0);
 export function seaMaps(w: World, step: number, maxTex = MAX_WORLD_TEX): THREE.DataTexture {
   const cap = Math.min(MAX_WORLD_TEX, maxTex);
   const stZ = fitStep(w.w, w.h, cap, step), zFit = downsampleZHalf(w.z, w.w, w.h, stZ, THREE.DataUtils.toHalfFloat);
-  const tex = new THREE.DataTexture(zFit.data, zFit.tw, zFit.th, THREE.RedFormat, THREE.HalfFloatType); tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
+  const tex = new THREE.DataTexture(zFit.data, zFit.tw, zFit.th, THREE.RedFormat, THREE.HalfFloatType); tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true; sole(tex);
   const stC = fitStep(w.w, w.h, cap, Math.max(1, step >> 1)), cFit = downsampleU8(w.clear, w.w, w.h, stC);
   // Both in one picture, because a graphics card need only offer a material sixteen, and the sea wants every one of them.
   const { openW: ow = 1, openH: oh = 1 } = w.meta, { tw, th } = cFit, W = Math.max(tw, ow), both = new Uint8Array(W * (th + oh));
   if (W === tw) both.set(cFit.data.subarray(0, tw * th)); else for (let y = 0; y < th; y++) both.set(cFit.data.subarray(y * tw, (y + 1) * tw), y * W);
   for (let y = 0; y < oh; y++) both.set(w.open.subarray(y * ow, (y + 1) * ow), (th + y) * W);
-  const ct = new THREE.DataTexture(both, W, th + oh, THREE.RedFormat, THREE.UnsignedByteType); ct.minFilter = ct.magFilter = THREE.LinearFilter; ct.needsUpdate = true; uWave4.uClear.value = ct; uWave4.uOpenAt.value.set(ow, oh, tw, th); uWave4.uHalf.value.set(w.halfX, w.halfY);
+  const ct = new THREE.DataTexture(both, W, th + oh, THREE.RedFormat, THREE.UnsignedByteType); ct.minFilter = ct.magFilter = THREE.LinearFilter; ct.needsUpdate = true; sole(ct); uWave4.uClear.value = ct; uWave4.uOpenAt.value.set(ow, oh, tw, th); uWave4.uHalf.value.set(w.halfX, w.halfY);
   return tex;
 }
 /** The outline of the hull at the waterline, `grow` metres wider: 1 inside it. Needs uHullMode and uHullScale. */

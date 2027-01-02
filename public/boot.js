@@ -2,12 +2,14 @@
 // the game itself cannot, and say so. It keeps a note of the step it is on, so that when a phone closes the page for using too
 // much memory (which no page is told about), the next start knows where it stopped and can ask for less. See src/boot.ts.
 (function () {
-  var KEY = 'boot', SLOW = 30000, STUCK = 90000, SETTLE = 120000;
-  var WORDS = { code: 'starting the game', map: 'downloading the map', unpack: 'opening the map', graphics: 'starting the graphics', land: 'downloading the scenery', build: 'building the scenery', boat: 'getting the boat ready' };
+  var KEY = 'boot', SLOW = 30000, STUCK = 90000, EARLY = 120000, SETTLE = 600000;
+  // The steps down in src/boot.ts are numbered. What a phone needed is kept from one version of the game to the next, as long as the steps mean the same: when they change, or the game needs much less than it did, this number goes up and everybody starts at the top again.
+  var STEPS = 1;
+  var WORDS = { code: 'starting the game', map: 'downloading the map', unpack: 'opening the map', graphics: 'starting the graphics', land: 'downloading the scenery', build: 'building the scenery', boat: 'getting the boat ready', play: 'you were playing' };
   var on = [], notes = [], pc = 0, deaths = 0, last = null, begun = false, armed = false, up = false, failed = false, moved = Date.now(), level = '', build = '', why = '', started = Date.now();
   function read() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
   function write(o) { try { if (o) localStorage.setItem(KEY, JSON.stringify(o)); else localStorage.removeItem(KEY); } catch (e) { /* private mode */ } }
-  function keep(more) { var o = { v: build, n: deaths, at: Date.now(), pc: pc, on: on.slice(), level: level, why: why, away: document.hidden ? 1 : 0 }, k; for (k in more) o[k] = more[k]; write(o); }
+  function keep(more) { var o = { v: build, s: STEPS, n: deaths, at: Date.now(), pc: pc, on: on.slice(), level: level, why: why, away: document.hidden ? 1 : 0 }, k; for (k in more) o[k] = more[k]; write(o); }
   function el(id) { return document.getElementById(id); }
   /** "while opening the map", or after it was up. */
   function when(list) { return list[0] === 'up' ? 'just after loading' : 'while ' + words(list); }
@@ -17,7 +19,7 @@
   function init() {
     if (begun) return; begun = true;
     var s = document.querySelector('script[type=module][src]'), m = s && /-([\w-]+)\.js/.exec(s.src); build = m ? m[1] : 'dev';
-    var c = read(); if (c && c.why) notes.push(c.why); if (c && c.v === build) { deaths = c.n || 0; if (!c.left && !c.away && !c.ok) { deaths++; last = { on: c.on || [], pc: c.pc || 0, level: c.level || '' }; } }
+    var c = read(); if (c && c.why) notes.push(c.why); if (c && c.s === STEPS) { deaths = c.n || 0; if (!c.left && !c.away && !c.ok) { deaths++; last = { on: c.on || [], pc: c.pc || 0, level: c.level || '' }; } }
     on = ['code']; keep();
     if (last) say('Last time the page closed by itself ' + when(last.on) + '.');
     if (typeof Worker === 'undefined' || typeof DecompressionStream === 'undefined') { fail('code', 'browser too old', 'This browser is too old for the game. On an iPhone it needs iOS 16.4 or newer.'); }
@@ -43,7 +45,7 @@
     show(); keep({ left: 1 }); if (b) { b.hidden = false; b.onclick = function () { if (lighter) boot.lighter(); location.reload(); }; try { b.focus({ preventScroll: true }); } catch (e) { b.focus(); } }
   }
   var boot = window.boot = {
-    /** How many times in a row the page closed by itself while loading this build. */
+    /** How many times in a row the page closed by itself, so how many steps down it is. */
     get deaths() { init(); return deaths; }, get last() { init(); return last; }, get failed() { return failed; },
     set level(l) { level = l; }, detail: detail, note: note, say: say, fail: fail,
     begin: function (step) { init(); moved = Date.now(); if (on.indexOf(step) < 0) on.push(step); if (!failed && !up) keep(); },
@@ -51,16 +53,16 @@
     at: function (n) { if (n > pc) { pc = n; moved = Date.now(); } },
     /** The program has been read and run through once, so an error from here on is not the end of it. */
     armed: function () { init(); armed = true; boot.end('code'); },
-    /** The title is on screen. It still counts as loading for the first two minutes: that is when a phone short of memory gives up. */
-    done: function (told) { if (failed) return; up = true; on = ['up']; pc = 100; keep(); var b = el('load'); if (last && b) { b.classList.add('eased'); show(); } say(last ? told : ''); setTimeout(function () { if (deaths) keep({ ok: 1 }); else write(null); on = []; up = 'settled'; }, SETTLE); },
+    /** The title is on screen. It still counts for the first ten minutes: that is when a phone short of memory gives up. */
+    done: function (told) { if (failed) return; up = true; on = ['up']; pc = 100; keep(); setTimeout(function () { if (up !== 'settled' && on[0] === 'up') { on = ['play']; keep(); } }, EARLY); var b = el('load'); if (last && b) { b.classList.add('eased'); show(); } say(last ? told : ''); setTimeout(function () { if (deaths) keep({ ok: 1 }); else write(null); on = []; up = 'settled'; }, SETTLE); },
     /** About to reload by itself, and why, so that the next start can tell it from a crash. */
     reloading: function (w) { why = w; keep({ left: 1 }); },
     /** The next start asks for less. */
-    lighter: function () { deaths = Math.min(2, deaths + 1); keep({ left: 1 }); },
+    lighter: function () { deaths = Math.min(3, deaths + 1); keep({ left: 1 }); },
     /** Forgets the closings, for when somebody picks the graphics themselves. */
     forget: function () { deaths = 0; last = null; write(null); },
     /** Too many closings in a row: waits to be asked before it tries again. */
-    wait: function () { failed = false; say(''); fail(null, null, 'The page has closed by itself ' + deaths + ' times, last ' + when(last ? last.on : on) + '.'); var b = el('lretry'); if (b) b.onclick = function () { keep({ left: 1, n: 1 }); location.reload(); }; }
+    wait: function () { failed = false; say(''); fail(null, null, 'The page has closed by itself ' + deaths + ' times, last ' + when(last ? last.on : on) + '.'); var b = el('lretry'); if (b) b.onclick = function () { keep({ left: 1, n: Math.max(0, deaths - 1) }); location.reload(); }; }
   };
   addEventListener('error', function (e) {
     var t = e.target; if (t && t !== window && (t.tagName === 'SCRIPT' || (t.tagName === 'LINK' && /stylesheet|modulepreload/.test(t.rel)))) { var f = String(t.src || t.href).split('/').pop(); if (t.tagName === 'SCRIPT') fail('code', 'could not load ' + f); else note('could not load ' + f); return; }

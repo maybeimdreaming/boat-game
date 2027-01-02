@@ -4,6 +4,11 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.22.3', date: '2027-01-01', name: 'Looks better on phones', changes: [
+    'The game needs a lot less memory on iPhones and iPads, so they can keep the better graphics',
+    'If a phone still closes the page, it gives up a little at a time instead of dropping straight to the lightest graphics, and it remembers what worked',
+    'The lightest graphics are sharper on phones that can draw them, with clearer water',
+  ] },
   { v: '0.22.2', date: '2027-01-01', name: 'An easier start', changes: [
     'Loading takes less memory, most of all on the bigger maps, which helps phones',
     'If a phone closes the page while the game loads, the next start uses lighter graphics by itself. Pick a level in Controls, Display to go back',

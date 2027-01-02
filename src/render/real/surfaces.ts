@@ -2,7 +2,8 @@
 // the first time something wears it. Until they arrive, and always on Light, a material looks as it did without them.
 // tools/textures/make.py makes the pictures; public/textures/SOURCES.txt says where each photograph comes from.
 import * as THREE from 'three';
-import { drawing, light } from '../level.ts';
+import { drawing, light, thrifty } from '../level.ts';
+import { letGo, sole } from '../spare.ts';
 
 /** `m`: metres that one picture covers, across and down. `mean`: its average colour in linear light. `own`: the see-through part says how much of the material's own colour shows. `boards`: planks side by side in it, each running down. */
 export interface Made { m: readonly [number, number]; mean: readonly [number, number, number]; own?: true; boards?: number }
@@ -31,8 +32,8 @@ let clear: THREE.Texture | undefined, flat: THREE.Texture | undefined;
 export const files = (name: PictureName, level = drawing.level): string[] => (level === 'light' ? [] : [`${name}${level === 'full' ? '' : '-s'}.webp`, `${name}${level === 'full' ? '' : '-s'}-d.jpg`].map((f) => `textures/${f}`));
 async function picture(file: string, colour: boolean, wrap: boolean): Promise<THREE.Texture> {
   const got = await fetch(new URL(file, document.baseURI)); if (!got.ok) throw new Error(`${file}: ${got.status}`);
-  const t = new THREE.Texture(await createImageBitmap(await got.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }) as never);
-  t.flipY = false; t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = wrap ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping; t.anisotropy = drawing.level === 'full' ? 8 : 4; t.needsUpdate = true; return t;
+  const t = new THREE.Texture(await createImageBitmap(await got.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', ...(wrap && thrifty(512) < 512 && { resizeWidth: 256, resizeQuality: 'high' as const }) }) as never);
+  t.flipY = false; t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = wrap ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping; t.anisotropy = drawing.level === 'full' ? 8 : 4; t.needsUpdate = true; return sole(t);
 }
 /** The pictures of a surface, fetched on the first call. Nothing is fetched on Light, where `have` stays 0. */
 export function sheet(name: PictureName): Sheet {
@@ -46,21 +47,23 @@ export function sheet(name: PictureName): Sheet {
 /** Several surfaces in one pair of pictures, a layer each, for ground that mixes them: a shader may only read so many pictures. In `map` the see-through part holds how rough it is, `detail` holds the relief alone. */
 export interface Stack { map: THREE.IUniform<THREE.DataArrayTexture>; detail: THREE.IUniform<THREE.DataArrayTexture>; have: THREE.IUniform<number>; ready: Promise<boolean> }
 const stacks = new Map<string, Stack>();
-const pile = (data: Uint8Array<ArrayBuffer>, n: number, deep: number, colour: boolean) => { const t = new THREE.DataArrayTexture(data, n, n, deep); t.format = colour ? THREE.RGBAFormat : THREE.RGFormat; t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; if (n > 1) { t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = drawing.level === 'full' ? 8 : 4; } t.needsUpdate = true; return t; };
+const pile = (data: Uint8Array<ArrayBuffer>, n: number, deep: number, colour: boolean) => { const t = new THREE.DataArrayTexture(data, n, n, deep); t.format = colour ? THREE.RGBAFormat : THREE.RGFormat; t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; if (n > 1) { t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = drawing.level === 'full' ? 8 : 4; } t.needsUpdate = true; return n > 1 ? sole(t) : t; };
+/** One sheet to draw on, used for picture after picture: a phone is slow to take back what a page has finished with. */
+let bench: HTMLCanvasElement | null = null, benches = 0;
 async function pixels(file: string, n: number): Promise<Uint8ClampedArray> {
   const got = await fetch(new URL(file, document.baseURI)); if (!got.ok) throw new Error(`${file}: ${got.status}`);
-  const im = await createImageBitmap(await got.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), c = document.createElement('canvas'); c.width = c.height = n; const x = c.getContext('2d', { willReadFrequently: true })!; x.drawImage(im, 0, 0, n, n); return x.getImageData(0, 0, n, n).data;
+  const im = await createImageBitmap(await got.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); const q = (bench ??= document.createElement('canvas')); if (q.width !== n) q.width = q.height = n; const x = q.getContext('2d', { willReadFrequently: true })!; x.globalCompositeOperation = 'copy'; x.drawImage(im, 0, 0, n, n); im.close?.(); return x.getImageData(0, 0, n, n).data;
 }
 /** The same pictures as `sheet`, stacked in the order given. Unpacked one at a time, so no single frame waits for all of them. */
 export function stack(names: readonly SurfaceName[]): Stack {
   const key = `${drawing.level}:${names.join()}`, was = stacks.get(key); if (was) return was;
   const s: Stack = { map: { value: pile(new Uint8Array([128, 128, 128, 230]), 1, 1, true) }, detail: { value: pile(new Uint8Array([128, 128]), 1, 1, false) }, have: { value: 0 }, ready: Promise.resolve(false) }; stacks.set(key, s); if (light()) return s;
-  const n = drawing.level === 'full' ? 1024 : 512, load = async () => {
+  const n = drawing.level === 'full' ? 1024 : thrifty(512), load = async () => {
     const map = new Uint8Array(n * n * 4 * names.length), detail = new Uint8Array(n * n * 2 * names.length);
     for (let l = 0; l < names.length; l++) { const [a, b] = files(names[l]), c = await pixels(a, n), d = await pixels(b, n); for (let i = 0, o = l * n * n * 4, q = l * n * n * 2; i < n * n * 4; i += 4, o += 4, q += 2) { map[o] = c[i]; map[o + 1] = c[i + 1]; map[o + 2] = c[i + 2]; map[o + 3] = d[i + 2]; detail[q] = d[i]; detail[q + 1] = d[i + 1]; } }
     if (stacks.get(key) !== s) return false; s.map.value.dispose(); s.detail.value.dispose(); s.map.value = pile(map, n, names.length, true); s.detail.value = pile(detail, n, names.length, false); s.have.value = 1; return true;
   };
-  s.ready = load().catch(() => { if (stacks.get(key) === s) stacks.delete(key); return false; }); return s;
+  benches++; s.ready = load().catch(() => { if (stacks.get(key) === s) stacks.delete(key); return false; }).finally(() => { if (--benches) return; letGo(bench as never); bench = null; }); return s;
 }
 /** Lets go of every picture, when the view that used them closes. */
 export function dropSurfaces() { for (const s of kept.values()) if (s.have.value) { s.map.value.dispose(); s.detail.value.dispose(); s.have.value = 0; } kept.clear(); for (const s of stacks.values()) { s.map.value.dispose(); s.detail.value.dispose(); s.have.value = 0; } stacks.clear(); }
