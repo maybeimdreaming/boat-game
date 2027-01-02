@@ -29,7 +29,7 @@ export interface LogbookHost {
   /** Encodes the current portable save code (e.g. `encodeTransfer(store.get)`). */
   exportSave(): string;
   /** Applies validated imported key/value save data and reloads or refreshes state. */
-  importSave(data: Record<string, string>): void;
+  importSave(data: Record<string, string>): string | null;
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') => {
@@ -177,15 +177,16 @@ export function drawLogbook(p: Panel, host: LogbookHost) {
       restoreBtn.textContent = 'Confirm Restore';
       restoreBtn.classList.add('confirm');
       status.className = 'lstatus';
-      status.textContent = `Valid code (${n} item${n === 1 ? '' : 's'}). Press Confirm Restore to replace this device\u2019s progress.`;
+      status.textContent = `Valid code (${n} item${n === 1 ? '' : 's'}). Press Confirm Restore to play it here. It gets an empty slot, or takes the place of the game you are playing if there is none.`;
       return;
     }
     const data = armed;
     disarm();
     importBox.value = '';
     status.className = 'lstatus';
-    status.textContent = 'Save restored!';
-    host.importSave(data);
+    const why = host.importSave(data);
+    if (why) status.className = 'lstatus err';
+    status.textContent = why ?? 'Save restored!';
   };
 
   importRow.append(importBox, restoreBtn);

@@ -225,6 +225,19 @@ export class Fleet {
     ws?.close();
   }
 
+  /** Leaves the room for now, to come back as somebody who joins for the first time: with a name to give and a dock to start from. Says what the name was. */
+  restart(): string {
+    const ws = this.socket, was = this.name;
+    this.reset();
+    this.name = this.dock = '';
+    this.landed = false;
+    this.retry = this.tries = 0;
+    this.delay = 1000;
+    this.status = 'Connecting';
+    ws?.close();
+    return was;
+  }
+
   /** `where` is only asked for when it is time to say so. */
   tick(now: number, where: Position | (() => Position)) {
     if (!this.name) return;

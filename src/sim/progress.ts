@@ -30,6 +30,11 @@ export const TRANSFER_KEYS = [
   'eggs',
   'gigs',
   'finds',
+  'story',
+  'odo',
+  'best',
+  'place',
+  'hour',
   ACTIVE_SLOT_KEY,
 ] as const;
 

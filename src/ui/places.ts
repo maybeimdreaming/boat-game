@@ -2,7 +2,9 @@
 import { PLACES, placeInfo } from '../places.ts';
 import type { PlaceInfo } from '../places.ts';
 import { markSaved, type Badge } from './offline.ts';
+import { finishSwitch } from '../sim/slots.ts';
 
+try { finishSwitch(localStorage); } catch { /* private mode */ } // before anything reads the game: a page may have died between two
 const asked = new URLSearchParams(location.search).get('place');
 /** The place this page is showing: what the link asks for, or the last one chosen. */
 export const PLACE: string = (() => { let v = asked; try { v ??= localStorage.getItem('place'); } catch { /* private mode */ } const p = placeInfo(v); return p.ready || asked === p.id ? p.id : PLACES[0].id; })();
