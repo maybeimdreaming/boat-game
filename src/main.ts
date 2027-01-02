@@ -96,7 +96,7 @@ import { PLACES, keyFor, placeInfo } from './places.ts';
 import { PLACE, choosePlace } from './ui/places.ts';
 import { ambient, chime, hush, onRumble, readMix, readVolume, sample, setBoatSound, setMix, setPlain, setSound, setVolume, wake } from './ui/sound.ts';
 import { crewUI } from './ui/crew.ts';
-import { Fleet, validRoom } from './fleet.ts';
+import { Fleet, freeDock, validRoom } from './fleet.ts';
 import { Jinx, jinxed } from './sim/jinx.ts';
 import { Earshot, QUIET } from './sim/earshot.ts';
 
@@ -111,9 +111,9 @@ const rawStorage: SlotStorage = {
   removeItem: (k) => { try { localStorage.removeItem(k); } catch { /* private mode */ } },
 };
 /** The game being played, and the only way to another one (career.ts). `pen` is how it reaches the game once there is one. Everything of the game goes through `store.set`, which is silent once the page has been left. */
-const pen = { write: () => {}, meta: (): SlotCard => ({ placeId: here.id, placeName: here.name, boatId: STARTER_BOAT, boatName: '', cash: 0, moneyOn: true, rank: '', odoNm: 0, ownedBoats: 1, harbors: 0, dockName: '' }), ended: () => false, lost: () => {}, failed: () => {} };
+const pen = { write: () => {}, meta: (): SlotCard => ({ placeId: here.id, placeName: here.name, boatId: STARTER_BOAT, boatName: '', cash: 0, moneyOn: true, rank: '', odoNm: 0, ownedBoats: 1, harbors: 0, dockName: '' }), ended: () => false, room: () => false, lost: () => {}, failed: () => {} };
 const career = new Career({
-  storage: rawStorage, write: () => pen.write(), meta: () => pen.meta(), ended: () => pen.ended(), lost: () => pen.lost(), failed: () => pen.failed(),
+  storage: rawStorage, write: () => pen.write(), meta: () => pen.meta(), ended: () => pen.ended(), room: () => pen.room(), lost: () => pen.lost(), failed: () => pen.failed(),
   go: (place, params) => {
     const u = new URL(location.href); for (const k of ['from', 'to', 'go', 'place', 'title', 'newgame', 'boat', 'room', 'seed', 'hour', 'day', 'rate', 'weather', 'gig', 'egg', 'deckster']) u.searchParams.delete(k); // whatever a link had set up is for the game it opened
     u.searchParams.set('place', place); for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v); location.replace(u.href); // not a page to come back to with Back
@@ -218,7 +218,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const room = q.get('room') ?? '', /** The world everybody in the room has, once the server tells of it. */ shared = new Follow(sim);
   /** The room this browser tab is in, so reloading the page carries on from where she was. */
   const tab = { get: () => { try { return sessionStorage.getItem('room') ?? ''; } catch { return ''; } }, set: (v: string) => { try { sessionStorage.setItem('room', v); } catch { /* private mode */ } } };
-  const berthed = here.id + ':' + room, again = { name: '' }; let reloaded = !!saved && tab.get() === berthed; if (!validRoom(room)) tab.set('');
+  const berthed = here.id + ':' + room, again = { name: '', dock: '' }; let reloaded = !!saved && tab.get() === berthed; if (!validRoom(room)) tab.set('');
   let fleet: Fleet | undefined, crew: ReturnType<typeof crewUI> | undefined;
   function leaveFleet() {
     fleet?.leave();
@@ -246,6 +246,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
 
   /** In a room with other players: time runs at one speed for everybody, nobody can stop it, and most of the hidden page is off. */
   const together = () => !!fleet?.together;
+  /** Playing in a room, where there are no save slots, and not only on the title of one. */
+  const roomed = () => together() && !document.body.classList.contains('titled');
   let wasTogether = false; const downed = new Set<number>();
   const meetRoom = () => {
     if (shared.on && (!together() || shared.stale(performance.now()))) shared.leave();
@@ -954,6 +956,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         stats: { odo: trips.odo, rides: rides.count, harbors: logbook.totalFound(), ownedBoats: garage.owned.size, cleanDocks: logbook.cleanDocks },
         sailTo: (spot) => { panel.close(); if (go(spot.x, spot.y, spot.n, spot.mode) && !ap.engaged && sim.selfDriving) engage(); },
         enterPhotoMode: () => { void enterPhotoMode(); },
+        saves: !roomed(),
         exportSave: () => { pen.write(); return encodeTransfer((k) => rawStorage.getItem(k)); },
         importSave: (data) => { const f = career.adopt(data, here.id); return f ? excuse(f) : null; },
       });
@@ -1202,6 +1205,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   let landing = 0; const startAt = (name: string) => {
     landing ||= performance.now(); if (!shared.on && performance.now() - landing < 2000) return false;
     tab.set(berthed); if (sim.over || (reloaded && !sim.mates.near(sim.boat.x, sim.boat.y, 60))) return true;
+    if (name === again.dock) name = freeDock(world.meta.places.filter((o) => o.mode === 'dock' && o.n !== name), fleet!.players)?.n ?? name; again.dock = name; // after giving up, never the one she had: the server can't know
     const p = world.meta.places.find((o) => o.n === name && o.mode === 'dock'), at = p && berthAt(world, p.x, p.y, 450, sim.berthBlockers(), sim.spec); if (!p || !at) return true;
     rides.towed(sim, 0, true); sim.dropTow(); sim.spawn(at); Object.assign(prev, { x: at.x, y: at.y, h: sim.boat.h }); viz.setTowTarget?.(null); viz.setCam(camMode); arrivedAt = null; legLen = 1; trips.start();
     alerts.show(`You start at ${p.n}`, `Boat ${fleet!.id} \u00b7 Invite friends from Trips`, 'blue', 5000); return true;
@@ -1283,7 +1287,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     }
 
     const hasAnySave = listSlots(rawStorage).some((s) => s !== null);
-    $('oload').hidden = !hasAnySave; $('otitle').hidden = o.kind === 'broke'; if (o.kind === 'broke' && hasAnySave) text('over-record', 'Your last save is as you left it');
+    $('oload').hidden = !hasAnySave || roomed(); $('otitle').hidden = o.kind === 'broke'; if (o.kind === 'broke' && hasAnySave) text('over-record', 'Your last save is as you left it');
 
     closeOverlays();
     overEl.hidden = false;
@@ -1635,7 +1639,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     };
   };
 
-  pen.meta = buildSlotMeta; pen.ended = () => !!sim.over;
+  pen.meta = buildSlotMeta; pen.ended = () => !!sim.over; pen.room = () => roomed();
   /** All of the game at once, for a slot. */
   pen.write = () => { bank(true); saveGarage(); saveLogbook(); keepRides(); trips.keep(); store.set('boat', sim.spec.id); store.set('place', here.id); store.set('plan', sub.left.toFixed(0)); ownTime(); writeTrip(); };
   const loadSlot = (slot: SlotId, sure: boolean) => { const f = career.load(slot, sure); return f && excuse(f); };
@@ -1651,6 +1655,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
 
   const pauseMenu = new PauseMenu($('pause-menu'), {
     isTitle: () => document.body.classList.contains('titled'),
+    roomed,
     here: () => here,
     real: wantReal,
     summary: () => ({
@@ -1692,7 +1697,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   });
 
   // A game from before there were slots gets one, and so does one whose first save never came. A new game shows up in its slot right away.
-  if (isNewGame) career.seed(); else career.settle();
+  if (isNewGame) career.seed(); else if (!validRoom(room)) career.settle();
 
   /** Saves, then closes the window. Browsers only let a page close windows it opened itself (or an installed app), so otherwise it says that it is safe to close. */
   const quit = (): string | null => {
@@ -1711,7 +1716,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     contBtn.hidden = !any;
     contBtn.classList.toggle('tprimary', any);
     newBtn.classList.toggle('tprimary', !any);
-    if (any) { const m = live ? pen.meta() : cont!.meta, n = live ? career.slot : cont!.meta.slot; text('tcont-sub', `${n ? `Slot ${n}` : 'Not in a slot yet'} \u00b7 ${m.placeName}${m.moneyOn ? ` \u00b7 ${usd(Math.floor(m.cash))}` : ''}`); }
+    if (any) { const m = live ? pen.meta() : cont!.meta, n = live ? career.slot : cont!.meta.slot; text('tcont-sub', `${live && fleet ? 'Back to the room' : n ? `Slot ${n}` : 'Not in a slot yet'} \u00b7 ${m.placeName}${m.moneyOn ? ` \u00b7 ${usd(Math.floor(m.cash))}` : ''}`); }
     text('tnew-sub', used >= 3 ? 'Choose region & overwrite a slot' : 'Pick waters & start fresh');
     text('tquit-t', any ? 'Save and Quit' : 'Quit'); text('tload-sub', used ? `${used} of 3 slots saved` : 'No saved slots yet');
   };
