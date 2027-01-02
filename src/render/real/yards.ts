@@ -11,19 +11,19 @@ import type { RGB, Wall } from './pieces.ts';
 export type Manner = 'metro' | 'deco' | 'timber' | 'mill';
 export const manner = (id: string, warm: boolean): Manner => (warm ? 'deco' : id === 'foghorn' ? 'timber' : id === 'great-leaks' ? 'mill' : 'metro');
 /** What a garden needs to know of the map: the ground as it is drawn, how far a spot is behind the pavement (less than 0 on it), and whether a building stands there. */
-export interface Ground { z(x: number, y: number): number; /** Metres behind the pavement of the nearest street. */ lot(x: number, y: number): number; shut(x: number, y: number): boolean }
-/** Numbers to a plant: its kind (0 a bush, 1 a length of hedge), x, y, z, its turn, its size three ways, its colour. */
+export interface Ground { /** Whether a lot of lots.ts is laid out within `r` metres. */ taken?(x: number, y: number, r: number): boolean; z(x: number, y: number): number; /** Metres behind the pavement of the nearest street. */ lot(x: number, y: number): number; shut(x: number, y: number): boolean }
+/** Numbers to a plant: its kind (0 a bush, 1 a length of hedge, 2 a tree), x, y, z, its turn, its size three ways, its colour. */
 export const PLANT = 11;
 
 const S = STUFF, mul = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
-const LEAF: Record<Manner, RGB[]> = {
+export const LEAF: Record<Manner, RGB[]> = {
   metro: [[0.050, 0.075, 0.026], [0.060, 0.085, 0.022], [0.038, 0.066, 0.030]], deco: [[0.066, 0.105, 0.026], [0.050, 0.092, 0.030], [0.082, 0.112, 0.022]],
   timber: [[0.046, 0.066, 0.034], [0.055, 0.074, 0.030], [0.060, 0.070, 0.042]], mill: [[0.060, 0.082, 0.024], [0.074, 0.084, 0.024], [0.048, 0.072, 0.028]],
 };
 /** Bushes in flower, or turning. */
-const BLOOM: Record<Manner, RGB[]> = { metro: [[0.17, 0.045, 0.040]], deco: [[0.155, 0.032, 0.070], [0.175, 0.070, 0.032], [0.135, 0.110, 0.095]], timber: [[0.115, 0.095, 0.185]], mill: [[0.21, 0.095, 0.024], [0.19, 0.045, 0.024]] };
+export const BLOOM: Record<Manner, RGB[]> = { metro: [[0.17, 0.045, 0.040]], deco: [[0.155, 0.032, 0.070], [0.175, 0.070, 0.032], [0.205, 0.078, 0.056]], timber: [[0.115, 0.095, 0.185]], mill: [[0.21, 0.095, 0.024], [0.19, 0.045, 0.024]] };
 const CONCRETE: RGB = [0.40, 0.385, 0.355], IRON: RGB = [0.030, 0.033, 0.034], WHITE: RGB = [0.78, 0.77, 0.73], CEDAR: RGB = [0.27, 0.19, 0.13], BRICK: RGB = [0.27, 0.125, 0.09], STUCCO: RGB = [0.80, 0.77, 0.69], POLE: RGB = [0.15, 0.115, 0.085], GALV: RGB = [0.34, 0.35, 0.35];
-const planted = (P: Pieces, kind: 0 | 1, x: number, y: number, z: number, a: number, sx: number, sy: number, sz: number, c: RGB) => { P.plants.push(kind, x, y, z, a, sx, sy, sz, c[0], c[1], c[2]); };
+export const planted = (P: Pieces, kind: 0 | 1 | 2, x: number, y: number, z: number, a: number, sx: number, sy: number, sz: number, c: RGB) => { P.plants.push(kind, x, y, z, a, sx, sy, sz, c[0], c[1], c[2]); };
 
 /** A run from one spot on the ground to another: as high as `h` above it from `up`, `thick` across. */
 function run(P: Pieces, seen: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, up: number, h: number, thick: number, col: RGB, stuff: number) {
@@ -104,8 +104,10 @@ export function wayside(P: Pieces, w: World, city: City, i: number, j: number, h
     // ---- lots where nobody built ----
     for (let m = Math.ceil(s0 / 9); m * 9 < s1 - 3; m++) for (const side of [1, -1]) {
       const p = spot(m * 9, side, 0), pave = K.wide(p.x + p.ty * side, p.y - p.tx * side), nx = p.ty * side, ny = -p.tx * side, on = (u: number, d: number) => [p.x + p.tx * u + nx * (pave + d), p.y + p.ty * u + ny * (pave + d)] as const, r = (k: number) => chance(n * 2 + (side > 0 ? 1 : 0), m, k); if (!here(p.x, p.y)) continue;
-      const clear = (x: number, y: number) => g.lot(x, y) > 0.3 && w.height(x, y) > 0.8 && w.structDist(x, y, 8) > 5, [cx, cy] = on(0, 7); if (!clear(cx, cy) || city.housed(cx, cy, 7)) continue; const lot = Math.floor(m / 4), style = chance(n * 2 + (side > 0 ? 1 : 0), lot, 421);
+      const clear = (x: number, y: number) => g.lot(x, y) > 0.3 && w.height(x, y) > 0.8 && !g.taken?.(x, y, 1.6) && w.structDist(x, y, 8) > 5, [cx, cy] = on(0, 7); if (!clear(cx, cy) || city.housed(cx, cy, 7) || g.taken?.(cx, cy, 1)) continue; const lot = Math.floor(m / 4), style = chance(n * 2 + (side > 0 ? 1 : 0), lot, 421);
       if (style < 0.72 && m % 4 !== 3) for (const u of [-3, 0, 3]) { const [ax, ay] = on(u - 1.5, 0.75), [bx, by] = on(u + 1.5, 0.75); if (clear(ax, ay) && clear(bx, by) && !city.housed(ax, ay, 1) && !city.housed(bx, by, 1)) border(P, how, style / 0.72, ax, ay, bx, by, g, n * 8 + lot, m * 3 + u); }
+      // A tree here and there, a little way in, where its crown has room.
+      if (g.taken && r(432) < 0.34) { const [x, y] = on((r(433) - 0.5) * 6, 4.5 + r(434) * 6), h = (how === 'deco' ? 7.5 : 6.5) + 3 * r(435); if (clear(x, y) && !city.housed(x, y, how === 'deco' ? 2.6 : 3.8) && !g.taken(x, y, 3)) planted(P, 2, x, y, g.z(x, y) - 0.1, r(436) * 6.28, h * (0.95 + 0.15 * r(437)), h, h, mul(LEAF[how][Math.floor(r(438) * 3)], 1 + 0.3 * r(439))); }
       const many = Math.floor(1 + r(431) * 4.5); for (let k = 0; k < many; k++) { const [x, y] = on((r(440 + k) - 0.5) * 8, 2.2 + r(450 + k) * 10), s = 0.8 + 1.5 * r(460 + k) * r(470 + k); if (!clear(x, y) || city.housed(x, y, s * 0.6)) continue; const l = BLOOM[how]; planted(P, 0, x, y, g.z(x, y) - 0.06, r(480 + k) * 6.28, s * (1 + 0.35 * r(490 + k)), s * (0.7 + 0.35 * r(500 + k)), s, r(510 + k) < 0.14 ? l[Math.floor(r(520 + k) * l.length)] : mul(LEAF[how][Math.floor(r(530 + k) * 3)], 0.8 + 0.4 * r(540 + k))); }
     }
   }

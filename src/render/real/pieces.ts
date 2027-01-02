@@ -1,7 +1,7 @@
 // Boxes on their way to the graphics card: what trim.ts and yards.ts build everything that stands out from a wall, or along a street, of.
 export type RGB = readonly [r: number, g: number, b: number];
 /** What a piece is made of. */
-export const STUFF = { stone: 0, iron: 1, glass: 2, cloth: 3, wood: 4, lamp: 5, tin: 6, tar: 7 } as const;
+export const STUFF = { stone: 0, iron: 1, glass: 2, cloth: 3, wood: 4, lamp: 5, tin: 6, tar: 7, water: 8, pave: 9 } as const;
 /** How far off a piece is drawn, in metres: what hangs on a window, what shapes a front, what shapes a roof line. */
 export const SEEN = [85, 170, 330] as const;
 

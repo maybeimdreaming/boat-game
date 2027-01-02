@@ -1,12 +1,13 @@
 // The ground made of real materials: turf, dry grass, forest floor, soil, rock, sand, gravel and concrete, from photographs.
 // Every spot is one or two of them, picked by what grows there, how steep it is and how near the water. Each has the colour that
 // the place has from afar, and the photograph only says how that varies. So the closer it is the more there is to see, and there is no line where near ground ends and far ground begins.
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import { SURFACES, stack } from './surfaces.ts';
 import type { SurfaceName } from './surfaces.ts';
 import { next } from '../look.ts';
 import { WETSAND_BODY, WETSAND_HEAD, uWetSand } from './wetsand.ts';
 import { FOREST_FLOOR_GLSL } from './forest-floor.ts';
+import { TURF_GLSL, turfed, uTurf, uTurfAt } from './turf.ts';
 
 /** In the order the shader knows them by. */
 export const EARTH = ['lawn', 'dryturf', 'forest', 'soil', 'rock', 'lichen', 'sand', 'gravel', 'concrete'] as const satisfies readonly SurfaceName[];
@@ -97,13 +98,24 @@ export const EARTH_BODY = /* glsl */ `
 #endif
       col *= mix(vec3(1.0), vec3(0.42, 0.45, 0.42), gWet); diffuseColor.rgb = max(col, 0.0);`;
 
+/** A card takes 16 pictures in one material, and the map of the lawns would be the 17th. So the ground reckons how a rough surface shines, which three.js looks up in a picture. */
+function reckoned(glsl: string): string {
+  for (const k of ['lights_physical_pars_fragment', 'lights_fragment_begin'] as const) glsl = glsl.replace(`#include <${k}>`, () => THREE.ShaderChunk[k]);
+  return glsl.replace('uniform sampler2D dfgLUT;', 'vec2 shine(vec2 k) { vec4 q = k.x * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04); return vec2(-1.04, 1.04) * (min(q.x * q.x, exp2(-9.28 * k.y)) * q.x + q.y) + q.zw; }').replace(/textureLod\( dfgLUT, (vec2\( [^;]*? \)), 0\.0 \)\.rg/g, 'shine($1)');
+}
+/** The same with the lawns of turf.ts laid over what grows there, and a bed of dark soil along the walls. */
+const LAID = EARTH_BODY.replace('      // The two that count most here.', `      vec4 tf = gd < 200.0 ? turfAt(gp) : vec4(9.0, 8.0, 0.0, 0.0); float firm = uLook > 0.5 ? dry : max(dry, (1.0 - cliff) * smoothstep(0.8, 1.15, hgt)), laid = tf.z > 0.0 ? firm * max(smoothstep(0.55, 0.9, tf.z), yard * smoothstep(0.2, 0.45, tf.z)) : 0.0, mulch = laid * smoothstep(0.55, 0.9, tf.z) * smoothstep(0.98, 0.82, tf.y + rag * 0.25); if (laid > 0.0) { for (int i = 0; i < ${N}; i++) w[i] *= 1.0 - laid; w[0] += laid * (1.0 - mulch); w[3] += laid * mulch; }
+      // The two that count most here.`).replace('      T[5] = ', `      if (laid > 0.0) { T[0] = mix(T[0], turfColour(n1, n4, seen) * (1.0 + 0.13 * turfStripe(tf.x) * smoothstep(70.0, 20.0, gd)), laid); T[3] = mix(T[3], vec3(0.060, 0.042, 0.030) * (0.7 + 0.6 * n2), mulch); }
+      T[5] = `);
+
 type Shader = { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> };
 /** Turns the ground's shader into this one. The lamps' glow on the streets at night stays as it was. */
 export function earth(s: Shader, low: boolean, glow: string, fresh = next()) {
   const e = stack(EARTH); s.uniforms.uEarthC = e.map; s.uniforms.uEarthD = e.detail; s.uniforms.uEarthK = e.have;
+  const turf = fresh && turfed(); if (turf) { Object.assign(s.uniforms, { uTurf, uTurfAt }); s.fragmentShader = reckoned(s.fragmentShader); }
   if (fresh) Object.assign(s.uniforms, uWetSand);
   const body = fresh
-    ? EARTH_BODY.replace(
+    ? (turf ? LAID : EARTH_BODY).replace(
         'col *= mix(vec3(1.0), vec3(0.42, 0.45, 0.42), gWet); diffuseColor.rgb = max(col, 0.0);',
         `${WETSAND_BODY}
       ${FOREST_FLOOR_GLSL}
@@ -113,7 +125,7 @@ export function earth(s: Shader, low: boolean, glow: string, fresh = next()) {
       diffuseColor.rgb = max(col, 0.0);`,
       )
     : EARTH_BODY;
-  s.fragmentShader = s.fragmentShader.replace('varying vec3 vWp;', `varying vec3 vWp;${low ? '' : '\n#define EARTH_FINE'}${EARTH_HEAD}${fresh ? WETSAND_HEAD : ''}`).replace('#include <map_fragment>', body)
+  s.fragmentShader = s.fragmentShader.replace('varying vec3 vWp;', `varying vec3 vWp;${low ? '' : '\n#define EARTH_FINE'}${EARTH_HEAD}${fresh ? WETSAND_HEAD : ''}${turf ? TURF_GLSL : ''}`).replace('#include <map_fragment>', body)
     .replace('#include <roughnessmap_fragment>', fresh ? 'float roughnessFactor = mix(mix(eRough, mix(0.38, 0.065, wsSand), gWet), 0.78, wsFoam);' : 'float roughnessFactor = mix(eRough, 0.38, gWet);')
     .replace('#include <normal_fragment_maps>', fresh ? 'normal = normalize(normal + mat3(viewMatrix) * eBump * mix(1.0, mix(0.55, 0.18, wsSand), gWet));' : 'normal = normalize(normal + mat3(viewMatrix) * eBump * mix(1.0, 0.55, gWet));')
     // Blades and pebbles hide each other when seen along the ground, so it doesn't mirror the sky unless it is wet.

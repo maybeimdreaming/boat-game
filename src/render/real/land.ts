@@ -25,6 +25,8 @@ import type { Edge } from './shore.ts';
 import { grass, uHere, uTread } from './grass.ts';
 import type { Growth } from './grass.ts';
 import { undergrowth } from './undergrowth.ts';
+import { Turf, lawn, turfed } from './turf.ts';
+import { lotsOf } from './lots.ts';
 import { RedwoodGrove } from './grove.ts';
 import { bed, outcrops, rockMaterial, rockShape } from './rocks.ts';
 import { beachClutter, driftwoodMaterial, driftwoodShape, duneGrassMaterial, duneGrassShape, wrackMaterial, wrackShape } from './beach.ts';
@@ -74,7 +76,7 @@ export class Land {
     if (on) { for (const c of this.cells) if (c.near[0]?.visible && c.trees) { this.swapped.push(c); c.trees.visible = true; c.trees.count = c.nt; c.trees.layers.set(0); for (const m of c.near) m.visible = false; } if (!this.forest) for (const c of this.cells) if (c.trees) c.trees.geometry = this.speck; if (few) for (const [m] of this.props) if (m.visible) { m.visible = false; this.small.push(m); } }
     else { for (const c of this.swapped) { c.trees!.visible = false; for (const m of c.near) m.visible = true; } for (const m of this.small) m.visible = true; this.swapped.length = this.small.length = 0; if (!this.forest) for (const c of this.cells) if (c.trees) c.trees.geometry = c.far ? this.speck : this.crown; }
   }
-  /** What stands out from the walls close by. */ private trims: Trims | null = null;
+  /** What stands out from the walls close by. */ private trims: Trims | null = null; /** The lawns of the town. */ private turf: Turf | null = null;
   /** Grass, ferns and bushes near the camera. */ private growth: Growth[] = [];
   /** Dressed Foghorn coastal redwood groves (N-03a/b). */ private grove: RedwoodGrove | null = null;
   /** Draws less in the distance from now on. */
@@ -154,7 +156,9 @@ export class Land {
         ? (x: number, y: number) => offPavement(x, y) && !city.housed(x, y, 0.45) && w.structDist(x, y, 4) > 1.5
         : free;
       /* only the full level has blades on its lawns */
-      this.growth = [grass(w, low ? wild : lawnFree), ...undergrowth(w, wild)];
+      const turf = city && turfed() ? (this.turf = new Turf(w, city, (x, y) => lotsOf(w, city).taken(x, y, 3))) : null, lots = turf && lotsOf(w, city!); if (lots) { const stems = new Set<number>(); for (const [, l] of byCell) for (const t of l) for (let i = 0; i < t.length; i += 3) stems.add((Math.floor(t[i] / 3) + 30000) * 60000 + Math.floor(t[i + 1] / 3) + 30000); lots.avoid((x, y) => stems.has((Math.floor(x / 3) + 30000) * 60000 + Math.floor(y / 3) + 30000)); }
+      const tall = turf ? (x: number, y: number) => !turf.kept(x, y) && lawnFree(x, y) : lawnFree;
+      this.growth = [grass(w, low ? wild : tall), ...undergrowth(w, turf ? (x, y) => !turf.kept(x, y) && wild(x, y) : wild)]; if (turf) this.growth.push(lawn(w, turf, (x, y) => lots!.laid(x, y)));
       for (const g of this.growth) this.group.add(g.mesh);
       if (next() && w.meta.id === 'foghorn') {
         const stands = this.cells.filter((e) => e.trees).map((e) => ({ x: e.x, y: e.y, r: e.r, at: e.trees! }));
@@ -186,7 +190,7 @@ export class Land {
   shine(r: THREE.WebGLRenderer) { this.night?.draw(r); }
   /** After the graphics card has lost everything, and when the place is left. */
   relight() { this.night?.renew(); }
-  unlit() { this.night?.dispose(); this.square?.dispose(); this.grove?.dispose(); this.town?.dispose(); this.trims?.dispose(); }
+  unlit() { this.night?.dispose(); this.square?.dispose(); this.grove?.dispose(); this.town?.dispose(); this.trims?.dispose(); this.turf?.dispose(); }
   private bake(w: World, rows: Float32Array | null, low: boolean) { const g = bakeGlow(w, rows ?? new Float32Array(0), this.night!.all(), low ? 512 : 1024); uLamps.uGlowT.value.dispose(); uLamps.uGlowT.value = glowTexture(g); uLamps.uGlowO.value.set(1 / (2 * w.halfX), 1 / (2 * w.halfY), g.white, 0); }
   /** What lights the place at night, and which lamps belong to which picture of lights. */ private night = lamplit() ? new Lamps() : null; private square: Square | null = null; private bulbs = new Map<THREE.BufferAttribute, Lamp[]>(); private felled = 0;
   private points(l: number[], c: () => number, power: number | ((i: number) => number) = POWER.globe) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(l, 3)); g.setAttribute('aC', new THREE.Float32BufferAttribute(Array.from({ length: l.length / 3 }, c), 1)); if (this.night) { const list: Lamp[] = [], hue = g.attributes.aC; for (let i = 0; i < hue.count; i++) { const x = l[3 * i], y = -l[3 * i + 2], k = hueOf(x, y), q = globe(x, y, l[3 * i + 1], k, typeof power === 'number' ? power : power(i)); hue.setX(i, k); list.push(q); this.night.add(q); } this.bulbs.set(g.attributes.position as THREE.BufferAttribute, list); } const p = new THREE.Points(g, this.lamps); p.frustumCulled = false; p.renderOrder = 60; return p; }
@@ -299,7 +303,7 @@ export class Land {
     }
     for (let i = 0, n = budget; i < this.later.length && n > 0; i++) { const l = this.later[i]; if (Math.hypot(l.x - x, l.y - y) < l.r) { l.make(); this.later.splice(i--, 1); n -= 4; this.dirty = true; } }
     this.trims?.update(x, y, this.frames < 3 ? 400 : 2);
-    this.forest?.update(x, y); this.grove?.update(x, y); if (this.growth.length) { uHere.value.set(x, -y); uTread.value.set(bx, -by, 4.5); for (const g of this.growth) g.update(x, y, budget * 2); }
+    this.turf?.update(x, y); this.forest?.update(x, y); this.grove?.update(x, y); if (this.growth.length) { uHere.value.set(x, -y); uTread.value.set(bx, -by, 4.5); for (const g of this.growth) g.update(x, y, budget * 2); }
     // What is in range only changes as she gets about, so it is gone through every few metres and not with every picture.
     if (this.frames > 4 && !this.dirty && night === this.wasNight && Math.hypot(x - this.sortX, y - this.sortY) < 8) return; this.sortX = x; this.sortY = y; this.wasNight = night;
     for (const [m, r] of this.props) { const s = (m as THREE.InstancedMesh).boundingSphere ?? m.geometry.boundingSphere!; m.visible = Math.hypot(s.center.x - x, -s.center.z - y) - s.radius < r; }

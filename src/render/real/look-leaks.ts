@@ -3,6 +3,8 @@
 // 1. Corrugated steel twin grain silos & red-brick mill warehouses near industrial waterfront streets
 // 2. Octagonal white-painted lakeside park gazebos & brick street planters in town squares and parks
 // 3. Classic Great Lakes town street banners & double-globe cast-iron lamp posts with warm emissive globes at night
+import { lotsOf } from './lots.ts';
+import { turfed } from './turf.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PATCH, chance } from '../../sim/city.ts';
@@ -464,6 +466,7 @@ export class LeaksStreets {
     const cy = (pj + 0.5) * PATCH;
     const kerbs = this.city.kerbs;
 
+    const lots = turfed() ? lotsOf(this.w, this.city) : null, [few, from, to] = lots ? [0.09, 0.28, 0.38] : [0.22, 0.20, 0.50], clear = (x: number, y: number, r: number) => !lots?.taken(x, y, r); // on Full, fewer silos and bandstands, and none where lots.ts has laid something out
     const farEnough = (list: Placement[], x: number, y: number, minD: number) => {
       const minD2 = minD * minD;
       for (const p of list) {
@@ -496,7 +499,7 @@ export class LeaksStreets {
         const face = Math.atan2(-nx * side, -ny * side);
 
         // 1. Corrugated steel twin grain silos & red-brick mill warehouses near waterfront streets
-        if (roll < 0.22) {
+        if (roll < few) {
           const off = q.half + 8.4 + chance(seedA, seedB, 42) * 3.4;
           const x = mx + nx * side * off;
           const y = my + ny * side * off;
@@ -507,6 +510,7 @@ export class LeaksStreets {
             kerbs.edge(x, y) > 4.2 &&
             !this.city.housed(x, y, 5.8) &&
             !this.city.paved(x, y) &&
+            clear(x, y, 6) &&
             farEnough(mills, x, y, 40)
           ) {
             const hl = this.w.height(x - ny * 4.5, y + nx * 4.5);
@@ -529,7 +533,7 @@ export class LeaksStreets {
         }
 
         // 2. Octagonal white-painted lakeside park gazebos & brick street planters
-        if (roll >= 0.20 && roll < 0.50) {
+        if (roll >= from && roll < to) {
           const off = q.half + 5.0 + chance(seedA, seedB, 51) * 2.8;
           const x = mx + nx * side * off;
           const y = my + ny * side * off;
@@ -539,6 +543,7 @@ export class LeaksStreets {
             kerbs.edge(x, y) > 2.8 &&
             !this.city.housed(x, y, 3.4) &&
             !this.city.paved(x, y) &&
+            clear(x, y, 3.4) &&
             farEnough(gazebos, x, y, 28) &&
             farEnough(mills, x, y, 14)
           ) {
@@ -568,6 +573,7 @@ export class LeaksStreets {
             kerbs.edge(x, y) > 2.25 &&
             !this.city.housed(x, y, 1.0) &&
             !this.city.paved(x, y) &&
+            clear(x, y, 0.6) &&
             farEnough(banners, x, y, 17) &&
             farEnough(mills, x, y, 5.5) &&
             farEnough(gazebos, x, y, 3.4)

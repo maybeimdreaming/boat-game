@@ -16,6 +16,9 @@ import { PLANT, garden, manner, wayside } from './yards.ts';
 import type { Ground, Manner } from './yards.ts';
 import { bushShape, hedgeShape } from './hedges.ts';
 import { leafyMaterial } from './forest.ts';
+import { boulevardTreeGeometry, climateForPlace } from './land-trees.ts';
+import { layOut, lotsOf } from './lots.ts';
+import type { Lots } from './lots.ts';
 
 /** Most pieces in one picture. */
 export const MOST = 22_000;
@@ -171,20 +174,22 @@ function shedUp(b: Building): Pieces {
   const g = b.walls.reduce((p, q) => (q.l > p.l ? q : p), b.walls[0]); if (b.box) for (let i = 0; i < Math.min(6, Math.floor(b.box[1] / 12)); i++) { const s = (i + 0.5) / Math.min(6, Math.floor(b.box[1] / 12)) - 0.5, x = b.x + g.tx * s * b.box[1] * 0.9, y = b.y + g.ty * s * b.box[1] * 0.9, r = top + b.rise; P.free(g, 2, x, y, r - 0.2, r + 0.55, 1.0, 0.9, TIN, S.tin); P.free(g, 2, x, y, r + 0.55, r + 0.68, 1.3, 1.2, TIN, S.tin); }
   return P;
 }
-/** Most bushes close by, bushes further off and lengths of hedge in one picture. */
-const GREEN = [420, 900, 220] as const;
+/** Most bushes close by, bushes further off, lengths of hedge, and trees close by, further off and far away in one picture. */
+const GREEN = [420, 900, 220, 24, 90, 260] as const;
+/** How far off a tree of a lot is drawn in every leaf, in fewer, and at all. */
+const TREES = [55, 130, 290] as const;
 /** The buildings of a map, ready to be dressed. */
 export class Trims {
-  readonly group = new THREE.Group(); readonly mesh: THREE.InstancedMesh; /** Bushes close by, bushes further off, and lengths of hedge. */ readonly plants: THREE.InstancedMesh[] = []; private ways = new Map<number, Pieces>(); private lots: Ground; private w: World; /** Pieces in the last picture. */ count = 0;
+  readonly group = new THREE.Group(); readonly mesh: THREE.InstancedMesh; /** In the order of GREEN. */ readonly plants: THREE.InstancedMesh[] = []; private ways = new Map<number, Pieces>(); private lots: Ground; private open: Lots; private w: World; /** Pieces in the last picture. */ count = 0;
   private cells = new Map<number, number[]>(); private done = new Map<number, Pieces>(); private c: CityData; private seeds: Seeds; private starts: Int32Array; private city: City; private out: ReadonlySet<number>; private ground: (x: number, y: number) => number; private x = NaN; private y = NaN; private short = false; private tone: THREE.InstancedBufferAttribute; private how: Manner; private warm: boolean;
   constructor(w: World, city: City, c: CityData, seeds: Seeds, ground: (x: number, y: number) => number, out: ReadonlySet<number> = new Set()) {
-    this.w = w; const K = city.kerbs; this.lots = { z: ground, lot: (x, y) => K.edge(x, y) - K.wide(x, y), shut: (x, y) => city.housed(x, y) };
+    this.w = w; const K = city.kerbs; this.lots = { z: ground, lot: (x, y) => K.edge(x, y) - K.wide(x, y), shut: (x, y) => city.housed(x, y), taken: (x, y, r) => this.open.taken(x, y, r) }; this.open = lotsOf(w, city);
     this.city = city; this.c = c; this.seeds = seeds; this.ground = ground; this.out = out; this.warm = w.meta.look === 'tropic'; this.how = manner(w.meta.id, this.warm);
     const starts: number[] = [], add = (x: number, y: number, n: number) => { const k = Math.floor(x / PATCH) * 4096 + Math.floor(y / PATCH), l = this.cells.get(k); if (l) l.push(n); else this.cells.set(k, [n]); };
     for (let i = 0; i < c.n; i++) add(c.x[i] / c.k, c.y[i] / c.k, i); for (let i = 0; i < c.polys.length;) { starts.push(i); const n = c.polys[i]; add(c.polys[i + 2] / c.k, c.polys[i + 3] / c.k, c.n + starts.length - 1); i += 2 + 2 * n; } this.starts = Int32Array.from(starts);
     const g = new THREE.BoxGeometry(1, 1, 1); this.tone = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4); this.tone.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aC', this.tone);
     this.mesh = new THREE.InstancedMesh(g, trimMaterial(), MOST); this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.count = 0; this.mesh.visible = false; this.mesh.frustumCulled = false; this.mesh.receiveShadow = this.mesh.castShadow = true; this.mesh.matrixAutoUpdate = false; this.mesh.renderOrder = 1;
-    const leaves = leafyMaterial(); for (const [g, most] of [[bushShape(54), GREEN[0]], [bushShape(22, 9), GREEN[1]], [hedgeShape(3, 1, 0.8, 180), GREEN[2]]] as const) { const m = new THREE.InstancedMesh(g, leaves, most); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(most * 3), 3); m.instanceColor.setUsage(THREE.DynamicDrawUsage); m.count = 0; m.visible = m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; this.plants.push(m); } this.group.add(this.mesh, ...this.plants);
+    const leaves = leafyMaterial(), climate = climateForPlace(w.meta.id, w.meta.look); for (const [g, most] of [[bushShape(54), GREEN[0]], [bushShape(22, 9), GREEN[1]], [hedgeShape(3, 1, 0.8, 180), GREEN[2]], [boulevardTreeGeometry(climate, false, 2), GREEN[3]], [boulevardTreeGeometry(climate, false, 1), GREEN[4]], [boulevardTreeGeometry(climate, false, 0), GREEN[5]]] as const) { const m = new THREE.InstancedMesh(g, leaves, most); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(most * 3), 3); m.instanceColor.setUsage(THREE.DynamicDrawUsage); m.count = 0; m.visible = m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; this.plants.push(m); } this.group.add(this.mesh, ...this.plants);
   }
   /** One building as its walls. */
   building(n: number): Building | null {
@@ -204,11 +209,12 @@ export class Trims {
   }
   /** Follows the camera. `budget` buildings are dressed at a time, the nearest first. */
   update(x: number, y: number, budget: number) {
-    if (!this.short && Math.hypot(x - this.x, y - this.y) < 7) return; this.x = x; this.y = y; this.short = false; const far = SEEN[2] + 30, near: [number, number][] = [];
+    if (budget < 100) this.open.prepare(x, y); if (!this.short && Math.hypot(x - this.x, y - this.y) < 7) return; if (Math.hypot(x - this.x, y - this.y) > 150) budget = Math.max(budget, 60); /* set down somewhere else: the streets and the nearest houses at once */ this.x = x; this.y = y; this.short = false; const far = SEEN[2] + 30, near: [number, number][] = [];
     for (let i = Math.floor((x - far) / PATCH); i <= Math.floor((x + far) / PATCH); i++) for (let j = Math.floor((y - far) / PATCH); j <= Math.floor((y + far) / PATCH); j++) for (const n of this.cells.get(i * 4096 + j) ?? []) { const d = n < this.c.n ? Math.hypot(this.c.x[n] / this.c.k - x, this.c.y[n] / this.c.k - y) : Math.hypot(this.c.polys[this.starts[n - this.c.n] + 2] / this.c.k - x, this.c.polys[this.starts[n - this.c.n] + 3] / this.c.k - y); if (d < far) near.push([d, n]); }
     near.sort((a, b) => a[0] - b[0]); let made = 0, k = 0; const M = this.mesh.instanceMatrix.array as Float32Array, C = this.tone.array as Float32Array;
-    const all: Pieces[] = []; for (const [, n] of near) { let p = this.done.get(n); if (!p) { if (made >= budget) { this.short = true; continue; } made++; this.done.set(n, (p = this.make(n))); } all.push(p); }
-    for (let i = Math.floor((x - 300) / PATCH); i <= Math.floor((x + 300) / PATCH); i++) for (let j = Math.floor((y - 300) / PATCH); j <= Math.floor((y + 300) / PATCH); j++) { const n = i * 4096 + j; let p = this.ways.get(n); if (!p) { if (made >= budget) { this.short = true; continue; } made++; this.ways.set(n, (p = new Pieces())); wayside(p, this.w, this.city, i, j, this.how, this.lots); } all.unshift(p); }
+    // The streets before the houses, since an empty lot shows more than a bare wall.
+    const all: Pieces[] = []; for (let i = Math.floor((x - 300) / PATCH); i <= Math.floor((x + 300) / PATCH); i++) for (let j = Math.floor((y - 300) / PATCH); j <= Math.floor((y + 300) / PATCH); j++) { const n = i * 4096 + j; let p = this.ways.get(n); if (!p) { if (made >= budget) { this.short = true; continue; } made++; this.ways.set(n, (p = new Pieces())); wayside(p, this.w, this.city, i, j, this.how, this.lots); for (const l of this.open.of(i, j)) layOut(p, l, this.how, this.w); } all.push(p); }
+    for (const [, n] of near) { let p = this.done.get(n); if (!p) { if (made >= budget) { this.short = true; continue; } made++; this.done.set(n, (p = this.make(n))); } all.push(p); }
     if (this.ways.size > 60) for (const n of this.ways.keys()) { this.ways.delete(n); if (this.ways.size <= 40) break; }
     this.sow(all, x, y); for (const p of all) {
       for (let q = 0; q < 3; q++) { const l = p.kinds[q], r2 = SEEN[q] * SEEN[q]; for (let i = 0; i < l.length && k < MOST; i += FLOATS) { const dx = l[i + 12] - x, dz = l[i + 14] + y; if (dx * dx + dz * dz > r2) continue; for (let e = 0; e < 16; e++) M[k * 16 + e] = l[i + e]; for (let e = 0; e < 4; e++) C[k * 4 + e] = l[i + 16 + e]; k++; } }
@@ -218,8 +224,8 @@ export class Trims {
   }
   /** Sets the plants out, the bushes close by in full leaf. */
   private sow(all: Pieces[], x: number, y: number) {
-    const count = [0, 0, 0]; for (const { plants: l } of all) for (let i = 0; i < l.length; i += PLANT) {
-      const d = Math.hypot(l[i + 1] - x, l[i + 2] - y), k = l[i] ? 2 : d < 60 ? 0 : 1; if (d > (k === 2 ? 190 : 150) || count[k] >= GREEN[k]) continue; const m = this.plants[k], M = m.instanceMatrix.array as Float32Array, C = m.instanceColor!.array as Float32Array, t = count[k]++ * 16, c = Math.cos(l[i + 4]), s = Math.sin(l[i + 4]);
+    const count = GREEN.map(() => 0); for (const { plants: l } of all) for (let i = 0; i < l.length; i += PLANT) {
+      const d = Math.hypot(l[i + 1] - x, l[i + 2] - y), tree = l[i] === 2, k = tree ? (d < TREES[0] ? 3 : d < TREES[1] ? 4 : 5) : l[i] ? 2 : d < 60 ? 0 : 1; if (d > (tree ? TREES[2] : k === 2 ? 190 : 150) || count[k] >= GREEN[k]) continue; const m = this.plants[k], M = m.instanceMatrix.array as Float32Array, C = m.instanceColor!.array as Float32Array, t = count[k]++ * 16, c = Math.cos(l[i + 4]), s = Math.sin(l[i + 4]);
       M.fill(0, t, t + 16); M[t] = c * l[i + 5]; M[t + 2] = -s * l[i + 5]; M[t + 5] = l[i + 6]; M[t + 8] = s * l[i + 7]; M[t + 10] = c * l[i + 7]; M[t + 12] = l[i + 1]; M[t + 13] = l[i + 3]; M[t + 14] = -l[i + 2]; M[t + 15] = 1; C.set([l[i + 8], l[i + 9], l[i + 10]], (t / 16) * 3);
     }
     this.plants.forEach((m, k) => { m.count = count[k]; m.visible = count[k] > 0; for (const [a, n] of [[m.instanceMatrix, 16], [m.instanceColor!, 3]] as const) { a.clearUpdateRanges(); a.addUpdateRange(0, count[k] * n); a.needsUpdate = true; } });
@@ -231,10 +237,10 @@ export const trimmed = () => next() && drawing.level === 'full';
 
 function trimMaterial() {
   return air(new THREE.MeshStandardMaterial({ roughness: 0.8 }), 'trim', (s) => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aC; flat varying vec3 vTone; flat varying float vMade; flat varying vec3 vFaceN;').replace('#include <begin_vertex>', `#include <begin_vertex>
-      { vTone = aC.rgb; float seen = floor(aC.a / 10.0), far_ = seen < 0.5 ? ${SEEN[0].toFixed(1)} : seen < 1.5 ? ${SEEN[1].toFixed(1)} : ${SEEN[2].toFixed(1)}; vMade = aC.a - 10.0 * seen; mat3 im = mat3(instanceMatrix); vFaceN = normalize(im * (normal / vec3(dot(im[0], im[0]), dot(im[1], im[1]), dot(im[2], im[2]))));
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aC; flat varying vec3 vTone; flat varying float vMade; flat varying vec3 vFaceN; flat varying vec2 vAlong;').replace('#include <begin_vertex>', `#include <begin_vertex>
+      { vTone = aC.rgb; float seen = floor(aC.a / 10.0), far_ = seen < 0.5 ? ${SEEN[0].toFixed(1)} : seen < 1.5 ? ${SEEN[1].toFixed(1)} : ${SEEN[2].toFixed(1)}; vMade = aC.a - 10.0 * seen; mat3 im = mat3(instanceMatrix); vAlong = normalize(im[0].xz + vec2(1e-5, 0.0)); vFaceN = normalize(im * (normal / vec3(dot(im[0], im[0]), dot(im[1], im[1]), dot(im[2], im[2]))));
         transformed *= smoothstep(far_, far_ * 0.86, distance(instanceMatrix[3].xz, cameraPosition.xz)); } // grows out of the wall, so nothing pops`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nflat varying vec3 vTone; flat varying float vMade; flat varying vec3 vFaceN;').replace('#include <color_fragment>', `
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nflat varying vec3 vTone; flat varying float vMade; flat varying vec3 vFaceN; flat varying vec2 vAlong;').replace('#include <color_fragment>', `
       vec3 tn = normalize(vFaceN); vec2 tp = abs(tn.y) > 0.7 ? vWp.xz : vec2(dot(vWp.xz, vec2(tn.z, -tn.x)), vWp.y); float te = max(fwidth(tp.x), fwidth(tp.y)), tk = 1.0 - smoothstep(0.02, 0.16, te), n1 = texture2D(uNoise, tp * 0.55).g, n2 = texture2D(uNoise, tp * 0.07).r, tr = 0.82, tm = 0.0; vec3 tc = vTone, tg = vec3(0.0);
       if (vMade < 0.5) { tc *= (0.86 + 0.28 * n2) * (1.0 + (n1 - 0.5) * 0.34 * tk); float run = texture2D(uNoise, vec2(tp.x * 0.8, tp.y * 0.05)).g; tc *= 1.0 - 0.22 * smoothstep(0.5, 0.8, run) * step(abs(tn.y), 0.7); if (tn.y > 0.7) tc *= 0.80 - 0.18 * n2; }
       else if (vMade < 1.5) { tr = 0.40 + 0.25 * n1; tm = 0.5; tc *= 0.8 + 0.4 * n2; }
@@ -243,7 +249,9 @@ function trimMaterial() {
       else if (vMade < 4.5) { float gr = texture2D(uNoise, vec2(tp.x * 2.3, tp.y * 0.16)).g; tc *= 0.74 + 0.50 * gr; tr = 0.55; }
       else if (vMade < 5.5) { tg = vTone * 5.0; tc *= 0.8; }
       else if (vMade < 6.5) { tr = 0.48; tm = 0.25; tc *= 0.78 + 0.44 * n2; if (abs(tn.y) < 0.7) tc *= 1.0 - 0.38 * tk * step(0.45, fract(vWp.y * 13.0)); }
-      else { tc *= 0.7 + 0.6 * n1; tr = 0.96; }
+      else if (vMade < 7.5) { tc *= 0.7 + 0.6 * n1; tr = 0.96; }
+      else if (vMade > 8.5) { vec2 pv = vec2(dot(vWp.xz, vAlong), dot(vWp.xz, vec2(-vAlong.y, vAlong.x))) / vec2(0.90, 0.60); pv.x += 0.5 * mod(floor(pv.y), 2.0); vec2 pe = min(fract(pv), 1.0 - fract(pv)) * vec2(0.90, 0.60), cell = floor(pv); float seam = smoothstep(0.004, 0.014 + te, min(pe.x, pe.y)), one = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5); tc *= (0.84 + 0.26 * one * tk + 0.10 * (1.0 - tk)) * (0.88 + 0.24 * n2) * (1.0 + (n1 - 0.5) * 0.22 * tk) * mix(1.0, mix(0.48, 1.0, seam), step(0.7, abs(tn.y)) * (1.0 - smoothstep(0.03, 0.14, te))); tr = 0.84; }
+      else { float w1 = texture2D(uNoise, vWp.xz * 0.21 + uT * vec2(0.016, 0.011)).r, w2 = texture2D(uNoise, vWp.xz * 0.27 - uT * vec2(0.012, 0.017)).r; tc *= 0.72 + 0.35 * n2 + 1.1 * pow(clamp(1.0 - abs(w1 - w2) * 5.0, 0.0, 1.0), 3.0); tr = 0.05; tg = vec3(0.02, 0.34, 0.42); }
       diffuseColor.rgb = tc;`).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = tr;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = tm;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += uNight * tg;');
   });
 }

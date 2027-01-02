@@ -2,6 +2,8 @@
 // Fills empty roadside lawns with pastel Art Deco motels/pavilions, clipped tropical hibiscus & bougainvillea
 // hedges, Florida coral-stone garden walls & white stucco patio decks, and striped resort umbrellas in just
 // 4 lazily populated InstancedMesh draw calls.
+import { lotsOf } from './lots.ts';
+import { turfed } from './turf.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { EDGE, PAVED, chance } from '../../sim/city.ts';
@@ -961,7 +963,9 @@ export class FlamingoStreets {
 
     // Keep track of occupied footprints in this cell so cross-street lots never collide
     const occupied: { x: number; y: number; r: number }[] = [];
+    const lots = turfed() ? lotsOf(this.w, this.city) : null, grand = lots ? 0.30 : 0.62, sunny = lots ? 0.46 : 0.88; // on Full, fewer pavilions and patios, and none where lots.ts has laid something out
     const freeOfProps = (x: number, y: number, r: number) => {
+      if (lots?.taken(x, y, r * 0.8)) return false;
       for (let i = 0; i < occupied.length; i++) {
         const o = occupied[i];
         if (Math.hypot(x - o.x, y - o.y) < o.r + r) return false;
@@ -991,7 +995,7 @@ export class FlamingoStreets {
         let placedMain = false;
 
         // 1. Pastel Art Deco pavilion / motel cabana (set back 6.5..12.2 m past pavement)
-        if (r0 < 0.62) {
+        if (r0 < grand) {
           const off = base + 6.5 + r1 * 5.6;
           const px = sx + nx * off;
           const py = sy + ny * off;
@@ -1060,7 +1064,7 @@ export class FlamingoStreets {
         }
 
         // 2. Coral-stone courtyard wall & white stucco patio deck with resort umbrella
-        if (!placedMain && r0 < 0.88) {
+        if (!placedMain && r0 < sunny) {
           const off = base + 4.0 + r1 * 4.8;
           const px = sx + nx * off;
           const py = sy + ny * off;

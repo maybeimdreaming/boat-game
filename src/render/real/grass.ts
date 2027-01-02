@@ -12,6 +12,7 @@ import { GROWS } from './earth.ts';
 import { uLand } from './land-piers.ts';
 import { uCover } from './ground.ts';
 import { CARDS, plant } from './surfaces.ts';
+import { uTurf, uTurfAt } from './turf.ts';
 
 /** Where the camera is (x, z), and where the boat is with how far round her the grass lies flat. */
 export const uHere = { value: new THREE.Vector2(1e9, 0) }, uTread = { value: new THREE.Vector3(1e9, 0, 0) };
@@ -58,12 +59,12 @@ export function cards(list: { line: [number, number, number][]; side: [number, n
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); g.setIndex(ix); return g;
 }
 /** A material for plants dealt out by Growth. `pick` is GLSL that sets `want`, from 0 to 1 how likely this one is to stand here, `size` in metres, how `high` it is for its width and `tint`, from `g` (green, dry, wood, brush), `green`, `straw`, `yard` and the plant's own `aHow`. `round` above 0: it wears the painted foliage of the trees and is lit as a round thing. */
-export function growing(key: string, far: number, sway: number, pick: string, round = 0): THREE.MeshStandardMaterial {
+export function growing(key: string, far: number, sway: number, pick: string, round = 0, head = ''): THREE.MeshStandardMaterial {
   const fresh = next(), fullNext = fresh && drawing.level === 'full';
   const base = air(new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide }), 'growing-' + key + (fullNext ? '-next-full' : fresh ? '-next' : ''), (s) => {
-    Object.assign(s.uniforms, uLand, { uCover, uHere, uTread }); if (round) s.uniforms.uLeaf = { value: leafSheet() };
+    Object.assign(s.uniforms, uLand, { uCover, uHere, uTread }); if (head) Object.assign(s.uniforms, { uTurf, uTurfAt }); if (round) s.uniforms.uLeaf = { value: leafSheet() };
     const fadeStart = fullNext ? '0.68' : '0.78';
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 aAt, aHow; attribute vec2 aLean; varying vec3 vTint; varying float vUp, vBloom; varying vec2 vPic; uniform vec2 uHere; uniform vec3 uTread; uniform float uT;\n${GROWS}`)
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 aAt, aHow; attribute vec2 aLean; varying vec3 vTint; varying float vUp, vBloom; varying vec2 vPic; uniform vec2 uHere; uniform vec3 uTread; uniform float uT;\n${GROWS}${head}`)
       // Lit like the ground they stand on, with a little of the way they lean themselves.
       .replace('#include <beginnormal_vertex>', 'float tc = cos(aAt.w), ts = sin(aAt.w); vec3 objectNormal = normalize(vec3(-aLean.x, 1.0, aLean.y) + ' + (round || 0.45).toFixed(2) + ' * vec3(normal.x * tc - normal.z * ts, 0.0, normal.x * ts + normal.z * tc));')
       .replace('#include <begin_vertex>', `vec3 transformed = vec3(0.0, -1e4, 0.0); vTint = vec3(0.0); vBloom = 0.0; vUp = position.y; vPic = uv; { float out1 = ${far.toFixed(1)} * mix(${KEEP.toFixed(2)}, 1.0, aHow.z), d = distance(aAt.xz, uHere), grown = 1.0 - smoothstep(out1 * ${fadeStart}, out1, d); if (grown > 0.0) {
@@ -78,6 +79,8 @@ export function growing(key: string, far: number, sway: number, pick: string, ro
         ? 'totalEmissiveRadiance += diffuseColor.rgb * uSunC * vec3(1.06, 1.0, 0.40) * (0.13 * pow(max(dot(normalize(vWp - cameraPosition), uSun), 0.0), 2.6) + 0.020 * max(uSun.y, 0.0)) * smoothstep(0.0, 0.9, vUp) * smoothstep(0.0, 0.15, uSun.y);'
         : 'totalEmissiveRadiance += diffuseColor.rgb * uSunC * vec3(1.0, 1.0, 0.45) * 0.055 * vUp * pow(max(dot(normalize(vWp - cameraPosition), uSun), 0.0), 3.0) * smoothstep(0.0, 0.15, uSun.y);');
   }, 0.6);
+  // Real blades, not pictures of them: dark at the root, and paler where the light comes through the tip.
+  if (head) { const before = base.onBeforeCompile; base.onBeforeCompile = (s, r) => { before.call(base, s, r); s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.rgb = vTint * mix(0.42, 1.30, smoothstep(0.0, 0.9, vUp)) * mix(vec3(1.0), vec3(1.12, 1.08, 0.80), smoothstep(0.6, 1.0, vUp));'); }; return base; }
   if (round) return base; const m = plant(base), before = m.onBeforeCompile;
   // The picture says how light each blade is, the place what colour. Petals keep their own.
   const aoGrad = fresh ? 'mix(0.48, 1.24, smoothstep(0.0, 0.82, vUp))' : 'mix(0.70, 1.18, smoothstep(0.0, 0.8, vUp))';

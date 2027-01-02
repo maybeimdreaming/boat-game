@@ -205,8 +205,7 @@ export function climateForPlace(placeId?: string, look?: string): ClimatePlantin
  * Builds a single unit-height boulevard/median tree geometry matching `climate.boulevardKind`
  * with the exact `position`, `normal`, `uv`, and `aL` attributes expected by `leafyMaterial()`.
  */
-export function boulevardTreeGeometry(climate: ClimatePlanting, low: boolean): THREE.BufferGeometry {
-  const fine: Fine = low ? 0 : 1;
+export function boulevardTreeGeometry(climate: ClimatePlanting, low: boolean, fine: Fine = low ? 0 : 1): THREE.BufferGeometry {
   let g: THREE.BufferGeometry;
   if (climate.boulevardKind === 'palm') {
     g = palm(fine);
