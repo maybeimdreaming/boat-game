@@ -14,7 +14,11 @@ import type { Vessel } from './traffic.ts';
 import type { AnchorSpot, Berth } from './berths.ts';
 import { AFT, BOW, solidsNear } from './contact.ts';
 import type { Solid } from './contact.ts';
-import { marinaPilings, stations } from './stations.ts';
+import { stations } from './stations.ts';
+import { ROLL, met, passBy, rollHull } from './rollout.ts';
+import { clock, spent } from './spent.ts';
+import { ROCK_REACH, rockBook, rockKey } from './rocks.ts';
+import type { RockBook } from './rocks.ts';
 import { HAND_DOCK, HAND_PACE, JUDGE, awaken } from './brain.ts';
 import type { Brain, Decision, DockSet, Pace } from './brain.ts';
 import { SHIPPED, SHIPPED_VERSION } from './weights.ts';
@@ -64,6 +68,8 @@ const KEEP = 1.8, KEEN = 4;
 const SURE = 16;
 /** Steps ahead for which a jet ski's course is worth anything: 15 seconds. */
 const SKI_AHEAD = 9;
+/** Numbers kept of each vessel in view: half its length, the gap to keep, how near it has to come to matter, how near is a hit, its half beam and her own room, its speed, its beam, and what sort it is: 1 small, 2 a ship, 3 a jet ski. */
+const WHO = 8;
 const PACES = [1, 0.85, 0.7, 0.4, 0], NC = PACES.length * OFFSETS.length, NF = JUDGE.length, MAX_OBS = 200;
 /** Steps in each candidate trajectory, 1.5 s apart. */
 export const STEPS = N_ROLL;
@@ -406,7 +412,7 @@ export class Autopilot {
       else if (g.mode === 'anchor') this.phase = 'anchor-approach'; else { this.phase = 'hold'; this.host.emit('arrived', 'On station, holding position'); }
       return;
     }
-    this.mindBridges(sp); const held = this.lying = this.waiting !== null && this.vmax(this.s) < 0.5; if (this.tPlan <= 0) { this.tPlan = 0.25; this.localPlan(); }
+    this.mindBridges(sp); const held = this.lying = this.waiting !== null && this.vmax(this.s) < 0.5; if (this.tPlan <= 0) { this.tPlan = 0.25; const t = clock.now(); this.localPlan(); spent.think += clock.now() - t; }
     const was = this.stuck; this.stuck = sp < 0.5 && !held ? this.stuck + 0.1 : 0; if (was < 15 && this.stuck >= 15) this.host.emit('recommend', 'Boat is waiting for a clear way ahead');
     // A wide side-step takes a while at low speed, so the learned driver only counts itself lost when it stops getting closer.
     const astray = Math.abs(this.offset - this.lastD), closing = this.brain !== null && astray < this.kept - 0.02; this.kept = astray; this.lost = astray > 60 && !closing ? this.lost + 0.1 : 0; if (this.brain && this.s > this.clearS + 300) { this.clearS = this.s; this.replans = 0; }
@@ -510,23 +516,36 @@ export class Autopilot {
 
   /** How near a whale she may choose to go: no closer than the hundred yards the law asks for, or than she already is when one comes up inside it. Kept waiting by one in a narrow place, she may creep by a little nearer. */
   private whaleRoom(v: Vessel): number { const { boat } = this.host, s = Math.sin(v.h), c = Math.cos(v.h), dx = boat.x - v.x, dy = boat.y - v.y, past = Math.max(0, Math.abs(dx * s + dy * c) - v.len / 2); return clamp(Math.hypot(past, dx * c - dy * s) - v.beam / 2 - this.ownR - 6, 20, 88 - 35 * clamp((this.slow - 12) / 20, 0, 1)); }
-  private rocks: Solid[] = [];
-  /** Charted rocks, wrecks and buoys near the boat, which structures and depth alone do not show. */
-  private findRocks() {
-    const { boat, world } = this.host;
-    const list = solidsNear(world, boat.x, boat.y, 700);
-    for (const p of marinaPilings(world)) {
-      if (Math.abs(p.x - boat.x) < 700 && Math.abs(p.y - boat.y) < 700) list.push(p);
-    }
-    this.rocks = list;
+  /** Charted rocks, wrecks and buoys within 700 m of where she last looked, which structures and depth alone do not show. */
+  private rocks: RockBook | null = null; private rockX = 0; private rockY = 0;
+  private findRocks() { const { boat, world } = this.host; this.rocks = rockBook(world); this.rockX = boat.x; this.rockY = boat.y; }
+  private rockDist(x: number, y: number, m: number): number {
+    const l = this.rocks && (m <= ROCK_REACH ? this.rocks.by.get(rockKey(x, y)) : this.rocks.all); if (!l) return m;
+    for (let i = 0; i < l.length; i++) { const q = l[i]; if (Math.abs(q.x - this.rockX) < 700 && Math.abs(q.y - this.rockY) < 700) { const d = Math.hypot(q.x - x, q.y - y) - q.r; if (d < m) m = d; } } return m;
   }
-  private rockDist(x: number, y: number, m: number): number { for (const q of this.rocks) { const d = Math.hypot(q.x - x, q.y - y) - q.r; if (d < m) m = d; } return m; }
   /** What the judge saw of each candidate at the last decision, JUDGE.length numbers each. */
   readonly feats = new Float32Array(NC * NF); private roll = new Float64Array(N_ROLL * 7); private helm = new Float64Array(N_ROLL * 5); private span = new Int16Array(MAX_OBS * 2); private ob = new Float64Array(MAX_OBS * N_ROLL * 4); private still: [number, number, number] | null = null; private kept = 0; private hand = HAND_DOCK.handOver; private endV = HAND_DOCK.endSpeed; private clearS = 0; private slow = 0; private nudge = 0; private turned = 0; private doubt = 0; private boxed = false; private away = 0;
   /** How fast each vessel in view has been turning over the last few seconds. Most turn a little at a time, a second on the wheel and two off it, so the turn at any one moment says little about where they will be. */
   private turns = new Map<number, number>();
   private watchTurns() {
     const was = this.turns, now = new Map<number, number>(); for (const v of this.host.eyes.list) { const r = v.turn ?? 0, q = was.get(v.id); now.set(v.id, q === undefined ? r / 3 : q + (r - q) * STEADY); } this.turns = now;
+  }
+  private way = new Float64Array(N_ROLL * ROLL); private who = new Float64Array(MAX_OBS * WHO); private ground = { worst: 0, first: 99, room: 0, shore: 0 };
+  /** Goes along one way ahead and looks at what is charted beside it. Leaves the points in the decision and what it found in `ground`. */
+  private shoreside(at: number, K: number, d: number, behind: boolean, midClear: number, endOff: number, endClear: number, endCheck: number, draft: number) {
+    const { world } = this.host, R = this.roll, way = this.way, xy = this.decision.xy, G = this.ground, out = Math.abs(d) > Math.abs(this.offset) || (!behind && Math.abs(d) > 10); let worst = 0, first = 99, room = 0, shore = 0;
+    for (let k = 0; k < K; k++) {
+      const q = k * 7, off = way[k * ROLL], lag = way[k * ROLL + 1], on = R[q] - this.s, px = R[q + 2], py = R[q + 3], x = px + R[q + 5] * off - R[q + 4] * lag, y = py - R[q + 4] * off - R[q + 5] * lag; xy[at + 2 * k] = x; xy[at + 2 * k + 1] = y;
+      const cl = world.clearance(x, y);
+      if (cl < 12 && on > 3) { const t = (k + 1) * DT_ROLL, r = this.rockDist(x, y, world.structDist(x, y, Math.max(9, midClear + 5.6))), dep = world.depth(x, y); let ends = false;
+        // Close in, the bow and stern have to clear it too, not just the middle of the boat.
+        if (r < endCheck) { const psi = way[k * ROLL + 2], c1 = Math.cos(psi) * endOff, s1 = Math.sin(psi) * endOff, bx = R[q + 4] * c1 + R[q + 5] * s1, by = R[q + 5] * c1 - R[q + 4] * s1; ends = this.rockDist(x + bx, y + by, world.structDist(x + bx, y + by, Math.max(4, endClear + 1.6))) < endClear || this.rockDist(x - bx, y - by, world.structDist(x - bx, y - by, Math.max(4, endClear + 1.6))) < endClear; }
+        // Off the planned route the prediction is a few metres out, so ask for more room there.
+        if (r < midClear + clamp((Math.abs(off) - 6) * 0.25, 0, midClear) || ends || dep < draft + 0.35) { worst += 400 * (1 - t / 60); first = 0; } else room += Math.max(0, 7 - r); }
+      if (out && Math.abs(off) > 10 && R[q + 6] < Math.abs(off) && this.walled(px, py, x, y)) { worst += 300 * (1 - ((k + 1) * DT_ROLL) / 90); first = 0; }
+      if (d && cl < 45) shore += 45 - cl;
+    }
+    G.worst = worst; G.first = first; G.room = room; G.shore = shore;
   }
   /** The learned local planner: rolls every side-step and speed 45 s ahead, throws out those that would hit something, and lets the brain pick from the rest. */
   private think(B: Brain) {
@@ -538,6 +557,7 @@ export class Autopilot {
     const obs: Vessel[] = []; for (const v of eyes.list) { const far = Math.hypot(v.x - boat.x, v.y - boat.y); if (obs.length < MAX_OBS && far < (isSmall(v.kind) ? 320 : 1000) + v.len / 2 && far < reachOf(v, gapOf(v.kind)) + 175 + (swift + v.spd) * 46) obs.push(v); }
     const span = this.span, M = this.helm; this.slow = sp < 0.35 * Math.min(this.vmax(this.s), cruise) && this.factor < 1 ? this.slow + 0.25 : Math.max(0, this.slow - 0.5); const tired = clamp((this.slow - 6) / 25, 0, 1.5);
     this.watchTurns(); obs.forEach((o, i) => foresee(o, DT_ROLL, N_ROLL, ob, i * N_ROLL * 4, this.turns.get(o.id)));
+    const who = this.who; obs.forEach((v2, i) => { const k = v2.kind, gap = gapOf(k), small = isSmall(k); who.set([v2.len / 2, gap, reachOf(v2, gap), small ? 4 : k === 'swimmer' ? 18 : k === 'whale' ? this.whaleRoom(v2) : k === 'ship' ? 40 : 11, v2.beam / 2 + ownR, v2.spd, v2.beam, small ? 1 : k === 'ship' ? 2 : k === 'jetski' ? 3 : 0], i * WHO); });
     let threat: Vessel | null = null, tSep = Infinity, far1 = 1, c = 0, anyClear = false, mine = false, meet = 99; F.fill(0);
     // Whoever she would meet soon, at the last look, gets a prompt move out of the way. With time in hand she goes over in one long easy curve, and home again the same way.
     this.calm = this.meet < HASTE ? 1 : Math.min(EASY, this.calm + 0.2); const calm = this.calm;
@@ -555,42 +575,21 @@ export class Autopilot {
         const u = Math.max(v, 0.3), look = Math.max(14, this.pc.look * u), h = k * 5; M[h] = look; M[h + 1] = Math.exp(-look / (Math.max(26, u * this.pc.blend) * calm)); M[h + 2] = (sc.rudderK * u * u + sc.yawMax * clamp(1.4 - u / 4, 0, 1)) / sc.inertia; M[h + 3] = 1 - Math.exp((-(800 + 1500 * u) * sc.lenScale / sc.mass) * 0.5); M[h + 4] = 1 - Math.exp(-(2.2 + (60_000 + 12_000 * u) * sc.inertiaScale / sc.inertia) * 0.5); if (s >= path.length) break;
       }
       // Which steps of this speed choice could bring each vessel near any side-step.
-      obs.forEach((v2, i) => { const L = reachOf(v2, gapOf(v2.kind)) + 175; let a = K, b = -1; for (let k = 0; k < K; k++) { const e = (i * N_ROLL + k) * 4, dx = R[k * 7 + 2] - ob[e], dy = R[k * 7 + 3] - ob[e + 1]; if (dx * dx + dy * dy < L * L) { if (k < a) a = k; b = k; } } span[2 * i] = a; span[2 * i + 1] = b; });
+      for (let i = 0; i < obs.length; i++) { const L = who[i * WHO + 2] + 175, r2 = L * L; let a = K, b = -1; for (let k = 0, e = i * N_ROLL * 4; k < K; k++, e += 4) { const dx = R[k * 7 + 2] - ob[e], dy = R[k * 7 + 3] - ob[e + 1]; if (dx * dx + dy * dy < r2) { if (k < a) a = k; b = k; } } span[2 * i] = a; span[2 * i + 1] = b; }
       const gone = s - this.s; if (f === 1) far1 = Math.max(1, gone);
       for (const side of OFFSETS) {
-        const d = clamp(side, -widest, widest), o = c * NF, at = c * N_ROLL * 2; let worst = 0, first = 99, room = 0, shore = 0, off = this.offset, psi = psi0, chi = chi0, yaw = boat.r, lag = 0, lost = 0, settled = false;
-        for (let k = 0; k < K; k++) {
-          // Steers a simple copy of the hull with the real follower's law, so the prediction turns as slowly as she does.
-          const h = k * 5, vk = R[k * 7 + 1]; if (!settled) { for (let j = 0; j < 3; j++) {
-            const err = Math.atan2((d - off) * (1 - M[h + 1]), M[h]) - psi, rw = clamp(err * this.pc.steer, -0.32, 0.32), A = M[h + 2], drag = (yawDrag(yaw, vk) * sc.inertiaScale) / sc.inertia; yaw += clamp((rw - yaw) * M[h + 4], (-A - drag) * 0.5, (A - drag) * 0.5); psi += yaw * 0.5; chi += (psi - chi) * M[h + 3]; lost += (vk * (1 - clamp(Math.cos(err) * 1.25 - 0.1, 0.05, 1)) - lost) * 0.25; const go = vk - lost; off += Math.sin(chi) * go * 0.5; lag += (vk - Math.cos(chi) * go) * 0.5;
-          } settled = Math.abs(d - off) < 0.7 && Math.abs(chi) < 0.02 && Math.abs(yaw) < 0.01 && lost < 0.1; }
-          const q = k * 7, t = (k + 1) * DT_ROLL, on = R[q] - this.s, px = R[q + 2], py = R[q + 3], x = px + R[q + 5] * off - R[q + 4] * lag, y = py - R[q + 4] * off - R[q + 5] * lag; xy[at + 2 * k] = x; xy[at + 2 * k + 1] = y;
-          const cl = world.clearance(x, y);
-          if (cl < 12 && on > 3) { const r = this.rockDist(x, y, world.structDist(x, y, Math.max(9, midClear + 5.6))), dep = world.depth(x, y); let ends = false;
-            // Close in, the bow and stern have to clear it too, not just the middle of the boat.
-            if (r < endCheck) { const c1 = Math.cos(psi) * endOff, s1 = Math.sin(psi) * endOff, bx = R[q + 4] * c1 + R[q + 5] * s1, by = R[q + 5] * c1 - R[q + 4] * s1; ends = this.rockDist(x + bx, y + by, world.structDist(x + bx, y + by, Math.max(4, endClear + 1.6))) < endClear || this.rockDist(x - bx, y - by, world.structDist(x - bx, y - by, Math.max(4, endClear + 1.6))) < endClear; }
-            // Off the planned route the prediction is a few metres out, so ask for more room there.
-            if (r < midClear + clamp((Math.abs(off) - 6) * 0.25, 0, midClear) || ends || dep < draft + 0.35) { worst += 400 * (1 - t / 60); first = 0; } else room += Math.max(0, 7 - r); }
-          if (Math.abs(off) > 10 && (Math.abs(d) > Math.abs(this.offset) || (!behind && Math.abs(d) > 10)) && R[q + 6] < Math.abs(off) && this.walled(px, py, x, y)) { worst += 300 * (1 - t / 90); first = 0; }
-          if (d && cl < 45) shore += 45 - cl;
-        }
+        const d = clamp(side, -widest, widest), o = c * NF, at = c * N_ROLL * 2, same = !d || Math.abs(d - this.lastD) < 1;
+        rollHull(this.way, R, M, K, d, this.offset, psi0, chi0, boat.r, this.pc.steer, sc.inertiaScale, sc.inertia);
+        this.shoreside(at, K, d, behind, midClear, endOff, endClear, endCheck, draft); let { worst, first } = this.ground; const { room, shore } = this.ground;
         let near = 0, sum = 0, bow = 0, soon = 0, close = 0, over = 0, mov = 0, tight = 0, log = 0, ship = 0;
         for (let i = 0; i < obs.length; i++) {
-          const kb = span[2 * i + 1]; if (kb < 0) continue;
-          const v2 = obs[i], kind = v2.kind, H = v2.len / 2, gap = gapOf(kind), reach = reachOf(v2, gap), hard = isSmall(kind) ? 4 : kind === 'swimmer' ? 18 : kind === 'whale' ? this.whaleRoom(v2) : kind === 'ship' ? 40 : 11, wide = v2.beam / 2 + ownR;
+          const kb = span[2 * i + 1]; if (kb < 0) continue; const w = i * WHO, gap = who[w + 1], sort = who[w + 7];
           // A jet ski is never where its course says for long: past the first few seconds that is a guess, and no reason to swing about now.
-          let n1 = 0, n1t = 0, least = 1e3; const kn = kind === 'jetski' ? Math.min(kb, SKI_AHEAD) : kb;
-          for (let k = span[2 * i]; k <= kn; k++) {
-            const t = (k + 1) * DT_ROLL, e = (i * N_ROLL + k) * 4, hx = ob[e + 2], hy = ob[e + 3], dx = xy[at + 2 * k] - ob[e], dy = xy[at + 2 * k + 1] - ob[e + 1]; if (dx * dx + dy * dy > reach * reach) continue;
-            const ahead = dx * hx + dy * hy, side = Math.abs(dx * hy - dy * hx), past = Math.abs(ahead) - H, sep = (past > 0 ? Math.sqrt(past * past + side * side) : side) - wide; if (sep < least) least = sep; if (f === 1 && sep < gap && t < meet && (!d || Math.abs(d - this.lastD) < 1)) meet = t;
-            if (f === 1 && !d && sep < gap && sep - gap < tSep) { tSep = sep - gap; threat = v2; }
-            if (sep < hard) { worst += (f === 0 ? 60 : 240) * (1 - t / 70); if (t < first) first = t; } else if (sep < gap) { const m = (1 - (sep - hard) / (gap - hard)) * (1 - t / 80); if (m > n1) { n1 = m; n1t = t; } }
-            // Rules of the road: pass astern of crossing traffic, not across its bow.
-            if (v2.spd > 0.8 && ahead > 0 && ahead < H + 40 + v2.spd * 9 && side < v2.beam / 2 + 22) bow = 1;
-          }
-          sum += n1; if (n1 > near) { near = n1; soon = 1 - n1t / 45; const dx = v2.x - boat.x, dy = v2.y - boat.y;
+          passBy(xy, at, ob, i * N_ROLL * 4, span[2 * i], sort === 3 ? Math.min(kb, SKI_AHEAD) : kb, who[w + 2], who[w], who[w + 4], who[w + 3], gap, f === 0 ? 60 : 240, who[w + 5], who[w + 6], DT_ROLL); const n1 = met.near, least = met.least;
+          if (f === 1 && same && met.gapAt < meet) meet = met.gapAt; if (f === 1 && !d && met.tight < 1e9 && met.tight - gap < tSep) { tSep = met.tight - gap; threat = obs[i]; } worst += met.worst; if (met.first < first) first = met.first; if (met.bow) bow = 1;
+          sum += n1; if (n1 > near) { const v2 = obs[i]; near = n1; soon = 1 - met.nearAt / 45; const dx = v2.x - boat.x, dy = v2.y - boat.y;
             close = clamp(((boat.vx * f - v2.vx) * dx + (boat.vy * f - v2.vy) * dy) / Math.max(1, Math.hypot(dx, dy)) / 15, -2, 2); over = v2.vx * boat.vx + v2.vy * boat.vy > 0.7 * v2.spd * sp && v2.spd > 0.8 ? 1 : 0; mov = v2.spd > 0.8 ? 1 : 0; }
-          if (isSmall(kind)) log = Math.max(log, 1 - least / 30); else { tight = Math.max(tight, Math.min(1.2, 1 - least / (1.5 * gap))); if (kind === 'ship') ship = Math.max(ship, Math.min(1.2, 1 - least / 110)); }
+          if (sort === 1) log = Math.max(log, 1 - least / 30); else { tight = Math.max(tight, Math.min(1.2, 1 - least / (1.5 * gap))); if (sort === 2) ship = Math.max(ship, Math.min(1.2, 1 - least / 110)); }
         }
         F[o] = 1 - f; F[o + 1] = Math.abs(d) / 100; F[o + 2] = Math.abs(d - this.lastD) / 100; F[o + 3] = f !== this.factor ? 1 : 0; F[o + 4] = room / 10; F[o + 5] = shore / 100; F[o + 6] = near; F[o + 7] = bow;
         F[o + 8] = threat && d < -5 && Math.abs(wrap(threat.h - boat.h)) > 2.5 ? 1 : 0; F[o + 9] = Math.min(3, sum); F[o + 10] = tight; F[o + 11] = log; F[o + 12] = ship;

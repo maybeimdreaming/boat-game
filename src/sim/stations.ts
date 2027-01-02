@@ -5,6 +5,7 @@ import { BOATS, boatById } from './boats.ts';
 import type { BoatId, BoatSpec } from './boats.ts';
 import type { Body } from './damage.ts';
 import type { Sim } from './sim.ts';
+import { vessel } from './traffic.ts';
 import type { Vessel } from './traffic.ts';
 import type { World } from './world.ts';
 import { placeInfo } from '../places.ts';
@@ -230,7 +231,7 @@ export function marinaFleetBoats(w: World, activeBoatId: BoatId): readonly Vesse
       if (idx >= slots.length) break;
       const slot = slots[idx++];
       const extraOut = Math.max(0, (spec.beam - 4.0) * 0.5) + 0.15;
-      out.push({
+      out.push(vessel({
         id: id--,
         kind: 'moored',
         x: slot.x + slot.ox * extraOut,
@@ -249,7 +250,7 @@ export function marinaFleetBoats(w: World, activeBoatId: BoatId): readonly Vesse
         off: 0,
         seen: false,
         own: true,
-      });
+      }));
     }
   }
   byBoat.set(active, out);

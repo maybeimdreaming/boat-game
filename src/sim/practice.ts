@@ -10,8 +10,8 @@ import { KN, PROFILES, paceLimit } from './autopilot.ts';
 import type { ProfileName } from './autopilot.ts';
 import { findBerths } from './berths.ts';
 import type { Berth } from './berths.ts';
-import { rng } from './traffic.ts';
-import type { Kind, Vessel } from './traffic.ts';
+import { rng, vessel } from './traffic.ts';
+import type { Kind } from './traffic.ts';
 import { HEADS, JUDGE, SIZE, awaken, stepSizes } from './brain.ts';
 import type { Brain } from './brain.ts';
 
@@ -114,7 +114,7 @@ export class Gym {
     const add = (k: Kind, px: number, py: number, hd: number, k1: number, straight: boolean) => {
       if (w.clearance(px, py) < 22 || !w.reachable(px, py) || Math.hypot(px - path[0], py - path[1]) < (k === 'ship' ? 330 : 55 + (SIZE_OF[k]?.[0] ?? 10) / 2)) return false; const [len, beam, c] = SIZE_OF[k] ?? [10, 3.2, 0], spd = c * k1;
       if (k === 'ship' && (w.clearance(px, py) < 120 || w.clearance(px + Math.sin(hd) * 150, py + Math.cos(hd) * 150) < 100 || w.clearance(px - Math.sin(hd) * 150, py - Math.cos(hd) * 150) < 100)) return false;
-      const v: Vessel = { id: 1000 + sim.traffic.list.length, kind: k, x: px, y: py, h: wrap(hd), spd, vx: Math.sin(hd) * spd, vy: Math.cos(hd) * spd, len, beam, name: '', seg: 0, dir: 1, wait: 0, cruise: spd, off: 0, seen: false };
+      const v = vessel({ id: 1000 + sim.traffic.list.length, kind: k, x: px, y: py, h: wrap(hd), spd, vx: Math.sin(hd) * spd, vy: Math.cos(hd) * spd, len, beam, name: '', seg: 0, dir: 1, wait: 0, cruise: spd, off: 0, seen: false });
       if (straight && spd) v.goal = [px + Math.sin(hd) * 3000, py + Math.cos(hd) * 3000]; sim.traffic.list.push(v); return true;
     };
     /** Aims a vessel to reach the same spot on our route at the same moment we do. */

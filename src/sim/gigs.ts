@@ -6,6 +6,7 @@ import { stranger } from './look.ts';
 import { est, fareFor, reachOf, type Party, type Ride, type Rides } from './rides.ts';
 import type { Sim } from './sim.ts';
 import { stations } from './stations.ts';
+import { vessel } from './traffic.ts';
 import type { Vessel } from './traffic.ts';
 import type { Place, World } from './world.ts';
 import { anchorages, casualtySpot, landmarkFor, nearestDockTo, remoteness, type Hull } from './gigs-places.ts';
@@ -215,4 +216,4 @@ export class Gigs {
 /** Work with nobody aboard: a parcel, or people who stay on their own boat. */
 export const unmanned = (g?: GigRun | null) => g?.kind === 'parcel' || g?.kind === 'salvage';
 /** The stranded boat, as something in the water. Nothing moves her but the sea and a tow. */
-const castaway = (name: string, h: Hull): Vessel => ({ id: 900_001, kind: 'powerboat', x: h.x, y: h.y, h: h.h, spd: 0, vx: 0, vy: 0, len: 9, beam: 3, name, seg: 0, dir: 1, wait: 0, cruise: 0, off: 0, seen: false, own: true });
+const castaway = (name: string, h: Hull): Vessel => vessel({ id: 900_001, kind: 'powerboat', x: h.x, y: h.y, h: h.h, spd: 0, vx: 0, vy: 0, len: 9, beam: 3, name, seg: 0, dir: 1, wait: 0, cruise: 0, off: 0, seen: false, own: true });

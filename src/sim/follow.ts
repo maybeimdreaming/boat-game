@@ -3,6 +3,7 @@
 import type { Berth } from './berths.ts';
 import type { Sim } from './sim.ts';
 import { stations } from './stations.ts';
+import { vessel } from './traffic.ts';
 import type { Vessel } from './traffic.ts';
 import { BUMPS, FETCHED, HOLDS, PACE, hourAt, phaseOf, reckon, sane, unpackBody, wayOf } from './wire.ts';
 import type { Act, Bump, Hold, News, Row, State, Way } from './wire.ts';
@@ -49,7 +50,7 @@ export class Follow {
     const [id] = q, way = q.slice(1, 8) as Way, state = q[8], make = q[9]; let r = this.recs.get(id);
     if (!r || make) {
       if (!make) return; if (r) this.drop(id);
-      const v: Vessel = { id, kind: make.k, x: way[0], y: way[1], h: wrap(way[2]), spd: way[3], vx: way[5], vy: way[6], turn: way[4], len: make.l, beam: make.b, name: make.n ?? '', seg: 0, dir: 1, wait: 0, cruise: make.c, off: 0, seen: false };
+      const v = vessel({ id, kind: make.k, x: way[0], y: way[1], h: wrap(way[2]), spd: way[3], vx: way[5], vy: way[6], turn: way[4], len: make.l, beam: make.b, name: make.n ?? '', seg: 0, dir: 1, wait: 0, cruise: make.c, off: 0, seen: false });
       r = { v, way, t, ox: 0, oy: 0, oh: 0, lx: v.x, ly: v.y }; this.recs.set(id, r); this.sim.traffic.list.push(v);
     }
     if (state !== undefined) this.state(r, state || {}, way, me, !make); if (this.mine(r.v)) return;
@@ -58,8 +59,8 @@ export class Follow {
   private state(r: Rec, s: State, way: Way, me: number, live: boolean) {
     const v = r.v, was = v.sunk; v.by = s.held && s.held !== me ? s.held : undefined; v.lit = !!s.lit;
     if (s.dock && phaseOf(s.dock[0])) { v.dockPhase = phaseOf(s.dock[0]); if (v.berth?.x !== s.dock[1] || v.berth.y !== s.dock[2]) v.berth = this.berth(s.dock[1], s.dock[2]); } else { delete v.dockPhase; delete v.berth; }
-    if (Array.isArray(s.body) && s.body.length === 8 && s.body.every(Number.isFinite)) v.body = unpackBody(s.body); else delete v.body;
-    if (s.sunk === undefined) { delete v.sunk; return; } if (was === undefined) v.sunk = s.sunk;
+    if (Array.isArray(s.body) && s.body.length === 8 && s.body.every(Number.isFinite)) v.body = unpackBody(s.body); else v.body = undefined;
+    if (s.sunk === undefined) { v.sunk = undefined; return; } if (was === undefined) v.sunk = s.sunk;
     // Everybody has the same wreckage, so it starts from where the server has her and not from where she is drawn here.
     if (live && was === undefined && s.sunk < 20) this.sim.lost({ ...v, x: way[0], y: way[1], h: way[2], vx: way[5], vy: way[6] }, s.by === me);
   }

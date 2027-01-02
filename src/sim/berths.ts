@@ -18,9 +18,9 @@ export function berthOccupied(b: Berth, vessels: readonly Vessel[], spec?: BoatS
   for (const v of vessels) {
     if (v.id === ignoreId || isThing(v.kind)) continue;
     // Active berth reservation by a docking/docked/undocking NPC boat
-    if (v.berth && Math.hypot(v.berth.x - b.x, v.berth.y - b.y) < v.len / 2 + half + 2.5) return true;
+    if (v.berth && Math.abs(v.berth.x - b.x) < v.len / 2 + half + 2.5 && Math.hypot(v.berth.x - b.x, v.berth.y - b.y) < v.len / 2 + half + 2.5) return true;
     // Physical hull overlap in the berth's oriented frame (includes 3D swim-platform/outboard overhangs)
-    const dx = v.x - b.x, dy = v.y - b.y;
+    const dx = v.x - b.x, dy = v.y - b.y, far = (v.len + v.beam) / 2 + half + rb + 6; if (Math.abs(dx) > far || Math.abs(dy) > far) continue; // nowhere near, like nearly all of them
     const along = Math.abs(dx * sh + dy * ch);
     const across = Math.abs(dx * b.ox + dy * b.oy);
     if (along < v.len / 2 + half + 3.0 && across < v.beam / 2 + rb + 2.8) return true;

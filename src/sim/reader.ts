@@ -4,6 +4,7 @@
 // horizon that line falls, the nearer it is. Following it from picture to picture then gives its course and speed.
 import type { Picture } from './picture.ts';
 import { DOWN, TALL, UP, WIDE } from './picture.ts';
+import { vessel } from './traffic.ts';
 import type { Kind, Vessel } from './traffic.ts';
 import { clamp, wrap } from './world.ts';
 
@@ -188,7 +189,7 @@ export class Follower {
       const s = Math.sin(q.dir), c = Math.cos(q.dir), A = q.along ** 2, B = q.across ** 2, P = new Float64Array(16); P[0] = s * s * A + c * c * B; P[5] = c * c * A + s * s * B; P[1] = P[4] = s * c * (A - B); P[10] = P[15] = 20;
       const fill = q.fill ?? 0.7, spike = q.spike ?? q.tall, topC = q.topC ?? q.c;
       const kind = name(q.wide, q.tall, q.c, fill, spike, topC, q.d), id = this.next++;
-      const k: Lead = { as: { id, kind, x: q.x, y: q.y, h: q.lie ?? q.dir + Math.PI / 2, spd: 0, vx: 0, vy: 0, len: q.wide, beam: 3, name: '', seg: 0, dir: 1, wait: 0, cruise: 0, off: 0, seen: false }, s: new Float64Array([q.x, q.y, 0, 0]), P, cam, px: q.box[2] - q.box[0], d: q.d, gone: 0, looks: 1, sure: 1, lost: 0, wide: q.wide, tall: q.tall, box: q.box, near: [q.x, q.y], still: 0, c: [...q.c], fill, spike, topC: [...topC] }; const [x, y] = this.middle(k, q); k.s[0] = x; k.s[1] = y; this.tell(k); this.leads.set(id, k);
+      const k: Lead = { as: vessel({ id, kind, x: q.x, y: q.y, h: q.lie ?? q.dir + Math.PI / 2, spd: 0, vx: 0, vy: 0, len: q.wide, beam: 3, name: '', seg: 0, dir: 1, wait: 0, cruise: 0, off: 0, seen: false }), s: new Float64Array([q.x, q.y, 0, 0]), P, cam, px: q.box[2] - q.box[0], d: q.d, gone: 0, looks: 1, sure: 1, lost: 0, wide: q.wide, tall: q.tall, box: q.box, near: [q.x, q.y], still: 0, c: [...q.c], fill, spike, topC: [...topC] }; const [x, y] = this.middle(k, q); k.s[0] = x; k.s[1] = y; this.tell(k); this.leads.set(id, k);
     }
   }
   /** The middle of her, from the near side that was measured. */

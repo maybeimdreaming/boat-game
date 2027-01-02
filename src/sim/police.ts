@@ -2,7 +2,7 @@
 // boat, or people on shore, who call it in to the nearest patrol. Stop and it is a ticket, whoever was driving; run and be caught, and the trip is over.
 import { KN, zoneLimit } from './autopilot.ts';
 import type { Sim } from './sim.ts';
-import { isThing, nearest, rng } from './traffic.ts';
+import { isThing, nearest, rng, vessel } from './traffic.ts';
 import type { Own, Traffic, Vessel } from './traffic.ts';
 import { BOATS, Raid } from './raid.ts';
 import { adrift, mended } from './wreck.ts';
@@ -25,7 +25,7 @@ export class Police {
   /** Counts how long she has been stopped for them, from 0 to 1. */ writing = 0;
   /** Every boat on patrol, and the one dealing with you, or the last that did. */
   readonly units: Vessel[] = Array.from({ length: FEWEST }, (_, i) => Police.unit(i));
-  private static unit(i: number): Vessel { return { id: PATROL + i, kind: 'patrol' as const, x: AWAY, y: AWAY, h: 0, spd: 0, vx: 0, vy: 0, len: 10, beam: 3.3, name: 'Harbor Patrol', seg: 0, dir: 1 as const, wait: 0, cruise: TOP, off: 0, seen: false }; }
+  private static unit(i: number): Vessel { return vessel({ id: PATROL + i, kind: 'patrol' as const, x: AWAY, y: AWAY, h: 0, spd: 0, vx: 0, vy: 0, len: 10, beam: 3.3, name: 'Harbor Patrol', seg: 0, dir: 1 as const, wait: 0, cruise: TOP, off: 0, seen: false }); }
   v: Vessel = this.units[0]; /** 1 in full daylight, less in the dark, when everyone sees less. The game sets it. */ light = 1; /** 1 on a clear day, less when rain or fog hides you. The weather sets it. */ haze = 1; /** Set when a saved trip was left in the middle of a chase: they are waiting where you come back. */ wanted = false;
   /** What was seen, and who saw it. */ offence: Offence = 'speeding'; witness: 'patrol' | 'boat' | 'shore' = 'patrol'; private rnd: (() => number) | null = null; private look = 0; /** Seconds before anyone bothers with her again. */ rest = 0; private route: number[] = []; private ask = 0; private waySeq = 0; private jam = new Map<number, { t: number; a: number }>(); private risk = 0; private hits = 0; private seenAt: [number, number] = [0, 0]; private beats = new Map<number, [number, number]>();
   private warned = false; private crumbs: [number, number][] = []; private t = 0; private lost = 0; private grab = 0; private a = 0;
