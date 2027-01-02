@@ -13,6 +13,7 @@ export interface VoiceHost {
   say(title: string, sub: string): void;
   muted(name: string): boolean;
   /** This player's boat. */ me(): { x: number; y: number; h: number };
+  /** There is a keyboard to talk with. */ keys: boolean;
   /** The microphone changed state. */ changed(): void;
 }
 interface Mate { name: string; node: AudioWorkletNode; dull: BiquadFilterNode; gain: GainNode; pan: StereoPannerNode | null; at: number; talking: boolean }
@@ -52,21 +53,23 @@ export class Voice {
     if (this.mic !== 'off') return; const way = this.o.way(), turn = ++this.turn;
     if (!this.s.voices) { this.o.say('No voice in this room', this.s.id ? 'Its server needs an update first' : 'Waiting for the server'); return; }
     if (!way?.c.audioWorklet || !navigator.mediaDevices?.getUserMedia) { this.o.say('No microphone here', isSecureContext ? 'This browser can\u2019t use one in a game' : 'Voice only works at an address that starts with https'); return; }
-    const c = way.c, session = (navigator as { audioSession?: Session }).audioSession; this.go('asking'); let stream: MediaStream | null = null;
+    const c = way.c, sorry = () => { this.held.clear(); this.calm(); this.go('off'); this.o.say('The microphone won\u2019t start', 'Another app may be using it. You still hear the others'); }, session = (navigator as { audioSession?: Session }).audioSession; this.go('asking'); let stream: MediaStream | null = null;
     try {
       if (session) session.type = 'play-and-record'; // an iPhone changes how it plays sound while a microphone is on, and is better told beforehand
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); await this.load(c);
     } catch (e) {
       stream?.getTracks().forEach((t) => t.stop()); this.calm(); if (turn !== this.turn) return; const k = (e as Error)?.name; this.held.clear(); this.go('off');
-      if (k === 'NotAllowedError') this.o.say('Microphone not allowed', 'You still hear the others. Allow it for this site in your browser, then press again'); else if (k === 'NotFoundError') this.o.say('No microphone found', 'You still hear the others'); else this.o.say('The microphone won\u2019t start', 'Another app may be using it. You still hear the others'); return;
+      if (k === 'NotAllowedError') this.o.say('Microphone not allowed', 'You still hear the others. Allow it for this site in your browser, then press again'); else if (k === 'NotFoundError') this.o.say('No microphone found', 'You still hear the others'); else sorry(); return;
     }
     if (turn !== this.turn) { stream.getTracks().forEach((t) => t.stop()); this.calm(); return; } // left, or turned off, while the browser was asking
     if (c.state !== 'running' && !document.hidden) void c.resume().catch(() => { /* the next touch wakes it */ });
     this.stream = stream; for (const t of stream.getAudioTracks()) t.onended = () => { if (this.stream === stream) this.stop('The microphone went off', 'Press the button to turn it on again'); };
-    const node = (this.node = new AudioWorkletNode(c, 'mic', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' })); this.source = c.createMediaStreamSource(stream); this.source.connect(node).connect(c.destination); // it puts out silence, but some browsers only run what leads somewhere
+    let node: AudioWorkletNode; try {
+      node = this.node = new AudioWorkletNode(c, 'mic', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' }); this.source = c.createMediaStreamSource(stream); this.source.connect(node).connect(c.destination); // it puts out silence, but some browsers only run what leads somewhere
+    } catch { this.stream = this.node = null; stream.getTracks().forEach((t) => { t.onended = null; t.stop(); }); sorry(); return; }
     node.port.onmessage = (e: MessageEvent<Uint8Array>) => { if (this.node !== node || !this.on || document.hidden) return; this.s.speak(e.data); this.go(e.data[0] === LAST ? (this.mode === 'open' ? 'open' : 'ready') : 'talking'); };
     this.held.clear(); /* a button let go while the browser was asking may never have said so */ this.go(this.mode === 'open' ? 'open' : 'ready'); this.aim(); if (this.loud) node.port.postMessage({ echo: true });
-    this.o.say('Microphone on', this.mode === 'open' ? 'Captains near you hear you when you speak' : 'Hold the button, or B, to talk to captains near you');
+    this.o.say('Microphone on', this.mode === 'open' ? 'Captains near you hear you when you speak' : `Hold the button${this.o.keys ? ', or B,' : ''} to talk to captains near you`);
   }
   /** Lets go of the microphone altogether, so that the browser's own sign for it goes out too. */
   stop(title = '', sub = '') {

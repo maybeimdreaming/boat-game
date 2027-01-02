@@ -165,7 +165,7 @@ function browser(t: TestContext, answer: () => Promise<unknown> | never) {
   put('navigator', { mediaDevices: { getUserMedia: async () => { asked++; await answer(); return { getTracks: () => [track], getAudioTracks: () => [track] }; } } }); put('document', doc); put('AudioWorkletNode', Node); put('isSecureContext', true);
   t.after(() => { for (const [k, d] of Object.entries(old)) if (d) Object.defineProperty(globalThis, k, d); else delete (globalThis as Record<string, unknown>)[k]; });
   const spoken: Uint8Array[] = [], room = { id: 1, voices: true, together: true, players: [] as { id: number; name: string; x: number; y: number }[], onVoice: (_: number, __: Uint8Array) => {}, speak: (p: Uint8Array) => { spoken.push(p); return true; } }, muted = new Set<string>(), states: Mic[] = [], back: boolean[] = [];
-  const v: Voice = new Voice(room as unknown as Fleet, 'hold', { way: () => ({ c: c as unknown as AudioContext, to: {} as AudioNode }), worklet: 'x', stepBack: (b) => back.push(b), say: (s) => said.push(s), muted: (n) => muted.has(n), me: () => ({ x: 0, y: 0, h: 0 }), changed: () => states.push(v.mic) });
+  const v: Voice = new Voice(room as unknown as Fleet, 'hold', { way: () => ({ c: c as unknown as AudioContext, to: {} as AudioNode }), worklet: 'x', stepBack: (b) => back.push(b), say: (s) => said.push(s), muted: (n) => muted.has(n), keys: true, me: () => ({ x: 0, y: 0, h: 0 }), changed: () => states.push(v.mic) });
   return { v, room, track, sent, said, nodes, doc, spoken, muted, states, gains, pans, back, get asked() { return asked; } };
 }
 

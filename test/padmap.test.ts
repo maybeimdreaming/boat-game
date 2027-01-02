@@ -1,7 +1,7 @@
 // What controller buttons do, what they are called, and pads the browser does not know.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ACTIONS, B, BINDS, BRANDS, FREE, Guess, LAYOUTS, bind, brandOf, doing, fresh, helm, readPrefs, short, spoken } from '../src/ui/padmap.ts';
+import { ACTIONS, B, BINDS, BRANDS, FREE, Guess, LAYOUTS, bind, brandOf, doing, doingIn, fresh, helm, readPrefs, short, spoken } from '../src/ui/padmap.ts';
 import { PadReader, Pads } from '../src/ui/pad.ts';
 import type { Layout } from '../src/ui/padmap.ts';
 
@@ -42,4 +42,8 @@ test('a pretend mouse in the list of gamepads never steers the boat', () => {
 test('choosing a button takes one press and lets nothing else happen', () => {
   const hit: number[] = [], got: number[] = [], pads = new Pads({ scope: () => null, idle: () => true, steer: () => {}, look: () => {}, button: (b) => { hit.push(b); }, flick: () => {}, hello: () => {} }), step = (down: number[], t: number) => pads.step([{ ...pad([0, 0, 0, 0], down), id: 'x', index: 0, connected: true, mapping: 'standard' } as unknown as Gamepad], t, 0.016);
   step([], 0); pads.catch = (n) => got.push(n); step([B.y], 16); step([], 32); step([B.y], 48); assert.deepEqual([got, hit], [[B.y], [B.y]]);
+});
+
+test('in a room the button for slower time talks, unless talking has one of its own', () => {
+  assert.equal(doingIn(BINDS, B.left, false), 'slower'); assert.equal(doingIn(BINDS, B.left, true), 'talk'); assert.equal(doingIn(BINDS, B.right, true), 'faster'); const b = bind(BINDS, 'talk', B.y); assert.equal(doingIn(b, B.y, true), 'talk'); assert.equal(doingIn(b, B.left, true), 'slower');
 });

@@ -9,6 +9,7 @@ export const CHANGELOG: readonly Release[] = [
     'Hold the microphone button, B on a keyboard or D-pad left on a controller to talk, or pick an open microphone. It stays off until you press it, and shows for as long as it is on',
     'The chatbox shows who is speaking. Press it to see how far off everybody is and to mute anyone',
     'Voices have a volume of their own in the sound settings',
+  ] },
   { v: '0.22.3', date: '2027-01-01', name: 'Looks better on phones', changes: [
     'The game needs a lot less memory on iPhones and iPads, so they can keep the better graphics',
     'If a phone still closes the page, it gives up a little at a time instead of dropping straight to the lightest graphics, and it remembers what worked',

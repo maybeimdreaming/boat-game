@@ -119,8 +119,9 @@ export function crewUI(session: Fleet, map: string, leave: () => void, aboard: A
     b.setAttribute('aria-label', b.textContent + ' ' + b.dataset.name);
   }
   const talk = el('button'), says = el('b'), sign = el('button'), toggle = el('button'), modes = el('div'), people = el('ul'), hint = el('p');
+  const keys = !!globalThis.matchMedia?.('(hover: hover)').matches;
   const voice = new Voice(session, aboard.store.get('mic') === 'open' ? 'open' : 'hold', {
-    way: voiceWay, worklet, stepBack, say: aboard.say, me: aboard.me, muted: name => muted.has(name.toLowerCase()), changed: () => mic(),
+    way: voiceWay, worklet, keys, stepBack, say: aboard.say, me: aboard.me, muted: name => muted.has(name.toLowerCase()), changed: () => mic(),
   });
   talk.id = 'talk';
   talk.type = 'button';
@@ -172,7 +173,7 @@ export function crewUI(session: Fleet, map: string, leave: () => void, aboard: A
     aloud.hidden = naming;
     toggle.hidden = modes.hidden = !session.voices;
     hint.textContent = !session.id ? 'Waiting for the server.' : !session.voices ? 'This room can\u2019t carry voices yet. Its server needs an update.'
-      : voice.mode === 'open' ? 'Everybody near you hears you whenever you speak. Headphones keep other voices out of it.' : 'Hold the microphone button or B, and everybody near you hears you.';
+      : voice.mode === 'open' ? 'Everybody near you hears you whenever you speak. Headphones keep other voices out of it.' : 'Hold the microphone button' + (keys ? ' or B' : '') + ', and everybody near you hears you.';
     const at = aboard.me(), speaking = new Set(voice.talking().map(t => t.id)), rows = new Map([...people.children].map(r => [(r as HTMLElement).dataset.key!, r as HTMLElement]));
     for (const p of session.players) {
       const key = p.id + p.name, d = Math.hypot(p.x - at.x, p.y - at.y);
@@ -196,7 +197,8 @@ export function crewUI(session: Fleet, map: string, leave: () => void, aboard: A
   const timer = setInterval(() => {
     if (document.body.classList.contains('titled')) { if (voice.mic !== 'off') voice.stop(); return; }
     voice.tick();
-    if (talk.hidden === session.voices) { talk.hidden = !session.voices; document.body.classList.toggle('voices', session.voices); }
+    const there = session.voices && session.together;
+    if (talk.hidden === there) { talk.hidden = !there; document.body.classList.toggle('voices', there); }
     const now = voice.talking(), key = now.map(t => t.id).join();
     if (key !== heard) {
       heard = key;
