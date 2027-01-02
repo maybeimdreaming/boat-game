@@ -10,6 +10,8 @@ export interface Boat {
   heave: number; pitch: number; roll: number; heaveV: number; pitchV: number; rollV: number;
   wet: number[]; slam: number; uWas: number; ax: number; // panel immersion, how hard the bow last hit, and fore-and-aft acceleration
 }
+/** As much of a boat as it takes to say where she is going. */
+export type Afloat = Pick<Boat, 'x' | 'y' | 'h' | 'vx' | 'vy' | 'r' | 'throttle' | 'rudder' | 'sway' | 'yaw'>;
 export interface Controls { throttle: number; rudder: number; sway: number; yaw: number }
 export interface Env { cx: number; cy: number; wx: number; wy: number; t: number; sea: number; /** 0..1, how open the water is here. */ shelter?(x: number, y: number): number; /** Height of passing vessels' wakes. */ wake?(x: number, y: number): number; /** How fast the waves run beside everything else: 1 unless told otherwise. */ run?: number }
 
@@ -47,7 +49,7 @@ const slew = (v: number, to: number, rate: number) => v + clamp(to - v, -rate, r
 
 /** Outside forces, and water aboard: 0 dry, 1 swamped, more once she is going down. `lean` and `dip` say which side and end it lies in. */
 export interface Extra { fx: number; fy: number; n: number; water?: number; lean?: number; dip?: number; /** Depth of the bottom, where a sunken boat comes to rest. */ bed?: number; /** Active gyro stabilizer roll/slam scale (1 = off, 0.55 = stabilized). */ gyro?: number }
-const NO_EXTRA: Readonly<Extra> = Object.freeze({ fx: 0, fy: 0, n: 0 });
+export const NO_EXTRA: Readonly<Extra> = Object.freeze({ fx: 0, fy: 0, n: 0 });
 
 /** Per-boat scaling factors relative to the default Solstice 41 yacht. Returns exact legacy constants for stock yacht. */
 export function boatScales(spec?: BoatSpec) {
@@ -70,7 +72,11 @@ export function boatScales(spec?: BoatSpec) {
 export function stepBoat(b: Boat, c: Controls, e: Env, dt: number, extra: Extra = NO_EXTRA, spec?: BoatSpec) {
   b.throttle = slew(b.throttle, clamp(c.throttle, -0.6, 1), 0.9 * dt); b.rudder = slew(b.rudder, clamp(c.rudder, -1, 1), 2.2 * dt);
   b.sway = slew(b.sway, clamp(c.sway, -1, 1), 2 * dt); b.yaw = slew(b.yaw, clamp(c.yaw, -1, 1), 2.5 * dt);
-  const { mass, inertia, fMax, swayMax, yawMax, rudderK, lenScale, inertiaScale, surgeScale, windScale } = boatScales(spec);
+  float(b, e, swim(b, e, dt, extra, boatScales(spec)), dt, extra, spec);
+}
+/** Thrust, drag and wind for one step, with the controls where they have got to, and the move they make. Another player's boat is carried on this way too. Returns her speed through the water. */
+export function swim(b: Afloat, e: Env, dt: number, extra: Extra, k: ReturnType<typeof boatScales>): number {
+  const { mass, inertia, fMax, swayMax, yawMax, rudderK, lenScale, inertiaScale, surgeScale, windScale } = k;
   const sh = Math.sin(b.h), ch = Math.cos(b.h);
   const rx = b.vx - e.cx, ry = b.vy - e.cy, u = rx * sh + ry * ch, v = rx * ch - ry * sh;
   const ax = e.wx - b.vx, ay = e.wy - b.vy, wu = ax * sh + ay * ch, wv = ax * ch - ay * sh;
@@ -80,9 +86,7 @@ export function stepBoat(b: Boat, c: Controls, e: Env, dt: number, extra: Extra 
   const X = b.throttle * fMax - surgeDrag(u) * surgeScale + wX, Y = b.sway * swayMax * lowSpeed - swayDrag(v, u) * lenScale + wY;
   const N = b.rudder * rudderK * u * Math.abs(u) + b.yaw * yawMax * lowSpeed - yawDrag(b.r, u) * inertiaScale + extra.n;
   b.vx += ((X * sh + Y * ch + extra.fx) / mass) * dt; b.vy += ((X * ch - Y * sh + extra.fy) / mass) * dt;
-  b.r += (N / inertia) * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.h = (b.h + b.r * dt + TWO_PI) % TWO_PI;
-
-  float(b, e, u, dt, extra, spec);
+  b.r += (N / inertia) * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.h = (b.h + b.r * dt + TWO_PI) % TWO_PI; return u;
 }
 
 // ---- how the hull floats ----

@@ -238,6 +238,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     fleet.onWorld = (news, me, at) => shared.hear(news, me, at); fleet.act = (me) => shared.act(me);
     fleet.onDock = (name) => startAt(name);
     fleet.onHit = (from, blow) => { if (!asleep) sim.struck(from, blow); };
+    fleet.onTime = (t, at, first) => sim.mates.clock.hear(t, at, first); fleet.reckon = (heard) => { sim.mates.sync(heard); return sim.mates.drawn(acc / DT); };
     void import('./render/fleet.ts').then(m => { fleetViews = new m.FleetViews(); });
     addEventListener('pagehide', e => { if (!e.persisted) fleet?.leave(); });
   }
@@ -247,10 +248,10 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   let wasTogether = false; const downed = new Set<number>();
   const meetRoom = () => {
     if (shared.on && (!together() || shared.stale(performance.now()))) shared.leave();
-    const yes = together(), all = yes ? fleet!.players : []; sim.mates.sync(all);
+    const yes = together(), all = yes ? fleet!.players : []; if (!all.length) sim.mates.sync(all);
     for (const p of all) if (p.lost !== downed.has(p.id)) { if (p.lost) { downed.add(p.id); alerts.show(`${p.name} is out of action`, 'Back at a marina soon', 'plain', 4000); } else downed.delete(p.id); }
     if (yes === wasTogether) return; if (!yes) saveGarage();
-    wasTogether = yes; sim.mates.on = cheats.shared = yes; sim.mates.send = yes ? (to, blow) => fleet?.hit(to, blow) : null; if (!yes) sim.mates.clear();
+    wasTogether = yes; sim.mates.on = cheats.shared = yes; sim.mates.send = yes ? (to, t) => fleet?.hit(to, t) : null; if (!yes) sim.mates.clear();
     document.body.classList.toggle('together', yes); useCheats(); redrawTab('Cheats'); setRate(1); if (yes && paused) setPause(false); bank();
   };
   /** Everyone in a room pays for insurance by the day, for the boat they are sailing. `dt` is by the clock on the wall. */
@@ -1197,7 +1198,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   /** Joining a room: she starts at the dock the server picked, once the room's boats are there to keep clear of. False means not yet. */
   let landing = 0; const startAt = (name: string) => {
     landing ||= performance.now(); if (!shared.on && performance.now() - landing < 2000) return false;
-    sim.mates.sync(fleet!.players); tab.set(berthed); if (sim.over || (reloaded && !sim.mates.near(sim.boat.x, sim.boat.y, 60))) return true;
+    tab.set(berthed); if (sim.over || (reloaded && !sim.mates.near(sim.boat.x, sim.boat.y, 60))) return true;
     const p = world.meta.places.find((o) => o.n === name && o.mode === 'dock'), at = p && berthAt(world, p.x, p.y, 450, sim.berthBlockers(), sim.spec); if (!p || !at) return true;
     rides.towed(sim, 0, true); sim.dropTow(); sim.spawn(at); Object.assign(prev, { x: at.x, y: at.y, h: sim.boat.h }); viz.setTowTarget?.(null); viz.setCam(camMode); arrivedAt = null; legLen = 1; trips.start();
     alerts.show(`You start at ${p.n}`, `Boat ${fleet!.id} \u00b7 Invite friends from Trips`, 'blue', 5000); return true;
@@ -1487,6 +1488,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         const k = clamp(((hit?.cost ?? 0) * 2.2 + (hit?.kn ?? 0) / 40), 0.04, 1), hard = (hit?.cost ?? 0) > 0.004; const pan = hit ? clamp(((hit.x - sim.boat.x) * Math.cos(sim.boat.h) - (hit.y - sim.boat.y) * Math.sin(sim.boat.h)) / 10, -1, 1) : 0; chime.crash(k, pan); if (hit) viz.jolt(hit.x, hit.y, k); if (hard) { chime.alert(); setRate(1); }
         if (type === 'ground') alerts.show('Aground', hard ? msg : 'Back off slowly into deeper water', 'red', 4500); else alerts.show(hard ? 'Collision' : 'Contact', hard ? `${msg}. Your hull ${pc(sim.body.hull)}` : msg, hard ? 'red' : 'plain', hard ? 5000 : 2600);
       }
+      else if (type === 'harm') { chime.alert(); alerts.show('Collision', `${msg}. Your hull ${pc(sim.body.hull)}`, 'red', 5000); } // the crash itself was heard and felt when it happened
       else if (type === 'fault') { garage.policy.accident(); saveGarage(); redrawTab('Trips'); setTimeout(() => { if (!sim.over && together()) alerts.show(`You hit ${msg}`, `Your insurance is now ${usd(policyRate())} a day`, 'blue', 5000); }, 5200); /* after the crash itself has been read */ }
       else if (type === 'snap') { const k = clamp((hit?.kn ?? 0) / 40, 0.12, 0.6); chime.crash(k * 0.6, 0); viz.jolt(sim.boat.x, sim.boat.y, k * 0.5); }
       else if (type === 'splash' || type === 'thump') { const k = clamp((hit?.kn ?? 0) / 26, 0.08, 0.8); chime.crash(type === 'splash' ? k : k * 0.6, 0); viz.jolt(sim.boat.x, sim.boat.y, k); }
@@ -1555,13 +1557,13 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const frame = (now: number) => {
     requestAnimationFrame(frame); const gap = frameGap(tuning, phone || lower() ? (viz === real && real.pace === 30 ? 1000 / 30 : 1000 / 60) : 0); if (!ticks.due(now, rest ? 0 : gap)) return; real?.lasting(gap && !rest ? ticks.lasts : 0); meter.tick(now); const began = performance.now(), inf = glInfo(); if (paused || asleep || swapping || rest || document.hidden || viz !== real || document.body.classList.contains('titled') || !$('load').classList.contains('done')) late.pause(); else late.picture(now, gap ? ticks.lasts : 0, inf.programs?.length ?? 0, inf.memory.geometries); spent.think = spent.look = chores.spent = 0; const dt = clamp((now - last) / 1000, 0, 0.1); last = now; if (!rest) usual += (dt - usual) * 0.05; pollPads(now, dt);
     if (paused) pauseTimers(dt * 1000);
-    if (!paused && !asleep) { const to = rides.ride && sim.moored && (rides.ride.leg === 'board' || rides.ride.leg === 'leave') ? PACE.step : paceAt(world, sim.boat.x, sim.boat.y, sim.ashore); sim.pace = together() ? ROOM_PACE : sim.moored && to !== PACE.step && !(rides.ride) ? to : ease(sim.pace, to, dt); acc += dt * rate * sim.pace; if (shared.on) shared.aim(performance.now()); } let n = 0; const b = sim.boat;
+    if (!paused && !asleep) { const to = rides.ride && sim.moored && (rides.ride.leg === 'board' || rides.ride.leg === 'leave') ? PACE.step : paceAt(world, sim.boat.x, sim.boat.y, sim.ashore); sim.pace = together() ? ROOM_PACE : sim.moored && to !== PACE.step && !(rides.ride) ? to : ease(sim.pace, to, dt); acc += dt * rate * sim.pace; if (shared.on) shared.aim(performance.now()); sim.mates.clock.aim(performance.now()); } let n = 0; const b = sim.boat;
     while (acc >= DT) { prev.x = b.x; prev.y = b.y; prev.h = b.h; prev.z = b.heave; prev.pitch = b.pitch; prev.roll = b.roll; sim.step(); if (document.body.classList.contains('titled')) sim.shore.charge = sim.shore.mend = 0; /* nothing is used up or billed behind the title */ else till(); acc -= DT; if (++n >= 80) { acc = 0; break; } }
     const simmed = performance.now(); late.took('think', spent.think); late.took('look', spent.look); late.took('sim', simmed - began - spent.think - spent.look);
     const a = acc / DT, pose = { x: prev.x + (b.x - prev.x) * a, y: prev.y + (b.y - prev.y) * a, h: prev.h + wrap(b.h - prev.h) * a, z: prev.z + (b.heave - prev.z) * a, pitch: prev.pitch + (b.pitch - prev.pitch) * a, roll: prev.roll + (b.roll - prev.roll) * a }; steady(pose, dt);
     if (fleet && !document.body.classList.contains('titled') && madeMe()) {
       crew ??= crewUI(fleet, here.name, leaveFleet, { me: () => sim.boat, say: (title, text) => alerts.show(title, text, 'blue', 4500), store });
-      fleet.tick(now, { boat: sim.spec.id, x: pose.x, y: pose.y, z: pose.z, h: wrap(pose.h), vx: b.vx, vy: b.vy, tied: !!(sim.moored || sim.tying), lost: !!sim.over });
+      fleet.tick(now, () => sim.say(pose.z));
     }
     if (!document.body.classList.contains('titled')) { meetRoom(); insure(dt); pester(dt); }
     glance(paused ? 0 : dt, now);

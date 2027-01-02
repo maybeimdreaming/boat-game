@@ -37,14 +37,14 @@ export class Flotsam {
     }
     if (this.list.length > MOST) this.list.splice(0, this.list.length - MOST);
   }
-  step(w: World, env: Env, own: Hull, long: number, wide: number, ashore: boolean, others: readonly Vessel[], dt: number) {
+  step(w: World, env: Env, own: Hull, long: number, wide: number, ashore: boolean, others: readonly Vessel[], dt: number, players: readonly Vessel[] = []) {
     const all = this.list; if (!all.length) return;
     for (let i = all.length - 1; i >= 0; i--) {
       const b = all[i], raft = b.k === 'raft', far = Math.hypot(b.x - own.x, b.y - own.y); b.t += dt;
       // Someone comes for a raft, though never while you are watching.
       if (raft && b.t > b.life - SINK && far < SEEN) b.t = b.life - SINK; if (b.t >= b.life) { all.splice(i, 1); continue; } if (b.t < 0) continue;
       const k = 1 - Math.exp(-dt * (raft ? 0.25 : 0.4)), sail = raft ? 0.035 : 0.015; b.vx += (env.cx + env.wx * sail - b.vx) * k; b.vy += (env.cy + env.wy * sail - b.vy) * k; b.r *= Math.exp(-dt * 0.15); b.h += b.r * dt;
-      if (!ashore) shove(b, own, long, wide, dt); for (const v of others) if (v.sunk === undefined && Math.abs(v.x - b.x) < v.len && Math.abs(v.y - b.y) < v.len && v.kind !== 'whale' && v.kind !== 'swimmer' && v.kind !== 'towline') shove(b, v, v.len, v.beam, dt);
+      if (!ashore) shove(b, own, long, wide, dt); for (const v of others) if (v.sunk === undefined && Math.abs(v.x - b.x) < v.len && Math.abs(v.y - b.y) < v.len && v.kind !== 'whale' && v.kind !== 'swimmer' && v.kind !== 'towline') shove(b, v, v.len, v.beam, dt); for (const v of players) if (Math.abs(v.x - b.x) < v.len && Math.abs(v.y - b.y) < v.len) shove(b, v, v.len, v.beam, dt);
       const x = b.x + b.vx * dt, y = b.y + b.vy * dt, room = RADIUS[b.k], c = w.clearance(x, y); if (c < room && c < w.clearance(b.x, b.y)) { b.vx = b.vy = 0; continue; } // up against a pier, or on the beach
       b.x = x; b.y = y;
     }

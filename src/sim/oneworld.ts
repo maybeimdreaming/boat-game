@@ -13,7 +13,7 @@ import { Traffic, vessel } from './traffic.ts';
 import type { Vessel } from './traffic.ts';
 import { Weather } from './weather.ts';
 import { FETCHED, PACE, ROOM_FLEET, SHARED, hourAt, packBody, phaseNo, reckon, sane, wayOf } from './wire.ts';
-import type { Act, News, Row, State, Way } from './wire.ts';
+import type { Act, Fell, News, Row, State, Way } from './wire.ts';
 import { Wrecks, batter } from './wreck.ts';
 import { clamp, wrap } from './world.ts';
 import type { World } from './world.ts';
@@ -30,28 +30,33 @@ const LATE = 0.5 * PACE;
 const SKY = 5 * PACE;
 /** A knock is only believed from this near, in metres past the end of her. Game time runs fast, and news comes late. */
 const REACH = 120;
+/** How near a player on wheels has to be to a tree or lamp post to have driven over it, in metres, the most that a room remembers, and the most told at once. */
+const BRUSH = 40, FORESTRY = 4000, TOLD = 40;
 
 /** What one game has been told so far. */
-export class Ear { sent = new Map<number, { way: Way; t: number; state: string }>(); bridges: string[] = []; sky = -1; bolts = 0; started = false }
+export class Ear { /** How many of the fallen trees. */ fell = 0; sent = new Map<number, { way: Way; t: number; state: string }>(); bridges: string[] = []; sky = -1; bolts = 0; started = false }
 interface Skipper { state: MateState; dry: boolean; fresh: boolean }
 
 export class OneWorld {
   t = 0; readonly traffic: Traffic; readonly hazards: Hazards; readonly weather: Weather; readonly bridges: Bridges; readonly police = new Police(); readonly wrecks = new Wrecks(); readonly tide: number; readonly world: World;
   private acc = 0; private mates = new Mates(); private skippers = new Map<number, Skipper>(); private tSky = 0; private skyN = 0; private skyAt = -1e9; private skyWas = ''; private roll = 0; private turn = 0;
   /** Who is moving which boat, and until when. */ private held = new Map<Vessel, { id: number; until: number; lit: boolean }>(); private fetched = new Map<number, Vessel>(); /** Who knocked her last. */ private culprit = new WeakMap<Vessel, number>();
-  private parked: readonly Vessel[]; private spots: Vessel[] = [];
+  private fallen: Fell[] = []; private gone = new Set<string>(); private parked: readonly Vessel[]; private spots: Vessel[] = [];
 
   constructor(world: World, seed: number, much = 1) {
     this.world = world; this.traffic = new Traffic(world, seed, much); this.hazards = new Hazards(world, this.traffic, seed, much); this.weather = new Weather(world, seed); this.bridges = new Bridges(world); this.tide = (Math.abs(Math.sin(seed * 12.9898)) * 43758.5453) % 1; this.parked = marinaFleetBoats(world, ROOM_FLEET);
   }
   get hour() { return hourAt(this.t); }
+  /** The time just now, between two steps. */
+  get now() { return this.t + this.acc; }
 
   // ---- what the players do ----
   pose(id: number, state: MateState, a: Act | null) {
     const was = this.skippers.get(id), jumped = !was || Math.hypot(was.state.x - state.x, was.state.y - state.y) > 80; this.skippers.set(id, { state: { ...state }, dry: !!a?.dry, fresh: true });
     // Somebody lying where a player has just been put gets out of the way.
     if (jumped) for (const v of this.traffic.list) if (v.dockPhase && v.berth && Math.hypot(v.berth.x - state.x, v.berth.y - state.y) < v.len / 2 + 9) v.dockTimer = Math.min(v.dockTimer ?? 0, 0);
-    if (!a) return; if (a.horn) this.bridges.horn(state.x, state.y, boatById(state.boat), state.h); for (const b of a.bump ?? []) this.bump(id, state, b); for (const h of a.hold ?? []) this.hold(id, h, clamp(this.t - (a.t ?? this.t), 0, LATE));
+    if (!a) return; if (a.dry) for (const f of a.fell ?? []) { const k = `${Math.round(f[0])},${Math.round(f[1])}`; if (this.fallen.length < FORESTRY && !this.gone.has(k) && Math.hypot(f[0] - state.x, f[1] - state.y) < BRUSH) { this.gone.add(k); this.fallen.push(f); } }
+    if (a.horn) this.bridges.horn(state.x, state.y, boatById(state.boat), state.h); for (const b of a.bump ?? []) this.bump(id, state, b); for (const h of a.hold ?? []) this.hold(id, h, clamp(this.t - (a.t ?? this.t), 0, LATE));
   }
   leave(id: number) { this.skippers.delete(id); this.drop(id); for (const [v, h] of this.held) if (h.id === id) this.held.delete(v); }
   private drop(id: number) { const v = this.fetched.get(id), i = v ? this.traffic.list.indexOf(v) : -1; if (i >= 0) this.traffic.list.splice(i, 1); this.fetched.delete(id); }
@@ -76,12 +81,12 @@ export class OneWorld {
   /** Moves everything on by so many real seconds. */
   advance(real: number) {
     this.acc += Math.min(BEHIND, Math.max(0, real)) * PACE; if (this.acc < STEP) return;
-    this.mates.sync([...this.skippers.values()].map((s) => s.state)); this.spots = this.mates.list.filter((v) => !v.mate.lost); while (this.acc >= STEP) { this.acc -= STEP; this.step(STEP); }
+    this.mates.clock.t = this.t; this.mates.sync([...this.skippers.values()].map((s) => s.state)); this.spots = this.mates.list.filter((v) => !v.mate.lost); while (this.acc >= STEP) { this.acc -= STEP; this.step(STEP); }
   }
   private step(dt: number) {
     this.t += dt; const all = this.spots, light = daylight(this.hour);
     // Between one report and the next, players are taken to carry on as they were.
-    for (const m of this.mates.list) { const s = this.skippers.get(m.mate.id); if (!s || m.mate.tied) continue; m.x = s.state.x += m.vx * dt; m.y = s.state.y += m.vy * dt; }
+    this.mates.step(dt);
     for (const [v, h] of this.held) { if (h.until > this.t) { v.x += v.vx * dt; v.y += v.vy * dt; v.h += (v.turn ?? 0) * dt; } else { this.held.delete(v); if (v.id >= FETCHED) this.drop(v.id - FETCHED); } }
     if ((this.tSky -= dt) <= 0) { this.tSky += 0.2; const at = all.length ? all[this.turn++ % all.length] : this.world.meta.places[0]; this.weather.step(0.2, at.x, at.y, all); }
     const boats: Crosser[] = this.mates.list.filter((v) => !v.mate.lost).map((v) => ({ x: v.x, y: v.y, vx: v.vx, vy: v.vy, spec: v.mate.spec, tied: v.mate.tied, ashore: !!this.skippers.get(v.mate.id)?.dry })), list = this.traffic.list;
@@ -92,7 +97,7 @@ export class OneWorld {
   // ---- what they hear of it ----
   /** What has changed for one player since the last time. `me` is their number, or 0 for nobody in particular. */
   news(ear: Ear, me = 0): News {
-    const out: News = { t: Math.round(this.t * 1000) / 1000 }, first = !ear.started, at = this.skippers.get(me)?.state, rows: Row[] = [], gone: number[] = [], live = new Set<number>(); if (first) { ear.started = true; out.all = { tide: this.tide }; }
+    const out: News = { t: Math.round(this.t * 1000) / 1000 }, first = !ear.started, at = this.mates.find(me) ?? this.skippers.get(me)?.state, rows: Row[] = [], gone: number[] = [], live = new Set<number>(); if (first) { ear.started = true; out.all = { tide: this.tide }; }
     const n = this.roll++;
     for (const v of this.traffic.list) {
       if (v.x > 1e6) continue; const id = wireId(v); if (id === FETCHED + me) continue; live.add(id); const was = ear.sent.get(id), d = at ? Math.hypot(v.x - at.x, v.y - at.y) : 3000; if (was && d > 1500 && (n + v.id) % 5) continue; // far off, now and then will do
@@ -107,7 +112,7 @@ export class OneWorld {
     if (rows.length) out.v = rows; if (gone.length) out.gone = gone;
     const bridges = this.bridges.list.length ? this.bridges.save() : []; bridges.forEach((q, i) => { const key = `${q[0]}${q[3]}`; if (ear.bridges[i] === key) return; ear.bridges[i] = key; (out.b ??= []).push([i, ...q]); });
     this.look(); if (ear.sky !== this.skyN) { ear.sky = this.skyN; out.sky = this.sky; } if (ear.bolts !== this.weather.flashes) { if (!first) out.bolt = 1; ear.bolts = this.weather.flashes; }
-    return out;
+    if (ear.fell < this.fallen.length) { out.fell = this.fallen.slice(ear.fell, ear.fell + TOLD); ear.fell += out.fell.length; } return out;
   }
   private sky = null as unknown as NonNullable<News['sky']>;
   private look() { const w = this.weather, key = `${w.pattern}${w.cells.length}`; if (key === this.skyWas && this.t - this.skyAt < SKY) return; this.skyWas = key; this.skyAt = this.t; this.skyN++; this.sky = w.share(); }

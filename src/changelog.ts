@@ -4,6 +4,13 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.24.0', date: '2027-01-01', name: 'Room to bump', changes: [
+    'In a room, other captains are shown where they are now, and not a boat length or more behind. They move smoothly on slow connections too',
+    'Boats in a room bump, slide along each other, push and spin the same way on both screens, and you can shove a boat that lies still',
+    'Crashes between captains are settled by the server, so the damage, the blame and the insurance always agree, and whoever is run into no longer gets the blame',
+    'Other captains leave wakes, which rock your boat and push floating debris aside',
+    'A short hole in your connection no longer throws you out of the room',
+  ] },
   { v: '0.23.0', date: '2027-01-01', name: 'Ahoy there', changes: [
     'Talk to other captains in a room. Voices get louder as your boats get closer, come from the side they are on, and fade out past 400 m',
     'Hold the microphone button, B on a keyboard or D-pad left on a controller to talk, or pick an open microphone. It stays off until you press it, and shows for as long as it is on',
