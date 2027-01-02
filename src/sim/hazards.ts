@@ -1,7 +1,7 @@
 // More to watch out for than other boats: people swimming off the beaches, strings of crab pots, a dinghy race, jet skis, a tug with a barge on a long line,
 // a dredger at work beside the channel, and containers that fell off something. They join the list of vessels, so everything that already
 // looks out for other boats, by eye, by camera or on contact, looks out for these too. A place can say how many it has, or exactly where.
-import { isThing, nearest, rng } from './traffic.ts';
+import { isThing, nearest, rng, vessel } from './traffic.ts';
 import type { Kind, Own, Traffic, Vessel } from './traffic.ts';
 import { clamp, segDist, wrap } from './world.ts';
 import type { World } from './world.ts';
@@ -34,7 +34,7 @@ export class Hazards {
     each('tows', (x, y) => c(x, y) > 235 && off(x, y, 330, 900), (x, y) => {
       const h = R() * 6.28, s = Math.sin(h), q = Math.cos(h), tug = this.add('tug', x, y, h, TUG.len, TUG.beam, 2.7, 'Tug and tow'), back = TUG.len / 2 + LINE, line = this.add('towline', x - s * (TUG.len / 2 + LINE / 2), y - q * (TUG.len / 2 + LINE / 2), h, LINE, 0.6, 0), barge = this.add('barge', x - s * (back + BARGE.len / 2), y - q * (back + BARGE.len / 2), h, BARGE.len, BARGE.beam, 0, 'Barge under tow'); this.tows.push({ tug, barge, line, to: null }); });
   }
-  private add(kind: Kind, x: number, y: number, h: number, len: number, beam: number, cruise: number, name = ''): Vessel { const v: Vessel = { id: this.id++, kind, x, y, h: wrap(h), spd: 0, vx: 0, vy: 0, len, beam, name, seg: 0, dir: 1, wait: 0, cruise, off: 0, seen: false, own: true }; this.tr.list.push(v); return v; }
+  private add(kind: Kind, x: number, y: number, h: number, len: number, beam: number, cruise: number, name = ''): Vessel { const v = vessel({ id: this.id++, kind, x, y, h: wrap(h), spd: 0, vx: 0, vy: 0, len, beam, name, seg: 0, dir: 1, wait: 0, cruise, off: 0, seen: false, own: true }); this.tr.list.push(v); return v; }
   /** Metres to the nearest ferry or ship lane. */
   private fromLanes(x: number, y: number): number { let m = 1e9; for (const r of this.w.meta.routes) { const p = r.p; for (let i = 0; i + 3 < p.length; i += 6) { const j = Math.min(i + 6, p.length - 2); if (Math.abs(p[i] - x) < m + 200 && Math.abs(p[i + 1] - y) < m + 200) m = Math.min(m, segDist(x, y, p[i], p[i + 1], p[j], p[j + 1])); } } return m; }
   /** Whether the nearest shore is a wall or a pier and not somewhere to wade in from. */

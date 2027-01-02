@@ -87,7 +87,7 @@ export class Bridges {
   /** A tall boat beneath the span, or within `m` metres of it. */
   private under(boats: readonly Crosser[], b: Draw, m: number): boolean {
     const is = (x: number, y: number, len: number) => { const [a, c] = b.from(x, y); return Math.abs(a) < b.d.w / 2 + len / 2 + m && Math.abs(c) < b.half + 2; };
-    return boats.some((o) => !o.ashore && b.mattersFor(headroom(o.spec)) && is(o.x, o.y, o.spec.length)) || this.high.some((v) => is(v.x, v.y, v.len));
+    return boats.some((o) => !o.ashore && b.mattersFor(headroom(o.spec)) && is(o.x, o.y, o.spec.length)) || this.high.some((v) => { const far = b.half + b.d.w + v.len + m; return Math.abs(v.x - b.x) < far && Math.abs(v.y - b.y) < far && is(v.x, v.y, v.len); });
   }
   /** Whether somebody is under it or on the way through. Boats that need it open also ask for it, and lie off until it is. */
   private wanted(boats: readonly Crosser[], b: Draw): boolean {

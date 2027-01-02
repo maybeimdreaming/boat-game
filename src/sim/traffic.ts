@@ -40,6 +40,9 @@ export interface Vessel {
   /** Where it was when it turned in for the berth. The way from there was clear, so it leaves the same way. */
   from?: [number, number];
 }
+/** One of these with every field there from the start, in one order, whatever kind it is. Hundreds of them are gone through at every step, and a browser
+ *  is several times as quick about that, and makes far less litter, when they are all built alike. */
+export const vessel = (v: Vessel): Vessel => ({ id: v.id, kind: v.kind, x: v.x, y: v.y, h: v.h, spd: v.spd, vx: v.vx, vy: v.vy, len: v.len, beam: v.beam, name: v.name, route: v.route, seg: v.seg, dir: v.dir, wait: v.wait, goal: v.goal, cruise: v.cruise, off: v.off, seen: v.seen, turn: v.turn ?? 0, px: v.px ?? 0, py: v.py ?? 0, halt: v.halt ?? 0, held: v.held, body: v.body, sunk: v.sunk, own: v.own, by: v.by, lit: v.lit, berth: v.berth, dockPhase: v.dockPhase, dockTimer: v.dockTimer, dockCool: v.dockCool ?? 0, from: v.from });
 /** Somebody the others on the water have to mind: where a player is and how she moves. */
 export interface Own { x: number; y: number; vx: number; vy: number }
 type Spot = { x: number; y: number };
@@ -83,7 +86,7 @@ export class Traffic {
     this.w = w; this.rnd = rng(seed); const R = this.rnd;
     const mk = (kind: Kind, x: number, y: number, name = ''): Vessel => {
       const [len, beam, cruise] = DIM[kind];
-      const v: Vessel = { id: this.list.length + 1, kind, x, y, h: R() * 2 * Math.PI, spd: 0, vx: 0, vy: 0, len, beam, name, seg: 0, dir: 1, wait: 0, cruise: cruise * (0.85 + R() * 0.3), off: 0, seen: false };
+      const v = vessel({ id: this.list.length + 1, kind, x, y, h: R() * 2 * Math.PI, spd: 0, vx: 0, vy: 0, len, beam, name, seg: 0, dir: 1, wait: 0, cruise: cruise * (0.85 + R() * 0.3), off: 0, seen: false });
       this.list.push(v); return v;
     };
     if (density <= 0) return;
@@ -142,9 +145,8 @@ export class Traffic {
     playerBerth: Berth | null = null,
   ) {
     const blockers = this.blockersScratch;
-    blockers.length = 0;
-    for (const v of this.list) blockers.push(v);
-    for (const v of extraBlockers) blockers.push(v);
+    let n = 0; for (const v of this.list) blockers[n++] = v;
+    for (const v of extraBlockers) blockers[n++] = v; blockers.length = n; // emptied first, the list would be made anew at every step
 
     for (const v of this.list) {
       if (v.kind === 'patrol' || v.own) continue; // see police.ts and hazards.ts

@@ -4,6 +4,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 import { ROUND, drawing, light } from '../level.ts';
+import { whole } from '../chores.ts';
+import type { Work } from '../chores.ts';
 
 export type P3 = [number, number, number];
 /** How many steps a curve gets at this level of detail, though never so few that a round thing stops looking round. */
@@ -45,7 +47,9 @@ export const pair = (g: THREE.BufferGeometry) => [g, mirror(g)];
 export class Kit {
   private parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
   add(m: THREE.Material, ...g: (THREE.BufferGeometry | THREE.BufferGeometry[])[]) { const l = this.parts.get(m) ?? [], shape = m.userData.shape as ((g: THREE.BufferGeometry) => THREE.BufferGeometry) | undefined; /* a material that needs coordinates of its own makes them */ for (const q of g.flat()) { if (shape) { l.push(shape(q)); continue; } let n = q.index ? q.toNonIndexed() : q; for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k); if (!n.attributes.uv) n.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n.attributes.position.count * 2), 2)); l.push(n); } this.parts.set(m, l); return this; }
-  build(shadow = true): THREE.Group { const g = new THREE.Group(); for (const [m, l] of this.parts) { const q = new THREE.Mesh(mergeGeometries(l), m); q.castShadow = shadow && !m.transparent; q.receiveShadow = shadow; g.add(q); } return g; }
+  build(shadow = true): THREE.Group { return whole(this.weld(shadow)); }
+  /** The same in steps, a material at a time. */
+  *weld(shadow = true): Work<THREE.Group> { const g = new THREE.Group(); for (const [m, l] of this.parts) { yield; const q = new THREE.Mesh(mergeGeometries(l), m); q.castShadow = shadow && !m.transparent; q.receiveShadow = shadow; g.add(q); } return g; }
 }
 /** Rounds off the corners of a line of points, leaving both ends where they are. */
 export function round(X: Float32Array, Y: Float32Array, n: number, passes: number) { for (let k = passes; k > 0; k--) { let px = X[0], py = Y[0]; for (let i = 1; i < n - 1; i++) { const cx = X[i], cy = Y[i]; X[i] = (px + 2 * cx + X[i + 1]) / 4; Y[i] = (py + 2 * cy + Y[i + 1]) / 4; px = cx; py = cy; } } }

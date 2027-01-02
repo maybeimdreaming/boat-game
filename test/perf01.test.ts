@@ -301,7 +301,7 @@ test('Anti-flicker: resize guards, pre-render sharpness scaling, and deferred rA
   assert.ok(mainSrc.includes('const syncVizSize = () =>'), 'main.ts must defer viz.resize into rAF via syncVizSize()');
   const frame = mainSrc.split("if (mode === 'reality' && !fsdCovers) {")[1]?.split('drawTags();')[0];
   assert.ok(frame, 'Missing the guarded reality frame');
-  assert.match(frame, /syncVizSize\(\);\s*(?:(?:if \(!photo\.active\)\s*)?see\.draw\([^;]*;\s*)?viz\.render\(pose,/ /* the small picture is drawn first, and painted over */, 'syncVizSize() must run right before the live frame render');
+  assert.match(frame, /syncVizSize\(\);\s*(?:const t0 = performance\.now\(\);\s*)?(?:(?:if \(!photo\.active\)\s*)?see\.draw\([^;]*;\s*)?(?:const t1 = performance\.now\(\);\s*)?viz\.render\(pose,/ /* the small picture is drawn first, and painted over; each is timed */, 'syncVizSize() must run right before the live frame render');
   assert.ok(mainSrc.includes('roStage = new ResizeObserver(fit), roMini = new ResizeObserver(fitMini)'), 'mini thumbnail must have its own ResizeObserver');
   assert.ok(mainSrc.includes('watchPicture(vizC,'), 'main.ts should handle a lost graphics context cleanly (test/revive.test.ts says how)');
 });

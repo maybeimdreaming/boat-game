@@ -24,6 +24,8 @@ const CELL = 24, SEE = 9, SHARP = Math.cos(0.42), TIGHT = 1.2, KERB = 0.3, UNDER
 const key = (i: number, j: number) => (i + 8000) * 20000 + j + 8000;
 const smooth = (a: number, b: number, v: number) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
+/** What a box holds: tarmac, kerbstones, and pavement behind them. */
+export interface Paving { tar: Patch[]; stone: Patch[]; slab: Patch[] }
 export class Kerbs {
   readonly legs: Leg[] = []; private of = new Map<number, Leg[]>(); private hits: Hit[] = []; private pool: Hit[] = [];
   // Every straight piece of every leg: where it starts, the way it runs, how long it is, whose it is. Then which of them come near each square of the map.
@@ -119,12 +121,14 @@ export class Kerbs {
   plain(H: Hit[]): boolean { let b: Hit | null = null; for (const h of H) if (!b || h.d < b.d) b = h; if (!b || b.leg.c.deck || b.d > b.leg.c.pave + 1) return true; const leg = b.leg, i = (b.s - leg.s[0]) / leg.step, a = Math.floor(i); return i >= 0 && i <= leg.known.length - 1 && this.laid(leg, a, 2) && (i === a || this.laid(leg, a + 1, 2)); }
 
   /** The tarmac and pavement that no ribbon covers in a box, on a grid of `g` metres. `fine` is how closely curves are followed, `skip` a line to keep out of: only where it is above 0 is anything laid. Neighbouring boxes on the same grid fit together. */
-  fill(x0: number, y0: number, x1: number, y1: number, g: number, fine = 0.04, skip?: (x: number, y: number, H: Hit[]) => number): { tar: Patch[]; stone: Patch[]; slab: Patch[] } {
+  fill(x0: number, y0: number, x1: number, y1: number, g: number, fine = 0.04, skip?: (x: number, y: number, H: Hit[]) => number): Paving { const w = this.filling(x0, y0, x1, y1, g, fine, skip); for (;;) { const r = w.next(); if (r.done) return r.value; } }
+  /** The same in small steps, for while she is under way: a whole box takes a good computer 30 ms. */
+  *filling(x0: number, y0: number, x1: number, y1: number, g: number, fine = 0.04, skip?: (x: number, y: number, H: Hit[]) => number): Generator<void, Paving, void> {
     const nx = Math.round((x1 - x0) / g), ny = Math.round((y1 - y0) / g), W = nx + 1, need = new Uint8Array(nx * ny), segs = new Set<number>(); let any = false;
     for (let i = Math.floor((x0 - SEE) / CELL); i <= Math.floor((x1 + SEE) / CELL); i++) for (let j = Math.floor((y0 - SEE) / CELL); j <= Math.floor((y1 + SEE) / CELL); j++) { const c = this.cells.get(key(i, j)); if (c !== undefined) for (let q = this.start[c]; q < this.start[c + 1]; q++) segs.add(this.list[q]); }
     // Squares round every stretch that no ribbon covers.
     for (const q of segs) {
-      const leg = this.legs[this.who[q]]; if (leg.c.deck) continue; const i0 = this.nth[q], a = (leg.s[i0] - leg.s[0]) / leg.step, b = (leg.s[i0 + 1] - leg.s[0]) / leg.step, m = Math.max(leg.c.half, leg.a.disc, leg.b.disc) + leg.c.pave + 1.6;
+      yield; const leg = this.legs[this.who[q]]; if (leg.c.deck) continue; const i0 = this.nth[q], a = (leg.s[i0] - leg.s[0]) / leg.step, b = (leg.s[i0 + 1] - leg.s[0]) / leg.step, m = Math.max(leg.c.half, leg.a.disc, leg.b.disc) + leg.c.pave + 1.6;
       for (let k = Math.floor(a); k <= Math.ceil(b); k++) {
         const d = Math.max(0, Math.min(this.len[q], (k - a) * leg.step)), x = this.ax[q] + this.ux[q] * d, y = this.ay[q] + this.uy[q] * d; if (x < x0 - m || x > x1 + m || y < y0 - m || y > y1 + m) continue; const end = k <= 0 || k >= leg.known.length - 1; if (!end && this.laid(leg, k, 2)) continue;
         for (let j = Math.max(0, Math.floor((y - m - y0) / g)); j <= Math.min(ny - 1, Math.floor((y + m - y0) / g)); j++) for (let i = Math.max(0, Math.floor((x - m - x0) / g)); i <= Math.min(nx - 1, Math.floor((x + m - x0) / g)); i++) if (!need[j * nx + i]) { need[j * nx + i] = this.plain(this.near(x0 + (i + 0.5) * g, y0 + (j + 0.5) * g)) ? 2 : 1; if (need[j * nx + i] === 1) any = true; }
@@ -138,19 +142,19 @@ export class Kerbs {
     /** The part of a small shape where a value is on one side of a limit. The spot where an edge crosses it is found on the real line. */
     const clip = (p: V[], n: 2 | 3 | 4, lim: number, over: boolean): V[] => { const o: V[] = []; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length], u = over ? a[n] - lim : lim - a[n], v = over ? b[n] - lim : lim - b[n]; if (u >= 0) o.push(a); if (u >= 0 !== v >= 0) { const fwd = a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]), A = fwd ? a : b, B = fwd ? b : a, id = `${n},${lim},${A[0]},${A[1]},${B[0]},${B[1]}`; let q = cut.get(id); if (!q) { let lo = A, hi = B; for (let r = 0; r < 5; r++) { const t = Math.max(0.04, Math.min(0.96, (lim - lo[n]) / (hi[n] - lo[n] || 1))); q = probe(lo[0] + (hi[0] - lo[0]) * t, lo[1] + (hi[1] - lo[1]) * t); if (Math.abs(q[n] - lim) < 0.004) break; if (q[n] > lim === lo[n] > lim) lo = q; else hi = q; } q![n] = lim; cut.set(id, q!); } o.push(q!); } } return o.length > 2 ? o : []; };
     const tar: V[][] = [], stone: V[][] = [], slab: V[][] = [];
-    for (const c of cells) {
-      const i = c % nx, j = Math.floor(c / nx), k = [j * W + i, j * W + i + 1, (j + 1) * W + i + 1, (j + 1) * W + i]; k.forEach(at); let q = k.map((n): V => [x0 + (n % W) * g, y0 + Math.floor(n / W) * g, F[n], P[n], K[n]]); if (q.some((v) => v[4] < 0)) { q = clip(q, 4, 0, true); if (!q.length) continue; }
+    let turn = 0; for (const c of cells) {
+      if (!(++turn % 24)) yield; const i = c % nx, j = Math.floor(c / nx), k = [j * W + i, j * W + i + 1, (j + 1) * W + i + 1, (j + 1) * W + i]; k.forEach(at); let q = k.map((n): V => [x0 + (n % W) * g, y0 + Math.floor(n / W) * g, F[n], P[n], K[n]]); if (q.some((v) => v[4] < 0)) { q = clip(q, 4, 0, true); if (!q.length) continue; }
       if (q.every((v) => v[2] <= 0)) { tar.push(q); continue; } if (q.every((v) => v[3] >= 0)) continue; const t = clip(q, 2, 0, false); if (t.length) tar.push(t); const r = clip(q, 2, -UNDER, true), a = r.length ? clip(r, 2, KERB, false) : []; if (a.length) stone.push(a); const b = r.length ? clip(r, 2, KERB - UNDER, true) : [], e = b.length ? clip(b, 3, 0, false) : []; if (e.length) slab.push(e);
     } // Between two corners on a curve the line is followed more closely.
-    const curve = (l: Patch[], lims: number[], rim: boolean): Patch[] => {
+    const curve = function* (l: Patch[], lims: number[], rim: boolean): Generator<void, Patch[], void> {
       const bend = (ax: number, ay: number, bx: number, by: number, lim: number, out: number[], deep: number) => { const L = Math.hypot(bx - ax, by - ay); if (L < 12 * fine || deep > 3) return; const nx = (by - ay) / L, ny = -(bx - ax) / L, V = (o: number) => { const v = probe((ax + bx) / 2 + nx * o, (ay + by) / 2 + ny * o); return lim > 50 ? v[3] : v[2] - lim; }; let o = 0, v = V(0); if (Math.abs(v) < fine || Math.abs(v) > L * 0.45) return; const w = V(0.05) - v, dir = w > 0 ? -1 : 1; let a = 0, b = NaN; for (let k = 0; k < 4; k++) { o = a + dir * v; const u = V(o); if (Math.abs(u) < 0.01) { b = o; break; } a = o; v = u; b = o; } if (!(Math.abs(b) < L * 0.6)) return; const x = (ax + bx) / 2 + nx * b, y = (ay + by) / 2 + ny * b; bend(ax, ay, x, y, lim, out, deep + 1); out.push(x, y); bend(x, y, bx, by, lim, out, deep + 1); };
-      const loop = (p: number[]) => { const o: number[] = [], n = p.length, on = (i: number) => { const v = probe(p[i], p[i + 1]); for (const lim of lims) if (Math.abs(v[2] - lim) < 0.03) return lim; return rim && Math.abs(v[3]) < 0.03 ? 99 : NaN; }; const K = Array.from({ length: n / 2 }, (_, i) => on(2 * i)); for (let i = 0; i < n; i += 2) { const k = (i + 2) % n; o.push(p[i], p[i + 1]); if (K[i / 2] === K[k / 2] && !edge(p[i], p[i + 1], p[k], p[k + 1])) bend(p[i], p[i + 1], p[k], p[k + 1], K[i / 2], o, 0); } return o; }; const edge = (ax: number, ay: number, bx: number, by: number) => (Math.abs(ax - bx) < 1e-6 && (Math.abs(ax - x0) < 1e-6 || Math.abs(ax - x1) < 1e-6)) || (Math.abs(ay - by) < 1e-6 && (Math.abs(ay - y0) < 1e-6 || Math.abs(ay - y1) < 1e-6));
-      return l.map((q) => ({ rim: loop(q.rim), holes: q.holes.map(loop) }));
+      const loop = function* (p: number[]) { const o: number[] = [], n = p.length, on = (i: number) => { const v = probe(p[i], p[i + 1]); for (const lim of lims) if (Math.abs(v[2] - lim) < 0.03) return lim; return rim && Math.abs(v[3]) < 0.03 ? 99 : NaN; }; const K = Array.from({ length: n / 2 }, (_, i) => on(2 * i)); for (let i = 0; i < n; i += 2) { const k = (i + 2) % n; if (i % 32 === 30) yield; o.push(p[i], p[i + 1]); if (K[i / 2] === K[k / 2] && !edge(p[i], p[i + 1], p[k], p[k + 1])) bend(p[i], p[i + 1], p[k], p[k + 1], K[i / 2], o, 0); } return o; }; const edge = (ax: number, ay: number, bx: number, by: number) => (Math.abs(ax - bx) < 1e-6 && (Math.abs(ax - x0) < 1e-6 || Math.abs(ax - x1) < 1e-6)) || (Math.abs(ay - by) < 1e-6 && (Math.abs(ay - y0) < 1e-6 || Math.abs(ay - y1) < 1e-6));
+      const out: Patch[] = []; for (const q of l) { const rim = yield* loop(q.rim), holes: number[][] = []; for (const h of q.holes) holes.push(yield* loop(h)); out.push({ rim, holes }); yield; } return out;
     };
     const box = [x0, y0, x1, y1] as const, size = (h: number[]) => { let a = 0; for (let i = 0; i < h.length; i += 2) { const k = (i + 2) % h.length; a += h[i] * h[k + 1] - h[k] * h[i + 1]; } return Math.abs(a) / 2; };
     // A scrap of pavement with tarmac all round it goes under, and a scrap of grass between pavements is paved over.
     const holes = (l: Patch[], keep: (h: number[]) => boolean) => l.map((q) => ({ rim: q.rim, holes: q.holes.filter(keep) }));
-    return { tar: curve(holes(join(tar, ...box), (h) => size(h) > ISLE), [0], false), stone: curve(join(stone, ...box), [-UNDER, KERB], false), slab: curve(holes(join(slab, ...box), (h) => size(h) > SCRAP || !h.every((_, i) => i & 1 || probe(h[i], h[i + 1])[3] > -0.05)), [KERB - UNDER], true) };
+    const T = join(tar, ...box); yield; const Q = join(stone, ...box); yield; const B = join(slab, ...box); yield; return { tar: yield* curve(holes(T, (h) => size(h) > ISLE), [0], false), stone: yield* curve(Q, [-UNDER, KERB], false), slab: yield* curve(holes(B, (h) => size(h) > SCRAP || !h.every((_, i) => i & 1 || probe(h[i], h[i + 1])[3] > -0.05)), [KERB - UNDER], true) };
   }
 }
 

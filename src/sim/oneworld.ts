@@ -9,7 +9,7 @@ import type { MateState } from './mates.ts';
 import { Police } from './police.ts';
 import { marinaFleetBoats } from './stations.ts';
 import { daylight } from './sun.ts';
-import { Traffic } from './traffic.ts';
+import { Traffic, vessel } from './traffic.ts';
 import type { Vessel } from './traffic.ts';
 import { Weather } from './weather.ts';
 import { FETCHED, PACE, ROOM_FLEET, SHARED, hourAt, packBody, phaseNo, reckon, sane, wayOf } from './wire.ts';
@@ -66,7 +66,7 @@ export class OneWorld {
   }
   private hold(id: number, [to, ...q]: NonNullable<Act['hold']>[number], late: number) {
     const way = q.slice(0, 7) as Way; if (!sane(way)) return; let v = this.find(to);
-    if (to === FETCHED + id) { if (!v) { v = { id: to, kind: 'powerboat', x: way[0], y: way[1], h: 0, spd: 0, vx: 0, vy: 0, len: 9, beam: 3, name: '', seg: 0, dir: 1, wait: 0, cruise: 0, off: 0, seen: false, own: true }; this.traffic.list.push(v); this.fetched.set(id, v); } }
+    if (to === FETCHED + id) { if (!v) { v = vessel({ id: to, kind: 'powerboat', x: way[0], y: way[1], h: 0, spd: 0, vx: 0, vy: 0, len: 9, beam: 3, name: '', seg: 0, dir: 1, wait: 0, cruise: 0, off: 0, seen: false, own: true }); this.traffic.list.push(v); this.fetched.set(id, v); } }
     else if (!v || v.kind !== 'patrol' || v.sunk !== undefined) return;
     const h = this.held.get(v); if (h && h.id !== id && h.until > this.t) return; this.held.set(v, { id, until: this.t + GRIP, lit: q[7] === 1 });
     reckon(way, late, spot); Object.assign(v, { ...spot, h: wrap(spot.h), spd: way[3], turn: way[4], px: 0, py: 0 }); // from where she was when it was sent to where she is now

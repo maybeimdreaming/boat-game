@@ -12,13 +12,15 @@ import { air } from './atmosphere.ts';
 import type { CityData } from './land.ts';
 import { Pieces, SEEN, STUFF } from './pieces.ts';
 import type { RGB, Wall } from './pieces.ts';
-import { PLANT, garden, manner, wayside } from './yards.ts';
+import { PLANT, garden, manner, waysiding } from './yards.ts';
 import type { Ground, Manner } from './yards.ts';
 import { bushShape, hedgeShape } from './hedges.ts';
 import { leafyMaterial } from './forest.ts';
 import { boulevardTreeGeometry, climateForPlace } from './land-trees.ts';
 import { layOut, lotsOf } from './lots.ts';
 import type { Lots } from './lots.ts';
+import { chores, whole } from '../chores.ts';
+import type { Work } from '../chores.ts';
 
 /** Most pieces in one picture. */
 export const MOST = 22_000;
@@ -66,14 +68,17 @@ const DOORS: RGB[] = [[0.22, 0.035, 0.03], [0.03, 0.10, 0.13], [0.05, 0.13, 0.07
 export interface Building { /** Its number. */ n: number; x: number; y: number; r: number; walls: Wall[]; h: number; base: number; look: number; rise: number; /** Shorter and longer side, for a plain box. */ box: readonly [number, number] | null }
 
 /** Everything on one building. */
-export function dressUp(b: Building, how: Manner, warm: boolean, ground: (x: number, y: number) => number, street: (x: number, y: number) => number, shut: (x: number, y: number) => boolean, shops: readonly Shop[], lot: Ground | null = null): Pieces {
+export const dressUp = (...a: Parameters<typeof dressing>): Pieces => whole(dressing(...a));
+/** The same in steps, a floor of a wall at a time. */
+export function* dressing(b: Building, how: Manner, warm: boolean, ground: (x: number, y: number) => number, street: (x: number, y: number) => number, shut: (x: number, y: number) => boolean, shops: readonly Shop[], lot: Ground | null = null): Work<Pieces> {
   const P = new Pieces(), z = b.base, H = off(b.h), top = z + b.h, flat = b.rise <= 0, R = (k: number) => chance(b.n, 5101, k); let door = false;
   const S = STUFF; let lead = -1, near = 1e9; b.walls.forEach((w, i) => { const d = street(w.x + w.tx * w.l * 0.5 + w.nx * 1.5, w.y + w.ty * w.l * 0.5 + w.ny * 1.5); if (w.l > 3 && d < near) { near = d; lead = i; } });
-  b.walls.forEach((w, wi) => {
-    if (w.l < 1.6) return; const open = (u: number) => !shut(w.x + w.tx * u + w.nx * 1.1, w.y + w.ty * u + w.ny * 1.1); if (!open(w.l * 0.5) && !open(w.l * 0.15) && !open(w.l * 0.85)) return;
+  for (const [wi, w] of b.walls.entries()) {
+    if (w.l < 1.6) continue; const open = (u: number) => !shut(w.x + w.tx * u + w.nx * 1.1, w.y + w.ty * u + w.ny * 1.1); if (!open(w.l * 0.5) && !open(w.l * 0.15) && !open(w.l * 0.85)) continue;
     const sw = rowOf(b.look, H, w.w), busy = shops.filter((s) => Math.abs((s.x - w.x) * w.nx + (s.y - w.y) * w.ny) < 1 && Math.abs(Math.sin(s.a) * w.nx + Math.cos(s.a) * w.ny) > 0.9).map((s) => [(s.x - w.x) * w.tx + (s.y - w.y) * w.ty, s.w / 2 + 0.35] as const), taken = (u: number) => busy.some(([c, h]) => Math.abs(u - c) < h);
     const first = sw ? Math.floor(w.at / sw + 1e-6) : 0, last = sw ? Math.ceil((w.at + w.l) / sw - 1e-6) : 1;
     for (let n = first; n < last; n++) {
+      yield;
       // This house of the row, from a to e along the wall. `u(v)` turns a distance along the house into one along the wall.
       const o = sw ? n * sw : w.w > 0 ? 0 : w.at, a = Math.max(0, sw ? n * sw - w.at : 0), e = Math.min(w.l, sw ? (n + 1) * sw - w.at : w.l); if (e - a < 1.2) continue; const mid = (a + e) / 2; if (!open(mid)) continue;
       const f = front(sw ? nextDoor(b.look, n) : b.look, H, sw || w.w, warm), T = f.trim, seed = Math.floor(f.id * 9973), r = (k: number) => chance(seed, wi, k), m0 = sw || w.w > 0 ? 0 : Math.ceil(w.at / f.bay - 1e-6), count = Math.floor(((sw || (w.w > 0 ? w.l : w.at + w.l)) + 1e-3) / f.bay), at = (v: number) => (sw || w.w > 0 ? v + o - w.at : v - w.at), face = wi === lead || street(w.x + w.tx * mid + w.nx * 1.5, w.y + w.ty * mid + w.ny * 1.5) < 13, foot = ground(w.x + w.tx * mid + w.nx * 0.4, w.y + w.ty * mid + w.ny * 0.4); let way = NaN; if (sw && face) door = false;
@@ -82,6 +87,7 @@ export function dressUp(b: Building, how: Manner, warm: boolean, ground: (x: num
         const floors = Math.floor((H - 1.2) / f.sty + (1 - f.hi[1])), y = (j: number) => z + j * f.sty, eyebrow = how === 'deco' && r(1) < 0.62, hood = how !== 'deco' && r(2) < (f.brick || how === 'mill' ? 0.8 : 0.55), fr = 0.10;
         // ---- windows ----
         for (let j = 0; j < floors; j++) {
+          yield;
           const shopping = j === 0 && f.shop, y0 = y(j) + f.lo[1] * f.sty, y1 = y(j) + f.hi[1] * f.sty;
           if (shopping) { // a shop painted on the wall gets its posts, its plinth, its board and, over some, an awning
             if (busy.length) continue; for (let m = m0; m <= count; m++) { const u = at(m * f.bay); if (u < a + 0.08 || u > e - 0.08) continue; P.on(w, 1, u - 0.14, u + 0.14, foot - 0.3, y(0) + 0.80 * f.sty, 0, 0.16, paint); }
@@ -146,7 +152,7 @@ export function dressUp(b: Building, how: Manner, warm: boolean, ground: (x: num
           if (!door && m >= (g0 + g1) / 2 - 1) { door = true; P.on(w, 1, c - bay * 0.55, c + bay * 0.55, z + 3.5, z + 3.78, 0, 2.3, [0.10, 0.085, 0.06], S.iron); P.on(w, 1, c - bay * 0.5, c + bay * 0.5, z + 3.47, z + 3.5, 0.3, 2.1, [1, 0.82, 0.56], S.lamp); for (const s of [-1, 1]) P.slope(w, 0, c + s * bay * 0.45 - 0.02, c + s * bay * 0.45 + 0.02, 0, z + 5.1, 2.1, z + 3.8, 0.04, IRON, S.iron); } }
       }
     }
-  });
+  }
   // ---- on the roof ----
   const w = b.walls[Math.max(0, lead)]; if (w && H < 60) {
     if (!flat && b.box && b.box[0] < 15.5) { if (how !== 'deco') { const k = (0.15 + 0.3 * R(1)) * b.box[1] * (R(2) < 0.5 ? 1 : -1), g = b.walls.find((q) => q.gable)!, x = b.x + g.nx * k, y = b.y + g.ny * k, brick: RGB = [0.27, 0.13, 0.095]; P.free(g, 2, x, y, top, top + b.rise + 1.1, 0.95, 0.62, brick, S.stone); P.free(g, 2, x, y, top + b.rise + 1.1, top + b.rise + 1.24, 1.12, 0.78, [0.42, 0.40, 0.37], S.stone); for (const s of [-0.24, 0.24]) P.free(g, 1, x + g.tx * s, y + g.ty * s, top + b.rise + 1.24, top + b.rise + 1.6, 0.22, 0.22, [0.36, 0.17, 0.11], S.stone); } }
@@ -202,24 +208,31 @@ export class Trims {
     let i = this.starts[n - c.n]; const m = c.polys[i], h = c.polys[i + 1] / 10, p: [number, number][] = []; i += 2; let x = 0, y = 0, turn = 0; for (let k = 0; k < m; k++) { p.push([c.polys[i + 2 * k] / c.k, c.polys[i + 2 * k + 1] / c.k]); x += p[k][0] / m; y += p[k][1] / m; } for (let k = 0; k < m; k++) { const q = p[(k + 1) % m]; turn += p[k][0] * q[1] - q[0] * p[k][1]; } if (turn < 0) p.reverse();
     return { n, x, y, r: Math.max(...p.map((q) => Math.hypot(q[0] - x, q[1] - y))), h, base, look, rise: 0, box: null, walls: p.map((q, k) => { const r = p[(k + 1) % m], l = Math.hypot(r[0] - q[0], r[1] - q[1]) || 1, dx = (r[0] - q[0]) / l, dy = (r[1] - q[1]) / l; return { x: r[0], y: r[1], tx: -dx, ty: -dy, nx: dy, ny: -dx, l, at: -(r[0] * dx + r[1] * dy), w: 0, gable: false }; }) };
   }
-  private make(n: number): Pieces {
+  private *make(n: number): Work<Pieces> {
     const b = this.out.has(n) ? null : this.building(n); if (!b) return new Pieces(); const { city } = this, shops: Shop[] = []; for (let i = Math.floor((b.x - b.r - 3) / PATCH); i <= Math.floor((b.x + b.r + 3) / PATCH); i++) for (let j = Math.floor((b.y - b.r - 3) / PATCH); j <= Math.floor((b.y + b.r + 3) / PATCH); j++) for (const s of city.shops(i, j)) if (Math.hypot(s.x - b.x, s.y - b.y) < b.r + 3) shops.push(s);
     if (Math.abs(b.base - 2.1) < 0.01) return shedUp(b);
-    return dressUp(b, this.how, this.warm, this.ground, (x, y) => city.kerb(x, y, 16), (x, y) => city.housed(x, y), shops, this.lots);
+    return yield* dressing(b, this.how, this.warm, this.ground, (x, y) => city.kerb(x, y, 16), (x, y) => city.housed(x, y), shops, this.lots);
   }
-  /** Follows the camera. `budget` buildings are dressed at a time, the nearest first. */
+  /** The street furniture and the open lots of one patch. */
+  private *way(i: number, j: number): Work<Pieces> { const p = new Pieces(); yield* waysiding(p, this.w, this.city, i, j, this.how, this.lots); for (const l of this.open.of(i, j)) { yield; layOut(p, l, this.how, this.w); } return p; }
+  /** Where a building stands. */
+  private spot(n: number): [number, number] { const c = this.c, i = n < c.n ? 0 : this.starts[n - c.n]; return n < c.n ? [c.x[n] / c.k, c.y[n] / c.k] : [c.polys[i + 2] / c.k, c.polys[i + 3] / c.k]; }
+  /** What is being made, a bit with every picture, and how long it has been since what is ready was last set out. */
+  private going = new Set<string>(); private since = 0;
+  private start(key: string, work: Work<Pieces>, done: (p: Pieces) => void, x: number, y: number) { if (this.going.has(key)) return; this.going.add(key); chores.add(work, (p) => { this.going.delete(key); done(p); this.short = true; }, () => 60 + Math.hypot(x - this.x, y - this.y)); /* after a boat or a street as near as that */ }
+  /** Follows the camera. Up to `budget` buildings are dressed there and then when that is a lot, behind the loading screen; under way they are made in steps, the nearest first. */
   update(x: number, y: number, budget: number) {
-    if (budget < 100) this.open.prepare(x, y); if (!this.short && Math.hypot(x - this.x, y - this.y) < 7) return; if (Math.hypot(x - this.x, y - this.y) > 150) budget = Math.max(budget, 60); /* set down somewhere else: the streets and the nearest houses at once */ this.x = x; this.y = y; this.short = false; const far = SEEN[2] + 30, near: [number, number][] = [];
-    for (let i = Math.floor((x - far) / PATCH); i <= Math.floor((x + far) / PATCH); i++) for (let j = Math.floor((y - far) / PATCH); j <= Math.floor((y + far) / PATCH); j++) for (const n of this.cells.get(i * 4096 + j) ?? []) { const d = n < this.c.n ? Math.hypot(this.c.x[n] / this.c.k - x, this.c.y[n] / this.c.k - y) : Math.hypot(this.c.polys[this.starts[n - this.c.n] + 2] / this.c.k - x, this.c.polys[this.starts[n - this.c.n] + 3] / this.c.k - y); if (d < far) near.push([d, n]); }
+    if (budget < 100) this.open.prepare(x, y); if (!(Math.hypot(x - this.x, y - this.y) >= 7 || Number.isNaN(this.x)) && !(this.short && ++this.since > (this.going.size ? 20 : 2))) return; this.since = 0; if (Math.hypot(x - this.x, y - this.y) > 150) budget = Math.max(budget, 60); /* set down somewhere else: the streets and the nearest houses at once */ this.x = x; this.y = y; this.short = false; const now = budget >= 60, far = SEEN[2] + 30, near: [number, number][] = [];
+    for (let i = Math.floor((x - far) / PATCH); i <= Math.floor((x + far) / PATCH); i++) for (let j = Math.floor((y - far) / PATCH); j <= Math.floor((y + far) / PATCH); j++) for (const n of this.cells.get(i * 4096 + j) ?? []) { const [X, Y] = this.spot(n), d = Math.hypot(X - x, Y - y); if (d < far) near.push([d, n]); }
     near.sort((a, b) => a[0] - b[0]); let made = 0, k = 0; const M = this.mesh.instanceMatrix.array as Float32Array, C = this.tone.array as Float32Array;
     // The streets before the houses, since an empty lot shows more than a bare wall.
-    const all: Pieces[] = []; for (let i = Math.floor((x - 300) / PATCH); i <= Math.floor((x + 300) / PATCH); i++) for (let j = Math.floor((y - 300) / PATCH); j <= Math.floor((y + 300) / PATCH); j++) { const n = i * 4096 + j; let p = this.ways.get(n); if (!p) { if (made >= budget) { this.short = true; continue; } made++; this.ways.set(n, (p = new Pieces())); wayside(p, this.w, this.city, i, j, this.how, this.lots); for (const l of this.open.of(i, j)) layOut(p, l, this.how, this.w); } all.push(p); }
-    for (const [, n] of near) { let p = this.done.get(n); if (!p) { if (made >= budget) { this.short = true; continue; } made++; this.done.set(n, (p = this.make(n))); } all.push(p); }
-    if (this.ways.size > 60) for (const n of this.ways.keys()) { this.ways.delete(n); if (this.ways.size <= 40) break; }
+    const all: Pieces[] = []; for (let i = Math.floor((x - 300) / PATCH); i <= Math.floor((x + 300) / PATCH); i++) for (let j = Math.floor((y - 300) / PATCH); j <= Math.floor((y + 300) / PATCH); j++) { const n = i * 4096 + j; let p = this.ways.get(n); if (!p) { if (!now || made >= budget) { this.start(`w${n}`, this.way(i, j), (q) => this.ways.set(n, q), (i + 0.5) * PATCH, (j + 0.5) * PATCH); continue; } made++; this.ways.set(n, (p = whole(this.way(i, j)))); } all.push(p); }
+    for (const [, n] of near) { let p = this.done.get(n); if (!p) { if (!now || made >= budget) { if (this.going.size < 40) this.start(`b${n}`, this.make(n), (q) => this.done.set(n, q), ...this.spot(n)); else this.short = true; continue; } made++; this.done.set(n, (p = whole(this.make(n)))); } all.push(p); }
+    if (this.ways.size > 90) for (const n of this.ways.keys()) if (Math.hypot((Math.floor(n / 4096) + 0.5) * PATCH - x, (n - Math.floor(n / 4096) * 4096 + 0.5) * PATCH - y) > 300 + 2 * PATCH) this.ways.delete(n);
     this.sow(all, x, y); for (const p of all) {
       for (let q = 0; q < 3; q++) { const l = p.kinds[q], r2 = SEEN[q] * SEEN[q]; for (let i = 0; i < l.length && k < MOST; i += FLOATS) { const dx = l[i + 12] - x, dz = l[i + 14] + y; if (dx * dx + dz * dz > r2) continue; for (let e = 0; e < 16; e++) M[k * 16 + e] = l[i + e]; for (let e = 0; e < 4; e++) C[k * 4 + e] = l[i + 16 + e]; k++; } }
     }
-    if (this.done.size > 900) for (const n of this.done.keys()) { const b = n < this.c.n ? [this.c.x[n], this.c.y[n]] : [this.c.polys[this.starts[n - this.c.n] + 2], this.c.polys[this.starts[n - this.c.n] + 3]]; if (Math.hypot(b[0] / this.c.k - x, b[1] / this.c.k - y) > far * 1.6) this.done.delete(n); }
+    if (this.done.size > 900) for (const n of this.done.keys()) { const [X, Y] = this.spot(n); if (Math.hypot(X - x, Y - y) > far * 1.6) this.done.delete(n); }
     this.count = this.mesh.count = k; this.mesh.visible = k > 0; const I = this.mesh.instanceMatrix; I.clearUpdateRanges(); I.addUpdateRange(0, k * 16); I.needsUpdate = true; this.tone.clearUpdateRanges(); this.tone.addUpdateRange(0, k * 4); this.tone.needsUpdate = true;
   }
   /** Sets the plants out, the bushes close by in full leaf. */

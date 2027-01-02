@@ -107,6 +107,9 @@ export class Sharpness {
   halve() { this.every(2); }
   /** How many sixtieths of a second a picture lasts, when something else sets the pace. */
   every(beat: 1 | 2) { if (beat === this.beat) return; this.beat = beat; this.cap = beat === 2 ? 0.0364 : 0.0182; this.wait = 480; this.from = null; this.misses = this.n = 0; }
+  private slack = 1;
+  /** Tells it how long a picture lasts on this screen at best, in ms, where that is longer than a sixtieth: 90 turns a second come out at 45 pictures. */
+  expect(ms: number) { const k = Math.max(1, ms / ((1000 / 60) * this.beat)); if (Math.abs(k - this.slack) < 0.05) return; this.slack = k; this.n = 0; this.from = null; }
   /** Starts at `from`, works up to `best` while there is time to spare, and never goes under `floor`. */
   constructor(best: number, from = best, floor = 0.75) { this.best = best; this.scale = from; this.floor = Math.min(floor, from); if (from < best) this.wait = 480; }
   /** New bounds, for a window that has changed size. */
@@ -115,19 +118,19 @@ export class Sharpness {
   tick(dt: number): boolean {
     this.total++;
     this.long = dt < 0.075 ? 0 : this.long + 1; if (this.long && this.long < 20) return false; // a few long gaps are the browser pausing us, not slow drawing
-    this.avg = ++this.n < 12 ? dt : this.avg * 0.97 + dt * 0.03; const bad = this.avg > 0.026 * this.beat; if (this.n <= (bad ? 50 : 90)) return false;
-    if (this.avg > this.cap) {
+    this.avg = ++this.n < 12 ? dt : this.avg * 0.97 + dt * 0.03; const beat = this.beat * this.slack, bad = this.avg > 0.026 * beat; if (this.n <= (bad ? 50 : 90)) return false;
+    if (this.avg > this.cap * this.slack) {
       if (this.relief?.(false)) { this.n = 0; return false; }
       this.misses = this.from && this.avg > this.from.avg * 0.93 ? this.misses + 1 : 0; if (!this.misses) this.from = { scale: this.scale, avg: this.avg };
       // Three cuts that bought nothing (or already at floor): let relief switch to 30 fps before assuming an external cap.
       if (this.misses >= 3 || (this.misses && this.scale <= this.floor)) {
         if (this.relief?.(true)) { this.n = 0; return false; }
         if (this.relief && this.beat === 1 && this.total < 360) { this.n = 0; return false; }
-        this.cap = this.avg * 1.3; return this.set(this.from!.scale, false);
+        this.cap = (this.avg * 1.3) / this.slack; return this.set(this.from!.scale, false);
       }
       if (this.scale <= this.floor) { this.n = 0; this.relief?.(true); return false; } if (this.raised) this.wait = Math.max(this.wait * 3, 7200); /* two minutes: every try that fails is a moment of stutter */ return this.set(Math.max(this.floor, this.scale * (bad ? 0.77 : 0.88)), false);
     }
-    if (this.n > 900) this.raised = false; if (this.avg < 0.0173 * this.beat && this.n > this.wait && this.scale < this.best) return this.set(Math.min(this.best, this.scale / 0.88), true); // the rush has passed
+    if (this.n > 900) this.raised = false; if (this.avg < 0.0173 * beat && this.n > this.wait && this.scale < this.best) return this.set(Math.min(this.best, this.scale / 0.88), true); // the rush has passed
     return false;
   }
   private set(s: number, up: boolean) { if (up || s > this.scale) { this.from = null; this.misses = 0; } this.raised = up; this.n = 0; const change = s !== this.scale; this.scale = s; return change; }

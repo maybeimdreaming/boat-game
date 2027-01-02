@@ -32,6 +32,8 @@ import { EmpireStreets, hasEmpireStreets } from './look-empire.ts';
 import { FlamingoStreets, hasFlamingoStreets } from './look-flamingo.ts';
 import { FoghornStreets } from './look-foghorn.ts';
 import { LeaksStreets } from './look-leaks.ts';
+import { chores, whole } from '../chores.ts';
+import type { Work } from '../chores.ts';
 
 /** How far off the streets are drawn, in metres, how much of that the small things get, and how many people are about. */
 export const TOWN: Record<Level, { far: number; small: number; people: number; cars: number }> = { full: { far: 460, small: 200, people: 90, cars: 420 }, balanced: { far: 300, small: 120, people: 40, cars: 170 }, light: { far: 200, small: 70, people: 0, cars: 60 } };
@@ -173,24 +175,25 @@ export class Town {
   shine(eye: THREE.Vector3, way: THREE.Vector3) { this.finish?.aim(eye, way); }
   /** How much higher the drawn pavement is at a spot than the ground she drives on. */
   rise(x: number, y: number): number { return this.square?.rise(x, y) ?? 0; }
+  private laying = new Set<string>(); private eye: [number, number] = [0, 0];
   private ground(x: number, y: number): number { return drawnGround(this.w, x, y); }
   /** Height of the ground that a street lies on. Beside a main road it comes up, or down, to that. */
   private bed(near: boolean): (x: number, y: number) => number {
     return near ? (x, y) => this.city.bank(x, y, Math.max(0.3, this.ground(x, y)), OVER) : (x, y) => Math.max(0.3, this.ground(x, y));
   }
-  private lay(i: number, j: number): THREE.Mesh | null {
+  private *lay(i: number, j: number): Work<THREE.Mesh | null> {
     const S = this.city.strips(i, j), K = this.city.kerbs, x0 = i * PATCH, y0 = j * PATCH, main = (c: { id: number }) => c.id < 0, near = K.touches(x0, y0, x0 + PATCH, y0 + PATCH, main);
     // Out to the edge of a main road's lanes. The rest of that road is drawn in streets.ts, and its own pavement up to where a street comes near.
     const own = (x: number, y: number, H: Hit[]) => { let m: Hit | null = null; for (const h of H) if (h.leg.c.id < 0 && (!m || h.d < m.d)) m = h; if (!m) return 1; const d = m.d, b = m.leg.c.pave, k = d < b ? K.gap(m) + 1 : 1; return Math.min(k, K.edge(x, y, main) + 0.45); };
-    const F = K.fill(x0, y0, x0 + PATCH, y0 + PATCH, 2, drawing.level === 'full' ? 0.04 : 0.09, near ? own : undefined); if (!S.length && !F.tar.length && !F.slab.length) return null;
+    const F = yield* K.filling(x0, y0, x0 + PATCH, y0 + PATCH, 2, drawing.level === 'full' ? 0.04 : 0.09, near ? own : undefined); if (!S.length && !F.tar.length && !F.slab.length) return null;
     const B = new Bed([4, 1], this.bed(near)), rows = (q: (typeof S)[number], at: number[], t: number) => q.rows.map((r) => at.map((o) => ({ x: r.x + r.nx * o, y: r.y + r.ny * o, v: [o, r.s, q.half, r.j, t] })));
-    for (const q of S) { const { half } = q; if (q.walk) { for (const k of [-1, 1]) B.ribbon(rows(q, k < 0 ? [-half - q.pave, -half + 0.1] : [half - 0.1, half + q.pave], q.kind + 10), LIFT); } else B.ribbon(rows(q, [-half, half], q.kind + (q.stop > 0 ? 20 : q.stop < 0 ? 40 : 0)), TOP); }
+    for (const q of S) { const { half } = q; if (q.walk) { for (const k of [-1, 1]) yield* B.ribboning(rows(q, k < 0 ? [-half - q.pave, -half + 0.1] : [half - 0.1, half + q.pave], q.kind + 10), LIFT); } else yield* B.ribboning(rows(q, [-half, half], q.kind + (q.stop > 0 ? 20 : q.stop < 0 ? 40 : 0)), TOP); }
     const town = (x: number, y: number) => { let m: Hit | null = null; for (const h of K.near(x, y)) if (h.leg.c.id >= 0 && (!m || h.d < m.d)) m = h; return { m, kind: m && this.city.streets.kind[m.leg.c.id] === 1 ? 1 : 0 }; };
-    for (const q of F.tar) B.patch(q, TOP - 0.02, () => [0, 0, 4, 0, 1]);
-    for (const q of F.stone) B.patch(q, LIFT + 0.01, (x, y) => [4 + Math.max(0, Math.min(STONE - 0.08, K.edge(x, y))), 0.675, 4, 0, 11]);
+    for (const q of F.tar) yield* B.patching(q, TOP - 0.02, () => [0, 0, 4, 0, 1]);
+    for (const q of F.stone) yield* B.patching(q, LIFT + 0.01, (x, y) => [4 + Math.max(0, Math.min(STONE - 0.08, K.edge(x, y))), 0.675, 4, 0, 11]);
     // Slabs run the way of the nearest street.
-    for (const q of F.slab) { const { m } = town(q.rim[0], q.rim[1]), ux = m ? -m.gy : 1, uy = m ? m.gx : 0, X = q.rim[0], Y = q.rim[1]; B.patch(q, LIFT, (x, y) => [904 + (x - X) * uy - (y - Y) * ux, (x - X) * ux + (y - Y) * uy, 4, 0, 11]); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.p, 3)); g.setAttribute('aR', new THREE.Float32BufferAttribute(B.v[0], 4)); g.setAttribute('aT', new THREE.Float32BufferAttribute(B.v[1], 1)); const n = new Float32Array(B.p.length); for (let k = 1; k < n.length; k += 3) n[k] = 1; g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); g.setIndex(B.ix); g.computeBoundingSphere(); const m = new THREE.Mesh(g, this.street); m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); return m;
+    for (const q of F.slab) { const { m } = town(q.rim[0], q.rim[1]), ux = m ? -m.gy : 1, uy = m ? m.gx : 0, X = q.rim[0], Y = q.rim[1]; yield* B.patching(q, LIFT, (x, y) => [904 + (x - X) * uy - (y - Y) * ux, (x - X) * ux + (y - Y) * uy, 4, 0, 11]); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.p, 3)); g.setAttribute('aR', new THREE.Float32BufferAttribute(B.v[0], 4)); g.setAttribute('aT', new THREE.Float32BufferAttribute(B.v[1], 1)); const n = new Float32Array(B.p.length); for (let k = 1; k < n.length; k += 3) n[k] = 1; g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); g.setIndex(B.ix); g.computeBoundingSphere(); const m = new THREE.Mesh(g, this.street); m.receiveShadow = true; m.matrixAutoUpdate = false; return m;
   }
   /** Puts one instance down. `a` is the way it faces; `lean` tips it over towards `way`. */
   private put(q: Pool, i: number, x: number, y: number, z: number, a: number, sx = 1, sy = 1, sz = 1) { if (this.square && q !== this.pools.car) z += this.rise(x, y); const s = Math.sin(a), c = Math.cos(a), m = q.mesh.instanceMatrix.array as Float32Array, o = i * 16; m[o] = -c * sx; m[o + 1] = 0; m[o + 2] = -s * sx; m[o + 3] = 0; m[o + 4] = 0; m[o + 5] = sy; m[o + 6] = 0; m[o + 7] = 0; m[o + 8] = s * sz; m[o + 9] = 0; m[o + 10] = -c * sz; m[o + 11] = 0; m[o + 12] = x; m[o + 13] = z; m[o + 14] = -y; m[o + 15] = 1; }
@@ -233,8 +236,8 @@ export class Town {
   }
   /** `x`, `y` is where the camera is. `now` builds everything in reach at once, for the first picture. */
   update(dt: number, x: number, y: number, boat: Danger, now = false) {
-    this.square?.update(x, y); this.look?.update(x, y); const R = this.far; let made = 0; for (let i = Math.floor((x - R) / PATCH); i <= Math.floor((x + R) / PATCH); i++) for (let j = Math.floor((y - R) / PATCH); j <= Math.floor((y + R) / PATCH); j++) { const k = `${i},${j}`; if ((made && !now) || this.patches.has(k)) continue; const m = this.lay(i, j); this.patches.set(k, m); if (m) { made++; this.stale = true; } }
-    if (Math.hypot(x - this.sx, y - this.sy) > 18 || Number.isNaN(this.sx) || (this.stale && !made)) {
+    this.square?.update(x, y); this.look?.update(x, y); const R = this.far; this.eye = [x, y]; for (let i = Math.floor((x - R) / PATCH); i <= Math.floor((x + R) / PATCH); i++) for (let j = Math.floor((y - R) / PATCH); j <= Math.floor((y + R) / PATCH); j++) { const k = `${i},${j}`; if (this.patches.has(k) || (!now && this.laying.has(k))) continue; const put = (m: THREE.Mesh | null) => { this.laying.delete(k); this.patches.set(k, m); if (m) { this.group.add(m); this.stale = true; } }; if (now) put(whole(this.lay(i, j))); else { this.laying.add(k); chores.add(this.lay(i, j), put, () => Math.hypot((i + 0.5) * PATCH - this.eye[0], (j + 0.5) * PATCH - this.eye[1])); } }
+    if (Math.hypot(x - this.sx, y - this.sy) > 18 || Number.isNaN(this.sx) || (this.stale && !this.laying.size)) {
       this.sx = x; this.sy = y; this.stale = false; for (const [k, m] of this.patches) { const [i, j] = k.split(',').map(Number); if (Math.hypot((i + 0.5) * PATCH - x, (j + 0.5) * PATCH - y) < R * 1.25 + PATCH) continue; if (m) { this.group.remove(m); m.geometry.dispose(); } this.patches.delete(k); } this.fill(x, y); }
     this.park(x, y); this.finds.update(Math.min(dt, 0.1), x, y, boat); if (dt > 0) this.knock(boat, Math.min(dt, 0.1)); if (dt > 0 && TOWN[drawing.level].people) { this.walkers.step(Math.min(dt, 0.1), x, y, boat); const q = this.people, l = this.walkers.list, a = q.look.array as Float32Array; if (this.crowd) { this.crowd.update(l, x, y, LIFT); return; } for (let i = 0; i < l.length; i++) { const p = l[i], k = 0.92 + 0.14 * chance(Math.floor(p.look * 1e6), 1); this.put(q, i, p.x, p.y, p.z + LIFT, p.a, k, k, k); a[3 * i] = p.look; a[3 * i + 1] = p.gait; a[3 * i + 2] = p.fright; } q.mesh.count = l.length; q.mesh.visible = l.length > 0; q.mesh.instanceMatrix.needsUpdate = q.look.needsUpdate = true; }
   }

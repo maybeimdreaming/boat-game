@@ -10,6 +10,7 @@ import { BOATS, boatById } from './sim/boats.ts';
 import type { BoatId } from './sim/boats.ts';
 import { fitImageSize } from './render/texfit.ts';
 import { frameGap, readTuning } from './render/tuning.ts'; import { drawGraphics } from './ui/graphics.ts'; import { drawSound } from './ui/soundpage.ts'; import type { SoundPage } from './ui/soundpage.ts'; import type { GraphicsPage } from './ui/graphics.ts';
+import { Metronome, Stutters } from './ui/pace.ts'; import { chores } from './render/chores.ts'; import { spent } from './sim/spent.ts'; import { CHANGELOG } from './changelog.ts';
 import { below, crispLight, drawing, light, needsTest, readSaved, startLevel } from './render/level.ts';
 import type { Choice, Level } from './render/level.ts';
 import { probe } from './render/machine.ts';
@@ -344,6 +345,11 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     rest ??= { n: 0, ms: 0 }; if (++rest.n > 2) rest.ms += dt; if (rest.n < 12) return true; const quick = rest.ms / 10 < usual * 0.75; rest = null; rested = true;
     if (quick) { graphics.found = next; graphics.gpu = probe(false).gpu; store.set('graphics', JSON.stringify(graphics)); void setLevel(next).then(() => alerts.show('Lighter graphics', 'This device was struggling. You can change it back under Display.', 'plain', 7000)); } return quick;
   };
+  // ---- an even beat, and a list of what was late ----
+  const ticks = new Metronome(), late = new Stutters(), copyStutters = async () => {
+    const t = late.report(`Sock Boy's Boat Adventure ${CHANGELOG[0].v}, ${here.name}, ${viz === real ? drawing.level : 'simple'} graphics${/look=(\w+)/.exec(location.search)?.[0] ? ` (${/look=(\w+)/.exec(location.search)![0]})` : ''}, self-driving ${ap.engaged ? 'on' : 'off'}, screen ${Math.round(1000 / ticks.period)} a second, ${innerWidth} by ${innerHeight} at ${devicePixelRatio}, sharpness ${real ? Math.round((real.scale / devicePixelRatio) * 100) : 100}%, ${navigator.userAgent}`);
+    try { await navigator.clipboard.writeText(t); alerts.show('Copied', 'Paste it wherever you want to pass it on.', 'plain', 4000); } catch { prompt_(t); }
+  }, prompt_ = (t: string) => { const d = document.createElement('textarea'); d.value = t; d.readOnly = true; d.style.cssText = 'position:fixed;inset:10%;z-index:99;width:80%;height:80%;font:12px/1.4 monospace'; d.onblur = () => d.remove(); document.body.append(d); d.focus(); d.select(); };
   const showFlags = () => { if (real) real.calm = matchMedia('(prefers-reduced-motion: reduce)').matches; const f = { labels: flag('labels'), sensing: flag('sensing') }; if (real) real.show = f; if (simple) simple.show = f; };
   const setMode = (m: Mode) => {
     if (m === 'map' && screen.stage !== 'on') { screen.enter(() => setMode('map')); return; } /* the chart is a page of the boat's screen */ if (m === 'calm' && mode !== 'calm') back = mode; mode = m; app.dataset.mode = m; $('nav').hidden = m !== 'map'; if (m === 'map') split = false; if (m === 'calm') closeOverlays(); else { closeSearch(); hidePick(); } const toMap = m === 'reality'; $('bmapi').setAttribute('href', toMap ? '#i-map' : '#i-road'); $('bmap').lastElementChild!.textContent = toMap ? 'Map' : 'Reality'; $('bmap').setAttribute('aria-label', toMap ? 'Map' : 'Reality'); paint(); fit(); if (m === 'map') map.redraw();
@@ -903,6 +909,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       if (shared.on) { p.head('Time of day', clockAt()); p.note('Everybody in the room has the same time, weather, boats and drawbridges.'); } else { p.head('Length of a day'); p.seg(DAYS, () => dayLen, (v) => { dayLen = v; hourT = sim.t; store.set('day', v); }); }
       p.head('Map'); p.seg([['sat', 'Satellite'], ['chart', 'Chart']] as const, () => (map.sat ? 'sat' : 'chart'), (v) => setSat(v === 'sat'));
       p.head('Performance'); p.toggle('Frame rate', 'How many pictures a second, and how sharp they are drawn', () => flag('fps', false), (v) => { setFlag('fps', v); meter.on(v); });
+      p.head('Stutters'); p.note(late.brief()); p.button('Copy the list of stutters', () => void copyStutters());
       live = () => wxHead(sky.name);
     } },
     { icon: 'vol', name: 'Sound', draw: (p: Panel) => drawSound(p, soundPage) },
@@ -1518,7 +1525,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   // ---- loop ----
   /** Something loose under the dash, heard and seen where it is. */
   let rattleT = 0; const rattle = () => { const e = $('rattle'); e.hidden = true; void e.offsetWidth; e.hidden = false; rattleT = performance.now() + 2000; }, placeRattle = () => { if (!rattleT) return; const at = screen.stage === 'off' && performance.now() < rattleT ? viz.onBoard(-sim.spec.beam * 0.18, 1.7, -sim.spec.length * 0.04) : null; if (!at) { $('rattle').hidden = true; if (performance.now() >= rattleT) rattleT = 0; return; } $('rattle').style.transform = `translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px)`; };
-  let last = performance.now(), due = 0, acc = 0, hudT = 0, mapT = 0; const prev = { x: sim.boat.x, y: sim.boat.y, h: sim.boat.h, z: 0, pitch: 0, roll: 0 };
+  const glInfo = () => drawer?.info ?? { programs: [], memory: { geometries: 0 } }; let last = performance.now(), acc = 0, hudT = 0, mapT = 0; const prev = { x: sim.boat.x, y: sim.boat.y, h: sim.boat.h, z: 0, pitch: 0, roll: 0 };
   // A small readout for checking how smoothly it runs: the average over the last second and the slowest frame in it.
   const meter = (() => { let e: HTMLElement | null = null, t0 = 0, n = 0, was = 0, worst = 0, busy = 0; return { on(v: boolean) { e?.remove(); e = null; if (v) { e = document.createElement('div'); e.style.cssText = 'position:fixed;left:50%;top:max(4px,env(safe-area-inset-top));transform:translateX(-50%);z-index:50;pointer-events:none;font:600 12px/1.4 Inter Variable,sans-serif;font-variant-numeric:tabular-nums;color:#fff;background:#0009;border-radius:8px;padding:2px 8px'; document.body.append(e); } }, /** How long our own code took, in ms: when that is small and the pictures are still few, it is the drawing, or the phone itself, that sets the pace. */ spent(ms: number) { busy += ms; }, tick(now: number) { if (!e) return; n++; worst = Math.max(worst, now - was); was = now; if (now - t0 < 1000) return; e.textContent = `${Math.round((n * 1000) / (now - t0))} a second, slowest ${Math.round(worst)} ms, code ${(busy / Math.max(1, n)).toFixed(0)} ms${viz === real && real ? `, sharpness ${Math.round((real.scale / devicePixelRatio) * 100)}%` : ''}`; t0 = now; n = worst = busy = 0; } }; })(); meter.on(flag('fps', false));
   const pauseTimers = (dtMs: number) => {
@@ -1546,10 +1553,11 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     const t = 0.05 * Math.min(6, sim.pace * rate), k = 1 - Math.exp(-dt / t), kz = 1 - Math.exp((-dt * 2) / t); p.pitch = nod.pitch += (p.pitch - nod.pitch) * k; p.roll = nod.roll += (p.roll - nod.roll) * k; p.z = nod.z += (p.z - nod.z) * kz;
   };
   const frame = (now: number) => {
-    requestAnimationFrame(frame); const gap = frameGap(tuning, phone || lower() ? (viz === real && real.pace === 30 ? 1000 / 30 : 1000 / 60) : 0); if (gap && !rest) { const stepMs = gap; if (now + 2 < due) return; due = Math.max(now, due + stepMs); } meter.tick(now); const began = performance.now(), dt = clamp((now - last) / 1000, 0, 0.1); last = now; if (!rest) usual += (dt - usual) * 0.05; pollPads(now, dt);
+    requestAnimationFrame(frame); const gap = frameGap(tuning, phone || lower() ? (viz === real && real.pace === 30 ? 1000 / 30 : 1000 / 60) : 0); if (!ticks.due(now, rest ? 0 : gap)) return; real?.lasting(gap && !rest ? ticks.lasts : 0); meter.tick(now); const began = performance.now(), inf = glInfo(); if (paused || asleep || swapping || rest || document.hidden || viz !== real || document.body.classList.contains('titled') || !$('load').classList.contains('done')) late.pause(); else late.picture(now, gap ? ticks.lasts : 0, inf.programs?.length ?? 0, inf.memory.geometries); spent.think = spent.look = chores.spent = 0; const dt = clamp((now - last) / 1000, 0, 0.1); last = now; if (!rest) usual += (dt - usual) * 0.05; pollPads(now, dt);
     if (paused) pauseTimers(dt * 1000);
     if (!paused && !asleep) { const to = rides.ride && sim.moored && (rides.ride.leg === 'board' || rides.ride.leg === 'leave') ? PACE.step : paceAt(world, sim.boat.x, sim.boat.y, sim.ashore); sim.pace = together() ? ROOM_PACE : sim.moored && to !== PACE.step && !(rides.ride) ? to : ease(sim.pace, to, dt); acc += dt * rate * sim.pace; if (shared.on) shared.aim(performance.now()); } let n = 0; const b = sim.boat;
     while (acc >= DT) { prev.x = b.x; prev.y = b.y; prev.h = b.h; prev.z = b.heave; prev.pitch = b.pitch; prev.roll = b.roll; sim.step(); if (document.body.classList.contains('titled')) sim.shore.charge = sim.shore.mend = 0; /* nothing is used up or billed behind the title */ else till(); acc -= DT; if (++n >= 80) { acc = 0; break; } }
+    const simmed = performance.now(); late.took('think', spent.think); late.took('look', spent.look); late.took('sim', simmed - began - spent.think - spent.look);
     const a = acc / DT, pose = { x: prev.x + (b.x - prev.x) * a, y: prev.y + (b.y - prev.y) * a, h: prev.h + wrap(b.h - prev.h) * a, z: prev.z + (b.heave - prev.z) * a, pitch: prev.pitch + (b.pitch - prev.pitch) * a, roll: prev.roll + (b.roll - prev.roll) * a }; steady(pose, dt);
     if (fleet && !document.body.classList.contains('titled') && madeMe()) {
       crew ??= crewUI(fleet, here.name, leaveFleet, { me: () => sim.boat, say: (title, text) => alerts.show(title, text, 'blue', 4500), store });
@@ -1584,7 +1592,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         }
       }
       drawTow();
-      screen.tick(dt); if (!swapping && !picture.dark && (screen.stage !== 'off' || !tooMuch(dt))) { syncVizSize(); if (!photo.active) see.draw(pose, (a - 1) * DT, dt, paused ? 0 : rate * sim.pace); viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate * sim.pace); screen.place(dt); placeRattle(); }
+      screen.tick(dt); if (!swapping && !picture.dark && (screen.stage !== 'off' || !tooMuch(dt))) { syncVizSize(); const t0 = performance.now(); if (!photo.active) see.draw(pose, (a - 1) * DT, dt, paused ? 0 : rate * sim.pace); const t1 = performance.now(); viz.render(pose, (a - 1) * DT, dt, paused ? 0 : rate * sim.pace); const t2 = performance.now(); drew = t2 - t0; late.took('corner', t1 - t0); late.took('build', chores.spent); late.took('view', t2 - t1 - chores.spent); screen.place(dt); placeRattle(); }
       if (!photo.active) drawTags();
       if (!photo.active && thinking && ap.engaged && ap.phase === 'cruise' && ap.decision.learned) mind.draw(ap.decision, pose, viz.cam, paused ? 0 : dt);
       else mind.clear();
@@ -1594,8 +1602,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     placePick();
     if (!paused) { events(); ferry(); } else { ridW = performance.now(); ridT = sim.t; }
     if ((hudT += dt) > 0.09) { hudT = 0; hud(); if (!paused && !asleep && !posing && !document.body.classList.contains('titled')) { hunt.tick(); sights(); chats.take(castaway.tick(sim)); } }
-    meter.spent(performance.now() - began);
-  };
+    { const t = performance.now(); meter.spent(t - began); late.took('dash', t - simmed - drew); drew = 0; }
+  }; let drew = 0;
   // ---- 3-slot save system, Pause Menu & Title Screen ----
   let storyDone = !!store.get('story');
   let pausedBeforeMenu = false;

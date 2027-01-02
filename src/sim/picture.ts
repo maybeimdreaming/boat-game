@@ -15,6 +15,8 @@ export interface Picture { /** The same for all the cameras of one boat. */ set:
   /** The same sea and sky with nothing on it, a few times over with different waves, to paint each new picture on. */ blank: Uint8Array[]; air: string }
 export interface Air { /** 1 by day, down to 0 on a dark night. */ light: number; /** Metres to where haze, fog or rain has hidden two thirds of the contrast. */ clear: number }
 type C = [number, number, number];
+/** Hides a colour in the haze by its distance. `out` is a list to put it in, where there are thousands in a picture. */
+type Mix = (c: C, d: number, k?: number, out?: C) => C;
 
 const SKY: C = [196, 210, 222], WATER: C = [70, 104, 124], LAND: C = [104, 116, 72], ROCK: C = [140, 128, 104], CELL = 8, STEPS = 52, NEAR = 8, FAR = 7000, STRUCT_FAR = 650;
 const STRUCT: Record<Structure['k'], C> = {
@@ -36,13 +38,13 @@ const noise = (() => { const R = rng(77), a = new Int8Array(65536); for (let i =
 export const across = (c: { fov: number }) => WIDE / c.fov, upright = (c: { fov: number; fisheye?: boolean }) => (WIDE / c.fov) * (c.fisheye ? 0.5 : 1);
 export class Painter {
   readonly pics: Picture[]; private n = 0; private ridge = new Float32Array((WIDE / CELL + 1) * STEPS); private shore = new Float32Array(WIDE / CELL + 1);
-  private depth = new Float32Array(WIDE * TALL); private seenSegs = new Set<Seg>();
+  private one: C = [0, 0, 0]; private depth = new Float32Array(WIDE * TALL); private seenSegs = new Set<Seg>();
   constructor(cams: readonly Camera[]) { this.pics = cams.map((cam) => ({ set: this, n: 0, cam, f: across(cam), fy: upright(cam), sn: Float32Array.from({ length: WIDE }, (_, x) => Math.sin((x + 0.5 - WIDE / 2) / across(cam))), cs: Float32Array.from({ length: WIDE }, (_, x) => Math.cos((x + 0.5 - WIDE / 2) / across(cam))), px: new Uint8Array(WIDE * TALL * 3), blank: Array.from({ length: 3 }, () => new Uint8Array(WIDE * TALL * 3)), air: '' })); }
 
   /** Takes a new picture with one camera. */
   take(i: number, w: World, o: { x: number; y: number; h: number }, others: readonly Vessel[], air: Air): Picture {
     const pic = this.pics[i], { cam, f, fy, px } = pic, sh = Math.sin(o.h), ch = Math.cos(o.h), ex = o.x + cam.x * ch + cam.y * sh, ey = o.y - cam.x * sh + cam.y * ch, a = o.h + cam.a, sa = Math.sin(a), ca = Math.cos(a), eye = cam.z; this.n++; pic.n++;
-    const lit = 0.10 + 0.90 * air.light, fade = (d: number) => Math.exp(-d / air.clear), sky: C = [SKY[0] * lit, SKY[1] * lit, SKY[2] * lit], mix = (c: C, d: number, k = lit): C => { const q = fade(d); return [sky[0] + (c[0] * k - sky[0]) * q, sky[1] + (c[1] * k - sky[1]) * q, sky[2] + (c[2] * k - sky[2]) * q]; };
+    const lit = 0.10 + 0.90 * air.light, fade = (d: number) => Math.exp(-d / air.clear), sky: C = [SKY[0] * lit, SKY[1] * lit, SKY[2] * lit], mix: Mix = (c, d, k = lit, out = [0, 0, 0]) => { const q = fade(d); out[0] = sky[0] + (c[0] * k - sky[0]) * q; out[1] = sky[1] + (c[1] * k - sky[1]) * q; out[2] = sky[2] + (c[2] * k - sky[2]) * q; return out; }, one = this.one;
     // Sky above the horizon and water below it, paler with distance and broken up by waves close to.
     const now = `${air.light.toFixed(2)} ${air.clear.toPrecision(2)}`; if (pic.air !== now) { pic.air = now; pic.blank.forEach((px, m) => { for (let r = 0; r < TALL; r++) {
       const below = r + 0.5 - UP, d = below > 0 ? (eye * fy) / below : 1e6, c = below > 0 ? mix(WATER, d) : sky, rough = below > 0 ? (0.35 + 0.65 * Math.min(1, below / 24)) * (0.3 + 0.7 * lit) : 0.12; let k = (m * 7919 + r * 641 + i * 13007) & 65535, p = r * WIDE * 3;
@@ -55,7 +57,7 @@ export class Painter {
     }
     for (let x = 0; x < WIDE; x++) {
       const c = (x / CELL) | 0, u = x / CELL - c, z = base[c] && base[c + 1] ? base[c] + (base[c + 1] - base[c]) * u : u < 0.5 ? base[c] : base[c + 1]; if (!z) continue; const e = STEPS - 1, t0 = R[c * STEPS + e], t1 = R[(c + 1) * STEPS + e], top = t0 < -500 ? t1 : t1 < -500 ? t0 : t0 + (t1 - t0) * u;
-      const col = mix(((x * 7 + c * 31) % 11 < 3 ? ROCK : LAND), z * 1.3); this.bar(px, x, UP - top, UP + (eye * fy) / z, col, 6);
+      const col = mix(((x * 7 + c * 31) % 11 < 3 ? ROCK : LAND), z * 1.3, undefined, one); this.bar(px, x, UP - top, UP + (eye * fy) / z, col, 6);
     }
     // Nearby structures (piers, seawalls, pylons, low bridges, and shut drawbridge gates), depth-occluded by terrain and nearer structures.
     this.structures(pic, w, ex, ey, sa, ca, eye, mix);
@@ -65,7 +67,7 @@ export class Painter {
     return pic;
   }
   /** Paints nearby piers, seawalls, pylons and low/shut bridges into `pic` and records per-pixel occlusion depth. */
-  private structures(pic: Picture, w: World, ex: number, ey: number, sa: number, ca: number, eye: number, mix: (c: C, d: number, k?: number) => C) {
+  private structures(pic: Picture, w: World, ex: number, ey: number, sa: number, ca: number, eye: number, mix: Mix) {
     const { f, fy, px, sn, cs } = pic, seenSegs = this.seenSegs;
     this.depth.fill(Infinity); seenSegs.clear();
     const list: [number, Seg, number, number, number, number, number, number][] = [];
@@ -111,12 +113,12 @@ export class Painter {
         const hill = this.ridge[cell * STEPS + k];
         if (REACH[k] < z && hill > -500) foot = Math.min(foot, UP - hill);
         if (peak >= foot) continue;
-        this.bar(px, i, peak, foot, mix(baseCol, z), 4, 1, z);
+        this.bar(px, i, peak, foot, mix(baseCol, z, undefined, this.one), 4, 1, z);
       }
     }
   }
   /** One hull: where each column's line of sight first meets her, and how high she stands there. */
-  private hull(pic: Picture, d0: number, at: number, v: Vessel, h: number, mix: (c: C, d: number, k?: number) => C, lit: number, eye: number) {
+  private hull(pic: Picture, d0: number, at: number, v: Vessel, h: number, mix: Mix, lit: number, eye: number) {
     const { f, fy, px } = pic, s = Math.sin(h), c = Math.cos(h), x0 = Math.sin(at) * d0, z0 = Math.cos(at) * d0, L = v.len / 2, B = v.beam / 2, [low, high] = HULL[v.kind], paint = PAINT[v.kind], tone = paint[Math.abs(v.id) % paint.length], glow = DARK[v.kind] ? lit : Math.max(lit, 0.42), all = d0 < L + B + 1, wide = all ? 0 : Math.asin(Math.min(1, Math.hypot(L * Math.sin(h - at), B * Math.cos(h - at)) * 1.45 / Math.max(1, d0 - L * 0.7))) * f + 2, i0 = all ? 0 : Math.max(0, Math.floor(WIDE / 2 + at * f - wide)), i1 = all ? WIDE - 1 : Math.min(WIDE - 1, Math.ceil(WIDE / 2 + at * f + wide));
     const body = mix(tone, d0, glow), shade = mix([tone[0] * 0.72, tone[1] * 0.72, tone[2] * 0.74], d0, glow), sail = mix([246, 246, 242], d0, glow), badge = v.kind === 'patrol' ? mix([32, 96, 212], d0, glow) : shade, sub = d0 > 150 ? 4 : 2; // samples across a pixel, so far-off edges are soft and not jagged
     const p0 = -x0 * s - z0 * c, q0 = -x0 * c + z0 * s;

@@ -6,6 +6,7 @@ import type { City } from '../../sim/city.ts';
 import type { World } from '../../sim/world.ts';
 import { Pieces, STUFF } from './pieces.ts';
 import type { RGB, Wall } from './pieces.ts';
+import type { Work } from '../chores.ts';
 
 /** The manner of building of each map. */
 export type Manner = 'metro' | 'deco' | 'timber' | 'mill';
@@ -89,10 +90,11 @@ function wire(P: Pieces, a: readonly [number, number, number], b: readonly [numb
 /** Metres from one pole to the next. */
 const SPAN = 36;
 /** What stands along the streets of one patch. Poles and signs belong to the patch they stand in, and a wire to its first pole. */
-export function wayside(P: Pieces, w: World, city: City, i: number, j: number, how: Manner, g: Ground) {
+export function* waysiding(P: Pieces, w: World, city: City, i: number, j: number, how: Manner, g: Ground): Work<void> {
   const { kind, half } = city.streets, here = (x: number, y: number) => Math.floor(x / PATCH) === i && Math.floor(y / PATCH) === j, seen = new Set<number>(), K = city.kerbs;
   for (const q of city.pieces((i + 0.5) * PATCH, (j + 0.5) * PATCH, PATCH * 0.5)) if (q.kind !== 2 && q.lane >= 0) seen.add(q.lane);
   for (const n of seen) {
+    yield;
     const L = city.long(n), [s0, s1] = city.walk(n), town = kind[n] === 1, spot = (s: number, side: number, past: number) => { const [x, y] = city.at(n, s), [ax, ay] = city.at(n, Math.max(0, s - 2)), [bx, by] = city.at(n, Math.min(L, s + 2)), l = Math.hypot(bx - ax, by - ay) || 1, tx = (bx - ax) / l, ty = (by - ay) / l, d = half[n] + past; return { x: x + ty * side * d, y: y - tx * side * d, tx, ty }; };
     // ---- wires overhead, except in the middle of the big city, where they run underground ----
     if (!(town && how === 'metro') && s1 - s0 > SPAN * 1.2 && chance(n, 401) < (town ? 0.45 : 0.8)) {
@@ -103,6 +105,7 @@ export function wayside(P: Pieces, w: World, city: City, i: number, j: number, h
     for (const end of [0, 1] as const) { if (!city.mouth(n, end) && chance(n, 411 + end) < 0.45) continue; const s = end ? Math.min(L - 3, s1 - 1.2) : Math.max(3, s0 + 1.2), p = spot(s, end ? 1 : -1, 0.55); if (L < 30 || !here(p.x, p.y) || K.edge(p.x, p.y) < 0.25 || city.housed(p.x, p.y, 0.5) || w.height(p.x, p.y) < 0.8) continue; stop(P, p.x, p.y, g.z(p.x, p.y), end ? -p.tx : p.tx, end ? -p.ty : p.ty); }
     // ---- lots where nobody built ----
     for (let m = Math.ceil(s0 / 9); m * 9 < s1 - 3; m++) for (const side of [1, -1]) {
+      if (side > 0) yield;
       const p = spot(m * 9, side, 0), pave = K.wide(p.x + p.ty * side, p.y - p.tx * side), nx = p.ty * side, ny = -p.tx * side, on = (u: number, d: number) => [p.x + p.tx * u + nx * (pave + d), p.y + p.ty * u + ny * (pave + d)] as const, r = (k: number) => chance(n * 2 + (side > 0 ? 1 : 0), m, k); if (!here(p.x, p.y)) continue;
       const clear = (x: number, y: number) => g.lot(x, y) > 0.3 && w.height(x, y) > 0.8 && !g.taken?.(x, y, 1.6) && w.structDist(x, y, 8) > 5, [cx, cy] = on(0, 7); if (!clear(cx, cy) || city.housed(cx, cy, 7) || g.taken?.(cx, cy, 1)) continue; const lot = Math.floor(m / 4), style = chance(n * 2 + (side > 0 ? 1 : 0), lot, 421);
       if (style < 0.72 && m % 4 !== 3) for (const u of [-3, 0, 3]) { const [ax, ay] = on(u - 1.5, 0.75), [bx, by] = on(u + 1.5, 0.75); if (clear(ax, ay) && clear(bx, by) && !city.housed(ax, ay, 1) && !city.housed(bx, by, 1)) border(P, how, style / 0.72, ax, ay, bx, by, g, n * 8 + lot, m * 3 + u); }

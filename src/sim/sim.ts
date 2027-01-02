@@ -8,6 +8,7 @@ import type { Garage } from './upgrades.ts';
 import { boatScales, helmShare, idle, newBoat, stepBoat, surgeDrag } from './physics.ts';
 import type { Boat, Controls, Env, Extra } from './physics.ts';
 import { hullOf, hullToDisc, hullToHull, hullToLine, outline, reachOf, solidsNear } from './contact.ts';
+import { clock, spent } from './spent.ts';
 import { berthAt, marinaFleetBoats, marinaPilings, nearestMarina, stationAt, stations } from './stations.ts';
 import type { Shape, Touch } from './contact.ts';
 import { BREACH, crippled, leak, list, mend, rudderLeft, safeKn, sound, strike, thrustLeft, zoneAt } from './damage.ts';
@@ -163,11 +164,11 @@ export class Sim implements Host {
   /** All other vessels that can occupy berths or be seen by FSD cameras (live traffic + moored marina fleet). */
   berthBlockers(): readonly Vessel[] {
     const out = this.allVesselsBuf;
-    out.length = 0;
-    for (const v of this.traffic.list) if (!this.towing || v !== this.astern!.v) out.push(v); // what follows on a line is not in the way
-    for (const v of this.parkedFleet()) out.push(v);
-    for (const v of this.mates.list) if (!v.mate.lost) out.push(v);
-    return out;
+    let n = 0;
+    for (const v of this.traffic.list) if (!this.towing || v !== this.astern!.v) out[n++] = v; // what follows on a line is not in the way
+    for (const v of this.parkedFleet()) out[n++] = v;
+    for (const v of this.mates.list) if (!v.mate.lost) out[n++] = v;
+    out.length = n; return out;
   }
   /** True when another vessel (NPC, moored boat, or parked marina fleet boat) occupies or has reserved `b`. */
   isBerthOccupied(b: Berth): boolean { return berthOccupied(b, this.berthBlockers(), this.spec); }
@@ -276,7 +277,7 @@ export class Sim implements Host {
     const fleet = this.parkedFleet();
     const playerBerth = this.moored ?? this.tying ?? (this.ap.goal?.mode === 'dock' ? this.ap.goal.berth : null);
     if (!S) { this.traffic.step(dt, b, fleet, playerBerth); this.hazards?.step(dt, b, this.eyes.light); } this.police?.step(this, dt);
-    if (!S) this.wrecks.step(this.traffic, this.hazards, b, this.eyes.light, dt, (v) => this.sank(v)); this.flotsam.step(this.world, this._env, b, this.spec.length, this.spec.beam, this.ashore, this.traffic.list, dt); this.eyes.step(this.world, b, this.berthBlockers(), dt); const pulled = this.pulledOver, held = !!this.police?.holding;
+    if (!S) this.wrecks.step(this.traffic, this.hazards, b, this.eyes.light, dt, (v) => this.sank(v)); this.flotsam.step(this.world, this._env, b, this.spec.length, this.spec.beam, this.ashore, this.traffic.list, dt); { const t = clock.now(); this.eyes.step(this.world, b, this.berthBlockers(), dt); spent.look += clock.now() - t; } const pulled = this.pulledOver, held = !!this.police?.holding;
     const m = this.manual, active = !this.over && !held && Math.abs(m.throttle) + Math.abs(m.rudder) + Math.abs(m.sway) > 0.05;
     if (active) { if (this.ap.engaged) this.disengage(); if (this.moored) this.castOff(); if (this.anchor) this.weighAnchor(); this.tying = null; }
     if (this.tying && !this.over) {

@@ -14,6 +14,7 @@ import { Fused, glowSet } from './finish.ts';
 import { laid, wound } from './moor.ts';
 import { Kit } from './shapes.ts';
 import { DECK, LAY, Pieces, pole, standing, timber, uPlanks } from './timber.ts';
+import type { Work } from '../chores.ts';
 
 type P2 = readonly [number, number];
 /** A straight stretch of dock: from (x, y) along (tx, ty) for `l` metres, `r` to each side, its deck at `h`. */
@@ -59,7 +60,7 @@ function lay(w: World): { runs: Run[]; rims: Rim[]; platforms: Structure[] } {
 }
 
 const CAP = 2600, REACH = 44, PITCH = 0.151;
-export interface Dockwork { /** Decks and platforms, drawn from afar too, and thrown on the shade map. */ base: THREE.Object3D[]; /** Smaller things and how far off they still show. */ props: [THREE.InstancedMesh | THREE.Mesh, number][]; /** The same, but only made when she first comes within reach: where, how big a patch, how far off it shows. */ later: { x: number; y: number; r: number; range: number; make: () => THREE.Mesh | null }[]; /** Same again for a sharp shadow close to her: shapes and where they stand. */ posts: [THREE.BufferGeometry, number[][]][]; update(x: number, y: number): void }
+export interface Dockwork { /** Decks and platforms, drawn from afar too, and thrown on the shade map. */ base: THREE.Object3D[]; /** Smaller things and how far off they still show. */ props: [THREE.InstancedMesh | THREE.Mesh, number][]; /** The same, but only made when she first comes within reach: where, how big a patch, how far off it shows. */ later: { x: number; y: number; r: number; range: number; make: () => Work<THREE.Mesh | null> }[]; /** Same again for a sharp shadow close to her: shapes and where they stand. */ posts: [THREE.BufferGeometry, number[][]][]; update(x: number, y: number): void }
 type M16 = number[];
 const T = (x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, ry = 0, lx = 0, lz = 0): M16 => { const c = Math.cos(ry), s = Math.sin(ry); return [c * sx, 0, -s * sx, 0, lx * sy, sy, lz * sy, 0, s * sz, 0, c * sz, 0, x, y, z, 1]; };
 
@@ -116,10 +117,10 @@ export function dockwork(w: World): Dockwork {
     const m = Math.max(1, Math.round(l / 4)); for (let k = 0; k < m; k++) { const [x, , z] = at(((k + 0.5) / m) * l, 0.34, 0); if (!wet(x, -z)) continue; const top = s.h + (dry ? 0.5 + R() * 0.3 : -0.1), deep = 2.6; P.push(T(x, (top - deep) / 2, z, 1, top + deep, 1, R() * 6)); if (dry) C.push(T(x, top + 0.02, z)); } }
 
   const ready = (o: THREE.Mesh) => { o.geometry.computeBoundingSphere(); o.receiveShadow = true; o.matrixAutoUpdate = false; return o; }, reach = (size: number) => size * 0.71 + 20;
-  for (const [c, m, range, size] of [[beams, brown, full ? 240 : 110, B1], [rails, grey, full ? 800 : 400, B2]] as const) for (const p of c.m.values()) later.push({ x: p.x, y: p.y, r: reach(size), range, make: () => { const q = new Pieces(); for (const j of p.jobs) j(q); p.jobs.length = 0; return q.empty ? null : ready(new THREE.Mesh(q.geometry(), m)); } });
+  for (const [c, m, range, size] of [[beams, brown, full ? 240 : 110, B1], [rails, grey, full ? 800 : 400, B2]] as const) for (const p of c.m.values()) later.push({ x: p.x, y: p.y, r: reach(size), range, make: function* () { const q = new Pieces(); for (const j of p.jobs) { j(q); yield; } p.jobs.length = 0; return q.empty ? null : ready(new THREE.Mesh(q.geometry(), m)); } });
   { // what lies about on them
     const S = 120, range = full ? 110 : 45, c = cells<{ x: number; y: number; l: Mess[] }>(S), plastic = dockMaterial(glowSet()), hemp = laid({ color: 0xb7a27d }); for (const q of mess(w)) c.of(q.x, q.y, () => ({ x: (Math.floor(q.x / S) + 0.5) * S, y: (Math.floor(q.y / S) + 0.5) * S, l: [] })).l.push(q);
-    for (const p of c.m.values()) { let all: (THREE.Mesh | null)[] | null = null; const build = () => { if (all) return all; const wood = new Pieces(), bits = new Fused(), rope: THREE.BufferGeometry[] = []; for (const q of p.l) heap(q, wood, bits, rope, wound); return (all = [wood.empty ? null : ready(new THREE.Mesh(wood.geometry(), brown)), bits.empty ? null : ready(new THREE.Mesh(bits.geometry(), plastic)), rope.length ? ready(new Kit().add(hemp, rope).build(false).children[0] as THREE.Mesh) : null]); }; for (const i of [0, 1, 2]) later.push({ x: p.x, y: p.y, r: reach(S), range, make: () => build()[i] }); }
+    for (const p of c.m.values()) { let all: (THREE.Mesh | null)[] | null = null; const build = function* (): Work<(THREE.Mesh | null)[]> { if (all) return all; const wood = new Pieces(), bits = new Fused(), rope: THREE.BufferGeometry[] = []; for (const q of p.l) { heap(q, wood, bits, rope, wound); yield; } return (all = [wood.empty ? null : ready(new THREE.Mesh(wood.geometry(), brown)), bits.empty ? null : ready(new THREE.Mesh(yield* bits.weld(), plastic)), rope.length ? ready(new Kit().add(hemp, rope).build(false).children[0] as THREE.Mesh) : null]); }; for (const i of [0, 1, 2]) later.push({ x: p.x, y: p.y, r: reach(S), range, make: function* () { return (yield* build())[i]; } }); }
   }
   const k = full ? 1 : 0.75, spread = (g: THREE.BufferGeometry, m: THREE.Material, l: M16[], range: number, shadow = false, size = 700) => { const c = cells<M16[]>(size); for (const q of l) c.of(q[12], q[14], () => []).push(q); for (const a of c.m.values()) { const im = new THREE.InstancedMesh(g, m, a.length), M = im.instanceMatrix.array as Float32Array; a.forEach((q, i) => M.set(q, i * 16)); bounded(im, 8); im.receiveShadow = true; props.push([im, range * k]); } if (shadow) posts.push([g, l]); };
   const iron = standing('paint', {}, { color: 0x1c2226, roughness: 0.55, metalness: 0.35 });

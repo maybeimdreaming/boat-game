@@ -1,6 +1,8 @@
 // Looks at the roads of a place as they are drawn, from straight above, and counts the spots where they are malformed:
 //   node tools/road-shapes.ts [place ...] [--every 5] [--list]
 // It reads the triangles that go to the graphics card and holds them against the bare centre lines of the map, so it does not trust the code that shapes the junctions.
+import { whole } from '../src/render/chores.ts';
+import type { Work } from '../src/render/chores.ts';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
@@ -17,7 +19,7 @@ interface Seg { ax: number; ay: number; ux: number; uy: number; L: number; half:
 
 /** Everything drawn in a place, a square at a time. */
 export class Shapes {
-  readonly city: City; private cells = new Map<string, Seg[]>(); private meshes: { g: THREE.BufferGeometry; x0: number; y0: number; x1: number; y1: number }[]; private town: { lay(i: number, j: number): THREE.Mesh | null }; private posts: [number, number, number][] = []; readonly size: number; private shore: Shore;
+  readonly city: City; private cells = new Map<string, Seg[]>(); private meshes: { g: THREE.BufferGeometry; x0: number; y0: number; x1: number; y1: number }[]; private town: { lay(i: number, j: number): Work<THREE.Mesh | null> }; private posts: [number, number, number][] = []; readonly size: number; private shore: Shore;
   static async open(id: string): Promise<Shapes> {
     const g = globalThis as unknown as { document?: unknown }; g.document ??= { createElement: () => ({ style: {}, getContext: () => null }), createElementNS: () => ({ style: {}, getContext: () => null }) };
     const [{ loadWorld }, { City, unpackStreets, PATCH }, { unpackCity }, { Town }, { streets }, { Shore }] = await Promise.all([use('test/load.ts'), use('src/sim/city.ts'), use('src/render/real/land.ts'), use('src/render/real/city.ts'), use('src/render/real/streets.ts'), use('src/sim/shore.ts')]);
@@ -35,7 +37,7 @@ export class Shapes {
   }
   /** One square of the map from above, with a margin: what is on top at each spot, and how high. */
   grid(pi: number, pj: number) {
-    const P = this.size, M = 6, x0 = pi * P - M, y0 = pj * P - M, n = Math.round((P + 2 * M) / G), top = new Float32Array(n * n).fill(-1e9), kind = new Uint8Array(n * n), list = [...this.meshes.filter((m) => m.x0 < x0 + n * G && m.x1 > x0 && m.y0 < y0 + n * G && m.y1 > y0).map((m) => m.g)]; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const m = this.town.lay(pi + a, pj + b); if (m) list.push(m.geometry); }
+    const P = this.size, M = 6, x0 = pi * P - M, y0 = pj * P - M, n = Math.round((P + 2 * M) / G), top = new Float32Array(n * n).fill(-1e9), kind = new Uint8Array(n * n), list = [...this.meshes.filter((m) => m.x0 < x0 + n * G && m.x1 > x0 && m.y0 < y0 + n * G && m.y1 > y0).map((m) => m.g)]; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const m = whole(this.town.lay(pi + a, pj + b)); if (m) list.push(m.geometry); }
     for (const g of list) this.paint(g, x0, y0, n, top, kind); return { P, x0, y0, n, top, kind };
   }
   /** The faults in one square of the map. */

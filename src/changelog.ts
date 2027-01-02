@@ -10,6 +10,12 @@ export const CHANGELOG: readonly Release[] = [
     'The chatbox shows who is speaking. Press it to see how far off everybody is and to mute anyone',
     'Voices have a volume of their own in the sound settings',
   ] },
+  { v: '0.22.4', date: '2027-01-01', name: 'Fewer stutters', changes: [
+    'Boats, bridges, docks and streets that come into sight are put together a little with every picture, where each of them used to hold the game up for a moment',
+    'Self-driving works out its next move in about a third of the time. It steers as it did',
+    'Devices with fast screens get an even beat, where one picture used to stay up twice as long as the next',
+    'Controls, Display now says how many pictures came late and why, with a button that copies the list',
+  ] },
   { v: '0.22.3', date: '2027-01-01', name: 'Looks better on phones', changes: [
     'The game needs a lot less memory on iPhones and iPads, so they can keep the better graphics',
     'If a phone still closes the page, it gives up a little at a time instead of dropping straight to the lightest graphics, and it remembers what worked',

@@ -59,4 +59,4 @@ export class Wrecks {
   }
 }
 /** As good as new, with nowhere in particular to be. */
-export function mended(v: Vessel) { Object.assign(v, { spd: 0, vx: 0, vy: 0, px: 0, py: 0, turn: 0, halt: 0 }); delete v.body; delete v.sunk; delete v.goal; delete v.berth; delete v.dockPhase; delete v.from; }
+export function mended(v: Vessel) { Object.assign(v, { spd: 0, vx: 0, vy: 0, px: 0, py: 0, turn: 0, halt: 0 }); v.body = undefined; v.sunk = undefined; v.goal = undefined; v.berth = undefined; v.dockPhase = undefined; v.from = undefined; }
