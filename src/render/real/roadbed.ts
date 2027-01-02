@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import type { Patch } from '../../sim/kerbs.ts';
 import { SURFACES, stack } from './surfaces.ts';
 import type { Stack, SurfaceName } from './surfaces.ts';
+import { whole } from '../chores.ts';
+import type { Work } from '../chores.ts';
 
 /** Photographed PBR surfaces packed into a single 2-sampler array pair (`uRoadC`, `uRoadD`) shared by main roads and small streets. */
 export const ROAD_SURFACES = ['tarmac', 'paving', 'concrete'] as const satisfies readonly SurfaceName[];
@@ -417,9 +419,11 @@ export class Bed {
     if (u >= 0 && v >= 0 && w >= 0) { go(a, u, w); go(u, b, v); go(w, v, c); go(u, v, w); } else if (u >= 0 && v >= 0) { go(u, b, v); go(a, u, v); go(a, v, c); } else if (v >= 0 && w >= 0) { go(v, c, w); go(b, v, w); go(b, w, a); } else if (w >= 0 && u >= 0) { go(w, a, u); go(c, w, u); go(c, u, b); } else if (u >= 0) { go(a, u, c); go(u, b, c); } else if (v >= 0) { go(b, v, a); go(v, c, a); } else { go(c, w, b); go(w, a, b); }
   }
   /** Lays corners, and triangles of three of them each. Any way round will do. */
-  lay(s: Spot[], tris: number[], lift: number) { this.mids.clear(); const id = s.map((q) => this.put(q.x, q.y, this.high(q.x, q.y), lift, q.v)); for (let i = 0; i < tris.length; i += 3) { const [a, b, c] = [s[tris[i]], s[tris[i + 1]], s[tris[i + 2]]], up = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); if (Math.abs(up) < 1e-7) continue; this.tri(id[tris[i]], id[up > 0 ? tris[i + 1] : tris[i + 2]], id[up > 0 ? tris[i + 2] : tris[i + 1]], lift); } }
+  *laying(s: Spot[], tris: number[], lift: number): Work<void> { this.mids.clear(); const id = s.map((q) => this.put(q.x, q.y, this.high(q.x, q.y), lift, q.v)); for (let i = 0; i < tris.length; i += 3) { if (i % 120 === 117) yield; const [a, b, c] = [s[tris[i]], s[tris[i + 1]], s[tris[i + 2]]], up = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); if (Math.abs(up) < 1e-7) continue; this.tri(id[tris[i]], id[up > 0 ? tris[i + 1] : tris[i + 2]], id[up > 0 ? tris[i + 2] : tris[i + 1]], lift); } }
   /** Rows of corners, one after another, all as long. */
-  ribbon(rows: Spot[][], lift: number) { const n = rows[0].length, t: number[] = []; for (let r = 0; r + 1 < rows.length; r++) for (let k = 0; k + 1 < n; k++) { const b = r * n + k; t.push(b, b + 1, b + n, b + 1, b + n + 1, b + n); } this.lay(rows.flat(), t, lift); }
+  ribbon(rows: Spot[][], lift: number) { whole(this.ribboning(rows, lift)); }
+  *ribboning(rows: Spot[][], lift: number): Work<void> { const n = rows[0].length, t: number[] = []; for (let r = 0; r + 1 < rows.length; r++) for (let k = 0; k + 1 < n; k++) { const b = r * n + k; t.push(b, b + 1, b + n, b + 1, b + n + 1, b + n); } yield* this.laying(rows.flat(), t, lift); }
   /** A patch with holes in it. */
-  patch(q: Patch, lift: number, v: (x: number, y: number) => number[]) { const pts = (p: number[]) => Array.from({ length: p.length / 2 }, (_, i) => new THREE.Vector2(p[2 * i], p[2 * i + 1])), rim = pts(q.rim), holes = q.holes.map(pts), f = THREE.ShapeUtils.triangulateShape(rim, holes); this.lay([...rim, ...holes.flat()].map((a) => ({ x: a.x, y: a.y, v: v(a.x, a.y) })), f.flat(), lift); }
+  patch(q: Patch, lift: number, v: (x: number, y: number) => number[]) { whole(this.patching(q, lift, v)); }
+  *patching(q: Patch, lift: number, v: (x: number, y: number) => number[]): Work<void> { const pts = (p: number[]) => Array.from({ length: p.length / 2 }, (_, i) => new THREE.Vector2(p[2 * i], p[2 * i + 1])), rim = pts(q.rim), holes = q.holes.map(pts), f = THREE.ShapeUtils.triangulateShape(rim, holes); yield; yield* this.laying([...rim, ...holes.flat()].map((a) => ({ x: a.x, y: a.y, v: v(a.x, a.y) })), f.flat(), lift); }
 }

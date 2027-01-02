@@ -6,6 +6,8 @@ import type { P3 } from './shapes.ts';
 import { next } from '../look.ts';
 import { yarn } from './sock-knit.ts';
 import { light } from '../level.ts';
+import { whole } from '../chores.ts';
+import type { Work } from '../chores.ts';
 
 /** What a surface does beyond plain colour. 1-6 glow with the matching entry of uGlow. */
 export const S = { plain: 0, accent: 1, warm: 2, red: 3, green: 4, white: 5, spare: 6, window: 7, teak: 8, hide: 9, solar: 10, gel: 11, sail: 12, deck: 13, knit: 14 } as const;
@@ -16,13 +18,16 @@ export class Fused {
   protected parts: { f: Finish; g: THREE.BufferGeometry }[] = [];
   add(f: Finish, ...g: (THREE.BufferGeometry | THREE.BufferGeometry[])[]) { for (const q of g.flat()) this.parts.push({ f, g: q }); return this; }
   get empty() { return !this.parts.length; }
-  geometry() {
+  geometry() { return whole(this.weld()); }
+  /** The same in steps. */
+  *weld(): Work<THREE.BufferGeometry> {
     let nv = 0, ni = 0; for (const { g } of this.parts) { const c = g.attributes.position.count; nv += c; ni += g.index ? g.index.count : c; }
     const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), col = new Float32Array(nv * 3), mat = new Float32Array(nv * 4), c = new THREE.Color();
     // Halve index bandwidth on smaller models. WebGL reserves index 0xffff for primitive restart.
     const ix = nv <= 0xffff ? new Uint16Array(ni) : new Uint32Array(ni);
-    let v = 0, i = 0;
+    let v = 0, i = 0, rest = 0; yield;
     for (const { f, g } of this.parts) {
+      if (v - rest > 6000) { rest = v; yield; }
       const n = g.attributes.position.count; pos.set(g.attributes.position.array, v * 3); nor.set(g.attributes.normal.array, v * 3); if (g.attributes.uv) uv.set(g.attributes.uv.array, v * 2); c.set(f.c); const { r = 0.5, m = 0, k = 0, s = 0 } = f;
       for (let j = v; j < v + n; j++) { col[j * 3] = c.r; col[j * 3 + 1] = c.g; col[j * 3 + 2] = c.b; mat[j * 4] = r; mat[j * 4 + 1] = m; mat[j * 4 + 2] = k; mat[j * 4 + 3] = s; }
       if (g.index) { const a = g.index.array; for (let j = 0; j < a.length; j++) ix[i++] = a[j] + v; } else for (let j = 0; j < n; j++) ix[i++] = v + j; v += n;

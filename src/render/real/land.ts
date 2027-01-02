@@ -48,6 +48,8 @@ import { dockwork } from './dockwork.ts';
 import type { Dockwork } from './dockwork.ts';
 import { standing } from './timber.ts';
 import type { Standing } from './land-bridges.ts';
+import { chores, whole } from '../chores.ts';
+import type { Work } from '../chores.ts';
 export { boulderMaterial, pierMaterial, uLand } from './land-piers.ts';
 
 export interface CityData { n: number; x: Int16Array; y: Int16Array; w: Uint8Array; l: Uint8Array; a: Uint8Array; h: Uint8Array; polys: Int16Array; cover: Uint8Array; cw: number; ch: number; /** Steps per metre in x, y and polys: coarser in places too big for the fine ones. */ k: number }
@@ -203,7 +205,7 @@ export class Land {
     type M16 = number[]; const P: M16[] = [], C: M16[] = [], B: M16[] = [], L: M16[] = [], F: M16[] = [], E: M16[] = [], T = (x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, ry = 0): M16 => { const c = Math.cos(ry), s = Math.sin(ry); return [c * sx, 0, -s * sx, 0, 0, sy, 0, 0, s * sz, 0, c * sz, 0, x, y, z, 1]; };
     for (const g of w.segs) { if (g.s.k !== 'pier') continue; const l = Math.hypot(g.bx - g.ax, g.by - g.ay); if (l < 4) continue; const tx = (g.bx - g.ax) / l, ty = (g.by - g.ay) / l, ry = Math.atan2(tx, -ty); for (const s of g.s.c ? [0] : [1, -1]) { const ox = ty * (g.r + 0.05) * s, oy = -tx * (g.r + 0.05) * s, n = Math.floor(l / 5.5); E.push(T((g.ax + g.bx) / 2 + ox, g.s.h + 0.1, -((g.ay + g.by) / 2 + oy), 0.24, 0.2, l, ry)); for (let i = 0; i <= n; i++) { const d = n ? (i / n) * l : l / 2, x = g.ax + tx * d + ox, y = g.ay + ty * d + oy, h = g.s.h + 0.75 + R() * 0.35; P.push(T(x, h / 2 - 1.2, -y, 1, h + 2.4, 1)); C.push(T(x, h + 0.02, -y)); if (i % 2 && w.depth(x, y) > 0.6) F.push(T(x, 1.15, -y, 1, 1, 1, ry)); if (i % 3 === 1) B.push(T(x + (g.s.c ? 0 : -ty * s * 0.5), g.s.h + 0.2, -(y + (g.s.c ? 0 : tx * s * 0.5)))); } } if (l > 16) for (let d = 8; d < l; d += 24) L.push(T(g.ax + tx * d, g.s.h, -(g.ay + ty * d))); }
     const lampAt = new Map<M16, [THREE.InstancedMesh, number][]>(), inst = (g: THREE.BufferGeometry, m: THREE.Material, l: M16[], r: number) => { const by = new Map<number, M16[]>(); for (const q of l) { const k = Math.floor(q[12] / 700) * 1000 + Math.floor(q[14] / 700), a = by.get(k); if (a) a.push(q); else by.set(k, [q]); } for (const a of by.values()) { const im = new THREE.InstancedMesh(g, m, a.length), M = im.instanceMatrix.array as Float32Array; for (let i = 0; i < a.length; i++) { M.set(a[i], i * 16); if (l === L) { const p = lampAt.get(a[i]); if (p) p.push([im, i]); else lampAt.set(a[i], [[im, i]]); } } bounded(im, 8); im.receiveShadow = true; this.props.push([im, r * (light() ? 0.55 : this.q < 1 ? 0.8 : 1)]); G.add(im); } if (!light()) this.post(g, l); };
-    if (this.docks) { for (const [m, r] of this.docks.props) { this.props.push([m, r]); G.add(m); } for (const [g, l] of this.docks.posts) this.post(g, l); for (const q of this.docks.later) this.later.push({ x: q.x, y: q.y, r: q.range * (this.q < 1 ? 0.75 : 1) + q.r + 60, make: () => { const m = q.make(); if (m) this.prop(m, q.range); } }); }
+    if (this.docks) { for (const [m, r] of this.docks.props) { this.props.push([m, r]); G.add(m); } for (const [g, l] of this.docks.posts) this.post(g, l); for (const q of this.docks.later) this.later.push({ x: q.x, y: q.y, r: q.range * (this.q < 1 ? 0.75 : 1) + q.r + 60, make: (() => { const land = this; return function* () { const m = yield* q.make(); if (m) land.prop(m, q.range); }; })() }); }
     else { inst(cyl(0.19, 0.21, 1, light() ? 5 : 9), wood, P, 900); inst(cyl(0.02, 0.215, 0.16, light() ? 5 : 9), cap, C, 420); inst(new THREE.BoxGeometry(1, 1, 1), wood, E, 1300); inst((light() ? new THREE.TorusGeometry(0.33, 0.13, 3, 7) : new THREE.TorusGeometry(0.33, 0.13, this.q < 1 ? 5 : 7, this.q < 1 ? 10 : 14)).rotateY(Math.PI / 2).translate(0.2, 0, 0), tyre, F, 420); inst(cyl(0.17, 0.11, 0.42, 12), iron, B, 420); }
     inst(new THREE.CylinderGeometry(0.045, 0.07, 3.3, 7).translate(0, 1.65, 0), iron, L, 700); inst(new THREE.CylinderGeometry(0.1, 0.24, 0.16, 10).translate(0, 3.34, 0), iron, L, 420);
     // They go over like any other lamp post, and their shadows with them. The lights on them were listed in the same order.
@@ -235,13 +237,13 @@ export class Land {
   }
   private fallM = new THREE.Matrix4(); private fallT = new THREE.Matrix4(); private fallA = new THREE.Vector3();
 
-  private posts: { im: THREE.InstancedMesh; at: Float32Array }[] = []; private sortX = NaN; private sortY = NaN; private wasNight = false; private postX = NaN; private postY = NaN;
-  private post(g: THREE.BufferGeometry, l: number[][]) { const im = new THREE.InstancedMesh(g, unseen, 80); im.count = 0; im.visible = false; im.frustumCulled = false; im.castShadow = true; im.matrixAutoUpdate = false; const at = new Float32Array(l.length * 16); l.forEach((m, i) => at.set(m, i * 16)); this.posts.push({ im, at }); this.group.add(im); }
+  private posts: { im: THREE.InstancedMesh; at: Float32Array; /** Which of them stand in each square of 64 m. */ by: Map<number, number[]> }[] = []; private sortX = NaN; private sortY = NaN; private wasNight = false; private postX = NaN; private postY = NaN;
+  private post(g: THREE.BufferGeometry, l: number[][]) { const im = new THREE.InstancedMesh(g, unseen, 80); im.count = 0; im.visible = false; im.frustumCulled = false; im.castShadow = true; im.matrixAutoUpdate = false; const at = new Float32Array(l.length * 16); const by = new Map<number, number[]>(); l.forEach((m, i) => { at.set(m, i * 16); const k = Math.floor(m[12] / 64) * 8192 + Math.floor(-m[14] / 64), c = by.get(k); if (c) c.push(i * 16); else by.set(k, [i * 16]); }); this.posts.push({ im, at, by }); this.group.add(im); }
   private stand(x: number, y: number) {
     if (Math.hypot(x - this.postX, y - this.postY) < 6) return; this.postX = x; this.postY = y;
-    for (const { im, at } of this.posts) { let n = 0; for (let i = 0; i < at.length && n < 80; i += 16) { const dx = at[i + 12] - x, dz = at[i + 14] + y; if (dx * dx + dz * dz < (at[i + 10] ** 2 + at[i + 8] ** 2 > 9 ? 3600 : 900)) im.instanceMatrix.array.set(at.subarray(i, i + 16), n++ * 16); } im.count = n; im.visible = n > 0; im.instanceMatrix.needsUpdate = true; }
+    for (const { im, at, by } of this.posts) { const l: number[] = []; for (let i = Math.floor((x - 60) / 64); i <= Math.floor((x + 60) / 64); i++) for (let j = Math.floor((y - 60) / 64); j <= Math.floor((y + 60) / 64); j++) { const c = by.get(i * 8192 + j); if (c) l.push(...c); } if (l.length > 80) l.sort((a, b) => a - b); let n = 0; for (const i of l) { if (n >= 80) break; const dx = at[i + 12] - x, dz = at[i + 14] + y; if (dx * dx + dz * dz < (at[i + 10] ** 2 + at[i + 8] ** 2 > 9 ? 3600 : 900)) { const M = im.instanceMatrix.array; for (let e = 0; e < 16; e++) M[n * 16 + e] = at[i + e]; n++; } } im.count = n; im.visible = n > 0; im.instanceMatrix.needsUpdate = true; }
   }
-  private props: [THREE.Mesh, number][] = []; private later: { x: number; y: number; r: number; make: () => void }[] = [];
+  private props: [THREE.Mesh, number][] = []; private later: { x: number; y: number; r: number; /** Makes it, there and then or in steps. */ make: () => void | Work<void> }[] = []; private soonX = NaN; private soonY = NaN;
   /** Lighthouses, cranes and the like. */ private marks: THREE.Mesh[] = [];
   private seenMat = new Set<THREE.Material>();
   private prop(m: THREE.Mesh, range: number) { const mt = m.material as THREE.Material, im = m as THREE.InstancedMesh; if (!this.frames && !this.seenMat.has(mt)) { this.seenMat.add(mt); this.warm(mt, !!im.isInstancedMesh, !!im.instanceColor); } m.matrixAutoUpdate = false; if (!(m as THREE.InstancedMesh).boundingSphere && !m.geometry.boundingSphere) m.geometry.computeBoundingSphere(); this.props.push([m, range * (light() ? 0.5 : this.q < 1 ? 0.75 : 1)]); this.group.add(m); }
@@ -303,7 +305,12 @@ export class Land {
       for (const m of this.warming.splice(0)) { this.group.remove(m); if ((m as THREE.InstancedMesh).isInstancedMesh) (m as THREE.InstancedMesh).dispose(); m.geometry.dispose(); }
       this.dirty = true;
     }
-    for (let i = 0, n = budget; i < this.later.length && n > 0; i++) { const l = this.later[i]; if (Math.hypot(l.x - x, l.y - y) < l.r) { l.make(); this.later.splice(i--, 1); n -= 4; this.dirty = true; } }
+    // What comes within reach is made a bit with every picture, or all at once behind the loading screen.
+    const all = budget > 100; if (this.later.length && (all || !(Math.hypot(x - this.soonX, y - this.soonY) < 12))) {
+      this.soonX = x; this.soonY = y; let k = 0; for (const l of this.later) { if (Math.hypot(l.x - x, l.y - y) >= l.r) { this.later[k++] = l; continue; }
+        if (all) { const w = l.make(); if (w) whole(w); this.dirty = true; } else chores.add((function* () { const w = l.make(); if (w) yield* w; })(), () => { this.dirty = true; }, () => Math.hypot(l.x - this.soonX, l.y - this.soonY)); }
+      this.later.length = k;
+    }
     this.trims?.update(x, y, this.frames < 3 ? 400 : 2);
     this.turf?.update(x, y); this.forest?.update(x, y); this.grove?.update(x, y); if (this.growth.length) { uHere.value.set(x, -y); uTread.value.set(bx, -by, 4.5); for (const g of this.growth) g.update(x, y, budget * 2); }
     // What is in range only changes as she gets about, so it is gone through every few metres and not with every picture.

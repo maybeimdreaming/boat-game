@@ -29,7 +29,7 @@ export class Ribbon {
     const n = Math.min(pts.length, this.max), X = this.x, Y = this.y; let s = s0; for (let i = 0; i < n; i++) { X[i] = pts[i][0]; Y[i] = pts[i][1]; }
     round(X, Y, n, this.solid ? 9 : 3); // no angular corners between planned points
     for (let i = 0; i < n; i++) {
-      const j = Math.max(0, i - 1), q = Math.min(n - 1, i + 1), dx = X[q] - X[j], dy = Y[q] - Y[j], L = Math.hypot(dx, dy) || 1, nx = dy / L, ny = -dx / L, ax = X[i] - X[j], ay = Y[i] - Y[j], bx = X[q] - X[i], by = Y[q] - Y[i], turn = (ax * by - ay * bx) / ((Math.hypot(ax, ay) * Math.hypot(bx, by) || 1) * L * 0.5); if (i) s += Math.hypot(ax, ay);
+      const j = Math.max(0, i - 1), q = Math.min(n - 1, i + 1), dx = X[q] - X[j], dy = Y[q] - Y[j], L = Math.sqrt(dx * dx + dy * dy) || 1, nx = dy / L, ny = -dx / L, ax = X[i] - X[j], ay = Y[i] - Y[j], bx = X[q] - X[i], by = Y[q] - Y[i], on = Math.sqrt(ax * ax + ay * ay), turn = (ax * by - ay * bx) / ((on * Math.sqrt(bx * bx + by * by) || 1) * L * 0.5); if (i) s += on;
       const end = this.solid ? Math.min(1, (n - 1 - i) / 14) : 1, w0 = pts[i][2] * (this.solid ? SPREAD : 1), bend = Math.min(1, Math.abs(turn) * 14); // turn is one over the radius
       for (let k = 0; k < 5; k++) { const v = k / 2 - 1, o = i * 5 + k, w = v * turn < 0 ? Math.min(w0, 0.9 / Math.max(1e-6, Math.abs(turn))) : w0; this.p[o * 3] = X[i] + nx * w * v; this.p[o * 3 + 1] = pts[i][4] ?? 0; this.p[o * 3 + 2] = -(Y[i] + ny * w * v); this.a[o * 4] = v; this.a[o * 4 + 1] = s; this.a[o * 4 + 2] = pts[i][3] * end * end * (3 - 2 * end); this.a[o * 4 + 3] = bend; }
     }
