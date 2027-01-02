@@ -8,7 +8,7 @@ npm run build
 npm run multiplayer
 ```
 
-Open http://127.0.0.1:8080/crew and pick a username. The server redirects you to an invite URL. Joining the same URL in a second tab with a different name is a quick local test. For independent saves, use different browser profiles or devices.
+Open http://127.0.0.1:8080/crew and pick a username. The server redirects you to an invite URL. Joining the same URL in a second tab with a different name is a quick local test. Each tab plays a game of its own in the room.
 
 ## Invite another device
 
@@ -25,9 +25,9 @@ To pick a place, use `/crew?place=great-leaks`, substituting `foghorn`, `flaming
 ## Under way
 
 - Everybody makes a character before joining their first room. Anyone who already has one goes straight to picking a username.
-- Each player starts at a random dock that no other player is at. The boat arrives with the damage and charge it had. Riders already aboard come along, and a boat on tow is let go. Reloading the page, or a dropped connection, keeps you where you were.
+- Each player starts at a random dock that no other player is at. Reloading the page, or a dropped connection, keeps you where you were.
 - Giving up the boat over a bill you can't pay ends that game. You leave the room for a moment, come to the character screen and the username page with both filled in, and join again with a fresh start at a new random dock. Your saves are not touched.
-- A room has no saving and no loading: no slots, no save codes, and nothing done there is written into a slot by itself. Your money, boats and miles are kept as you go.
+- A room is a game of its own. Everybody starts it with the starter boat and the same money, and brings only their character. It has no saving and no loading, and ends when you leave: your own game is there as you left it. It is kept in the browser tab, so reloading the page carries on.
 - Names start with a letter and contain 3–18 ASCII letters, digits or underscores. Names are unique within a room, ignoring case. The filter checks common English profanity and spelling disguises. It can miss words or flag innocent ones.
 - Look for numbered dots on the small chart and names on the full chart. Boats on the same berth separate on the chart. Cast off and move a few metres apart to see each other’s hulls.
 - The chatbox under the map always shows the latest messages. Press it, or open **Trips → Room chat**, to talk to the room. Each message is limited to 180 characters and one send per second. Use **Mute** beside a sender to silence that name locally. The boat keeps moving with the chat window open.
@@ -35,7 +35,7 @@ To pick a place, use `/crew?place=great-leaks`, substituting `foghorn`, `flaming
 - Voices are as loud as you are near and come from the side the other boat is on. Side by side you hear every word, at 200 m it is a shout across the water, and past 400 m there is nothing. The rest of the game turns down a little while somebody near speaks.
 - The chatbox shows who is speaking. Press it for everybody’s distance, **Mute** for anyone you don’t want to hear or read, **Open microphone** if you would rather not hold a button, and **Turn microphone off**. Use headphones with an open microphone, above all on a phone. How loud voices are is in **Controls → Sound**.
 - A red sign or the lit button shows for as long as the microphone is on. It goes off by itself when you leave the room, or after a minute away from the page.
-- **Trips → Leave session** returns to solo play. Closing the page also disconnects. If the connection drops the game keeps running and tries to reconnect.
+- **Trips → Leave session** ends the room for you and opens the title screen. Closing the page also disconnects. If the connection drops the game keeps running and tries to reconnect.
 - Everybody is shown where they are now, not where they were when the news left them, so what you see of a crash is what the other captain sees. Boats bump, slide along each other, push and spin, and one that lies still can be shoved along.
 - Boats are solid to each other. A crash hurts both, a gentle touch hurts neither, and whoever is hit in the side comes off worse than whoever hits with the bow. A ram in the side at full speed can sink a boat outright, and a hard one can leave her slowly filling. Half speed costs about a quarter of the hull. Hitting piers, rocks and the bottom hurts as it does when sailing alone.
 - Tied up at a dock, nobody can hurt you. Two boats that start on the same berth pass through each other until they are clear.

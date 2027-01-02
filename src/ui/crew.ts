@@ -81,7 +81,7 @@ export function crewUI(session: Fleet, map: string, leave: () => void, aboard: A
     input.value = '';
     error.textContent = message || 'Use 3–18 letters, numbers or underscores. Start with a letter.';
     send.textContent = 'Join';
-    close.textContent = 'Play solo';
+    close.textContent = 'Back to the title';
     open();
   }
   function chat() {

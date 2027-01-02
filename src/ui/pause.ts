@@ -323,11 +323,11 @@ export class PauseMenu {
         this.dismissSilent();
         this.host.openPhotoMode();
       }),
-      makeBtn('Return to Title Screen', room ? 'Leaves the room and opens the title menu' : act ? `Saves to Slot ${act} and opens the title menu` : 'Saves your voyage and opens the title menu', 'subtle', () => {
+      makeBtn('Return to Title Screen', room ? 'Leaves the room. Your own game is there as you left it' : act ? `Saves to Slot ${act} and opens the title menu` : 'Saves your voyage and opens the title menu', 'subtle', () => {
         this.host.tap();
         this.leave('title', (sure) => this.host.returnToTitle(sure));
       }),
-      makeBtn(room ? 'Quit' : 'Save and Quit', room ? 'Leaves the room and closes the game' : act ? `Saves to Slot ${act} and closes the game` : 'Saves your voyage and closes the game', 'subtle', () => {
+      makeBtn(room ? 'Quit' : 'Save and Quit', room ? 'Leaves the room and closes the game. What you have here ends with it' : act ? `Saves to Slot ${act} and closes the game` : 'Saves your voyage and closes the game', 'subtle', () => {
         this.host.tap();
         this.leave('quit', () => this.host.quit());
       }),

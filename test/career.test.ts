@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import { Career, PAGE_KEY, excuse } from '../src/career.ts';
+import { Career, PAGE_KEY, RoomGame, excuse } from '../src/career.ts';
 import { Fleet } from '../src/fleet.ts';
 import { PLACES, keyFor, placeInfo } from '../src/places.ts';
 import { decodeTransfer, encodeTransfer } from '../src/sim/progress.ts';
@@ -23,6 +23,7 @@ class Disk implements SlotStorage {
   copy() { return Object.fromEntries(this.map); }
 }
 class Dead extends Error {}
+const src = (f: string) => fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 /** What a game is, as far as these tests go. `who` never changes in one game, and no two have the same. */
 interface Toy { who: string; at: number; cash: number; moored: boolean; over?: boolean }
 let born = 0;
@@ -105,15 +106,22 @@ test('giving up the boat ends that game: the last save is there to go on from, a
   const d = start().sail(3, 1); d.disk.map.delete('slot.1'); d.toy.over = true; d.keep(); d.career.giveUp(d.here); const e = d.close(); assert.equal(mostRecentSlot(e.disk), null); assert.ok(!livePlayed(e.disk), 'no save, no Continue');
   let o = start().sail(9, 50); o.career.save(1); o.toy.over = true; o.sail(1); o = o.close(); o.career.quit(); o.career.load(1, true); assert.equal(inSlot(o.disk, 1)!.cash, 50, 'an ended game never goes over a save'); assert.ok(!inSlot(o.disk, 1)!.over);
 });
-test('giving up in a room leaves the old save alone, and the new start gets a slot of its own', () => {
-  let p = start().sail(10, 200); p.career.save(1); const was = p.disk.getItem('slot.1'); p.toy = { who: 'the new start', at: 0, cash: 140, moored: true, over: true }; p.career.unslot(); p.toy.over = false; p.write(); p.sail(4, 160); assert.equal(p.disk.getItem('slot.1'), was); assert.equal(p.career.toTitle(p.here), null); p = p.close(); assert.equal(p.disk.getItem('slot.1'), was); assert.equal(p.career.slot, 2); assert.equal(p.continue().toy.cash, 160);
-  p.career.save(3); p.career.unslot(); assert.equal(p.career.load(1), 'unkept', 'with all three taken she is asked first'); assert.ok(p.career.loses(1)); assert.equal(p.next, null); assert.equal(p.career.load(1, true), null);
+test('a game that is in none of the slots gets the first empty one, and is never dropped without asking', () => {
+  let p = start().sail(10, 200); p.career.save(1); const was = p.disk.getItem('slot.1'), lose = () => p.disk.map.delete('slot.active'); lose(); p.sail(4, 160); assert.equal(p.career.toTitle(p.here), null); p = p.close(); assert.equal(p.disk.getItem('slot.1'), was); assert.equal(p.career.slot, 2); assert.equal(p.continue().toy.cash, 160);
+  p.career.save(3); lose(); assert.equal(p.career.load(1), 'unkept', 'with all three taken she is asked first'); assert.ok(p.career.loses(1)); assert.equal(p.next, null); assert.equal(p.career.load(1, true), null);
 });
-test('in a room there is no saving and no loading, and no slot is ever written', () => {
-  const p = start().sail(10, 200); p.career.save(1); const was = [1, 2, 3].map((n) => p.disk.getItem(slotKey(n as SlotId))), same = (d: Disk) => assert.deepEqual([1, 2, 3].map((n) => d.getItem(slotKey(n as SlotId))), was); p.room = true; p.sail(50, 900);
-  for (const f of [p.career.save(1), p.career.save(2), p.career.load(1, true), p.career.begin('foghorn', 2, true), p.career.remove(1, p.here), p.career.adopt({ cash: '1' }, p.here)]) assert.equal(f, 'room'); assert.equal(p.next, null); same(p.disk); const q = p.close(); same(q.disk); assert.equal(q.toy.cash, 900, 'what she earned there is kept as she goes');
-  q.continue(); q.room = true; q.sail(1, 950); assert.equal(q.career.toTitle(q.here), null); same(q.close().disk); const r = new Page(q.disk).continue(); r.room = true; r.sail(1, 960); assert.deepEqual(r.career.quit(), { slot: null, fault: null }); same(r.disk); assert.equal(r.disk.getItem('cash'), '960');
-  const menu = fs.readFileSync(new URL('../src/ui/pause.ts', import.meta.url), 'utf8'), main = fs.readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8'); assert.match(menu, /`Version \$\{CHANGELOG\[0\]\.v\}`/); assert.match(menu, /room \? \[\] : \[makeBtn\('Save Game'/); assert.match(main, /\$\('oload'\)\.hidden = !hasAnySave \|\| roomed\(\)/);
+test('in a room there is no saving and no loading', () => {
+  const p = start().sail(10, 200); p.career.save(1); const was = p.disk.getItem('slot.1'); p.room = true;
+  for (const f of [p.career.save(1), p.career.save(2), p.career.load(1, true), p.career.begin('foghorn', 2, true), p.career.remove(1, p.here), p.career.adopt({ cash: '1' }, p.here)]) assert.equal(f, 'room'); assert.equal(p.next, null); assert.equal(p.disk.getItem('slot.1'), was); assert.deepEqual(p.career.quit(), { slot: null, fault: null }); assert.equal(p.disk.getItem('slot.1'), was);
+  const menu = src('ui/pause.ts'), main = src('main.ts'); assert.match(menu, /`Version \$\{CHANGELOG\[0\]\.v\}`/); assert.match(menu, /room \? \[\] : \[makeBtn\('Save Game'/); assert.match(main, /\$\('oload'\)\.hidden = !hasAnySave \|\| inRoom/);
+});
+test('everybody starts fresh in a room, in a game that lives in the tab and never touches their own', () => {
+  const own = start().sail(10, 200); own.career.set('me', 'me', '{"hat":2}'); own.career.save(1); const was = JSON.stringify(own.disk.copy()), tab = new Map<string, string>(), session = { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => void tab.set(k, v), removeItem: (k: string) => void tab.delete(k) };
+  const board = (goesOn: boolean) => { const g = new RoomGame(session, goesOn, own.disk.getItem('me')), c = new Career({ storage: g, write: () => {}, meta: () => { throw new Error('no slots here'); }, ended: () => false, room: () => true, go: () => {}, lost: () => {}, failed: () => {} }); c.play(); return { g, c }; };
+  let r = board(false); assert.equal(r.g.getItem('cash'), null, 'nothing of her own money'); assert.equal(r.g.getItem('trip'), null); assert.equal(r.g.getItem('me'), '{"hat":2}', 'but her own skipper'); assert.ok(r.c.set('cash', 'cash', '900') && r.c.set('trip', 'trip', '{"at":5}')); assert.equal(JSON.stringify(own.disk.copy()), was);
+  r = board(true); assert.equal(r.g.getItem('cash'), '900', 'loading the page again carries on'); assert.equal(r.g.getItem('trip'), '{"at":5}'); r = board(false); assert.equal(r.g.getItem('cash'), null, 'another room starts from nothing'); r.c.set('cash', 'cash', '5'); r.g.clear(); assert.equal(tab.size, 0, 'and it is gone once the room is left'); tab.set('room.game', '{broken'); assert.equal(board(true).g.getItem('cash'), null); assert.equal(new RoomGame(null, true, null).getItem('me'), null, 'also where nothing can be kept');
+  assert.equal(JSON.stringify(own.disk.copy()), was); own.sail(1, 210); assert.equal(own.disk.getItem('cash'), '210', 'and her own can go on beside it');
+  const main = src('main.ts'); assert.match(main, /storage: live, write/); assert.match(main, /\(isCareerKey\(k\) \? live : rawStorage\)\.getItem/); assert.match(main, /live: SlotStorage = roomGame \?\? rawStorage/);
 });
 test('leaving a room for a fresh start asks for the name again and for a new dock', () => {
   const sent: string[] = [], lines: { onopen?: () => void; onmessage?: (e: { data: string }) => void; onclose?: (e: { code: number }) => void; readyState: number; bufferedAmount: number; send(t: string): void; close(): void; shut?: boolean }[] = []; const docks: string[] = [];
@@ -127,7 +135,7 @@ test('a save code goes into an empty slot beside the game being played, or in it
 });
 test('saves from before this version open as they were, also those from before there were slots', () => {
   const d = new Disk(); for (const [k, v] of Object.entries({ cash: '80', story: '1', garage: 'old', trip: JSON.stringify({ who: 'old', at: 7, cash: 80, moored: true }) })) d.map.set(k, v); let p = new Page(d); assert.equal(p.career.slot, 1); assert.equal(inSlot(d, 1)!.at, 7); const s = JSON.parse(d.getItem('slot.1')!); delete s.keys.odo; delete s.keys.credit; d.map.set('slot.2', JSON.stringify(s)); p = p.continue().sail(5, 90); assert.equal(p.career.load(2), null); p = p.close(); assert.equal(p.toy.at, 7); assert.equal(inSlot(d, 1)!.cash, 90);
-  d.map.set('slot.3', '{"v":9,"meta":{"from":"the future"}}'); assert.ok(unreadable(d, 3)); assert.ok(!unreadable(d, 1)); p.career.unslot(); assert.equal(p.career.quit().slot, null, 'never saved over something that can\u2019t be read'); assert.match(d.getItem('slot.3')!, /future/);
+  d.map.set('slot.3', '{"v":9,"meta":{"from":"the future"}}'); assert.ok(unreadable(d, 3)); assert.ok(!unreadable(d, 1)); p.disk.map.delete('slot.active'); assert.equal(p.career.quit().slot, null, 'never saved over something that can\u2019t be read'); assert.match(d.getItem('slot.3')!, /future/);
 });
 test('the first save of a new game that never came is made on the next visit, and a deleted one is not made up', () => { const p = start().sail(4, 30); p.disk.map.delete('slot.1'); const q = p.close(); assert.equal(inSlot(q.disk, 1)!.cash, 30); q.career.remove(1, q.here); assert.deepEqual(listSlots(q.close().disk), [null, null, null]); });
 
@@ -155,7 +163,7 @@ test('the real trip comes back: where she is, the battery, the damage, the ticke
 });
 
 // ---- the source: nothing may go round all this ----
-const src = (f: string) => fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8'), files = (fs.readdirSync(new URL('../src', import.meta.url), { recursive: true }) as string[]).filter((f) => f.endsWith('.ts'));
+const files = (fs.readdirSync(new URL('../src', import.meta.url), { recursive: true }) as string[]).filter((f) => f.endsWith('.ts'));
 test('every key the game stores is either part of a save or listed as a setting', () => {
   const known = new Set<string>([...CAREER_GLOBAL_KEYS, ...CAREER_PLACE_KEYS, ...SETTING_KEYS]); let n = 0;
   for (const f of files) if (!f.endsWith('soundscape.ts')) for (const m of src(f).matchAll(/(?:store\.[gs]et|[fF]lag|career\.set|this\.save|this\.o\.set|(?:\bo\.|\()get)\('([a-z]+)'/g)) { if (/^(?:\(get|o\.get)/.test(m[0]) && !/trips|hunt/.test(f)) continue; n++; assert.ok(known.has(m[1]), `${f} stores '${m[1]}', which src/sim/slots.ts doesn't know`); }

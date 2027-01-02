@@ -4,6 +4,11 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.25.4', date: '2027-01-01', name: 'Every room is a fresh start', changes: [
+    'Everybody starts a room with a Skipjack 30 and the same money. What you earn, buy or break there ends with the room, and your own game waits as you left it',
+    'Reloading the page or a dropped connection still keeps you where you were in the room',
+    'Leaving a room leads to the title screen',
+  ] },
   { v: '0.25.3', date: '2027-01-01', name: 'No saves in rooms', changes: [
     'Rooms have no saving and no loading any more, and nothing you do there goes over a save slot. Your money and boats are still kept as you go',
     'The pause menu shows the version at the bottom',

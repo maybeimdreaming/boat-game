@@ -22,11 +22,27 @@ export interface CareerHost {
   /** Writes the whole game down through `set`, just before it goes into a slot. Only asked of a page that is being played. */ write: () => void;
   /** What the slot card says about the game on this page. */ meta: () => Meta;
   /** Whether the game on this page has ended. An ended game never goes over a save by itself. */ ended: () => boolean;
-  /** Whether it is played in a room with others. What she earns there is written down as she goes, but no slot is read or written. */ room: () => boolean;
+  /** Whether it is played in a room with others. No slot is read or written there. */ room: () => boolean;
   /** Leaves this page for another. */ go: (place: string, params: Record<string, string>) => void;
   /** Called once when another tab has taken the game over. */ lost: () => void;
   /** Called once when the game can't be written down. */ failed: () => void;
 }
+
+/** The game somebody plays in a room. It starts from nothing, and has nothing to do with their own: it lives in this tab, so that loading the page again carries on, and is gone once the room is left. */
+export class RoomGame implements SlotStorage {
+  private map: Map<string, string>; private tab: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
+  /** `goesOn`: this tab was in the same room a moment ago. `look` is how the player's own skipper looks, who comes along. */
+  constructor(tab: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null, goesOn: boolean, look: string | null) {
+    this.tab = tab; let was: Record<string, string> = {}; if (goesOn) try { was = JSON.parse(tab?.getItem(ROOM_KEY) ?? '{}') as Record<string, string>; } catch { /* from nothing, then */ }
+    this.map = new Map(Object.entries(was).filter(([, v]) => typeof v === 'string')); if (look !== null && !this.map.has('me')) this.map.set('me', look); this.keep();
+  }
+  private keep() { try { this.tab?.setItem(ROOM_KEY, JSON.stringify(Object.fromEntries(this.map))); } catch { /* it lasts as long as the page */ } }
+  getItem(k: string) { return this.map.get(k) ?? null; }
+  setItem(k: string, v: string) { if (this.map.get(k) === v) return; this.map.set(k, v); this.keep(); }
+  removeItem(k: string) { if (this.map.delete(k)) this.keep(); }
+  clear() { this.map.clear(); try { this.tab?.removeItem(ROOM_KEY); } catch { /* private mode */ } }
+}
+const ROOM_KEY = 'room.game';
 
 export class Career {
   /** `title`: nobody is playing yet, and the page writes nothing by itself. `left`: on its way out. */
@@ -102,11 +118,13 @@ export class Career {
     return this.leave(slot, () => { deleteFromTitle(s, slot, this.places); return { place: mostRecentSlot(s)?.meta.placeId ?? here, params: {} }; }, false);
   }
   /** Saves and goes to the title screen. A game with no slot gets the first empty one, or stays as it is and is there to go on with. `sure`: also if it can't be saved. */
-  toTitle(here: string, params: Record<string, string> = {}, sure = false): Fault | null {
+  toTitle(here: string, sure = false): Fault | null {
     if (this.state === 'left') return null;
     if (this.state === 'playing' && this.check()) { const n = this.h.ended() || this.h.room() ? null : this.slot ?? firstEmptySlot(this.h.storage), f = n === null ? null : this.save(n); if (f && !sure) return f; if (n === null) this.h.write(); } // in another tab by now: the title shows that one
-    this.state = 'left'; this.h.go(here, params); return null;
+    this.exit(here); return null;
   }
+  /** To the title screen from a page that has nothing left to save. */
+  exit(here: string) { this.state = 'left'; this.h.go(here, {}); }
   /** Starts this page again with the game as it is now in the storage, and goes straight on. */
   reopen(here: string) { if (this.state === 'left') return; this.state = 'left'; this.claim(); this.h.go(this.h.storage.getItem('place') ?? here, { title: '0' }); }
   /** Saves before the window closes. The answer is the slot it is in, or null if it has none. */
@@ -124,8 +142,6 @@ export class Career {
       return { place: last.meta.placeId, params: {} };
     }, false);
   }
-  /** Lets go of the slot: the game goes on, but the save stays as it is. */
-  unslot() { if (this.state === 'playing' && this.check()) setActiveSlot(this.h.storage, null); }
   /** Takes on the game in a save code. The one being played stays in its own slot if there is an empty one for the newcomer, and is replaced if not. */
   adopt(data: Readonly<Record<string, string>>, here: string): Fault | null {
     const s = this.h.storage, free = firstEmptySlot(s), at = this.slot, slot: SlotId = free ?? at ?? 1;
