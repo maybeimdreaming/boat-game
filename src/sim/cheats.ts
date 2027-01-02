@@ -11,6 +11,7 @@ export const NORMAL = {
   /** Every boat in the fleet available without buying at a marina. */ allBoats: false,
   /** Wheels come down when she is driven ashore. */ driveOnLand: false,
   /** She leaps while a button is held, here and in a room. */ jump: false,
+  /** A gun on the foredeck. Only in a room with other players. */ gun: false,
   noPatrol: false, /** Nobody asks for a lift. */ noRides: false,
   /** Left to change by itself, or held to one kind. */ weather: 'changing' as Wish,
 };
@@ -26,7 +27,7 @@ export class Cheats {
   private set: Choices = { ...NORMAL };
   get active() { return this.unlocked && this.on; }
   /** What the game goes by: the choices made, or the normal game while the page is locked or switched off. */
-  get now(): Readonly<Choices> { return !this.active ? NORMAL : this.shared ? { ...NORMAL, driveOnLand: this.set.driveOnLand, jump: this.set.jump } : this.set; }
+  get now(): Readonly<Choices> { return !this.active ? NORMAL : this.shared ? { ...NORMAL, driveOnLand: this.set.driveOnLand, gun: this.set.gun, jump: this.set.jump } : this.set; }
   pick<K extends keyof Choices>(k: K, v: Choices[K]) { this.set[k] = v; }
   /** Three of these were once ordinary settings. Whoever had one easy finds it that way if they ever open the page. Returns what is back to normal until then. */
   carry(old: { harm: string | null; money: string | null; police: string | null }): string[] {

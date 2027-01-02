@@ -5,11 +5,11 @@ import type { Wish } from '../sim/weather.ts';
 import type { Panel } from './controls.ts';
 
 /** `use` puts the choices into effect, `clock` draws the time of day, and `cash` adds to the wallet. */
-export interface CheatHost { cheats: Cheats; use(): void; clock(p: Panel): void; cash(n: number): void; /** What the weather is just now. */ sky(): string; /** How to jump with what is in the player's hands. */ jumpWith(): string; /** Takes the page away again. */ hide(): void }
+export interface CheatHost { cheats: Cheats; use(): void; clock(p: Panel): void; cash(n: number): void; /** What the weather is just now. */ sky(): string; /** Takes the page away again. */ hide(): void; /** How to jump with what is in the player's hands. */ jumpWith(): string; /** How to fire the gun on whatever she is being sailed with. */ gunHelp(): string }
 const SKIES: readonly (readonly [Wish, string])[] = [['changing', 'Changing'], ['fair', 'Fair'], ['rain', 'Rain'], ['fog', 'Fog'], ['squalls', 'Squalls']];
 type Flag = { [K in keyof Choices]: Choices[K] extends boolean ? K : never }[keyof Choices];
 
-export function drawCheats(p: Panel, { cheats, use, clock, cash, sky, hide, jumpWith }: CheatHost) {
+export function drawCheats(p: Panel, { cheats, use, clock, cash, sky, hide, gunHelp, jumpWith }: CheatHost) {
   const c = cheats.now, set = <K extends keyof Choices>(k: K, v: Choices[K], again = false) => { cheats.pick(k, v); use(); if (again) p.redraw(); };
   const flip = (k: Flag, text: string, sub: string, again = false) => p.toggle(text, sub, () => cheats.now[k], (v) => set(k, v, again));
   const jumping = () => { p.head('Jumping'); flip('jump', 'Jump', `${jumpWith()} Hold it longer to go higher. Without Drive on land she can only come down on water`); };
@@ -17,6 +17,8 @@ export function drawCheats(p: Panel, { cheats, use, clock, cash, sky, hide, jump
   if (cheats.shared) {
     p.note('You\u2019re in a room with other players, so everything else here is off until you leave it.');
     p.head('Dry land'); flip('driveOnLand', 'Drive on land', 'Head for the shore and wheels come down. Hitting things hurts up there too while you\u2019re in a room'); jumping();
+    p.head('Deck gun'); flip('gun', 'Gun on the foredeck', 'Only captains who\u2019ve opened this page can have one', true);
+    if (c.gun) { p.note(gunHelp()); p.note('Nobody at a dock can be hit, or who has only just set out. Sink a captain and it goes on your insurance.'); }
     p.head('Hide this page'); p.button('Hide it', hide); return;
   }
   p.head('Damage'); p.seg(HARMS, () => cheats.now.harm as (typeof HARMS)[number][0], (v) => set('harm', v, true));

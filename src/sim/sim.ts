@@ -22,6 +22,7 @@ import { Flotsam, raftsOf } from './flotsam.ts';
 import { Wrecks, batter, under } from './wreck.ts';
 import { ROOM_FLEET } from './wire.ts';
 import type { Follow } from './follow.ts';
+import { riddle } from './gun.ts';
 import { Hazards, fouls, person } from './hazards.ts';
 import { Eyes } from './cameras.ts';
 import { Autopilot, KN, MPH, PROFILES, hullPoints, zoneLimit } from './autopilot.ts';
@@ -94,7 +95,7 @@ export class Sim implements Host {
   hurtBy = ''; private hurtFault = false;
   /** The berth she is being pulled in to on her lines, after the skipper has thrown them. */
   tying: Berth | null = null;
-  home: Berth | null = null; private stuckT = 0; private flatT = 0; private warned = 1; private sideT = 0; private diverted = false; private cause = ''; private tWatch = 0; private saveKn = 99; private wasKn = 99; private wetSaid = 0; private vhfHornT = 0; private aisWarnT = 0;
+  home: Berth | null = null; private stuckT = 0; private flatT = 0; private warned = 1; private sideT = 0; private diverted = false; private why = ''; /** What the cause did to her, in the words of the card at the end. */ private how = 'hitting'; private get cause() { return this.why; } private set cause(v) { this.why = v; this.how = 'hitting'; } private tWatch = 0; private saveKn = 99; private wasKn = 99; private wetSaid = 0; private vhfHornT = 0; private aisWarnT = 0;
   tide: number; wind: number; private windDir: number; private _env: Env = { cx: 0, cy: 0, wx: 0, wy: 0, t: 0, sea: 1 }; private tEnv = 0; private hitAt = -99; private groundAt = -99;
   private readonly allVesselsBuf: Vessel[] = [];
 
@@ -430,11 +431,11 @@ export class Sim implements Host {
   private watch(dt: number) {
     const b = this.boat, h = this.body; if (!this.harm) { if (h.water || h.hull < 1) this.body = sound(); return; }
     const lost = this.over?.kind === 'sunk', pump = this.garage?.pumpMult() ?? 1; h.water = clamp(h.water + (lost ? 0.16 : this.mates.on && this.ashore ? -0.04 : leak(h, this.charge > 0, pump)) * dt, 0, lost ? 2.4 : 1); if (this.over) return;
-    if (h.hull <= 0 && this.ashore) { this.fail('disabled', 'Boat wrecked', `She is in pieces${this.cause ? ` after hitting ${this.cause}` : ''}. Somebody will have to tow what is left.`); return; }
-    if (h.hull <= 0) { this.fail('sunk', 'Boat lost', `The hull gave way${this.cause ? ` after hitting ${this.cause}` : ''}.`); return; }
-    if (h.water >= 1) { this.fail('sunk', 'Boat lost', `She took on more water than the pumps could clear${this.cause ? ` after hitting ${this.cause}` : ''}.`); return; }
+    if (h.hull <= 0 && this.ashore) { this.fail('disabled', 'Boat wrecked', `She is in pieces${this.cause ? ` after ${this.how} ${this.cause}` : ''}. Somebody will have to tow what is left.`); return; }
+    if (h.hull <= 0) { this.fail('sunk', 'Boat lost', `The hull gave way${this.cause ? ` after ${this.how} ${this.cause}` : ''}.`); return; }
+    if (h.water >= 1) { this.fail('sunk', 'Boat lost', `She took on more water than the pumps could clear${this.cause ? ` after ${this.how} ${this.cause}` : ''}.`); return; }
     const sp = Math.hypot(b.vx, b.vy);
-    if (h.motors <= 0 && sp < 1.5) { this.fail('disabled', 'Motors out', `No drive left${this.cause ? ` after hitting ${this.cause}` : ''}. The boat is drifting.`); return; }
+    if (h.motors <= 0 && sp < 1.5) { this.fail('disabled', 'Motors out', `No drive left${this.cause ? ` after ${this.how} ${this.cause}` : ''}. The boat is drifting.`); return; }
     if (this.charge <= 0) { this.flatT += dt; if (this.flatT > 6 && (sp < 1.6 || this.flatT > 25)) { this.fail('charge', 'Out of charge', 'The battery is flat and the boat is drifting.'); return; } } else this.flatT = 0;
     // Aground with less pull astern than it would take to slide off.
     this.stuckT = this.aground > 0 && sp < 0.15 && this.grip(this.aground) * this.spec.mass > this.spec.fMax * 0.6 * thrustLeft(h) ? this.stuckT + dt : 0; if (this.stuckT > 5) { this.fail('aground', 'Hard aground', `Stuck on the bottom, too far up to back off.`); return; }
@@ -606,6 +607,11 @@ export class Sim implements Host {
     return { boat: S.id, x: r2(b.x), y: r2(b.y), z: r2(z), h: r3(wrap(b.h)), vx: r2(b.vx), vy: r2(b.vy), tied, lost: !!this.over, ...(!this.mates.clock.unset && { t: r3(this.mates.clock.t) }), turn: r3(b.r), ...(this.jump.up && { up: r2(b.heaveV) }),
       // Something else has hold of her, and she won't go where the helm says.
       ...(!tied && !this.ashore && !this.jump.up && !this.anchor && !leans && this.aground <= 0 && { helm: [(b.throttle * S.fMax) / B.fMax, b.rudder, (b.sway * S.swayMax) / B.swayMax, (b.yaw * S.yawMax) / B.yawMax].map(r2) }), ...(leans && { prop: r3(wrap(this.prop.a)) }) };
+  }
+  /** Rounds from another captain's deck gun, as the server settled them, and where on her they landed. */
+  shot(from: number, rounds: number, ahead: number, across: number) {
+    const v = this.mates.find(from), b = this.boat; if (!v || this.over || this.moored || this.tying || this.ashore) return; const s = Math.sin(b.h), c = Math.cos(b.h), zone = zoneAt((ahead * 12.5) / this.spec.length, across);
+    const cost = riddle(this.body, rounds, zone, this.harm * (this.tough / this.spec.toughness)); if (cost > 0) { this.hurtBy = v.name; this.hurtFault = false; } this.cause = v.name; this.how = 'being shot at by'; this.emit('shot', v.name, { zone, cost, kn: 0, x: b.x + s * ahead + c * across, y: b.y + c * ahead - s * across });
   }
   /** In a room: somebody has gone down. If it was this player's doing it counts as it does anywhere else; if not, they only see it happen. */
   lost(v: Vessel, ours: boolean) { if (ours) this.sank(v); else { this.flotsam.spill(v); if (Math.hypot(v.x - this.boat.x, v.y - this.boat.y) < 1500) this.emit('wreck', `The ${label(v)} is going down`); } }
