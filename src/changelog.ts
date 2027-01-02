@@ -4,6 +4,9 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.25.1', date: '2027-01-01', name: 'Easy does it', changes: [
+    'Boats ease away from the dock instead of leaping off, which makes lining up with a berth easier. Full power comes back as you get clear, and braking is as strong as ever',
+  ] },
   { v: '0.25.0', date: '2027-01-01', name: 'Feel the water', changes: [
     'PlayStation 5 controllers: the triggers push back with the load on the motors in Chrome and Edge on a computer. The throttle is heaviest as she climbs onto the plane, then eases, and is softer by a dock',
     'Reverse drops into gear and holds like a brake while she still runs ahead. A line round the propeller, an empty battery and running aground each feel different',
