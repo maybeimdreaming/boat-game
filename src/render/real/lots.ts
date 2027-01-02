@@ -1,6 +1,7 @@
 // What people made of the lots where nobody built: a court, a pool, a playground, a square with trees, a kitchen garden, picnic tables,
 // a timber yard, a house going up, a lunch wagon. Each stands a little behind the pavement where there is room for the whole of it, and no two
 // alike stand side by side. All of it is made of the boxes of pieces.ts and the plants of hedges.ts. None of it is solid. Behind ?look=next, on Full.
+import { whole } from '../chores.ts'; import type { Work } from '../chores.ts';
 import { PATCH, chance } from '../../sim/city.ts';
 import type { City } from '../../sim/city.ts';
 import type { World } from '../../sim/world.ts';
@@ -32,7 +33,7 @@ export class Lots {
   private w: World; private city: City; private best_ = new Map<number, Lot | null>(); private kept = new Map<number, Lot | null>(); readonly how: Manner; private tree: (x: number, y: number) => boolean = () => false;
   constructor(w: World, city: City) { this.w = w; this.city = city; this.how = manner(w.meta.id, w.meta.look === 'tropic'); }
   /** Tells where trees stand that no lot may be laid round. */
-  avoid(tree: (x: number, y: number) => boolean) { this.tree = tree; this.best_.clear(); this.kept.clear(); }
+  avoid(tree: (x: number, y: number) => boolean) { this.tree = tree; this.now = null; this.best_.clear(); this.kept.clear(); }
   private fits(l: Lot): boolean {
     const { city, w } = this, K = city.kerbs; if (city.housed(l.mx, l.my, l.d * 0.45)) return false; let lo = 1e9, hi = -1e9;
     // The corners first, since those are what mostly stands in the way.
@@ -41,8 +42,8 @@ export class Lots {
     }
     if (city.paved(l.mx, l.my) || w.structDist(l.mx, l.my, l.r + 5) < l.r + 4) return false; l.lo = lo; l.hi = hi; return true;
   }
-  /** The best lot whose middle is in a square. */
-  private best(i: number, j: number): Lot | null {
+  /** The best lot whose middle is in a square. Going through what could be there takes up to 20 ms, so it is done in steps. */
+  private *best(i: number, j: number): Work<Lot | null> {
     const k = (i + 30000) * 60000 + j + 30000, had = this.best_.get(k); if (had !== undefined) return had; const x0 = i * SQUARE, y0 = j * SQUARE, all: Lot[] = [];
     for (const q of this.city.pieces(x0 + SQUARE / 2, y0 + SQUARE / 2, SQUARE)) {
       if (q.kind === 2 || q.lane < 0) continue; const L = Math.hypot(q.bx - q.ax, q.by - q.ay); if (L < 0.5) continue; const tx = (q.bx - q.ax) / L, ty = (q.by - q.ay) / L;
@@ -51,22 +52,23 @@ export class Lots {
         if (mx < x0 || my < y0 || mx >= x0 + SQUARE || my >= y0 + SQUARE) continue; const list = (z ? SMALL : BIG)[this.how], seed = Math.floor(chance(a, b, 611) * 1e6); all.push({ kind: list[Math.floor(chance(a, b, 612) * list.length)], x, y, tx, ty, nx, ny, w, d, mx, my, r: Math.hypot(w, d) / 2, rank: chance(a, b, 613) + (z ? 0 : 1), seed, lo: 0, hi: 0 });
       }
     }
-    all.sort((a, b) => b.rank - a.rank); const out = all.find((l) => this.fits(l)) ?? null; trim(this.best_); this.best_.set(k, out); return out;
+    all.sort((a, b) => b.rank - a.rank); let out: Lot | null = null; for (const [n, l] of all.entries()) { if (n % 4 === 3) yield; if (this.fits(l)) { out = l; break; } } trim(this.best_); this.best_.set(k, out); yield; return out;
   }
   /** The lot in a square, if it has one. It gives way to a better one next door, but only to one that is there in the end. */
-  lot(i: number, j: number): Lot | null {
-    const k = (i + 30000) * 60000 + j + 30000, had = this.kept.get(k); if (had !== undefined) return had; const own = this.best(i, j); let out = own;
+  lot(i: number, j: number): Lot | null { const had = this.kept.get((i + 30000) * 60000 + j + 30000); return had !== undefined ? had : whole(this.settle(i, j)); }
+  private *settle(i: number, j: number): Work<Lot | null> {
+    const k = (i + 30000) * 60000 + j + 30000, had = this.kept.get(k); if (had !== undefined) return had; const own = yield* this.best(i, j); let out = own;
     if (own && chance(i, j, 614) < 0.12) out = null; // some stay lawn
-    else if (own) { const over: Lot[] = []; for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const o = a || b ? this.best(i + a, j + b) : null; if (!o || o.rank <= own.rank || !this.lot(i + a, j + b)) continue; const far = Math.hypot(o.mx - own.mx, o.my - own.my); if (far < o.r + own.r + 5) { out = null; break; } over.push(this.lot(i + a, j + b)!); }
+    else if (own) { const over: Lot[] = []; for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const o = a || b ? yield* this.best(i + a, j + b) : null; if (!o || o.rank <= own.rank) continue; const there = yield* this.settle(i + a, j + b); if (!there) continue; const far = Math.hypot(o.mx - own.mx, o.my - own.my); if (far < o.r + own.r + 5) { out = null; break; } over.push(there); }
       // Not the same again next door.
       if (out) { const list = (own.w > 15 ? BIG : SMALL)[this.how]; let n = list.indexOf(own.kind); for (let t = 0; t < list.length && over.some((o) => o.kind === list[n]); t++) n = (n + 1) % list.length; out = { ...own, kind: list[n] }; } }
     trim(this.kept); this.kept.set(k, out); return out;
   }
-  private ahead: number[] = []; private ai = NaN; private aj = NaN;
+  private ahead: number[] = []; private now: Work<Lot | null> | null = null; private ai = NaN; private aj = NaN;
   /** Works out the squares she is coming to, a few a frame, so that none has to be worked out in a hurry. `ms`: how long it may take. */
   prepare(x: number, y: number, ms = 1) {
     const i = Math.floor(x / SQUARE), j = Math.floor(y / SQUARE), A = this.ahead; if (i !== this.ai || j !== this.aj) { this.ai = i; this.aj = j; A.length = 0; for (let r = AHEAD; r >= 0; r--) for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) if (Math.max(Math.abs(a), Math.abs(b)) === r && !this.kept.has((i + a + 30000) * 60000 + j + b + 30000)) A.push(i + a, j + b); }
-    const end = performance.now() + ms; while (A.length && performance.now() < end) { const b = A.pop()!, a = A.pop()!; this.lot(a, b); }
+    const end = performance.now() + ms; do { if (!this.now) { if (!A.length) return; const b = A.pop()!, a = A.pop()!; this.now = this.settle(a, b); } if (this.now.next().done) this.now = null; } while (performance.now() < end);
   }
   /** Those in a patch of the town. */
   of(i: number, j: number): Lot[] { const n = Math.round(PATCH / SQUARE), out: Lot[] = []; for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) { const l = this.lot(i * n + a, j * n + b); if (l) out.push(l); } return out; }
