@@ -15,7 +15,7 @@ export const LIGHT_SEA = { rings: 54, seg: 84 };
 const TRAIL = 40, STEP = 3.2, LIFETIME = 14;
 
 /** Small ripples, for a machine with time to spare: without them the water near the boat looks out of focus. */
-const FINE = ` + (texture2D(uNoise, mat2(0.966, 0.259, -0.259, 0.966) * q / 2.35 + uSimT * vec2(0.07, -0.05)).rg + texture2D(uNoise, mat2(0.5, -0.866, 0.866, 0.5) * q.yx / 3.9 - uSimT * vec2(0.04, 0.06)).gr - 1.0) * (0.20 + 0.34 * wind) * (1.0 - smoothstep(60.0, 260.0, L)) * 0.5`;
+const FINE = ` + (texture2D(uNoise, mat2(0.966, 0.259, -0.259, 0.966) * q / 2.35 + uSimT * vec2(0.07, -0.05)).rg + texture2D(uNoise, mat2(0.5, -0.866, 0.866, 0.5) * q.yx / 3.9 - uSimT * vec2(0.04, 0.06)).gr - 1.0) * (0.20 + 0.34 * wind) * (1.0 - smoothstep(12.0, 75.0, L)) * 0.5`;
 /** Pulls the ripples about a little from place to place, so that no rows of them show far off. */
 const WANDER = ' + 9.0 * sin(vQ.yx / 43.0 + 1.7 * sin(vQ / 71.0)) + 21.0 * sin(vQ.yx / vec2(131.0, 117.0) + 2.0)';
 
