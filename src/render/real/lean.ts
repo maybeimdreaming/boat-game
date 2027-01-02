@@ -2,6 +2,7 @@
 // sky, haze worked out per corner instead of per pixel, a plain mirrored sky on shiny things, and no maps of shade, cloud or
 // reflections to look up. The picture goes straight to the screen, so the film-like tone curve is part of each shader.
 import * as THREE from 'three';
+import { next } from '../look.ts';
 import { U } from './atmosphere.ts';
 
 type Shader = { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> };
@@ -21,13 +22,19 @@ const FRAG = `#undef STANDARD\n#undef PHYSICAL\n#undef USE_CLEARCOAT\n#undef USE
   .replace('#include <lights_lambert_fragment>', 'vec3 mirrorC = mix(vec3(0.045), diffuseColor.rgb, metalnessFactor); diffuseColor.rgb *= 1.0 - metalnessFactor;\n#include <lights_lambert_fragment>')
   .replace('#include <envmap_fragment>', `float shine = max(gloss, 1.0 - roughnessFactor * 1.3); if (shine > 0.02) { vec3 gv = normalize(vViewPosition), gr = inverseTransformDirection(reflect(-gv, normal), viewMatrix); float gf = 1.0 - max(dot(gv, normal), 0.0), g2 = gf * gf, up = gr.y; vec3 gs = up > 0.0 ? mix(uHor, uZen, 1.0 - exp(-up * 3.4)) : uHor * 0.30 * (1.0 + up) + uAmb * 0.06; outgoingLight += shine * (mirrorC + (1.0 - mirrorC) * g2 * g2 * gf) * (gs + uSunC * pow(max(dot(gr, uKey), 0.0), 24.0 + 200.0 * shine) * 1.6); }`)
   .replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, vHz.rgb, vHz.a);\n#include <tonemapping_fragment>').replace('#include <fog_fragment>', '');
+const FRAG_NEXT = `#undef STANDARD\n#undef PHYSICAL\n#undef USE_CLEARCOAT\n#undef USE_SHEEN\n${THREE.ShaderLib.lambert.fragmentShader}`
+  .replace('#include <common>', '#include <common>\nuniform float roughness, metalness; varying vec3 vWp; varying vec4 vHz;')
+  .replace('#include <normal_fragment_begin>', 'float gloss = 0.0;\n#include <roughnessmap_fragment>\n#include <metalnessmap_fragment>\n#include <normal_fragment_begin>')
+  .replace('#include <lights_lambert_fragment>', 'vec3 mirrorC = mix(vec3(0.045), diffuseColor.rgb, metalnessFactor); diffuseColor.rgb *= 1.0 - metalnessFactor;\n#include <lights_lambert_fragment>\n{ vec3 nw = normalize(inverseTransformDirection(normal, viewMatrix)); float hemi = clamp(nw.y * 0.5 + 0.5, 0.0, 1.0); float wBounce = (1.0 - hemi) * exp(-max(vWp.y, 0.0) * 0.14) * (1.0 - uNight * 0.75); reflectedLight.indirectDiffuse *= mix(vec3(0.76, 0.80, 0.84), vec3(1.08, 1.04, 0.98), hemi); reflectedLight.indirectDiffuse += diffuseColor.rgb * (uHor * 0.055 + uSunC * 0.012 * max(uKey.y, 0.0)) * wBounce; }')
+  .replace('#include <envmap_fragment>', `float shine = max(gloss, 1.0 - roughnessFactor * 1.3); if (shine > 0.02) { vec3 gv = normalize(vViewPosition), gr = inverseTransformDirection(reflect(-gv, normal), viewMatrix); float gf = 1.0 - max(dot(gv, normal), 0.0), g2 = gf * gf, up = gr.y; vec3 gs = up > 0.0 ? skyBase(normalize(gr)) : mix(uHor * 0.34, uHor * 0.16 + uAmb * 0.06, clamp(-up, 0.0, 1.0)); outgoingLight += shine * (mirrorC + (1.0 - mirrorC) * g2 * g2 * gf) * (gs + uSunC * pow(max(dot(gr, uKey), 0.0), 28.0 + 220.0 * shine) * 1.65); }`)
+  .replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, vHz.rgb, vHz.a);\n#include <tonemapping_fragment>').replace('#include <fog_fragment>', '');
 /** Turns a detailed built-in material's shader into the light one. Patches made for the full shader still fit afterwards. */
 export function lean(s: Shader) {
   Object.assign(s.uniforms, U);
   s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp; varying vec4 vHz;\n${SKY}`).replace('#include <project_vertex>', `#include <project_vertex>\nvec4 wA = vec4(transformed, 1.0);\n#ifdef USE_BATCHING\nwA = batchingMatrix * wA;\n#endif\n#ifdef USE_INSTANCING\nwA = instanceMatrix * wA;\n#endif\nvWp = (modelMatrix * wA).xyz;\n${HAZE_VERT}`);
   // Lamps and lines give off their own colour, so they only need the haze.
   if (!s.fragmentShader.includes('<lights_fragment_begin>')) { s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp; varying vec4 vHz;\n${LEAN_GLSL}`).replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, vHz.rgb, vHz.a);\n#include <tonemapping_fragment>').replace('#include <fog_fragment>', ''); return; }
-  s.fragmentShader = FRAG.replace('varying vec4 vHz;', `varying vec4 vHz;\n${LEAN_GLSL}`);
+  s.fragmentShader = (next() ? FRAG_NEXT : FRAG).replace('varying vec4 vHz;', `varying vec4 vHz;\n${LEAN_GLSL}`);
 }
 
 /** Hill's fit of the film curve with the grade the full picture gets afterwards, for shaders that draw straight to the screen. */

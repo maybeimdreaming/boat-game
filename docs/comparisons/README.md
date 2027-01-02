@@ -10,16 +10,16 @@ Every pair below was captured directly from the running game on a hardware GPU (
 
 | Scene | Frame Time (`?look=next`) | Triangles | Highlights |
 | --- | ---: | ---: | --- |
-| `forest` (Foghorn) | **8.8 ms** | 3.90M *(with 3D turf)* | Backlit Pacific redwoods, organic emerald moss & needle floor, mossy nurse logs, sword ferns, lush 3D grass |
-| `at-speed` (Flamingo) | **8.1 ms** | 840k | Remodeled Skipjack 30, volumetric clouds, tropical chop, TAA anti-smear spray, gull |
-| `night-street` (Empire Harbor) | **10.2 ms** | 2.00M | Photographed PBR night asphalt sheen, reflective glass-curtain towers with mullions & warm lobbies, NYC signals & neon |
-| `flamingo-street` (Flamingo) | **10.5 ms** | 1.92M | Photographed PBR asphalt & palm median, Art Deco pavilions, coral-stone patios & striped umbrellas, lush curbside 3D grass |
-| `open-sea` (Flamingo) | **7.8 ms** | 879k | Wave chop, foam, tropical palette, sculpted gulls |
-| `storm` (Foghorn) | **6.1 ms** | 874k | Open-ocean chop, Pacific emerald scatter, gulls |
-| `flamingo-shore` (Flamingo) | **9.7 ms** | 1.47M | Tropical aquamarine sandbars, mangroves, sculpted gulls |
-| `dusk-dock` (Foghorn) | **10.5 ms** | 2.17M | Calm harbor water, sharp TAA reflections, photo-dressed marina & fleet |
-| `leaks-harbor` (Great Leaks) | **11.1 ms** | 2.11M | Freshwater sapphire palette, physically shaded marina water, lakeside maples/oaks |
-| `skyline` (Empire Harbor) | **11.8 ms** | 2.22M | Estuary palette, TAA-stabilized skyline & harbor reflections, gulls, cinematic grade |
+| `forest` (Foghorn) | **9.5 ms** | 3.86M | Backlit Pacific redwoods, volumetric golden morning sun shafts (`N-03b`), mossy nurse logs, sword ferns, organic forest floor |
+| `at-speed` (Flamingo) | **8.1 ms** | 795k | Remodeled Skipjack 30, volumetric clouds, tropical chop, `G-05c` craft-tracked TAA, gull |
+| `night-street` (Empire Harbor) | **11.2 ms** | 2.11M | Dark architectural towers with warm/cool lit windows (`C-07`), wrought-iron fences & street courts (`C-08`), PBR night asphalt, sharp `G-05c` TAA |
+| `flamingo-street` (Flamingo) | **9.5 ms** | 2.27M | Mown striped lawns & short blades (`C-08`), leafy hedges, utility poles & sagging wires (`C-07`), Art Deco trims, empty-lot pools, PBR asphalt |
+| `open-sea` (Flamingo) | **8.3 ms** | 826k | Wave chop, foam, tropical palette, sculpted gulls |
+| `storm` (Foghorn) | **6.8 ms** | 909k | Open-ocean chop, Pacific emerald scatter, gulls |
+| `flamingo-shore` (Flamingo) | **9.3 ms** | 1.53M | Tropical aquamarine sandbars, mangroves, sculpted gulls |
+| `dusk-dock` (Foghorn) | **10.0 ms** | 2.30M | Calm harbor water, sharp `G-05c` TAA reflections & signage, photo-dressed marina & fleet |
+| `leaks-harbor` (Great Leaks) | **10.5 ms** | 2.24M | Freshwater sapphire palette, razor-sharp marina signage (`G-05c`), physically shaded harbor water |
+| `skyline` (Empire Harbor) | **11.5 ms** | 2.34M | Estuary palette, TAA-stabilized skyline & harbor reflections, gulls, shadow-preserving `F-01d` grade |
 
 ---
 

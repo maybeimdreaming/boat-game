@@ -5,8 +5,9 @@ import type { BoatSpec } from '../../sim/boats.ts';
 import type { World } from '../../sim/world.ts';
 import { U } from './atmosphere.ts';
 import { drawing } from '../level.ts';
+import { next } from '../look.ts';
 import { HAZE_VERT, LEAN_GLSL, HAZE_HEAD } from './lean.ts';
-import { BOW_GLSL, CUT_GLSL, HULL_GLSL, WAVE_GLSL, WAVE_HEAD, seaGeometry, seaMaps, uWave4 } from './ocean.ts';
+import { BOW_GLSL, CUT_GLSL, HULL_GLSL, WAVE_GLSL, WAVE_HEAD, seaGeometry, seaMaps, uWave4, waterPaletteFor } from './ocean.ts';
 import type { Ocean } from './ocean.ts';
 
 /** What the view asks of a sea, whichever one it is. */
@@ -25,33 +26,48 @@ export class LightSea implements Sea {
   /** Where the stern has been, newest first: position, speed and simulation time. */ private been: number[][] = []; private wake: THREE.Mesh; private wp = new Float32Array((TRAIL + 1) * 3 * 3); private wa = new Float32Array((TRAIL + 1) * 3 * 3); private len = 12.5; private beam = 4;
 
   constructor(w: World, maxTex?: number) {
-    const crisp = drawing.crisp;
+    const crisp = drawing.crisp, fresh = next(), pal = waterPaletteFor(w.meta.id);
     const tex = seaMaps(w, 4, maxTex), g = seaGeometry(LIGHT_SEA.rings, LIGHT_SEA.seg);
-    const share = this.uni = { ...U, ...uWave4, uSimT: { value: 0 }, uRain: { value: 0 }, uO: { value: new THREE.Vector2() }, uZ: { value: tex }, uShip: { value: new THREE.Vector4() }, uAcc: { value: new THREE.Vector3() }, uAtt: { value: new THREE.Vector3() }, uHullScale: { value: new THREE.Vector2(1, 1) }, uHullMode: { value: 0 }, uDrift: { value: new THREE.Vector4() } };
+    const share = this.uni = {
+      ...U, ...uWave4,
+      uSimT: { value: 0 }, uRain: { value: 0 }, uO: { value: new THREE.Vector2() }, uZ: { value: tex },
+      uShip: { value: new THREE.Vector4() }, uAcc: { value: new THREE.Vector3() }, uAtt: { value: new THREE.Vector3() },
+      uHullScale: { value: new THREE.Vector2(1, 1) }, uHullMode: { value: 0 }, uDrift: { value: new THREE.Vector4() },
+      ...(fresh ? {
+        uWShallow: { value: new THREE.Vector3(...pal.shallow) },
+        uWSilt: { value: new THREE.Vector3(...pal.silt) },
+        uWDeep: { value: new THREE.Vector3(...pal.deep) },
+        uWAbsorb: { value: new THREE.Vector3(...pal.absorb) },
+        uWGlow: { value: new THREE.Vector3(...pal.glow) },
+        uWBed: { value: pal.bedLimit },
+        uWHarbor: { value: pal.harborDark },
+      } : {}),
+    };
     this.mat = new THREE.ShaderMaterial({ uniforms: share,
       vertexShader: `${HAZE_HEAD} ${WAVE_HEAD} uniform vec2 uO; uniform vec4 uShip; varying vec2 vQ, vS; varying float vD, vW, vH; varying vec3 vP; varying vec4 vHz; ${BOW_GLSL}
         void main() { vec2 q = uO + vec2(position.x, -position.z); float dist = length(position.xz), h = 0.0; vec2 n = vec2(0.0);
           ${WAVE_GLSL}
           vQ = q; vD = dist; vW = sea; vS = n; vH = h; if (dist < 16.0 * max(uHullScale.x, 1.0)) { float sn = sin(uShip.z), cs = cos(uShip.z); h += bowWave(vec2(position.x * sn - position.z * cs, position.x * cs + position.z * sn), uShip.w); }
           vec4 wp = modelMatrix * vec4(position.x, h, position.z, 1.0); vec3 vWp = wp.xyz; vP = vWp; ${HAZE_VERT} gl_Position = projectionMatrix * viewMatrix * wp; }`,
-      fragmentShader: `varying vec2 vQ, vS; varying float vD, vW, vH; varying vec3 vP; varying vec4 vHz; uniform sampler2D uZ; uniform vec2 uHalf, uHullScale; uniform float uSimT, uHullMode, uRain; uniform vec4 uShip, uDrift; uniform vec3 uAcc, uAtt; ${LEAN_GLSL}
+      fragmentShader: `varying vec2 vQ, vS; varying float vD, vW, vH; varying vec3 vP; varying vec4 vHz; uniform sampler2D uZ; uniform vec2 uHalf, uHullScale; uniform float uSimT, uHullMode, uRain; uniform vec4 uShip, uDrift; uniform vec3 uAcc, uAtt; ${fresh ? 'uniform vec3 uWShallow, uWSilt, uWDeep, uWAbsorb, uWGlow; uniform float uWBed, uWHarbor;' : ''} ${LEAN_GLSL}
         ${HULL_GLSL}
         void main() {
           ${CUT_GLSL}
-          float dep = max(vP.y - texture2D(uZ, vec2(vQ.x / (2.0 * uHalf.x) + 0.5, 0.5 - vQ.y / (2.0 * uHalf.y))).r, 0.0), wind = min(vW, 1.3) * 0.72 + 0.20; vec3 V = cameraPosition - vP; float L = length(V); V /= L;
+          float dep = max(vP.y - texture2D(uZ, vec2(vQ.x / (2.0 * uHalf.x) + 0.5, 0.5 - vQ.y / (2.0 * uHalf.y))).r, 0.0), wind = min(vW, 1.3) * 0.72 + 0.20; ${fresh ? 'float harbor = 1.0 - smoothstep(0.18, 0.62, vW); wind *= mix(1.0, 0.62, harbor);' : ''} vec3 V = cameraPosition - vP; float L = length(V); V /= L;
           // Two sheets of ripples sliding over each other, turned so that their repeats never line up. Far off they blur to flat by themselves, and count as roughness instead.
           vec2 q = vQ${WANDER}; vec4 a = texture2D(uNoise, mat2(0.819, 0.574, -0.574, 0.819) * q / 21.0 + uDrift.xy), b = texture2D(uNoise, mat2(0.342, -0.940, 0.940, 0.342) * q / 7.3 + uDrift.zw);
           // Rain roughens the short waves and broadens the sun's reflection.
-          vec2 rip = (a.rg + b.gr - 1.0) * (wind + 0.32 * uRain) * 0.36${crisp ? FINE : ''}, sl = vS + rip; float far = smoothstep(30.0, 500.0, L);
+          vec2 rip = (a.rg + b.gr - 1.0) * (wind + 0.32 * uRain) * 0.36${crisp ? FINE : ''}${fresh ? ' + (b.rg - 0.5) * uRain * 0.14 * (1.0 - smoothstep(20.0, 120.0, L))' : ''}, sl = vS + rip; float far = smoothstep(30.0, 500.0, L);
           vec3 N = normalize(vec3(-sl.x, 1.0, sl.y)); float nv = clamp(dot(N, V), 0.02, 1.0), f1 = 1.0 - nv, f2 = f1 * f1, F = (0.02 + 0.98 * f2 * f2 * f1) * (1.0 - 0.42 * far * wind);
           vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.02 + 0.24 * wind * far; vec3 sky = skyBase(normalize(R)); float ny = max(uKey.y, 0.0); vec3 light = uAmb * 1.1 + uSunC * ny * 0.50;
           // Colour from within, as in the full sea: green where it is shallow, blue in the channels, and the bottom showing through.
-          float silt = texture2D(uNoise, vQ / 2300.0).r; vec3 green = uLook > 0.5 ? mix(vec3(0.010, 0.088, 0.092), vec3(0.020, 0.102, 0.094), silt) : mix(vec3(0.015, 0.042, 0.046), vec3(0.031, 0.056, 0.047), silt), blue = uLook > 0.5 ? vec3(0.0035, 0.030, 0.062) : vec3(0.0070, 0.0215, 0.0375);
-          vec3 body = mix(green, blue, (1.0 - exp(-dep * 0.085)) * (1.0 - 0.22 * silt)) * light * clamp(0.35 + 0.65 * dot(N, uKey) / max(uKey.y, 0.30), 0.45, 1.7);
+          float silt = texture2D(uNoise, vQ / 2300.0).r; ${fresh
+            ? 'vec3 green = mix(uWShallow, uWSilt, silt), blue = uWDeep; vec3 body = mix(green, blue, (1.0 - exp(-dep * 0.085)) * (1.0 - 0.22 * silt)) * mix(1.0, uWHarbor, harbor * 0.55) * light * clamp(0.35 + 0.65 * dot(N, uKey) / max(uKey.y, 0.30), 0.45, 1.7);'
+            : 'vec3 green = uLook > 0.5 ? mix(vec3(0.010, 0.088, 0.092), vec3(0.020, 0.102, 0.094), silt) : mix(vec3(0.015, 0.042, 0.046), vec3(0.031, 0.056, 0.047), silt), blue = uLook > 0.5 ? vec3(0.0035, 0.030, 0.062) : vec3(0.0070, 0.0215, 0.0375); vec3 body = mix(green, blue, (1.0 - exp(-dep * 0.085)) * (1.0 - 0.22 * silt)) * light * clamp(0.35 + 0.65 * dot(N, uKey) / max(uKey.y, 0.30), 0.45, 1.7);'}
           float rim = max(-dot(V.xz, uKey.xz), 0.0);
-          body += vec3(0.006, 0.09, 0.08) * uSunC * rim * rim * clamp(vH, 0.0, 0.7) * smoothstep(0.0, 0.12, ny);
-          float bedLimit = mix(4.0, 13.0, uLook);
-          if (dep < bedLimit) { vec3 T = exp(-dep * (1.0 + 0.6 / max(nv, 0.3)) * mix(vec3(1.15, 0.60, 0.72), vec3(0.62, 0.115, 0.125), uLook));
+          body += ${fresh ? 'uWGlow * 0.48' : 'vec3(0.006, 0.09, 0.08)'} * uSunC * rim * rim * clamp(vH, 0.0, 0.7) * smoothstep(0.0, 0.12, ny);
+          float bedLimit = ${fresh ? 'uWBed' : 'mix(4.0, 13.0, uLook)'};
+          if (dep < bedLimit) { vec3 T = exp(-dep * (1.0 + 0.6 / max(nv, 0.3)) * ${fresh ? 'uWAbsorb' : 'mix(vec3(1.15, 0.60, 0.72), vec3(0.62, 0.115, 0.125), uLook)'});
             T *= 1.0 - smoothstep(bedLimit * 0.72, bedLimit, dep);
             float web = smoothstep(0.56, 0.96, a.b * 0.62 + b.b * 0.53) * smoothstep(0.05, 0.7, dep) * smoothstep(0.1, 0.4, ny); body = mix(body, mix(vec3(0.215, 0.185, 0.13), vec3(0.38, 0.34, 0.255), uLook) * (0.72 + 0.5 * b.g) * (light + uSunC * web * 0.42), T); }
           vec3 H = normalize(V + uKey); float nh = max(dot(N, H), 0.0), tight = mix(420.0 - 135.0 * uRain, 90.0, far); vec3 c = mix(body, sky, F) + uSunC * pow(nh, tight) * (0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0)) * tight * 0.028 * smoothstep(0.0, 0.05, uKey.y) * mix(1.0, 0.5, uNight);
