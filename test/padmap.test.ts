@@ -47,3 +47,27 @@ test('choosing a button takes one press and lets nothing else happen', () => {
 test('in a room the button for slower time talks, unless talking has one of its own', () => {
   assert.equal(doingIn(BINDS, B.left, false), 'slower'); assert.equal(doingIn(BINDS, B.left, true), 'talk'); assert.equal(doingIn(BINDS, B.right, true), 'faster'); const b = bind(BINDS, 'talk', B.y); assert.equal(doingIn(b, B.y, true), 'talk'); assert.equal(doingIn(b, B.left, true), 'slower');
 });
+
+// Made the way Firefox's own source numbers a DualSense, in the versions before 152. See firefoxSony() in padmap.ts.
+test('a DualSense in an older Firefox: every button, stick, trigger and the D-pad, on each system', () => {
+  const ID = '054c-0ce6-DualSense Wireless Controller', N = (v: number) => (v / 255) * 2 - 1, HAT = (n: number) => (n / 7) * 2 - 1;
+  const pads: [string, number, (o: { rx?: number; ry?: number; l2?: number; r2?: number; way?: number }) => number[], number[]][] = [
+    ['Windows', 15, (o) => [0, 0, o.rx ?? 0, N(o.l2 ?? 0), N(o.r2 ?? 0), o.ry ?? 0, 0, 0, 0, HAT(o.way ?? 8)], [2, 1, 3, 0]], ['Mac, cable', 15, (o) => [0, 0, o.rx ?? 0, o.ry ?? 0, N(o.l2 ?? 0), N(o.r2 ?? 0), HAT(o.way ?? 8)], []],
+    ['Mac, Bluetooth', 14, (o) => [0, 0, o.rx ?? 0, o.ry ?? 0, HAT(o.way ?? 8), N(o.l2 ?? 0), N(o.r2 ?? 0)], []],
+  ];
+  const SONYS = [B.x, B.a, B.b, B.y, B.lb, B.rb, , , B.back, B.start, B.l3, B.r3], WAYS = [[B.up], [B.up, B.right], [B.right], [B.right, B.down], [B.down], [B.down, B.left], [B.left], [B.left, B.up], []], ALL = [B.up, B.down, B.left, B.right];
+  for (const [os, n, axes] of pads) {
+    const g = new Guess(), at = (o: Parameters<typeof axes>[0], down: number[] = []) => g.read(odd(ID, axes(o), n, down))!;
+    SONYS.forEach((is, i) => { if (is === undefined) return; const s = at({}, [i]); assert.deepEqual([...s.buttons.keys()].filter((k) => s.buttons[k].pressed), [is], `${os}, button ${i}`); });
+    WAYS.forEach((is, i) => { const s = at({ way: i }); assert.deepEqual(ALL.filter((k) => s.buttons[k].pressed), ALL.filter((k) => (is as number[]).includes(k)), `${os}, D-pad ${i}`); });
+    const s = at({ rx: 0.7, ry: -0.4, l2: 255, r2: 51 }); assert.deepEqual(s.axes, [0, 0, 0.7, -0.4], os); assert.equal(s.buttons[B.lt].value, 1); assert.ok(Math.abs(s.buttons[B.rt].value - 0.2) < 1e-9, os); assert.equal(at({}).buttons[B.rt].value, 0);
+    const first = g.read(odd(ID, Array(axes({}).length).fill(0), n))!; assert.ok(first.axes.every((v) => !v) && first.buttons.every((v) => !v.value), `${os}: nothing has moved yet`);
+  }
+  // Linux says standard, and there the triggers' own buttons only know all or nothing.
+  const lin = (l: number, r: number, id = ID) => new Guess().read({ ...odd(id, [0.1, 0, 0, 0, l, r], 17, [B.rt]), mapping: 'standard' } as unknown as Gamepad)!; assert.ok(Math.abs(lin(-1, N(102)).buttons[B.rt].value - 0.4) < 1e-9); assert.equal(lin(0, 0).buttons[B.rt].value, 0); assert.equal(lin(-1, 1).axes.length, 4);
+  // And where the browser has it right already, it is left alone.
+  for (const p of [{ ...odd(ID, [0, 0, 0, 0], 17), mapping: 'standard' }, { ...odd('045e-02ea-Xbox', [0, 0, 0, 0, 1, 1], 17), mapping: 'standard' }, { ...odd('DualSense Wireless Controller Extended Gamepad', [0, 0, 0, 0], 17), mapping: 'standard' }] as unknown as Gamepad[]) assert.equal(new Guess().read(p), p);
+  // 115 on Linux lists them in the order of the kernel's codes, which the general guess reads.
+  const old = new Guess(); old.read(odd(ID, [0, 0, -1, 0, 0, -1, 0, 0], 13)); const o = old.read(odd(ID, [0, 0, -1, 0.5, 0, 1, 0, 1], 13, [2]))!; assert.ok(o.buttons[B.y].pressed && o.buttons[B.down].pressed && o.buttons[B.rt].value === 1); assert.equal(o.axes[2], 0.5);
+});
+test('a PlayStation controller is known by the name each browser gives it', () => { for (const id of ['054c-0ce6-DualSense Wireless Controller', '054c-0ce6-Sony Interactive Entertainment Wireless Controller', 'DualSense Wireless Controller Extended Gamepad', 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)']) assert.equal(brandOf(id), 'sony', id); });

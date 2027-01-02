@@ -58,6 +58,24 @@ export function helm(l: Layout, brand: Brand): [string, string][] {
   return [['Steer', l === 'lefty' ? 'Right stick' : 'Left stick'], ['Forward, reverse', t], ['Side thrusters', s], ['Look around', l === 'lefty' ? 'Left stick' : 'Right stick']];
 }
 
+/** Firefox's trigger on an axis of its own: -1 loose, 1 right down, and exactly 0, which it can't really be at, until it first moves. */
+const axisPull = (v: number) => { const a = v ? Math.min(1, Math.max(0, (v + 1) / 2)) : 0; return { pressed: a > 0.5, value: a }; };
+/** Firefox's D-pad on one axis: -1 is up and the eight ways go round clockwise to 1. Past 1 is nothing, and so is 0 before the first touch. */
+function hat(v: number): boolean[] { const n = v && v >= -1.01 && v <= 1.01 ? Math.round(((v + 1) * 7) / 2) : -1, on = (...w: number[]) => w.includes(n); return [on(7, 0, 1), on(3, 4, 5), on(5, 6, 7), on(1, 2, 3)]; }
+/**
+ * A DualSense as Firefox had it before version 152, and still has it in its long-lived releases 115 and 140. Worked out from Firefox's own source
+ * (dom/gamepad: LinuxGamepad.cpp, WindowsGamepad.cpp, CocoaGamepad.cpp) and the order the controller lists its parts in. Null for everything else.
+ * On Linux it says "standard", but the triggers sit on two axes at the end and their buttons only say all or nothing. That goes for any Sony pad.
+ * On Windows and Mac it has no layout: buttons in Sony's order, and axes by kind on Windows or in the order they come on a Mac, where Bluetooth has another.
+ */
+function firefoxSony(p: Gamepad): PadState | null {
+  if (!/^054c-[0-9a-f]{4}-/i.test(p.id)) return null; const ax = p.axes, b = (i: number) => p.buttons[i] ?? { pressed: false, value: 0 };
+  if (p.mapping === 'standard') return ax.length === 6 && p.buttons.length >= 16 ? { axes: ax.slice(0, 4), buttons: p.buttons.map((v, i) => (i === B.lt ? axisPull(ax[4]) : i === B.rt ? axisPull(ax[5]) : v)) } : null;
+  if (!/^054c-(0ce6|0df2)-/i.test(p.id) || p.buttons.length < 14) return null; // Linux has 13, and the general guess below is right for it
+  const order = ax.length === 10 ? [2, 5, 3, 4, 9] : ax.length === 7 ? (p.buttons.length === 14 ? [2, 3, 5, 6, 4] : [2, 3, 4, 5, 6]) : null; if (!order) return null;
+  const [rx, ry, l2, r2, way] = order.map((i) => ax[i]); return { axes: [ax[0], ax[1], rx, ry], buttons: [b(1), b(2), b(0), b(3), b(4), b(5), axisPull(l2), axisPull(r2), b(8), b(9), b(10), b(11), ...hat(way).map((on) => ({ pressed: on, value: on ? 1 : 0 })), b(12)] };
+}
+
 /**
  * Reads a pad the browser has no layout for. Only things with the sticks, triggers and buttons of a real gamepad count: wheels, flight sticks and the
  * pretend mouse that Steam makes also turn up in the list, and a mouse resting in a corner would look like a stick held hard over.
@@ -66,7 +84,7 @@ export function helm(l: Layout, brand: Brand): [string, string][] {
 export class Guess {
   private rested = new Set<string>();
   read(p: Gamepad): PadState | null {
-    if (p.mapping === 'standard') return p; if (p.axes.length < 6 || p.buttons.length < 11 || p.buttons.length > 20 || /mouse|keyboard|touchpad|extest|wheel|pedal|flight|throttle/i.test(p.id)) return null;
+    const five = p.buttons.length > 12 ? firefoxSony(p) : null; if (five) return five; if (p.mapping === 'standard') return p; if (p.axes.length < 6 || p.buttons.length < 11 || p.buttons.length > 20 || /mouse|keyboard|touchpad|extest|wheel|pedal|flight|throttle/i.test(p.id)) return null;
     const ax = p.axes, b = (i: number) => p.buttons[i] ?? { pressed: false, value: 0 }, made = (v: number) => ({ pressed: v > 0.5, value: v }), pull = (i: number) => { const k = `${p.index}|${i}`; if (ax[i] < -0.9) this.rested.add(k); return made(this.rested.has(k) ? Math.max(0, (ax[i] + 1) / 2) : 0); };
     const hx = ax[6] ?? 0, hy = ax[7] ?? 0, far = p.buttons.length >= 13, [bk, st, l3, r3] = far ? [8, 9, 11, 12] : [6, 7, 9, 10], [x, y] = far ? [3, 2] : [2, 3];
     return { axes: [ax[0], ax[1], ax[3], ax[4]], buttons: [b(0), b(1), b(x), b(y), b(4), b(5), pull(2), pull(5), b(bk), b(st), b(l3), b(r3), made(Math.max(0, -hy)), made(Math.max(0, hy)), made(Math.max(0, -hx)), made(Math.max(0, hx))] };

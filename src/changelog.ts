@@ -4,10 +4,15 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
-  { v: '0.25.4', date: '2027-01-01', name: 'Every room is a fresh start', changes: [
+  { v: '0.25.5', date: '2027-01-01', name: 'Every room is a fresh start', changes: [
     'Everybody starts a room with a Skipjack 30 and the same money. What you earn, buy or break there ends with the room, and your own game waits as you left it',
     'Reloading the page or a dropped connection still keeps you where you were in the room',
     'Leaving a room leads to the title screen',
+  ] },
+  { v: '0.25.4', date: '2027-01-01', name: 'PlayStation 5 controllers everywhere', changes: [
+    'Safari on a Mac gets the finer vibration for PlayStation 5 controllers, with each knock felt on the side it came from',
+    'In Firefox before version 152 every button, stick and trigger of these controllers now does what it should, and the throttle is no longer all or nothing',
+    'Controls, Controller says what your browser can do with one. Triggers that push back still need Chrome or Edge on a computer',
   ] },
   { v: '0.25.3', date: '2027-01-01', name: 'No saves in rooms', changes: [
     'Rooms have no saving and no loading any more, and nothing you do there goes over a save slot. Your money and boats are still kept as you go',
