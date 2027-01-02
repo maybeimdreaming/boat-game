@@ -16,7 +16,8 @@ export const ROOM_RATE = 1;
 const NEAR = 90, FAR = 260;
 
 const berths = new WeakMap<World, [x: number, y: number][]>();
-function toBerth(w: World, x: number, y: number): number {
+/** Metres to the nearest berth anywhere. */
+export function toBerth(w: World, x: number, y: number): number {
   let l = berths.get(w); if (!l) berths.set(w, (l = stations(w).flatMap((s) => s.berths.map((b): [number, number] => [b.x, b.y]))));
   let d = Infinity; for (const [bx, by] of l) d = Math.min(d, Math.hypot(bx - x, by - y));
   return d;
@@ -26,6 +27,15 @@ export function paceAt(w: World, x: number, y: number, ashore = false): number {
   if (ashore) return PACE.land;
   const k = clamp((toBerth(w, x, y) - NEAR) / (FAR - NEAR), 0, 1);
   return PACE.dock + (PACE.open - PACE.dock) * k * k * (3 - 2 * k);
+}
+/** Steering by hand beside a dock: all of it within `near` metres of a berth, none beyond `far`. `kn` is the speed she settles at with the lever right down, and `power` the most she pulls away with. */
+export const DOCKSIDE = { near: 20, far: 70, kn: 6.5, power: 0.3 } as const;
+const step01 = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+/** How much of the lever reaches the motors `d` metres from a berth, at `u` m/s ahead, so that she eases out and lines up without a leap. Whoever comes by at speed keeps all of it, and so does anybody braking. `left` is what damage, a tow or a low battery leave of the motors, so that they don't count twice. */
+export function dockside(throttle: number, u: number, d: number, left = 1): number {
+  const calm = (1 - step01(DOCKSIDE.near, DOCKSIDE.far, d)) * (1 - step01(4.2, 6, Math.abs(u))), on = Math.abs(throttle); if (!calm || !throttle || throttle * u < -0.2) return throttle;
+  const top = DOCKSIDE.kn * 0.5144 * (throttle < 0 ? 0.6 : 1), most = Math.min(1, DOCKSIDE.power / Math.max(left, 0.1)) * clamp((top * 1.1 - Math.abs(u)) / (top * 0.4), 0, 1);
+  return Math.sign(throttle) * (on + (on * most - on) * calm);
 }
 /** Moves a pace towards another without a jolt. `dt` is the player's own time. */
 export const ease = (now: number, to: number, dt: number) => now + (to - now) * (1 - Math.exp(-dt * 2));
