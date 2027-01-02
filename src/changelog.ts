@@ -7,7 +7,7 @@ export const CHANGELOG: readonly Release[] = [
   { v: '0.22.4', date: '2027-01-01', name: 'Fewer stutters', changes: [
     'Boats, bridges, docks and streets that come into sight are put together a little with every picture, where each of them used to hold the game up for a moment',
     'Self-driving works out its next move in about a third of the time. It steers as it did',
-    'Phones and tablets with fast screens get an even beat, where one picture used to stay up twice as long as the next',
+    'Devices with fast screens get an even beat, where one picture used to stay up twice as long as the next',
     'Controls, Display now says how many pictures came late and why, with a button that copies the list',
   ] },
   { v: '0.22.3', date: '2027-01-01', name: 'Looks better on phones', changes: [
