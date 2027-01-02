@@ -22,7 +22,7 @@ export class Prompts {
   }
 }
 
-export interface PadPage { prefs: PadPrefs; brand(): Brand; /** The controller being used, if there is one. */ name(): string; save(): void; redraw(): void; /** Asks for the next button that goes down. Null stops asking. */ catch(f: ((n: number) => void) | null): void; test(): void }
+export interface PadPage { prefs: PadPrefs; brand(): Brand; /** The controller being used, if there is one. */ name(): string; save(): void; redraw(): void; /** Asks for the next button that goes down. Null stops asking. */ catch(f: ((n: number) => void) | null): void; test(): void; /** The part about a DualSense's triggers, if there is anything to say. */ triggers?(p: Rows): void }
 let asking: Action | null = null;
 /** The Controller page, in Controls and in Options. */
 export function drawPad(p: Rows, o: PadPage) {
@@ -31,7 +31,7 @@ export function drawPad(p: Rows, o: PadPage) {
   if (!name) p.note('If it moves the mouse pointer instead, Steam is using it as a mouse. In Steam, open Settings, Controller, Desktop Layout and pick a gamepad layout, or add your browser to Steam and start it from there. Menus also work with the arrow keys, Enter and Escape.');
   p.head('Sticks'); p.seg(LAYOUTS, () => f.layout, (v) => { f.layout = v; done(); }); p.stats(helm(f.layout, brand)); p.toggle('Button hints', 'Shows on screen which button does what', () => f.hints, (v) => { f.hints = v; o.save(); });
   const say = p.head('Looking around, speed', `${Math.round(f.look * 100)}%`); p.slider('Looking around, speed', 0.4, 2, 0.1, f.look, (v) => { f.look = v; say(`${Math.round(v * 100)}%`); o.save(); });
-  p.toggle('Look up by pulling down', '', () => f.invert, (v) => { f.invert = v; o.save(); }); p.toggle('Vibration', 'Not every browser and controller can', () => f.rumble, (v) => { f.rumble = v; o.save(); if (v) o.test(); });
+  p.toggle('Look up by pulling down', '', () => f.invert, (v) => { f.invert = v; o.save(); }); p.toggle('Vibration', 'Not every browser and controller can', () => f.rumble, (v) => { f.rumble = v; o.save(); if (v) o.test(); }); o.triggers?.(p);
   p.head('Buttons'); p.note(asking ? `Press the button for \u201c${ACTIONS.find(([a]) => a === asking)![1]}\u201d. ${spoken(B.start, brand)} cancels.` : 'Pick one, then press the button you want for it. If that button is taken, the two swap.');
   const list = document.createElement('div'); list.className = 'binds'; for (const [a, text] of ACTIONS) {
     const b = document.createElement('button'), t = document.createElement('span'), k = document.createElement('b'), n = f.binds[a]; b.type = 'button'; t.textContent = text; k.textContent = asking === a ? 'Press a button' : spoken(n, brand); if (asking === a) b.className = 'on'; b.append(t, k);

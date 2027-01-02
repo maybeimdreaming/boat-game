@@ -28,6 +28,7 @@ import { Eyes } from './cameras.ts';
 import { Autopilot, KN, MPH, PROFILES, hullPoints, zoneLimit } from './autopilot.ts';
 import type { Goal, Host, PlanFn } from './autopilot.ts';
 import { HAUL, anchorSpot, haul, tieSpot } from './moor.ts';
+import { dockside, toBerth } from './pace.ts';
 import { berthOccupied, findAnchorSpot, findOpenBerths } from './berths.ts';
 import type { Berth } from './berths.ts';
 import { FAST, bump, heft, shove } from './bump.ts';
@@ -299,7 +300,7 @@ export class Sim implements Host {
     if (hurt.water > 0) { extra.water = hurt.water; [extra.lean, extra.dip] = list(hurt); extra.bed = this.world.depth(b.x, b.y); }
     // Damage and an empty battery leave less to work with, whoever is steering.
     const foulKeep = this.garage ? this.garage.foulClear().keep : 0.35;
-    const power = this.charge <= 0 ? 0 : this.harm && this.charge < 0.05 ? 0.35 : 1, push = thrustLeft(hurt) * power * (this.fouled > 0 ? foulKeep : 1) * this.towPull, turn = rudderLeft(hurt) * (power ? 1 : 0);
+    const power = this.charge <= 0 ? 0 : this.harm && this.charge < 0.05 ? 0.35 : 1, push = thrustLeft(hurt) * power * (this.fouled > 0 ? foulKeep : 1) * this.towPull, turn = rudderLeft(hurt) * (power ? 1 : 0); this.left = push;
     if (this.coast) this.legs(dt);
     if (this.ashore) { this.drive({ throttle: c.throttle * power, rudder: c.rudder, sway: 0, yaw: 0 }, dt); this.contacts(dt); } else {
     const x0 = b.x, y0 = b.y, whole = push === 1 && turn === 1; stepBoat(b, whole ? c : { throttle: clamp(c.throttle, -0.6, 1) * push, rudder: clamp(c.rudder, -1, 1) * turn, sway: c.sway * power, yaw: c.yaw * power }, this._env, dt, extra, this.spec); this.contacts(dt);
@@ -332,11 +333,15 @@ export class Sim implements Host {
 
   /** Something wrong with the helm, felt only when steering by hand: a pull to one side, and less power ahead. See src/sim/jinx.ts. */
   quirk: { pull: number; power: number } | null = null;
+  /** Metres to the nearest berth, looked up twice a second while steering by hand, and how much of the motors' pull is left. */
+  private berthOff = Infinity; private tBerth = 0; private left = 1;
   /** What the player's hands do to the controls. When the world goes by quicker than life the wheel is eased, or she would spin like a top. */
   private byHand(m: Controls, dt: number): Controls {
     const q = this.quirk; if (q) m = { ...m, throttle: m.throttle > 0 ? m.throttle * q.power : m.throttle, rudder: clamp(m.rudder + q.pull, -1, 1) };
+    const b = this.boat, u = b.vx * Math.sin(b.h) + b.vy * Math.cos(b.h);
+    if (!this.ashore && !this.aground && this.police?.state !== 'chase') { /* sliding off the bottom or getting away takes all she has */ if ((this.tBerth -= dt) <= 0) { this.tBerth = 0.5; this.berthOff = toBerth(this.world, b.x, b.y); } m = { ...m, throttle: dockside(m.throttle, u, this.berthOff, this.left) }; }
     if (this.pace <= 1) { this.wheel = m.rudder; return { ...m, yaw: m.rudder * 0.8 }; }
-    const b = this.boat, u = b.vx * Math.sin(b.h) + b.vy * Math.cos(b.h), most = this.ashore ? 1 : helmShare(u, TURN / this.pace, this.spec), by = dt / this.pace / WHEEL;
+    const most = this.ashore ? 1 : helmShare(u, TURN / this.pace, this.spec), by = dt / this.pace / WHEEL;
     this.wheel += clamp(m.rudder * most - this.wheel, -by, by); return { ...m, rudder: this.wheel, yaw: this.wheel * 0.8 };
   }
 

@@ -54,6 +54,8 @@ All four are made up and drawn in code. No real charts, map data or aerial photo
 
 A controller works too: left stick to steer, triggers for power and reverse, shoulder buttons for the thrusters, A to hand over or take the helm, D-pad left and right for game speed. Controls → Controller shows and changes what each button does, offers one-stick and left-handed layouts, and can turn on button hints ([src/ui/padmap.ts](src/ui/padmap.ts), [src/ui/pad.ts](src/ui/pad.ts)). If a Steam controller only moves the mouse pointer, pick a gamepad layout for the desktop in Steam's controller settings. Menus also work with the arrow keys, Enter and Escape.
 
+On a PlayStation 5 controller the triggers push back with the load on the motors, and knocks are felt on the side they came from ([src/ui/feel.ts](src/ui/feel.ts), [src/ui/dualsense.ts](src/ui/dualsense.ts)). That goes through WebHID, so it needs Chrome or Edge on a computer and an `https` address (or `localhost`), and the player picks the controller once from Controls → Controller. On Linux the system has to let the browser reach the controller: the `steam-devices` package, or a udev rule for `hidraw` devices `054c:0ce6` and `054c:0df2` with `TAG+="uaccess"`. On Windows and Mac it works by cable only. A proxy that adds a `Permissions-Policy` header has to leave `hid` allowed for the site itself.
+
 Drag the view to look around; scroll or pinch to zoom. On a phone, a stick and thruster buttons appear when you have the helm.
 
 Tap the water, in the view or on the map, to send the boat there. Near a harbour, white arrows mark open berths: tap one to dock there instead.
