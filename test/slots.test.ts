@@ -61,7 +61,7 @@ test('writeSlot, listSlots, loadSlotToLive, and deleteSlot round-trip 3 independ
     harbors: 4,
     dockName: 'Quill Marina',
   });
-  assert.equal(s1.meta.slot, 1);
+  assert.equal(s1?.meta.slot, 1);
   assert.equal(activeSlot(st), 1);
   assert.equal(firstEmptySlot(st), 2);
 
@@ -109,10 +109,10 @@ test('writeSlot, listSlots, loadSlotToLive, and deleteSlot round-trip 3 independ
   assert.equal(st.getItem('sound'), 'on');
   assert.equal(st.getItem('mix'), '{"water":0.3}');
 
-  // Delete active slot 1 -> active shifts to remaining most recent slot (2)
+  // Delete active slot 1 -> the game being played is in no slot any more. It must not be saved over slot 2.
   assert.equal(deleteSlot(st, 1), true);
   assert.equal(readSlot(st, 1), null);
-  assert.equal(activeSlot(st), 2);
+  assert.equal(activeSlot(st), null);
   assert.equal(mostRecentSlot(st)?.meta.slot, 2);
 
   // Delete slot 2 -> all slots empty, active cleared

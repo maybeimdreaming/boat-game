@@ -26,6 +26,7 @@ To pick a place, use `/crew?place=great-leaks`, substituting `foghorn`, `flaming
 
 - Everybody makes a character before joining their first room. Anyone who already has one goes straight to picking a username.
 - Each player starts at a random dock that no other player is at. The boat arrives with the damage and charge it had. Riders already aboard come along, and a boat on tow is let go. Reloading the page, or a dropped connection, keeps you where you were.
+- Giving up the boat over a bill you can't pay ends that game. You leave the room for a moment, come to the character screen and the username page with both filled in, and join again with a fresh start at a new random dock. The save in your slot is not touched: the new start gets the first empty slot when you leave.
 - Names start with a letter and contain 3–18 ASCII letters, digits or underscores. Names are unique within a room, ignoring case. The filter checks common English profanity and spelling disguises. It can miss words or flag innocent ones.
 - Look for numbered dots on the small chart and names on the full chart. Boats on the same berth separate on the chart. Cast off and move a few metres apart to see each other’s hulls.
 - The chatbox under the map always shows the latest messages. Press it, or open **Trips → Room chat**, to talk to the room. Each message is limited to 180 characters and one send per second. Use **Mute** beside a sender to silence that name locally. The boat keeps moving with the chat window open.

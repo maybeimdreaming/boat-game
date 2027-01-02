@@ -4,6 +4,16 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.25.2', date: '2027-01-01', name: 'Saves you can rely on', changes: [
+    'A new game starts fresh, a loaded save opens where and how it was saved, and a deleted save stays gone. The game you were leaving used to write its last position over them',
+    'Going to another slot first saves the game you are playing in its own slot. Loading the slot you are in asks first if it would lose something',
+    'A save holds the time of day, every mile and a dock bill on credit too',
+    'If a save can\u2019t be made, the game says so and why, and the old save stays as it was',
+    'With the game open in two tabs, only the one you played last saves, and the other says so',
+    'Continue after choosing another place goes there, and no longer back to an older save',
+    'Giving up the boat leads to the title screen, where Continue opens your last save. In a room it leads to the character screen, and you join again at a new dock',
+    'A save code goes into an empty slot if there is one, and brings your miles along',
+  ] },
   { v: '0.25.1', date: '2027-01-01', name: 'Easy does it', changes: [
     'Boats ease away from the dock instead of leaping off, which makes lining up with a berth easier. Full power comes back as you get clear, and braking is as strong as ever',
   ] },

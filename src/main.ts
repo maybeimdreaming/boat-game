@@ -54,20 +54,9 @@ import { LocationEggs, hornReply } from './sim/eggs.ts';
 import { Shipwrecked, offshore } from './sim/shipwrecked.ts';
 import { Gigs, unmanned } from './sim/gigs.ts';
 import { CLEAN_DOCK_BONUS, Logbook, encodeTransfer, rankFor } from './sim/progress.ts';
-import {
-  ACTIVE_SLOT_KEY,
-  activeSlot,
-  clearCareerLive,
-  deleteFromTitle,
-  deleteSlot,
-  firstEmptySlot,
-  hasLegacyCareer,
-  listSlots,
-  loadSlotToLive,
-  mostRecentSlot,
-  writeSlot,
-} from './sim/slots.ts';
-import type { SlotId, SlotStorage } from './sim/slots.ts';
+import { Career, PAGE_KEY, excuse } from './career.ts'; import type { Meta as SlotCard } from './career.ts';
+import { isCareerKey, isPerPlace, listSlots, livePlayed, mostRecentSlot } from './sim/slots.ts';
+import type { SlotId, SlotStorage, StoreKey } from './sim/slots.ts';
 import { PauseMenu } from './ui/pause.ts';
 import { PhotoMode, drawLogbook } from './ui/logbook.ts';
 import { player } from './sim/look.ts';
@@ -113,22 +102,33 @@ import { Earshot, QUIET } from './sim/earshot.ts';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const text = (id: string, v: string) => { const e = $(id); if (e && e.textContent !== v) e.textContent = v; };
 const app = $('app'), root = document.documentElement, q = new URLSearchParams(location.search);
-const PER_PLACE = ['last', 'recent', 'trip', 'owed', 'ride', 'credit'], here = placeInfo(PLACE), key = (k: string) => (PER_PLACE.includes(k) ? keyFor(here, k) : k); // the harbours, passengers and the trip under way belong to the place; money, looks and settings go everywhere
-const store = { get: (k: string) => { try { return localStorage.getItem(key(k)); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(key(k), v); } catch { /* private mode */ } } };
-// Links can also set the pace, the weather, the boat or a guest, for trying things out. In a room with other players that would not be fair.
-if (validRoom(q.get('room') ?? '')) for (const k of ['rate', 'weather', 'boat', 'gig', 'egg', 'deckster']) q.delete(k);
+const here = placeInfo(PLACE), key = (k: StoreKey) => (isPerPlace(k) ? keyFor(here, k) : k);
+/** The browser's storage. Writing throws when it is full, and whoever writes has to answer for that. */
 const rawStorage: SlotStorage = {
   getItem: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
-  setItem: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
+  setItem: (k, v) => localStorage.setItem(k, v),
   removeItem: (k) => { try { localStorage.removeItem(k); } catch { /* private mode */ } },
 };
-const isNewGame = q.get('newgame') === '1';
+/** The game being played, and the only way to another one (career.ts). `pen` is how it reaches the game once there is one. Everything of the game goes through `store.set`, which is silent once the page has been left. */
+const pen = { write: () => {}, meta: (): SlotCard => ({ placeId: here.id, placeName: here.name, boatId: STARTER_BOAT, boatName: '', cash: 0, moneyOn: true, rank: '', odoNm: 0, ownedBoats: 1, harbors: 0, dockName: '' }), ended: () => false, lost: () => {}, failed: () => {} };
+const career = new Career({
+  storage: rawStorage, write: () => pen.write(), meta: () => pen.meta(), ended: () => pen.ended(), lost: () => pen.lost(), failed: () => pen.failed(),
+  go: (place, params) => {
+    const u = new URL(location.href); for (const k of ['from', 'to', 'go', 'place', 'title', 'newgame', 'boat', 'room', 'seed', 'hour', 'day', 'rate', 'weather', 'gig', 'egg', 'deckster']) u.searchParams.delete(k); // whatever a link had set up is for the game it opened
+    u.searchParams.set('place', place); for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v); location.replace(u.href); // not a page to come back to with Back
+  },
+});
+const store = { get: (k: StoreKey) => rawStorage.getItem(key(k)), set: (k: StoreKey, v: string) => { if (isCareerKey(k)) career.set(k, key(k), v); else try { rawStorage.setItem(key(k), v); } catch { /* only a setting */ } } };
+// Links can also set the pace, the weather, the boat or a guest, for trying things out. In a room with other players that would not be fair.
+if (validRoom(q.get('room') ?? '')) for (const k of ['rate', 'weather', 'boat', 'gig', 'egg', 'deckster']) q.delete(k);
+/** Also when the page was loaded again before the story was over. */
+const isNewGame = q.get('newgame') === '1' || (q.get('title') === '0' && !q.has('to') && !q.has('room') && career.slot !== null && !livePlayed(rawStorage));
 if (isNewGame) {
   try { const u = new URL(location.href); u.searchParams.delete('newgame'); history.replaceState(null, '', u.href); } catch { /* ignore */ }
 }
 
 // The knitted name greets you while the place loads and stays for the title screen. Links that already say where to go skip it.
-const titled = q.get('title') !== '0' && !q.has('to') && !isNewGame, wordmark = () => { const wide = innerWidth > innerHeight; try { knit($<HTMLCanvasElement>('knit'), wide ? [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT ADVENTURE', rows: 10 }] : [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT', rows: 13 }, { text: 'ADVENTURE', rows: 13 }], Math.min(innerWidth - 32, wide ? Math.min(620, innerWidth * 0.46, innerHeight * 0.95) : 460)); } catch (e) { boot.note(e); /* only the lettering */ } };
+const titled = q.get('title') !== '0' && !q.has('to') && !isNewGame, wordmark = () => { const wide = innerWidth > innerHeight; try { knit($<HTMLCanvasElement>('knit'), wide ? [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT ADVENTURE', rows: 10 }] : [{ text: "SOCK BOY'S", rows: 17 }, { text: 'BOAT', rows: 13 }, { text: 'ADVENTURE', rows: 13 }], Math.min(innerWidth - 32, wide ? Math.min(620, innerWidth * 0.46, innerHeight * 0.95) : 460)); } catch (e) { boot.note(e); /* only the lettering */ } }; if (!titled) career.play();
 if (!titled) { $('lmsg').textContent = `Loading ${here.name}`; } // the title belongs to the whole game, so it names no place
 wordmark(); void document.fonts.load("850 40px 'Inter Variable'").then(wordmark, () => { /* the plain letters do */ }); addEventListener('resize', () => { if (!$('load').classList.contains('done')) wordmark(); });
 
@@ -217,7 +217,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const room = q.get('room') ?? '', /** The world everybody in the room has, once the server tells of it. */ shared = new Follow(sim);
   /** The room this browser tab is in, so reloading the page carries on from where she was. */
   const tab = { get: () => { try { return sessionStorage.getItem('room') ?? ''; } catch { return ''; } }, set: (v: string) => { try { sessionStorage.setItem('room', v); } catch { /* private mode */ } } };
-  const berthed = here.id + ':' + room, reloaded = !!saved && tab.get() === berthed; if (!validRoom(room)) tab.set('');
+  const berthed = here.id + ':' + room, again = { name: '' }; let reloaded = !!saved && tab.get() === berthed; if (!validRoom(room)) tab.set('');
   let fleet: Fleet | undefined, crew: ReturnType<typeof crewUI> | undefined;
   function leaveFleet() {
     fleet?.leave();
@@ -278,7 +278,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   const policyRate = () => premium(BOAT_PRICES[sim.spec.id], garage.policy.accidents);
   type Mode = 'reality' | 'map' | 'calm'; let mode: Mode = 'reality', back: Mode = 'reality';
   let paused = false, rate = clamp(Number(q.get('rate')) || 1, 1, 4), hour = startHour(), dark = false, evN = 0, arrivedAt: { name: string; t: number } | null = null, legLen = 1;
-  const flag = (k: string, d = true) => { const v = store.get(k); return v === null ? d : v === '1'; }, setFlag = (k: string, v: boolean) => store.set(k, v ? '1' : '0');
+  const flag = (k: StoreKey, d = true) => { const v = store.get(k); return v === null ? d : v === '1'; }, setFlag = (k: StoreKey, v: boolean) => store.set(k, v ? '1' : '0');
 
   // ---- view, camera, time of day ----
   // The clock runs with the simulation, faster than life so a day goes by as you play. Speeding time up stops helping it past 4x, or the sky would flicker.
@@ -640,12 +640,17 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (keep !== 'arrive') $('arrive').hidden = true;
     if (keep !== 'pick') hidePick();
   };
-  /** Writes the trip down, with any bill still waiting for an answer. Not before a saved trip has been picked up again, or its route would be lost. */
-  let importingCareer = false;
-  let keptT = 0; const keepTrip = () => { if (importingCareer) return; if (together()) saveGarage(); store.set('plan', sub.left.toFixed(0)); if (!keep || resume || asleep) return; keptT = performance.now(); store.set('trip', JSON.stringify(save(sim, law))); store.set('ride', rides.save()); store.set('reviews', rides.log()); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('gigs', gigs.save()); store.set('credit', purse.owing ? (purse.paid ? '2' : '1') : ''); if (!document.body.classList.contains('titled')) /* a bill from last time is put to the player on setting sail */ store.set('owed', purse.ask && !sim.over ? `${purse.ask.n}|${purse.ask.what}` : ''); };
-  const carryOn = () => { asleep = false; if (backOn.length) setTimeout(() => alerts.show('A change to the game', `${backOn.join(', ').replace(/^./, (s) => s.toUpperCase()).replace(/, ([^,]*)$/, ' and $1')} ${backOn.length > 1 ? 'are' : 'is'} back on for everyone`, 'plain', 8000), 2500); if (sim.over) overAt = performance.now() + 900; else if (resume) { resume = false; engage(); } const rawOwed = keep ? store.get('owed') : null; if (rawOwed && !purse.ask) { const [nStr, what] = rawOwed.split('|'), n = Number(nStr); store.set('owed', ''); if (Number.isFinite(n) && what) { if (n > 0) charge(n, what, what === 'tow' ? towIn : () => {}); else if (purse.on && purse.cash <= 0) { purse.ask = { n: 0, fee: purse.fee, what, then: () => { purse.lend = true; } }; borrow(); } } } };
+  /** Writes the trip down, with any bill still waiting for an answer. Not before a saved trip has been picked up again, or its route and its bill would be lost. */
+  let keptT = 0, underWay = false; const ownTime = () => store.set('hour', (ownHour ?? hour).toFixed(2));
+  const writeTrip = () => { store.set('trip', JSON.stringify(save(sim, law))); store.set('ride', rides.save()); store.set('reviews', rides.log()); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('gigs', gigs.save()); store.set('credit', purse.owing ? (purse.paid ? '2' : '1') : ''); store.set('owed', purse.ask && !sim.over ? `${purse.ask.n}|${purse.ask.what}` : ''); };
+  const keepTrip = () => { if (!underWay) return; if (together()) saveGarage(); keptT = performance.now(); store.set('plan', sub.left.toFixed(0)); ownTime(); trips.keep(); if (keep) writeTrip(); };
+  const carryOn = () => { asleep = false; if (backOn.length) setTimeout(() => alerts.show('A change to the game', `${backOn.join(', ').replace(/^./, (s) => s.toUpperCase()).replace(/, ([^,]*)$/, ' and $1')} ${backOn.length > 1 ? 'are' : 'is'} back on for everyone`, 'plain', 8000), 2500); if (sim.over) overAt = performance.now() + 900; else if (resume) { resume = false; engage(); } const rawOwed = keep ? store.get('owed') : null; if (rawOwed && !purse.ask) { const [nStr, what] = rawOwed.split('|'), n = Number(nStr); store.set('owed', ''); if (Number.isFinite(n) && what) { if (n > 0) charge(n, what, what === 'tow' ? towIn : () => {}); else if (purse.on && purse.cash <= 0) { purse.ask = { n: 0, fee: purse.fee, what, then: () => { purse.lend = true; } }; borrow(); } } } underWay = true; if (career.failing) setTimeout(pen.failed, 1500); /* it went wrong before there was anybody to tell */ };
   /** Everything stops while the page is out of sight, the sound with it. */
   document.addEventListener('visibilitychange', () => { hush(document.hidden); if (document.hidden) keepTrip(); }); addEventListener('pagehide', keepTrip);
+  // Another tab may have gone on with the game, and a page that was left can be brought back by the browser as it was.
+  addEventListener('storage', (e) => { if (e.key === null || e.key === PAGE_KEY) career.check(); }); document.addEventListener('visibilitychange', () => { if (!document.hidden) career.check(); }); addEventListener('pageshow', (e) => { if (e.persisted && (career.state === 'left' || !career.check() || (career.state === 'title' && career.stale))) location.reload(); });
+  pen.lost = () => { if (!together()) setPause(true); alerts.hold('elsewhere', true, 'Playing in another tab', 'This one has stopped saving. Reload it to play here', 'blue'); };
+  pen.failed = () => alerts.show('Your progress isn\u2019t being saved', 'This browser\u2019s storage is full or switched off', 'blue', 12_000);
   // ---- Schlooper, the ride app ----
   if (saved) { rides.load(store.get('ride'), sim); const c = store.get('credit'); if (c) purse.again(sim, c === '2'); } { const s = (store.get('ridden') ?? '').split('|').map(Number); if (s.length === 3 && s.every(Number.isFinite)) [rides.count, rides.total, rides.rating] = s; } rides.readLog(store.get('reviews')); let thanksAt = 0, ridH = 0, tripH = 128, ridT = 0, ridW = performance.now(); const stars = (n: number) => `${n.toFixed(1)} \u2605`;
   const keepRides = () => { store.set('ridden', [rides.count, rides.total, rides.rating.toFixed(3)].join('|')); store.set('reviews', rides.log()); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('gigs', gigs.save()); };
@@ -949,16 +954,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         stats: { odo: trips.odo, rides: rides.count, harbors: logbook.totalFound(), ownedBoats: garage.owned.size, cleanDocks: logbook.cleanDocks },
         sailTo: (spot) => { panel.close(); if (go(spot.x, spot.y, spot.n, spot.mode) && !ap.engaged && sim.selfDriving) engage(); },
         enterPhotoMode: () => { void enterPhotoMode(); },
-        exportSave: () => encodeTransfer((k) => { try { return localStorage.getItem(k); } catch { return null; } }),
-        importSave: (data) => {
-          // A device with existing saves restores into its current career.
-          if (listSlots(rawStorage).some(Boolean)) delete data[ACTIVE_SLOT_KEY];
-          try {
-            for (const [k, v] of Object.entries(data)) localStorage.setItem(k, v);
-          } catch { alerts.show('Restore failed', 'Check available storage', 'blue', 4200); return; }
-          importingCareer = true; // pagehide would write old gigs and reviews during reload.
-          location.reload();
-        },
+        exportSave: () => { pen.write(); return encodeTransfer((k) => rawStorage.getItem(k)); },
+        importSave: (data) => { const f = career.adopt(data, here.id); return f ? excuse(f) : null; },
       });
       p.head('This session');
       p.stats([['Odometer', n(trips.odo)], ['Self-driven', `${s.distance > 1 ? Math.floor((s.selfDriven / s.distance) * 100 + 0.01) : 0}%`], ['Current streak', n(sim.streak)], ['Best streak', n(trips.best)], ['Interventions', String(s.interventions)], ['Contacts', String(s.collisions + s.groundings)], ['Trips cut short', String(s.failures)], ['Closest pass', Number.isFinite(s.minSep) ? `${Math.max(0, Math.round(s.minSep))} m` : 'None yet']]);
@@ -1274,7 +1271,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     $('otow').hidden = !towName;
     $('otow').textContent = `Sea-Tow to ${towName}${hook ? `, ${hook.nmi.toFixed(1)} nmi${fee(share(hook.fee, o.by, o.fault))}` : ''}`;
     $('onew').textContent = o.kind === 'broke'
-      ? `Start fresh with ${usd(START_CASH)}`
+      ? (together() && fleet ? `Start over in this room with ${usd(START_CASH)}` : 'Back to the title')
       : `${o.kind === 'police' ? 'Pay impound bail' : 'File claim & relaunch'}${fee(dossier.claimFee)}`;
     $('otow').className = 'main';
     $('onew').className = towName ? '' : 'main';
@@ -1286,7 +1283,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     }
 
     const hasAnySave = listSlots(rawStorage).some((s) => s !== null);
-    $('oload').hidden = !hasAnySave;
+    $('oload').hidden = !hasAnySave; $('otitle').hidden = o.kind === 'broke'; if (o.kind === 'broke' && hasAnySave) text('over-record', 'Your last save is as you left it');
 
     closeOverlays();
     overEl.hidden = false;
@@ -1305,11 +1302,14 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   $('onew').onclick = () => {
     if (!sim.over) return;
     if (sim.over.kind === 'broke') {
-      purse.reset(); sub.reset(); rides.reset(); law.tickets = law.rest = 0; for (const p of PLACES) try { localStorage.setItem(keyFor(p, 'owed'), ''); } catch { /* private mode */ } garage.reset(); garage.setHomePort(home.n, true); saveGarage();
+      // Alone, that is the end of this game: the title, with the last save to go on from. In a room she joins it again with nothing, as if for the first time.
+      if (!fleet || !together()) { chime.tap(); const f = career.giveUp(here.id); if (f === 'elsewhere') career.toTitle(here.id); else if (f) alerts.show('The last save didn\u2019t open', excuse(f), 'blue', 6000); return; }
+      career.unslot(); // the new start must not go over the save of the old game
+      purse.reset(); sub.reset(); rides.reset(); law.tickets = law.rest = 0; for (const p of PLACES) career.set('owed', keyFor(p, 'owed'), ''); garage.reset(); garage.setHomePort(home.n, true); saveGarage();
       chosenBoat = STARTER_BOAT; store.set('boat', STARTER_BOAT); onBoatPick?.(STARTER_BOAT);
       if (hunt.hunt.open) { garage.grantFsd(); saveGarage(); } sub.free = cheats.now.freeDriving || garage.hasLifetimeFsd(); store.set('ridden', ''); store.set('reviews', ''); store.set('deckster', guest.save()); store.set('eggs', eggs.save()); store.set('gigs', gigs.save()); store.set('plan', sub.left.toFixed(0));
       bank(true); sim.restart();
-      closeOver('A fresh start', `${usd(purse.cash)} and a full battery at ${home.n}`);
+      closeOver('A fresh start', `${usd(purse.cash)} and a full battery`); again.name = fleet.restart(); shared.leave(); reloaded = false; landing = 0; tab.set(''); making = 'no';
       return;
     }
     const kind = sim.over.kind;
@@ -1341,10 +1341,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     chime.tap();
     pauseMenu.open('load');
   };
-  $('otitle').onclick = () => {
-    chime.tap();
-    navigatePlace(here.id, {});
-  };
+  $('otitle').onclick = () => { chime.tap(); career.toTitle(here.id, validRoom(room) && fleet ? { room } : {}, true); };
 
   // ---- readouts ----
   const ARROW = { left: 'M19 20v-8a5 5 0 0 0-5-5H5M9 3L5 7l4 4', right: 'M5 20v-8a5 5 0 0 1 5-5h9M15 3l4 4-4 4', pin: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 10.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z' };
@@ -1569,6 +1566,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     const a = acc / DT, pose = { x: prev.x + (b.x - prev.x) * a, y: prev.y + (b.y - prev.y) * a, h: prev.h + wrap(b.h - prev.h) * a, z: prev.z + (b.heave - prev.z) * a, pitch: prev.pitch + (b.pitch - prev.pitch) * a, roll: prev.roll + (b.roll - prev.roll) * a }; steady(pose, dt);
     if (fleet && !document.body.classList.contains('titled') && madeMe()) {
       crew ??= crewUI(fleet, here.name, leaveFleet, { me: () => sim.boat, say: (title, text) => alerts.show(title, text, 'blue', 4500), store });
+      if (again.name) { crew.rejoin(again.name); again.name = ''; }
       fleet.tick(now, () => sim.say(pose.z));
     }
     if (!document.body.classList.contains('titled')) { meetRoom(); insure(dt); pester(dt); }
@@ -1617,14 +1615,6 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   let storyDone = !!store.get('story');
   let pausedBeforeMenu = false;
 
-  const navigatePlace = (placeId: string, params: Record<string, string>) => {
-    const u = new URL(location.href);
-    for (const k of ['from', 'to', 'go', 'place', 'title', 'newgame', 'boat']) u.searchParams.delete(k);
-    u.searchParams.set('place', placeId);
-    for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
-    location.href = u.href;
-  };
-
   const buildSlotMeta = () => {
     const curSt = dock();
     const rank = rankFor({ odo: trips.odo, rides: rides.count, harbors: logbook.totalFound(), ownedBoats: garage.owned.size, cleanDocks: logbook.cleanDocks }).rank.title;
@@ -1643,34 +1633,10 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     };
   };
 
-  const saveToSlot = (slot: SlotId) => {
-    bank(true);
-    saveGarage();
-    saveLogbook();
-    keepRides();
-    store.set('boat', sim.spec.id);
-    store.set('place', here.id);
-    store.set('hour', hour.toFixed(2));
-    // Always snapshot the current trip state even if keepTrip is throttled.
-    store.set('trip', JSON.stringify(save(sim, law)));
-    store.set('ride', rides.save());
-    store.set('plan', sub.left.toFixed(0));
-    const savedSlot = writeSlot(rawStorage, slot, buildSlotMeta(), PLACES);
-    chime.arrive();
-    refreshTitleMenu();
-    return savedSlot;
-  };
-
-  const loadSlot = (slot: SlotId) => {
-    const loaded = loadSlotToLive(rawStorage, slot, PLACES);
-    if (!loaded) return;
-    navigatePlace(loaded.meta.placeId, { title: '0' });
-  };
-
-  const startNewGame = (placeId: string, slot: SlotId) => {
-    clearCareerLive(rawStorage, PLACES, slot, placeId);
-    navigatePlace(placeId, { title: '0', newgame: '1' });
-  };
+  pen.meta = buildSlotMeta; pen.ended = () => !!sim.over;
+  /** All of the game at once, for a slot. */
+  pen.write = () => { bank(true); saveGarage(); saveLogbook(); keepRides(); trips.keep(); store.set('boat', sim.spec.id); store.set('place', here.id); store.set('plan', sub.left.toFixed(0)); ownTime(); writeTrip(); };
+  const loadSlot = (slot: SlotId, sure: boolean) => { const f = career.load(slot, sure); return f && excuse(f); };
 
   const openPauseMenu = () => {
     if (sim.over || document.body.classList.contains('titled') || posing) return;
@@ -1689,10 +1655,10 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       boat: garage.nameFor(sim.spec).title,
       place: here.name,
       cash: purse.on ? usd(Math.floor(purse.cash)) : 'Free Play',
-      slot: activeSlot(rawStorage),
+      slot: career.slot,
     }),
     slots: () => listSlots(rawStorage),
-    activeSlot: () => activeSlot(rawStorage),
+    activeSlot: () => career.slot,
     usd,
     tap: () => chime.tap(),
     resume: () => { if (!pausedBeforeMenu) setPause(false); },
@@ -1700,22 +1666,15 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     drawGraphics: (p) => drawGraphics(p, gfxPage),
     drawSound: (p) => drawSound(p, soundPage),
     quit: () => quit(),
-    saveToSlot,
+    saveToSlot: (slot) => { const f = career.save(slot); if (f) { chime.notice(); return excuse(f, slot); } chime.arrive(); return null; },
     loadSlot,
-    deleteSlot: (slot) => {
-      if (!document.body.classList.contains('titled')) deleteSlot(rawStorage, slot);
-      else if (deleteFromTitle(rawStorage, slot, PLACES)) { importingCareer = true; /* leaving must not write the old career back */ navigatePlace(mostRecentSlot(rawStorage)?.meta.placeId ?? here.id, {}); return; }
-      refreshTitleMenu();
-    },
-    startNewGame,
+    loses: (slot) => career.loses(slot),
+    unreadable: (slot) => career.unreadable(slot),
+    deleteSlot: (slot) => { const f = career.remove(slot, here.id); refreshTitleMenu(); return f && excuse(f); },
+    startNewGame: (placeId, slot, sure) => { const f = career.begin(placeId, slot, sure); return f && excuse(f); },
     openControls: () => { if (!pausedBeforeMenu) setPause(false); panel.open('Display'); },
     openPhotoMode: () => { void enterPhotoMode(pausedBeforeMenu); },
-    returnToTitle: () => {
-      const act = activeSlot(rawStorage);
-      if (act) saveToSlot(act);
-      else keepTrip();
-      navigatePlace(here.id, {});
-    },
+    returnToTitle: (sure) => { const f = career.toTitle(here.id, validRoom(room) && fleet ? { room } : {}, sure); return f && excuse(f); },
     options: {
       getView: () => style,
       setView: (v) => void setStyle(v),
@@ -1730,38 +1689,29 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     onToggle: (o) => { $('bmenu').classList.toggle('on', o); },
   });
 
-  // Migrate pre-slot returning players into Slot 1 automatically so Continue works seamlessly.
-  if (hasLegacyCareer(rawStorage, PLACES)) {
-    writeSlot(rawStorage, activeSlot(rawStorage) ?? 1, buildSlotMeta(), PLACES);
-  }
-  // If arriving from New Game, seed the chosen slot right away so it shows up immediately.
-  if (isNewGame) {
-    const target = activeSlot(rawStorage) ?? firstEmptySlot(rawStorage) ?? 1;
-    writeSlot(rawStorage, target, buildSlotMeta(), PLACES);
-  }
+  // A game from before there were slots gets one, and so does one whose first save never came. A new game shows up in its slot right away.
+  if (isNewGame) career.seed(); else career.settle();
 
   /** Saves, then closes the window. Browsers only let a page close windows it opened itself (or an installed app), so otherwise it says that it is safe to close. */
-  const quit = () => {
-    const act = activeSlot(rawStorage) ?? (document.body.classList.contains('titled') ? null : listSlots(rawStorage).findIndex((v) => !v) + 1 || null) as SlotId | null, had = !!act && !!listSlots(rawStorage)[act - 1];
-    if (act && (had || !document.body.classList.contains('titled'))) saveToSlot(act); else keepTrip();
+  const quit = (): string | null => {
+    const { slot, fault } = career.quit(); if (fault && !document.body.classList.contains('titled')) return excuse(fault, slot);
     setPause(true); startScreen?.stop(); chime.tap(); window.close();
-    setTimeout(() => { text('byet', act ? 'Saved. See you soon.' : 'See you soon.'); $('bye').hidden = false; $('byeback').focus(); }, 200);
+    setTimeout(() => { text('byet', fault ? excuse(fault, slot) : slot ? 'Saved. See you soon.' : 'See you soon.'); $('bye').hidden = false; $('byeback').focus(); }, 200); return null;
   };
-  $('byeback').onclick = () => navigatePlace(here.id, {}); $('tquit').onclick = () => quit();
+  $('byeback').onclick = () => { if (career.state === 'left') location.reload(); else career.toTitle(here.id); }; $('tquit').onclick = () => void quit();
   const refreshTitleMenu = () => {
     const allSlots = listSlots(rawStorage);
     const used = allSlots.filter(Boolean).length;
     const cont = mostRecentSlot(rawStorage);
     const contBtn = $('tcont'), newBtn = $('tnew');
-    contBtn.hidden = !cont;
-    contBtn.classList.toggle('tprimary', !!cont);
-    newBtn.classList.toggle('tprimary', !cont);
-    if (cont) {
-      const m = cont.meta;
-      text('tcont-sub', `Slot ${m.slot} \u00b7 ${m.placeName}${m.moneyOn ? ` \u00b7 ${usd(Math.floor(m.cash))}` : ''}`);
-    }
+    // The game that was being played goes on from where it was left. Only without one does Continue open a save.
+    const live = livePlayed(rawStorage), any = live || !!cont;
+    contBtn.hidden = !any;
+    contBtn.classList.toggle('tprimary', any);
+    newBtn.classList.toggle('tprimary', !any);
+    if (any) { const m = live ? pen.meta() : cont!.meta, n = live ? career.slot : cont!.meta.slot; text('tcont-sub', `${n ? `Slot ${n}` : 'Not in a slot yet'} \u00b7 ${m.placeName}${m.moneyOn ? ` \u00b7 ${usd(Math.floor(m.cash))}` : ''}`); }
     text('tnew-sub', used >= 3 ? 'Choose region & overwrite a slot' : 'Pick waters & start fresh');
-    text('tquit-t', cont ? 'Save and Quit' : 'Quit'); text('tload-sub', used ? `${used} of 3 slots saved` : 'No saved slots yet');
+    text('tquit-t', any ? 'Save and Quit' : 'Quit'); text('tload-sub', used ? `${used} of 3 slots saved` : 'No saved slots yet');
   };
 
   const openTitle = () => {
@@ -1780,10 +1730,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     $('load').classList.add('telling');
     tellStory($('story'), (p, first) => { lens.aim(p.shot); if (!first) chime.tap(); }, () => {
       lens.aim(null);
-      storyDone = true;
-      store.set('story', '1');
-      const act = activeSlot(rawStorage);
-      if (act) writeSlot(rawStorage, act, buildSlotMeta(), PLACES);
+      career.play(); const first = !storyDone; storyDone = true; store.set('story', '1'); if (first) career.seed();
       $('story').hidden = true;
       $('load').classList.remove('telling');
       setSail();
@@ -1798,22 +1745,21 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     $('load').classList.add('done');
     startScreen?.dispose();
     startScreen = null;
+    career.play();
     practise();
     viz.setCam(camMode);
     fit();
     carryOn();
+    keepTrip(); saveGarage();
     hud();
   };
 
   $('tcont').onclick = () => {
     chime.tap();
+    if (career.stale) { career.reopen(here.id); return; } // it went on in another tab while this title was up
+    if (livePlayed(rawStorage)) { setSail(); return; }
     const cont = mostRecentSlot(rawStorage);
-    if (!cont) { pauseMenu.open('new'); return; }
-    if (cont.meta.placeId !== here.id || (activeSlot(rawStorage) !== cont.meta.slot)) {
-      loadSlot(cont.meta.slot);
-      return;
-    }
-    setSail();
+    if (!cont) pauseMenu.open('new'); else { const f = loadSlot(cont.meta.slot, true); if (f) { pauseMenu.open('load'); pauseMenu.say(f); } }
   };
   $('tnew').onclick = () => { chime.tap(); pauseMenu.open('new'); };
   $('tload').onclick = () => { chime.tap(); pauseMenu.open('load'); };

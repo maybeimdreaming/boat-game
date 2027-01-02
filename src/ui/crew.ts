@@ -1,5 +1,6 @@
 import { CHAT_LIMIT, nameError, type ChatLine } from '../crew.ts';
 import { colors, type Fleet } from '../fleet.ts';
+import type { StoreKey } from '../sim/slots.ts';
 import { HEAR } from '../voice.ts';
 import { stepBack, voiceWay } from './sound.ts';
 import { Voice, type Mode } from './voice.ts';
@@ -9,7 +10,7 @@ import './crew.css';
 const MIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v5.5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/><path class="no" d="M4 3.5l16 17"/></svg>';
 const SAYS = { off: 'Mic off', asking: 'Allow mic', ready: 'Hold to talk', open: 'Mic on', talking: 'Talking' } as const;
 /** What the microphone and the list of captains need from the game. */
-export interface Aboard { me(): { x: number; y: number; h: number }; say(title: string, sub: string): void; store: { get(k: string): string | null; set(k: string, v: string): void } }
+export interface Aboard { me(): { x: number; y: number; h: number }; say(title: string, sub: string): void; store: { get(k: StoreKey): string | null; set(k: StoreKey, v: string): void } }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '') {
   const node = document.createElement(tag);
@@ -261,6 +262,8 @@ export function crewUI(session: Fleet, map: string, leave: () => void, aboard: A
   };
   username();
   return {
+    /** Asks for the name again, with the last one filled in. */
+    rejoin(name: string) { username(); input.value = name; input.select(); },
     chat, voice, /** The window, while it is open. */ get window() { return dialog.open ? dialog : null; }, /** What the last button of the window does. */ back: () => close.click(),
     remove() {
       clearInterval(timer);

@@ -192,6 +192,11 @@ test('encodeTransfer and decodeTransfer round-trip all portable keys including U
     eggs: '3',
     gigs: '{"vip":0,"parcel":2,"cruise":1,"salvage":0}',
     finds: '["empire-harbor:sock"]',
+    story: '1',
+    odo: '48211',
+    best: '9120',
+    place: 'flamingo',
+    hour: '7.25',
     // Non-whitelisted keys must NOT be packed by encodeTransfer
     trip: '{"map":"should-not-export"}',
     cheats: '{"unlocked":true}',

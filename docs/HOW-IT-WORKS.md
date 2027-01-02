@@ -46,7 +46,9 @@ The detailed view comes in three levels (`src/render/level.ts`), picked for the 
 
 ## Fleet and saves
 
-Pause to save or load one of three careers. Continue resumes the active career. The Captain’s Log can export a `SOCK1:` code for another device. It carries portable career data, including boat registrations, upgrades, incidents and gigs. A fresh device uses the original slot number. A device with existing saves keeps its current slot. Export each career separately.
+Pause to save or load one of three careers. Continue resumes the active career. The Captain’s Log can export a `SOCK1:` code for another device. It carries portable career data, including boat registrations, upgrades, incidents and gigs. A restored career goes into the first empty slot, beside the one being played. With all three taken it replaces the one being played. Trips under way stay behind. Export each career separately.
+
+`src/career.ts` is the only code that writes the game being played, and the only way to another one. A page writes its game down every few seconds, when it is hidden and as it closes. Once it has been left for another game it can't write any more, so it can't go over the new one. Opening a slot, starting new, deleting, giving up the boat and save codes all go through it. So do two tabs: the last one played owns the game. A switch that fails puts everything back, and one that the page did not live to finish is finished by the next page (`finishSwitch` in `src/sim/slots.ts`). That file also lists every key the game stores, as part of a save or as a setting. A new key has to go in one of the lists, or the build fails. `test/career.test.ts` plays all of this page after page, also in random order.
 
 Every dock charges the boat, but only a full-service marina can repair her. That's also where a tow ends, and where the boatyard is. Switch owned boats while docked between rides. The posts supporting the canopy are solid. Allow room for the swim platform as you slide between them. The pilot centers the entire hull in the opening before easing back to the tie-up point.
 
@@ -118,7 +120,7 @@ Weather, water, towns, traffic, horns and most animals are [real recordings](../
 
 ## Damage, and how a trip can end
 
-When a trip ends in disaster, the camera circles the boat. Some failures trigger a distress flare. The recovery screen offers a backup boat, a saved game or a return to the title. Deductibles vary by boat and repeated claims cost more.
+When a trip ends in disaster, the camera circles the boat. Some failures trigger a distress flare. The recovery screen offers a backup boat, a saved game or a return to the title. Giving up the boat over a debt ends the game: it leads to the title, where Continue opens the last save, or in a room to the character screen and a new dock. Deductibles vary by boat and repeated claims cost more.
 
 Contact uses the real outline of each hull ([src/sim/contact.ts](../src/sim/contact.ts)): a pointed bow, full sides and the swim platform, against piers, walls, rocks, buoys and every other vessel. A hit shares out momentum by weight, so she slides along a wall, knocks a log aside and stops dead against a ship. Touches under 0.6 knots are what fenders are for.
 
