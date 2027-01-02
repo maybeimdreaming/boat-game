@@ -19,6 +19,8 @@ export const PIXELS: Record<Level, { start: number; best: number; least: number;
 };
 /** The same for what is being drawn now. */
 export const pixels = () => (drawing.level === 'light' && drawing.crisp ? PIXELS.balanced : drawing.level === 'balanced' && drawing.thrift === 2 ? { ...PIXELS.balanced, start: 0.8, best: 1.0 } : PIXELS[drawing.level]);
+/** Hard pixel ceiling for manual Sharpness overrides so a phone in thrift or Light mode cannot blow its WebGL memory budget. */
+export const pixelCap = (): number => (drawing.level === 'balanced' && drawing.thrift === 2 ? 1.5e6 : drawing.level === 'balanced' && drawing.thrift === 1 ? 2.4e6 : drawing.level === 'light' && !drawing.crisp ? 2.0e6 : 16e6);
 
 export interface Machine {
   /** What the driver calls the graphics, where the browser says. */ gpu: string; /** A finger rather than a mouse. */ touch: boolean;
@@ -30,7 +32,7 @@ const NONE = /swiftshader|llvmpipe|softpipe|software|basic render|microsoft basi
 /** Built-in and phone graphics from the slow end. Numbers are theoretical speeds: about 500 billion sums a second or less. */
 const WEAK = [
   /intel.*\bg?ma\b|intel.*\b(hd|uhd)\b(?! graphics (7[3-9]\d|9\d\d))/i, // Intel HD and UHD; not Iris, Xe or Arc
-  /mali-(4|t|g3|g5[0-7]|g6[18]\b.*mc?[1-4]\b)/i, /adreno.{0,8}\b([2-5]\d\d|6[01]\d|70\d)\b/i, /powervr|videocore|vivante|tegra|img /i, /apple a([5-9]|10)\b/i,
+  /mali-(4|t|g3|g5[0-7]|g6[18]\b.*mc?[1-4]\b|g[56]10\b.*mc?[12]\b)/i, /adreno.{0,8}\b([2-5]\d\d|6[012]\d|70\d|710)\b/i, /powervr|videocore|vivante|tegra|img /i, /apple a([5-9]|1[01])\b/i,
   /radeon.*\b(hd|r[2-5])\b|radeon\(tm\) r[2-7] graphics/i, /geforce (gt |gts )?([2-7]\d\d m?|[89]\d00 ?\w*|[2-9][1-4]\dm|gt \d+|gt [67]\d\d|gt 10[1-3]0|mx1[1-5]0)\b/i, /quadro.*(fx|nvs|k[1-6]\d\dm?)\b/i,
 ];
 /** Built-in graphics that manage the middle level on a computer, but not the full one. */
@@ -39,7 +41,7 @@ const SHARED = /intel|radeon.*(graphics|vega \d\b)|vega \d\b|adreno|mali|snapdra
 export function pickLevel(m: Machine): Level {
   const g = m.gpu, best: Level = m.touch ? 'balanced' : 'full'; if (NONE.test(g)) return 'light';
   if (WEAK.some((r) => r.test(g))) return 'light'; if (m.tex && m.tex < 4096) return 'light';
-  if ((m.memory && m.memory <= 2) || (m.cores && m.cores <= 2)) return 'light';
+  if ((m.memory && m.memory <= (m.touch ? 3 : 2)) || (m.cores && m.cores <= 2)) return 'light';
   if (m.ms && m.ms > SLOW) return 'light'; if (best === 'full' && ((SHARED.test(g) && !/\barc\b/i.test(g)) || (m.ms ?? 0) > FAIR)) return 'balanced'; return best;
 }
 /** Milliseconds for the test picture beyond which a machine starts light, or below full. Set high on purpose: a sleepy graphics card looks slow for a moment, and a good one must not be marked down. */

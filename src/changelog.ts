@@ -4,6 +4,11 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.25.6', date: '2027-01-01', name: 'Ready for the close-up', changes: [
+    'A freshly filmed title montage behind the start menu, shot in both wide and upright cuts across all four places and all four boats',
+    'Faster first load and gentler offline saving on phones: heavy texture decoders wait until needed, and offline downloads fetch four files at a time instead of all at once',
+    'Older and low-memory phones start straight on Light graphics, manual Sharpness stays within a phone\u2019s memory limit, and Frame limit notes that 30 saves battery and heat',
+  ] },
   { v: '0.25.5', date: '2027-01-01', name: 'Every room is a fresh start', changes: [
     'Everybody starts a room with a Skipjack 30 and the same money. What you earn, buy or break there ends with the room, and your own game waits as you left it',
     'Reloading the page or a dropped connection still keeps you where you were in the room',

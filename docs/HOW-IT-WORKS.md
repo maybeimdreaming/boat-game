@@ -39,10 +39,11 @@ The detailed view comes in three levels (`src/render/level.ts`), picked for the 
 | Times the scene is drawn per picture | About 24 | About 14 | 1 |
 | Pixels | Sharper than the screen | 0.9 to 1.6 million | 0.45 to 1 million, down to 0.12 if it must |
 
-- `machine.ts` asks what the graphics are called and, where that says nothing, times a small test picture. A machine that still can't keep up gives up extras, then sharpness, then settles for an even 30 pictures a second, and at last moves down a level and remembers it.
+- `machine.ts` asks what the graphics are called and, where that says nothing, times a small test picture. Older or 3 GB phones start on Light directly, and a machine that still can't keep up gives up extras, then sharpness, then settles for an even 30 pictures a second, and at last moves down a level and remembers it. Manual Sharpness overrides respect each tier's memory-safe pixel ceiling (`pixelCap()` in `level.ts`), and Frame limit → 30 keeps phones cool and saves battery.
 - `real/lean.ts` turns every material made through `air()` into a light one, and `real/sealight.ts` is its sea: the same waves the hull feels, with the shine and foam worked out more simply. Shapes made with `real/shapes.ts` get fewer steps by themselves.
 - `test/level.test.ts` holds each level to its budget. Those are counts of the work asked for, not a promise of smoothness: that still has to be seen on the machine itself, under Controls, Display, Frame rate.
-- `?graphics=light` (or `balanced`, `full`) tries a level for one visit.
+- The service worker (`vite.config.ts`) leaves the KTX2 decoder (`basis_transcoder-*`) and the title films out of the first-visit install list so startup stays light, and downloads offline map/model bundles at most four files at a time so mobile radios and storage aren't overwhelmed.
+- `?graphics=light` (or `balanced`, `full`) tries a level for one visit, and `?look=next` previews graphics work awaiting final sign-off.
 
 ## Fleet and saves
 
