@@ -10,8 +10,8 @@ import type { SaveSlotMeta, SlotId, SlotStorage } from './sim/slots.ts';
 
 /** Which page has the game: the last one that somebody began to play in. */
 export const PAGE_KEY = 'slot.page';
-/** Why something was not done. `full`: the browser's storage is full or switched off. `elsewhere`: the game went on in another tab. `gone`: nothing in that slot. `unkept`: the game being played has no slot, and there is none free for it. */
-export type Fault = 'full' | 'elsewhere' | 'gone' | 'unkept';
+/** Why something was not done. `full`: the browser's storage is full or switched off. `elsewhere`: the game went on in another tab. `gone`: nothing in that slot. `unkept`: the game being played has no slot, and there is none free for it. `room`: it is being played in a room with others, where there is no saving or loading. */
+export type Fault = 'full' | 'elsewhere' | 'gone' | 'unkept' | 'room';
 export type Meta = Omit<SaveSlotMeta, 'slot' | 'savedAt'>;
 /** What stays found after giving up the boat, as it does when starting over on the spot: the hunt, the sights, and how he looks. */
 const KEPT = ['hunt', 'finds', 'me'] as const;
@@ -22,6 +22,7 @@ export interface CareerHost {
   /** Writes the whole game down through `set`, just before it goes into a slot. Only asked of a page that is being played. */ write: () => void;
   /** What the slot card says about the game on this page. */ meta: () => Meta;
   /** Whether the game on this page has ended. An ended game never goes over a save by itself. */ ended: () => boolean;
+  /** Whether it is played in a room with others. What she earns there is written down as she goes, but no slot is read or written. */ room: () => boolean;
   /** Leaves this page for another. */ go: (place: string, params: Record<string, string>) => void;
   /** Called once when another tab has taken the game over. */ lost: () => void;
   /** Called once when the game can't be written down. */ failed: () => void;
@@ -58,7 +59,7 @@ export class Career {
 
   /** Saves the game into `slot`, which becomes the one it is in. */
   save(slot: SlotId): Fault | null {
-    if (this.state === 'left' || !this.check()) return 'elsewhere';
+    if (this.h.room()) return 'room'; if (this.state === 'left' || !this.check()) return 'elsewhere';
     this.bad = false; if (this.state === 'playing') this.h.write(); if (this.bad) return 'full';
     return writeSlot(this.h.storage, slot, this.h.meta(), this.places) ? null : 'full';
   }
@@ -78,7 +79,7 @@ export class Career {
 
   /** The door from one game to another. The game being left goes into its own slot first. From then on this page writes nothing, and if the switch fails it goes on as if nothing had happened. */
   private leave(target: SlotId | null, act: () => { place: string; params: Record<string, string> } | Fault, keep = true, sure = false): Fault | null {
-    if (this.state === 'left') return null; if (!this.check()) return 'elsewhere';
+    if (this.state === 'left') return null; if (this.h.room()) return 'room'; if (!this.check()) return 'elsewhere';
     const into = keep ? this.keepIn(target) : null; if (into === 'unkept') { if (!sure) return 'unkept'; } else if (into !== null) { const f = this.save(into); if (f) return f; }
     const was = this.state, slot = this.slot; this.state = 'left'; const to = act();
     if (typeof to === 'string') { this.state = was; setActiveSlot(this.h.storage, slot); return to; }
@@ -95,7 +96,7 @@ export class Career {
   }
   /** Deletes a save. The one in use can only go from the title screen, where the next one takes its place. */
   remove(slot: SlotId, here: string): Fault | null {
-    const s = this.h.storage; if (!this.check()) return 'elsewhere';
+    const s = this.h.storage; if (this.h.room()) return 'room'; if (!this.check()) return 'elsewhere';
     if (this.state !== 'title') { if (this.slot === slot) return 'elsewhere'; deleteSlot(s, slot); return null; }
     if ((this.slot ?? slot) !== slot) { deleteSlot(s, slot); return null; }
     return this.leave(slot, () => { deleteFromTitle(s, slot, this.places); return { place: mostRecentSlot(s)?.meta.placeId ?? here, params: {} }; }, false);
@@ -103,14 +104,14 @@ export class Career {
   /** Saves and goes to the title screen. A game with no slot gets the first empty one, or stays as it is and is there to go on with. `sure`: also if it can't be saved. */
   toTitle(here: string, params: Record<string, string> = {}, sure = false): Fault | null {
     if (this.state === 'left') return null;
-    if (this.state === 'playing' && this.check()) { const n = this.h.ended() ? null : this.slot ?? firstEmptySlot(this.h.storage), f = n === null ? null : this.save(n); if (f && !sure) return f; if (n === null) this.h.write(); } // in another tab by now: the title shows that one
+    if (this.state === 'playing' && this.check()) { const n = this.h.ended() || this.h.room() ? null : this.slot ?? firstEmptySlot(this.h.storage), f = n === null ? null : this.save(n); if (f && !sure) return f; if (n === null) this.h.write(); } // in another tab by now: the title shows that one
     this.state = 'left'; this.h.go(here, params); return null;
   }
   /** Starts this page again with the game as it is now in the storage, and goes straight on. */
   reopen(here: string) { if (this.state === 'left') return; this.state = 'left'; this.claim(); this.h.go(this.h.storage.getItem('place') ?? here, { title: '0' }); }
   /** Saves before the window closes. The answer is the slot it is in, or null if it has none. */
   quit(): { slot: SlotId | null; fault: Fault | null } {
-    const s = this.h.storage; let n = this.slot; if (this.h.ended()) return { slot: null, fault: null }; if (this.state === 'title' && (!livePlayed(s, this.places) || (n !== null && !movedOn(s, n, this.places)))) return { slot: readSlot(s, n ?? 1) ? n : null, fault: null };
+    const s = this.h.storage; let n = this.slot; if (this.h.ended()) return { slot: null, fault: null }; if (this.h.room()) { this.h.write(); this.state = 'left'; return { slot: null, fault: null }; } if (this.state === 'title' && (!livePlayed(s, this.places) || (n !== null && !movedOn(s, n, this.places)))) return { slot: readSlot(s, n ?? 1) ? n : null, fault: null };
     n ??= firstEmptySlot(s); if (n === null) { if (this.state === 'playing') this.h.write(); return { slot: null, fault: null }; }
     const fault = this.save(n); if (!fault) this.state = 'left'; return { slot: n, fault };
   }
@@ -143,5 +144,6 @@ export const excuse = (f: Fault, slot: SlotId | null = null): string => ({
   full: `Couldn\u2019t save. This browser\u2019s storage is full or switched off${slot ? `, so Slot ${slot} still holds what it had` : ''}. Deleting a save you don\u2019t need makes room.`,
   elsewhere: 'Not saved here. The game is open in another tab, and only the newest one saves.',
   gone: 'There is no save in that slot any more.',
+  room: 'There is no saving or loading in a room.',
   unkept: 'The game you are playing is in none of the slots, and there is no empty one for it. Press again to go on without it.',
 })[f];

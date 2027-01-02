@@ -4,6 +4,10 @@
 export interface Release { v: string; /** The day it came in, in US Central time. */ date: string; name: string; changes: readonly string[] }
 
 export const CHANGELOG: readonly Release[] = [
+  { v: '0.25.3', date: '2027-01-01', name: 'No saves in rooms', changes: [
+    'Rooms have no saving and no loading any more, and nothing you do there goes over a save slot. Your money and boats are still kept as you go',
+    'The pause menu shows the version at the bottom',
+  ] },
   { v: '0.25.2', date: '2027-01-01', name: 'Saves you can rely on', changes: [
     'A new game starts fresh, a loaded save opens where and how it was saved, and a deleted save stays gone. The game you were leaving used to write its last position over them',
     'Going to another slot first saves the game you are playing in its own slot. Loading the slot you are in asks first if it would lose something',

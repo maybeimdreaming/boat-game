@@ -28,10 +28,10 @@ interface Toy { who: string; at: number; cash: number; moored: boolean; over?: b
 let born = 0;
 /** One life of the page: it reads the game from the storage, plays, and writes it down like src/main.ts does. */
 class Page {
-  disk: Disk; here: string; toy: Toy; career: Career; next: { place: string; params: Record<string, string> } | null = null; lost = 0; failed = 0;
+  disk: Disk; here: string; toy: Toy; career: Career; next: { place: string; params: Record<string, string> } | null = null; lost = 0; failed = 0; room = false;
   constructor(disk: Disk, at: { place: string; params: Record<string, string> } = { place: '', params: {} }) {
     this.disk = disk; finishSwitch(disk); this.here = placeInfo(at.place || disk.getItem('place')).id;
-    const fresh = at.params.newgame === '1'; this.career = new Career({ storage: disk, write: () => this.write(), ended: () => !!this.toy.over, lost: () => this.lost++, failed: () => this.failed++, go: (place, params) => { this.next = { place, params }; },
+    const fresh = at.params.newgame === '1'; this.career = new Career({ storage: disk, write: () => this.write(), ended: () => !!this.toy.over, room: () => this.room, lost: () => this.lost++, failed: () => this.failed++, go: (place, params) => { this.next = { place, params }; },
       meta: () => ({ placeId: this.here, placeName: placeInfo(this.here).name, boatId: 'runabout', boatName: this.toy.who, cash: this.toy.cash, moneyOn: true, rank: 'Deckhand', odoNm: 0, ownedBoats: 1, harbors: 0, dockName: '' }) });
     if (at.params.title === '0') this.career.play();
     const trip = disk.getItem(this.key('trip')); this.toy = trip ? JSON.parse(trip) as Toy : { who: disk.getItem('garage') ?? `game ${++born}`, at: 0, cash: Number(disk.getItem('cash') ?? 140), moored: true };
@@ -81,7 +81,7 @@ test('a full storage is said, and every save and the game stay as they were', ()
   let p = start().sail(10, 200); p.career.save(1); p.career.save(2); p.sail(5, 300); const was = p.disk.copy(); p.disk.refuse = /^slot\.[123]$/;
   assert.equal(p.career.save(1), 'full'); assert.equal(p.disk.getItem('slot.1'), was['slot.1']); assert.equal(p.career.slot, 2, 'and it is not in that slot now'); assert.equal(p.career.load(1), 'full'); assert.equal(p.next, null); assert.equal(p.career.begin('foghorn', 3), 'full'); assert.equal(p.career.toTitle(p.here), 'full'); assert.equal(p.next, null); assert.equal(p.disk.getItem('cash'), '300'); assert.equal(p.career.state, 'playing'); p.sail(1, 301); assert.equal(p.disk.getItem('cash'), '301', 'the game goes on');
   p.disk.refuse = /^trip/; assert.equal(p.career.load(1, true), 'full'); assert.equal(p.failed, 1, 'and it says once that nothing is being saved'); p.disk.refuse = null; assert.equal(p.disk.getItem('cash'), '301'); assert.equal(p.career.load(1, true), null); p = p.close(); assert.equal(p.toy.cash, 200);
-  for (const f of ['full', 'elsewhere', 'gone', 'unkept'] as const) assert.match(excuse(f, 1), /^[A-Z][^\u2014]+\.$/);
+  for (const f of ['full', 'elsewhere', 'gone', 'unkept', 'room'] as const) assert.match(excuse(f, 1), /^[A-Z][^\u2014]+\.$/);
 });
 test('a storage that runs out half way through a load puts everything back', () => {
   const p = start().sail(10, 200); p.career.save(1); for (const q of PLACES) p.disk.map.set(keyFor(q, 'recent'), 'x'.repeat(300)); p.career.save(2); for (const q of PLACES) p.disk.map.delete(keyFor(q, 'recent')); p.career.save(1); p.career.toTitle(p.here); const t = p.close(), was = collectCareerKeys(t.disk);
@@ -108,6 +108,12 @@ test('giving up the boat ends that game: the last save is there to go on from, a
 test('giving up in a room leaves the old save alone, and the new start gets a slot of its own', () => {
   let p = start().sail(10, 200); p.career.save(1); const was = p.disk.getItem('slot.1'); p.toy = { who: 'the new start', at: 0, cash: 140, moored: true, over: true }; p.career.unslot(); p.toy.over = false; p.write(); p.sail(4, 160); assert.equal(p.disk.getItem('slot.1'), was); assert.equal(p.career.toTitle(p.here), null); p = p.close(); assert.equal(p.disk.getItem('slot.1'), was); assert.equal(p.career.slot, 2); assert.equal(p.continue().toy.cash, 160);
   p.career.save(3); p.career.unslot(); assert.equal(p.career.load(1), 'unkept', 'with all three taken she is asked first'); assert.ok(p.career.loses(1)); assert.equal(p.next, null); assert.equal(p.career.load(1, true), null);
+});
+test('in a room there is no saving and no loading, and no slot is ever written', () => {
+  const p = start().sail(10, 200); p.career.save(1); const was = [1, 2, 3].map((n) => p.disk.getItem(slotKey(n as SlotId))), same = (d: Disk) => assert.deepEqual([1, 2, 3].map((n) => d.getItem(slotKey(n as SlotId))), was); p.room = true; p.sail(50, 900);
+  for (const f of [p.career.save(1), p.career.save(2), p.career.load(1, true), p.career.begin('foghorn', 2, true), p.career.remove(1, p.here), p.career.adopt({ cash: '1' }, p.here)]) assert.equal(f, 'room'); assert.equal(p.next, null); same(p.disk); const q = p.close(); same(q.disk); assert.equal(q.toy.cash, 900, 'what she earned there is kept as she goes');
+  q.continue(); q.room = true; q.sail(1, 950); assert.equal(q.career.toTitle(q.here), null); same(q.close().disk); const r = new Page(q.disk).continue(); r.room = true; r.sail(1, 960); assert.deepEqual(r.career.quit(), { slot: null, fault: null }); same(r.disk); assert.equal(r.disk.getItem('cash'), '960');
+  const menu = fs.readFileSync(new URL('../src/ui/pause.ts', import.meta.url), 'utf8'), main = fs.readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8'); assert.match(menu, /`Version \$\{CHANGELOG\[0\]\.v\}`/); assert.match(menu, /room \? \[\] : \[makeBtn\('Save Game'/); assert.match(main, /\$\('oload'\)\.hidden = !hasAnySave \|\| roomed\(\)/);
 });
 test('leaving a room for a fresh start asks for the name again and for a new dock', () => {
   const sent: string[] = [], lines: { onopen?: () => void; onmessage?: (e: { data: string }) => void; onclose?: (e: { code: number }) => void; readyState: number; bufferedAmount: number; send(t: string): void; close(): void; shut?: boolean }[] = []; const docks: string[] = [];
