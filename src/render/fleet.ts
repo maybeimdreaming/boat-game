@@ -19,7 +19,7 @@ function sock(knit: THREE.Material, trim: THREE.Material) {
 
 // Only how they look. What happens when they meet is in src/sim/mates.ts.
 export class FleetView {
-  private models = new Map<number, { boat: string; socked: boolean; group: THREE.Group; fine: OtherBoat | null; materials: THREE.Material[] }>();
+  private models = new Map<number, { boat: string; socked: boolean; group: THREE.Group; nose: number; fine: OtherBoat | null; materials: THREE.Material[] }>();
 
   /** `others`: the finer boats of the real view, once it has them. */
   update(scene: THREE.Scene, players: Captain[], x: number, y: number, others: OtherBoats | null = null) {
@@ -51,12 +51,15 @@ export class FleetView {
         flag.position.z += aft;
         group.add(mast, flag);
         scene.add(group);
-        model = { boat: p.boat, socked, group, fine, materials: [body, glass, deck] };
+        model = { boat: p.boat, socked, group, nose: 0, fine, materials: [body, glass, deck] };
         this.models.set(p.id, model);
       }
       model.group.visible = true; model.fine?.show(distance);
       model.group.position.set(p.x, p.z + 0.05, -p.y);
-      model.group.rotation.y = -p.h;
+      // Up in the air her nose follows the way she is going.
+      const nose = p.up === undefined ? 0 : Math.max(-0.2, Math.min(0.3, Math.atan2(p.up, Math.max(5, Math.hypot(p.vx, p.vy))) * 0.4));
+      model.nose += (nose - model.nose) * 0.2;
+      model.group.rotation.set(Math.abs(model.nose) < 1e-3 ? 0 : model.nose, -p.h, 0, 'YXZ');
     }
   }
 }

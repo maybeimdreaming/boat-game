@@ -325,8 +325,8 @@ export class RealView implements View {
   artifact(found: boolean, now = false) { this.yacht.artifact.set(found, now); }
   jolt(x: number, y: number, k: number) { if (!still()) this.shake = Math.max(this.shake, k); this.post?.motion.pulse(k); if (this.sim.ashore) this.kick(x, y, this.sim.boat.heave - rideOf(this.yacht.spec), Math.floor(4 + k * 20), 1.6); else this.spatter(x, y, k); }
   /** Water thrown up at a spot. */
-  private spatter(x: number, y: number, k: number) {
-    const b = this.sim.boat; for (let n = Math.floor(30 + k * 330); n > 0 && this.drops.length < 2350; n--) { const a = Math.random() * 6.283, v = (0.6 + Math.random() * 3.4) * (0.4 + k), fine = Math.random() < 0.8; this.drops.push([x + Math.cos(a) * 0.5, 0.15, y + Math.sin(a) * 0.5, Math.cos(a) * v + b.vx * 0.5, (1.4 + Math.random() * 5.5) * (0.35 + k * 0.9), Math.sin(a) * v + b.vy * 0.5, 0, 0.6 + Math.random() * 0.9, Math.random(), Math.random(), fine ? 0.05 + Math.random() * 0.1 : 0.4 + Math.random() * 0.9]); }
+  spatter(x: number, y: number, k: number, vx = this.sim.boat.vx, vy = this.sim.boat.vy) {
+    for (let n = Math.floor(30 + k * 330); n > 0 && this.drops.length < 2350; n--) { const a = Math.random() * 6.283, v = (0.6 + Math.random() * 3.4) * (0.4 + k), fine = Math.random() < 0.8; this.drops.push([x + Math.cos(a) * 0.5, 0.15, y + Math.sin(a) * 0.5, Math.cos(a) * v + vx * 0.5, (1.4 + Math.random() * 5.5) * (0.35 + k * 0.9), Math.sin(a) * v + vy * 0.5, 0, 0.6 + Math.random() * 0.9, Math.random(), Math.random(), fine ? 0.05 + Math.random() * 0.1 : 0.4 + Math.random() * 0.9]); }
   }
   /** Steam off another boat that is badly hurt, and air boiling up where she goes down. */
   private wrecked(v: Vessel, x: number, y: number, d: number, dt: number) {
@@ -436,7 +436,7 @@ export class RealView implements View {
     else if (this.mode === 'helm') { const o = this.yacht.group, [ex, ey, ez] = this.yacht.helmEye; to.copy(this._e.set(ex, ey, ez)).applyMatrix4(o.matrixWorld); const a = p.h + this.orbit; this._d.set(Math.sin(a), -0.13 - this.tilt * 0.6 + p.pitch * 0.45, -Math.cos(a)); at.copy(to).addScaledVector(this._d, 30); rate = 0; roll = -p.roll * 0.55; }
     else if (this.mode === 'top') { const a = this.yaw + this.orbit; setPolar(to, a, -26 * z, 88 * z * (1 - this.tilt * 0.3)); setPolar(at, a, 16 * z, 0); }
     else { if (this.mode === 'orbit') this.orbit = wrap(this.orbit + dt * 0.055); const orb = this.mode === 'orbit', m = this.sim.moored, a = orb && m && idle ? Math.atan2(m.ox, m.oy) + Math.PI + Math.sin(this.clock * 0.06 + 0.6) * 1.05 : this.yaw + this.side + this.orbit, R = (orb ? 27 + 5 * Math.sin(this.clock * 0.07) : tied ? 19 : dockCam ? 13 : close ? 23 : 21.5 + sp * 0.42 * (1 - 0.7 * this.rush)) * z, H = (orb ? 5.6 + 2.8 * Math.sin(this.clock * 0.11) : tied ? 5.2 /* low enough to see in under a marina's roof */ : dockCam ? 38 : close ? 15 : 7.2 + sp * 0.12 - 3 * this.rush) * Math.pow(z, 0.9) * (1 + this.tilt * 2.6), F = (orb || tied ? 0 : dockCam ? 1.5 : close ? 3 : 15 + sp * 1.2) * Math.max(0, Math.cos(this.orbit)); setPolar(to, a, -R * Math.cos(clamp(this.tilt, 0, 1.3)), Math.max(1.6, H)); setPolar(at, a, F, orb || tied ? 2.2 : 2.6); const q = sim.ap.goal?.mode === 'dock' && (ap.phase === 'align' || ap.phase === 'dock') ? sim.ap.goal.berth : null; if (q && !orb) { const kx = (q.x - p.x) * 0.42, ky = (q.y - p.y) * 0.42; at.x += kx; at.z -= ky; to.x += kx; to.z -= ky; } }
-    { const up = sim.ashore ? Math.max(0, p.z) : 0; this.lift = this.first ? up : this.lift + (up - this.lift) * (1 - Math.exp(-dt * 7)); if (this.mode !== 'helm' && !this.posing) { to.y += this.lift; at.y += this.lift; } }
+    { const up = sim.perch(p.z); this.lift = this.first ? up : this.lift + (up - this.lift) * (1 - Math.exp(-dt * 7)); if (this.mode !== 'helm' && !this.posing) { to.y += this.lift; at.y += this.lift; } }
     if (this.mode !== 'helm' && !this.posing) {
       const g = sim.world.height(to.x, -to.z);
       const floorTarget = (g > 0 ? g + 3 : 0) + 1.6 + waveHeight(to.x, -to.z, sim.swell, sim.env().sea * sim.world.shelter(to.x, -to.z));
@@ -464,11 +464,11 @@ export class RealView implements View {
     this.lastCamBoatY = p.y;
     this.hasCamBoat = true;
     const inside = this.mode === 'helm' && !this.posing; this.cam.near = inside ? 0.12 : this.posing ? 0.3 : 0.8; this.yacht.pane.opacity = inside ? 0.05 : 0.62; this.yacht.pane.envMapIntensity = inside ? 0.1 : 1.7; this.roll += (roll - this.roll) * (1 - Math.exp(-dt * 5)); this.cam.position.copy(this.pos); this.indoors(p, dt); this.cam.up.set(0, 1, 0); this.cam.lookAt(this.look); this.cam.rotateZ(this.roll); if (this.shake > 0.01) { this.shake *= Math.exp(-dt * 4.5); const s = this.shake, c = this.clock; this.cam.position.x += Math.sin(c * 61) * s * 0.42; this.cam.position.y = Math.max(0.6, this.cam.position.y + Math.sin(c * 73 + 1) * s * 0.34); this.cam.rotateZ(Math.sin(c * 47) * s * 0.022); }
-    if (this.free) this.circle(p); else if (this.deep > 0) this.fly(p); U.uSee.value.set(p.x, p.z + 1.5, -p.y, this.sim.ashore && !inside && !this.posing ? 5 : 0); this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld();
+    if (this.free) this.circle(p); else if (this.deep > 0) this.fly(p); U.uSee.value.set(p.x, p.z + 1.5, -p.y, this.sim.lifted && !inside && !this.posing ? 5 : 0); this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld();
   }
   /** Keeps buildings from coming between the camera and the boat in town: it comes in closer, and goes back out slowly. */
   private indoors(p: Pose, dt: number) {
-    const land = this.sim.coast, c = this.cam.position, z = p.z + 2.5; if (!land || !this.sim.ashore || this.mode === 'helm' || this.posing) { this.room = 1; return; }
+    const land = this.sim.coast ?? this.sim.jump.land, c = this.cam.position, z = p.z + 2.5; if (!land || !this.sim.lifted || this.mode === 'helm' || this.posing) { this.room = 1; return; }
     const k = Math.max(0.16, land.sight(p.x, p.y, z, c.x, -c.z, c.y));
     const roomRate = k < this.room ? 18 : 2.4;
     this.room = this.first ? k : this.room + (k - this.room) * (1 - Math.exp(-dt * roomRate));
@@ -478,7 +478,7 @@ export class RealView implements View {
   /** The camera for the boat's own screen: round and round her, as far off as it takes to fit her in the free part of the picture. */
   private circle(p: Pose) {
     const c = this.cam, [, , fw, fh] = this.free!, L = this.yacht.spec.length, t = Math.tan((c.fov * Math.PI) / 360), R = Math.max((L * 1.45) / (2 * t * c.aspect * fw), (L * 0.95) / (2 * t * fh)) * this.zoom, a = p.h + Math.PI + this.turned, m = this.sim.moored, k = this.first ? 1 : 1 - Math.exp(-this.lastDt * 9); this.over += ((m ? 0.95 * ease(-0.15, 0.6, -(Math.sin(a) * m.ox + Math.cos(a) * m.oy) / (Math.hypot(m.ox, m.oy) || 1)) : 0) - this.over) * k; const e = Math.max(this.lean2, this.over); /* from the pier's side it looks down over the pier */ c.near = 0.5; this.yacht.pane.opacity = 0.62; this.yacht.pane.envMapIntensity = 1.7;
-    const x = p.x + Math.sin(a) * Math.cos(e) * R, y = p.y + Math.cos(a) * Math.cos(e) * R, w = this.sim.world, up = this.sim.ashore ? Math.max(0, p.z) : 0, over = Math.max(w.height(x, y), 0) + 2 + 2.6 * ease(8, 2, w.structDist(x, y, 10)); // never in the ground or a pier
+    const x = p.x + Math.sin(a) * Math.cos(e) * R, y = p.y + Math.cos(a) * Math.cos(e) * R, w = this.sim.world, up = this.sim.lifted ? Math.max(0, p.z) : 0, over = Math.max(w.height(x, y), 0) + 2 + 2.6 * ease(8, 2, w.structDist(x, y, 10)); // never in the ground or a pier
     c.position.set(x, Math.max(up + 1.2 + Math.sin(e) * R, over), -y); if (up) this.indoors(p, this.lastDt); c.up.set(0, 1, 0); c.lookAt(p.x, (up || p.z * 0.5) + 1.1, -p.y);
   }
   /** The camera on its way in or out. The boat carries the path along with her. */
@@ -511,7 +511,7 @@ export class RealView implements View {
       const pos = this._to.copy(this.cam.position);
       const fwd = this.cam.getWorldDirection(this._d).normalize();
       const b = this.sim.boat;
-      const boatY = (this.sim.ashore ? Math.max(0, b.heave) : b.heave * 0.4) + 1.8;
+      const boatY = (this.sim.lifted ? Math.max(0, b.heave) : b.heave * 0.4) + 1.8;
       const toBoat = this._at.set(b.x - pos.x, boatY - pos.y, -b.y - pos.z);
       const proj = toBoat.dot(fwd);
       const dist = proj >= 3 && proj <= 120 ? proj : clamp(toBoat.length(), 6, 26);
@@ -829,7 +829,7 @@ export class RealView implements View {
   private marks(x: number, y: number): RealView['aids'] { const l = this.lit; let n = 0; for (const a of this.aids) { const dx = a.x - x, dy = a.y - y, d = dx * dx + dy * dy, on = d < 2600 * 2600; if (a.g.visible !== on) a.g.visible = on; if (d <= 6000 * 6000) l[n++] = a; } l.length = n; return l; }
   render(p: Pose, lead: number, dt: number, rate: number) {
     this.lastPose = p;
-    if (this.landed && Math.hypot(p.x - this.landed[0], p.y - this.landed[1]) > 120) this.first = true; this.landed = this.sim.ashore ? [p.x, p.y] : null;
+    if (this.landed && Math.hypot(p.x - this.landed[0], p.y - this.landed[1]) > 120) this.first = true; this.landed = this.sim.lifted ? [p.x, p.y] : null;
     if (this.crewless) this.crewless = modelled() && !readyPeople(chores.waiting ? 1 : 2); if (!this.capturing) { if (!chores.run(this.crewless ? 1 : 2)) this.arrivals.step(); /* never two lots of new shapes in one picture */ }
     if (!this.capturing && this.pendingScale !== null) {
       this.scale = this.pendingScale;
@@ -839,7 +839,7 @@ export class RealView implements View {
     const cleanPhoto = this.photo.active || this.capturing;
     // Up on a raised pavement she is drawn as much higher as the pavement is.
     if (this.sim.ashore) { const up = this.land.town?.rise(p.x, p.y) ?? 0; this.kerb = this.first ? up : this.kerb + (up - this.kerb) * (1 - Math.exp(-dt * 9)); if (this.kerb > 1e-3) p = { ...p, z: p.z + this.kerb }; } else this.kerb = 0;
-    const { sim } = this, b = sim.boat, ap = sim.ap, w = sim.world, spec = this.yacht.spec, t = sim.swell + lead / sim.pace, env = sim.env(), sea = env.sea, sp = Math.hypot(b.vx, b.vy), dry = sim.ashore, wash = dry ? 0 : sp, H = (x: number, y: number) => waveHeight(x, y, t, sea * w.shelter(x, y)), sh = Math.sin(p.h), ch = Math.cos(p.h);
+    const { sim } = this, b = sim.boat, ap = sim.ap, w = sim.world, spec = this.yacht.spec, t = sim.swell + lead / sim.pace, env = sim.env(), sea = env.sea, sp = Math.hypot(b.vx, b.vy), dry = sim.lifted, wash = dry ? 0 : sp, H = (x: number, y: number) => waveHeight(x, y, t, sea * w.shelter(x, y)), sh = Math.sin(p.h), ch = Math.cos(p.h);
     const active = rate > 0 || this.posing, wdt = active ? dt : 0; this.lastDt = dt;
     this.clock += wdt; if (sim.shared) { const off = sim.shared.t / sim.pace - this.clock; if (Math.abs(off) > 0.5) { this.clock += off; this.touch += off; } } /* dolphins, beams and clouds keep the room's time */ this.marinas.setActiveBoat(sim.shared ? ROOM_FLEET : sim.spec.id); this.quick = rate; const fast = rate / sim.pace; /* time sped up on top of the normal pace */ setWaves(t, sea);
     const at = this.atmo, sky = sim.weather?.here; if (sky) { const k = this.first ? 1 : 1 - Math.exp(-wdt * 0.9); at.murk += (Math.max(sky.cloud > 0.35 ? (sky.cloud - 0.35) / 0.65 : 0, sky.fog * 0.8) - at.murk) * k; at.sight = 1 / (1 / at.sight + (1 / sky.sight - 1 / at.sight) * k); if (sim.weather!.flashes !== this.bolts) { this.bolts = sim.weather!.flashes; if (!this.first) at.bolt = sim.weather!.strike; } } else { at.murk = 0; at.sight = Infinity; }

@@ -5,17 +5,18 @@ import type { Wish } from '../sim/weather.ts';
 import type { Panel } from './controls.ts';
 
 /** `use` puts the choices into effect, `clock` draws the time of day, and `cash` adds to the wallet. */
-export interface CheatHost { cheats: Cheats; use(): void; clock(p: Panel): void; cash(n: number): void; /** What the weather is just now. */ sky(): string; /** Takes the page away again. */ hide(): void }
+export interface CheatHost { cheats: Cheats; use(): void; clock(p: Panel): void; cash(n: number): void; /** What the weather is just now. */ sky(): string; /** How to jump with what is in the player's hands. */ jumpWith(): string; /** Takes the page away again. */ hide(): void }
 const SKIES: readonly (readonly [Wish, string])[] = [['changing', 'Changing'], ['fair', 'Fair'], ['rain', 'Rain'], ['fog', 'Fog'], ['squalls', 'Squalls']];
 type Flag = { [K in keyof Choices]: Choices[K] extends boolean ? K : never }[keyof Choices];
 
-export function drawCheats(p: Panel, { cheats, use, clock, cash, sky, hide }: CheatHost) {
+export function drawCheats(p: Panel, { cheats, use, clock, cash, sky, hide, jumpWith }: CheatHost) {
   const c = cheats.now, set = <K extends keyof Choices>(k: K, v: Choices[K], again = false) => { cheats.pick(k, v); use(); if (again) p.redraw(); };
   const flip = (k: Flag, text: string, sub: string, again = false) => p.toggle(text, sub, () => cheats.now[k], (v) => set(k, v, again));
+  const jumping = () => { p.head('Jumping'); flip('jump', 'Jump', `${jumpWith()} Hold it longer to go higher. Without Drive on land she can only come down on water`); };
   p.head('Cheats'); p.toggle('Use cheats', 'Off is the normal game. Your choices are kept for next time', () => cheats.on, (v) => { cheats.on = v; use(); p.redraw(); }); if (!cheats.on) return;
   if (cheats.shared) {
     p.note('You\u2019re in a room with other players, so everything else here is off until you leave it.');
-    p.head('Dry land'); flip('driveOnLand', 'Drive on land', 'Head for the shore and wheels come down. Hitting things hurts up there too while you\u2019re in a room');
+    p.head('Dry land'); flip('driveOnLand', 'Drive on land', 'Head for the shore and wheels come down. Hitting things hurts up there too while you\u2019re in a room'); jumping();
     p.head('Hide this page'); p.button('Hide it', hide); return;
   }
   p.head('Damage'); p.seg(HARMS, () => cheats.now.harm as (typeof HARMS)[number][0], (v) => set('harm', v, true));
@@ -26,7 +27,7 @@ export function drawCheats(p: Panel, { cheats, use, clock, cash, sky, hide }: Ch
     flip('freePower', 'Free charging', 'At every dock'); flip('freeRepairs', 'Free repairs', 'Any dock mends everything while you\u2019re tied up'); flip('freeDriving', 'Free self-driving', 'No subscription'); flip('allBoats', 'Unlock all boats', 'Switch between every boat without buying them');
     p.button(`Add $${GIFT}`, () => cash(GIFT));
   }
-  p.head('Dry land'); flip('driveOnLand', 'Drive on land', 'Head for the shore and wheels come down. Nothing hurts her up there');
+  p.head('Dry land'); flip('driveOnLand', 'Drive on land', 'Head for the shore and wheels come down. Nothing hurts her up there'); jumping();
   p.head('Harbor patrol'); flip('noPatrol', 'No patrol', 'Nobody stops you, however fast you go');
   p.head('Schlooper'); flip('noRides', 'No Schlooper', 'Nobody at the docks asks for a lift');
   const now = p.head('Weather', sky()); p.seg(SKIES, () => cheats.now.weather, (v) => { set('weather', v); now(sky()); }); p.note('A change takes a minute or two to come on.');

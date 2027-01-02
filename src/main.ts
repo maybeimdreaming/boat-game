@@ -39,6 +39,7 @@ import { Shore, rideOf } from './sim/shore.ts';
 import { Cheats, Combo, Gate, STEPS } from './sim/cheats.ts';
 import type { Dir } from './sim/cheats.ts';
 import { drawCheats, tapsOpen } from './ui/cheats.ts';
+import { JumpButton } from './ui/jump.ts';
 import { FREE_CHARGE, FREE_MEND, Purse, START_CASH, berthAt, chargeCost, nearestMarina, repairCost, stationAt, stations, towTo } from './sim/stations.ts';
 import { BOAT_PRICES, Garage, PAINT_COST, STARTER_BOAT, upgradeById } from './sim/upgrades.ts';
 import type { EnsignId, UpgradeId } from './sim/upgrades.ts';
@@ -85,7 +86,7 @@ import { Quiet } from './ui/quiet.ts';
 import { drawChangelog } from './ui/changelog.ts';
 import { Panel, icon } from './ui/controls.ts';
 import { Pads, arrowTo, pagesOf } from './ui/pad.ts'; import type { Scope } from './ui/pad.ts';
-import { B, brandOf, doingIn, readPrefs } from './ui/padmap.ts'; import type { Action } from './ui/padmap.ts'; import { Prompts, drawPad, notAsking } from './ui/padhints.ts'; import { Sense } from './ui/sense.ts'; import type { Hid } from './ui/dslink.ts'; import type { Hint, PadPage } from './ui/padhints.ts';
+import { spoken, B, brandOf, doingIn, readPrefs } from './ui/padmap.ts'; import type { Action } from './ui/padmap.ts'; import { Prompts, drawPad, notAsking } from './ui/padhints.ts'; import { Sense } from './ui/sense.ts'; import type { Hid } from './ui/dslink.ts'; import type { Hint, PadPage } from './ui/padhints.ts';
 import { Swipes } from './ui/swipes.ts';
 import { Mind } from './ui/mind.ts';
 import { Trips } from './ui/trips.ts';
@@ -250,6 +251,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (shared.on && (!together() || shared.stale(performance.now()))) shared.leave();
     const yes = together(), all = yes ? fleet!.players : []; if (!all.length) sim.mates.sync(all);
     for (const p of all) if (p.lost !== downed.has(p.id)) { if (p.lost) { downed.add(p.id); alerts.show(`${p.name} is out of action`, 'Back at a marina soon', 'plain', 4000); } else downed.delete(p.id); }
+    for (const { mate, x, y, vx, vy } of sim.mates.list) if (mate.slap) { const k = mate.slap, dx = x - sim.boat.x, dy = y - sim.boat.y, d = Math.hypot(dx, dy); mate.slap = 0; if (d > 500 || paused) continue; chime.slam((0.3 + k * 0.7) * (1 - d / 520), clamp((dx * Math.cos(sim.boat.h) - dy * Math.sin(sim.boat.h)) / 60, -1, 1)); if (viz === real) real!.spatter(x, y, k * 0.8, vx, vy); }
     if (yes === wasTogether) return; if (!yes) saveGarage();
     wasTogether = yes; sim.mates.on = cheats.shared = yes; sim.mates.send = yes ? (to, t) => fleet?.hit(to, t) : null; if (!yes) sim.mates.clear();
     document.body.classList.toggle('together', yes); useCheats(); redrawTab('Cheats'); setRate(1); if (yes && paused) setPause(false); bank();
@@ -308,7 +310,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
         loadingReal = (async () => {
           try {
             land = await scenery();
-            ears.town(land.city); if (sim.coast) sim.setLand(coast());
+            ears.town(land.city); if (sim.coast) sim.setLand(coast()); if (sim.jump.on) sim.jump.land = coast();
             real = await land.make(sim); real.tune(tuning);
             real.dress(player(store.get('me')));
             real.setBoat(sim.spec.id);
@@ -615,8 +617,9 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   /** The land to drive on, worked out the first time it is wanted. Buildings are only solid once there is a city to read them from. */
   let ground: Shore | null = null, townIn = false; const coast = () => { if (!ground || (!townIn && land)) { townIn = !!land; ground = new Shore(world, land?.city ?? null, (k) => sim.bridges.list[k]?.state === 'shut', (k) => sim.bridges.list[k]?.up === 0); const town = land?.town(world); if (town) { ground.streets = (x, y) => town.paved(x, y); ground.bank = (x, y, g) => town.bank(x, y, g); ground.lanes = town.streets; for (const f of findsOf(world.meta.id)) for (const q of solids(f)) ground.box(q.x, q.y, q.r * 1.8, q.r * 1.8, -f.a, q.h, WHAT[f.kind]); } } return ground; };
   /** Puts the choices into effect, or the normal game while the page is locked or switched off. */
-  const useCheats = (first = false) => {
+  let hopButton: JumpButton | null = null; const useCheats = (first = false) => {
     const c = cheats.now, soft = !sim.harm || !sim.drain; sim.harm = Number(c.harm); sim.drain = c.endless ? 0 : 1; if (c.endless) sim.charge = 1; else if (soft && sim.harm && !sim.moored) sim.charge = Math.max(sim.charge, 0.3); /* enough to get home, now that it counts again */
+    sim.jump.on = c.jump; if (c.jump) sim.jump.land = coast(); hopButton?.show(c.jump);
     purse.on = !c.noMoney; purse.freePower = c.freePower; purse.freeWork = c.freeRepairs; purse.sync(sim); sub.free = c.freeDriving || garage.hasLifetimeFsd(); garage.allBoats = c.allBoats; if (!c.noPatrol) sim.police = law; else if (sim.police) { law.clear(); sim.police = null; } rides.on = !c.noRides; if (c.driveOnLand !== !!sim.coast && sim.setLand(c.driveOnLand ? coast() : null)) { Object.assign(prev, { x: sim.boat.x, y: sim.boat.y, h: sim.boat.h, z: sim.boat.heave, pitch: 0, roll: 0 }); alerts.show('Back in the water', '', 'plain', 3000); } { const w = c.weather === 'changing' ? link : c.weather; if (sky.wish !== w) sky.ask(w, sim.boat.x, sim.boat.y, first && !saved); } $('bsky').hidden = !cheats.active || cheats.shared;
   }; useCheats(true); store.set('cheats', 'off'); // only says that the old settings have been seen to
   const usd = (v: number) => { const n = Math.abs(v); return `${v < -0.004 ? '\u2212' : ''}$${n < 100 && n % 1 > 0.004 ? n.toFixed(2) : Math.round(n).toLocaleString('en-US')}`; }, dock = () => (sim.moored ? stationAt(world, sim.moored.x, sim.moored.y) : null), bank = (force = false) => { if (force || purse.cash !== cashKept) { cashKept = purse.cash; store.set('cash', cashKept.toFixed(2)); store.set('debts', String(purse.level)); } sim.tough = law.strict = purse.on && !together() ? purse.hard : 1; };
@@ -964,7 +967,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       p.head('Keyboard'); p.stats([['Start self-driving or take over', 'Space'], ['Throttle and rudder', 'W A S D'], ['Side thrusters', 'Q E'], ['Tie up or drop anchor', 'T'], ['Map, Calm Mode', 'M, K'], ['Camera, and how this screen looks', 'C, V'], ['Horn, and ask a drawbridge to open', 'H'], ['Pause, slower, faster', 'P , .'], ['Talk, in a room', 'B']]);
       p.head('The map'); p.note(here.about); p.link('Licenses for the code and lettering used here', './licenses.txt'); drawChangelog(p);
     } },
-    { icon: 'key', name: 'Cheats', hidden: () => !cheats.unlocked, draw: (p: Panel) => drawCheats(p, { cheats, use: useCheats, clock: drawClock, hide: () => { cheats.unlocked = false; useCheats(); panel.open('Self-Driving'); chime.tap(); alerts.show('Back to the normal game', '', 'plain', 3000); }, sky: () => sky.name, cash: (n) => { purse.earn(n); bank(); chime.tap(); alerts.show('Wallet', usd(purse.cash), 'plain', 1600); } }) },
+    { icon: 'key', name: 'Cheats', hidden: () => !cheats.unlocked, draw: (p: Panel) => drawCheats(p, { cheats, use: useCheats, clock: drawClock, hide: () => { cheats.unlocked = false; useCheats(); panel.open('Self-Driving'); chime.tap(); alerts.show('Back to the normal game', '', 'plain', 3000); }, sky: () => sky.name, jumpWith: () => (prompts.on ? `Hold ${spoken(B.lb, padBrand())} and ${spoken(B.rb, padBrand())} together.` : touch ? 'Hold the round arrow button beside the thrusters.' : 'Hold J.'), cash: (n) => { purse.earn(n); bank(); chime.tap(); alerts.show('Wallet', usd(purse.cash), 'plain', 1600); } }) },
   ]).map((t) => ({ ...t, draw: (p: Panel) => { live = null; t.draw(p); } })));
   tapsOpen($('cbody'), () => panel.tab === 'About', unlock);
   panel.onToggle = (o) => { pageTurned(); $('bboat').classList.toggle('on', o); if (o) closeOverlays('panel'); else live = null; };
@@ -984,8 +987,8 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   addEventListener('pointerdown', (e) => { wake(); const n = e.target as Element; if (!n.closest('#arrive, #tmore')) $('arrive').hidden = true; const boat = screen.stage === 'on' && n.id === 'viz'; /* turning the boat round leaves the page open */ if (panel.isOpen && !boat && !n.closest('#controls, #points, #bar, #mode, #fsd-wheel, #fsd-faults, #bset, #cond, #cash')) panel.close(); if (schloop.isOpen && !boat && !n.closest('#schlooper, #bar, #ride')) schloop.close(); if (!$('search').hidden && !n.closest('#search, #tnav, #tadd, #bfind, #start, #viz, #map')) closeSearch(); }, true); addEventListener('keydown', wake);
 
   // ---- manual control: keyboard, touch stick, thrusters ----
-  const keys = new Set<string>(), stick = { x: 0, y: 0 }, lever = { throttle: 0, rudder: 0, sway: 0 }; let side = 0, stickId = -1;
-  const readKeys = () => { const m = sim.manual; if (paused) { m.throttle = 0; m.rudder = 0; m.sway = 0; return; } const k = (...c: string[]) => (c.some((v) => keys.has(v)) ? 1 : 0); m.throttle = clamp(k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown') * 0.6 + (stick.y > 0 ? stick.y : stick.y * 0.6) + (lever.throttle > 0 ? lever.throttle : lever.throttle * 0.6), -0.6, 1); m.rudder = clamp(k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft') + stick.x + lever.rudder, -1, 1); m.sway = clamp(k('KeyE') - k('KeyQ') + side + lever.sway, -1, 1); };
+  const keys = new Set<string>(), stick = { x: 0, y: 0 }, lever = { throttle: 0, rudder: 0, sway: 0 }; let side = 0, stickId = -1; /** Both shoulder buttons of a controller are down. Together they cancel out, so that is free to mean something else. */ let padHop = false;
+  const readKeys = () => { const m = sim.manual; sim.jump.held = sim.jump.on && !paused && (keys.has('KeyJ') || !!hopButton?.down || padHop); if (paused) { m.throttle = 0; m.rudder = 0; m.sway = 0; return; } const k = (...c: string[]) => (c.some((v) => keys.has(v)) ? 1 : 0); m.throttle = clamp(k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown') * 0.6 + (stick.y > 0 ? stick.y : stick.y * 0.6) + (lever.throttle > 0 ? lever.throttle : lever.throttle * 0.6), -0.6, 1); m.rudder = clamp(k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft') + stick.x + lever.rudder, -1, 1); m.sway = clamp(k('KeyE') - k('KeyQ') + side + lever.sway, -1, 1); };
   // The word for the hidden page is made of keys that steer. With nobody at the helm, a key that may be part of it only counts once it's held, so typing it leaves her tied up, or driving herself.
   const press = (code: string) => { keys.add(code); readKeys(); }, gate = new Gate(press); let was = { self: false, tied: false, hook: false };
   const typedIt = () => { gate.drop(); keys.clear(); readKeys(); unlock(); if (was.self && !ap.engaged) sim.engage(); else if (was.tied && !sim.moored) sim.tieUp(); else if (was.hook && !sim.anchor) sim.anchorHere(); };
@@ -1035,7 +1038,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   addEventListener('keyup', (e) => { gate.drop(e.code); keys.delete(e.code); photoKeys.delete(e.code); readKeys(); }); addEventListener('blur', () => { gate.drop(); keys.clear(); photoKeys.clear(); stick.x = stick.y = side = 0; stickId = -1; knob.style.transform = ''; vp.clear(); map.clearPointers(); mini.clearPointers(); readKeys(); });
   const st = $('stick'), knob = st.firstElementChild as HTMLElement, mv = (e: PointerEvent) => { const r = st.getBoundingClientRect(), R = r.width / 2; let x = (e.clientX - r.left - R) / R, y = (R - (e.clientY - r.top)) / R; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } stick.x = Math.abs(x) < 0.12 ? 0 : x; stick.y = Math.abs(y) < 0.12 ? 0 : y; knob.style.transform = `translate(${x * R * 0.6}px, ${-y * R * 0.6}px)`; readKeys(); }, end = (e: PointerEvent) => { if (e.pointerId !== stickId) return; stickId = -1; stick.x = stick.y = 0; knob.style.transform = ''; readKeys(); };
   st.onpointerdown = (e) => { if (stickId !== -1) return; stickId = e.pointerId; try { st.setPointerCapture(e.pointerId); } catch { /* synthetic */ } mv(e); }; st.onpointermove = (e) => { if (e.pointerId === stickId) mv(e); }; st.onpointerup = st.onpointercancel = end;
-  for (const b of $('thr').querySelectorAll('button')) { b.onpointerdown = (e) => { try { b.setPointerCapture(e.pointerId); } catch { /* synthetic */ } side = Number(b.dataset.s); readKeys(); }; b.onpointerup = b.onpointercancel = () => { side = 0; readKeys(); }; }
+  hopButton = new JumpButton($('thr'), readKeys); for (const b of $('thr').querySelectorAll('button')) { b.onpointerdown = (e) => { try { b.setPointerCapture(e.pointerId); } catch { /* synthetic */ } side = Number(b.dataset.s); readKeys(); }; b.onpointerup = b.onpointercancel = () => { side = 0; readKeys(); }; }
   // Look around, zoom and tap. Three fingers down for Calm Mode, one finger up to leave it.
   const vp = new Map<number, [number, number]>(); let vs = 0, vMid: [number, number] = [0, 0], travel = 0, downT = 0, fingers = 0, swipe = 0;
   const vspan = () => { const p = [...vp.values()]; return p.length === 2 ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 0; };
@@ -1175,7 +1178,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (ride && !aiming) l.push([[B.left, B.right], 'Answer'], [[B.a], 'Select']); else if (s && !ride) { l.push([[B.a], 'Select']); if (s.back) l.push([[B.b], 'Back']); if (!ring && pagesOf(s.root).length) l.push([[B.lb, B.rb], 'Pages']); }
     prompts.hints(l, aiming && (!s || ride) ? 'aim' : !s || ride || ring ? 'top' : !s.whole ? 'bar' : s.root === $('tbox') ? 'title' : 'menu');
   };
-  const pollPads = (now: number, dt: number) => { let l: readonly (Gamepad | null)[] = []; try { l = navigator.getGamepads?.() ?? []; } catch { /* not allowed here */ } if (l.some(Boolean) || pads.used) pads.step(l, now, dt, document.hasFocus()); if (talkWith >= 0 && !pads.down.has(talkWith)) { talkWith = -1; crew?.voice.release('pad'); } padHints();
+  const pollPads = (now: number, dt: number) => { let l: readonly (Gamepad | null)[] = []; try { l = navigator.getGamepads?.() ?? []; } catch { /* not allowed here */ } if (l.some(Boolean) || pads.used) pads.step(l, now, dt, document.hasFocus()); if (talkWith >= 0 && !pads.down.has(talkWith)) { talkWith = -1; crew?.voice.release('pad'); } if (sim.jump.on) { const both = pads.down.has(B.lb) && pads.down.has(B.rb), s = both ? padScope() : null, ok = both && (!s || s.root === $('rbtn')); if (ok !== padHop) { padHop = ok; readKeys(); } } padHints();
     if (sense.link.on) sense.step(now, sim, { here: prompts.on && document.hasFocus(), live: prompts.on && !paused && !asleep && !posing && !photo.active && !sim.over && document.hasFocus() && !document.body.classList.contains('titled') && !padScope()?.whole, idle: ap.engaged || !!sim.moored || !!sim.tying || !!sim.anchor, share: together() || sim.ashore ? 1 : clamp((sim.pace - PACE.dock) / (PACE.open - PACE.dock), 0, 1) /* softer by a dock, where the world goes by more slowly */ }, padId, pp.layout);
   };
 
@@ -1491,7 +1494,9 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
       else if (type === 'harm') { chime.alert(); alerts.show('Collision', `${msg}. Your hull ${pc(sim.body.hull)}`, 'red', 5000); } // the crash itself was heard and felt when it happened
       else if (type === 'fault') { garage.policy.accident(); saveGarage(); redrawTab('Trips'); setTimeout(() => { if (!sim.over && together()) alerts.show(`You hit ${msg}`, `Your insurance is now ${usd(policyRate())} a day`, 'blue', 5000); }, 5200); /* after the crash itself has been read */ }
       else if (type === 'snap') { const k = clamp((hit?.kn ?? 0) / 40, 0.12, 0.6); chime.crash(k * 0.6, 0); viz.jolt(sim.boat.x, sim.boat.y, k * 0.5); }
-      else if (type === 'splash' || type === 'thump') { const k = clamp((hit?.kn ?? 0) / 26, 0.08, 0.8); chime.crash(type === 'splash' ? k : k * 0.6, 0); viz.jolt(sim.boat.x, sim.boat.y, k); }
+      else if (type === 'splash' || type === 'thump') { const k = clamp((hit?.kn ?? 0) / 26, 0.08, 0.8); if (msg === 'down') { chime.slam(0.35 + k * 0.8); navigator.vibrate?.(Math.round(20 + k * 60)); } if (msg !== 'down' || k > 0.45) chime.crash(type === 'splash' ? k : k * 0.6, 0); viz.jolt(sim.boat.x, sim.boat.y, k); }
+      else if (type === 'leap') { chime.slam(0.5); viz.jolt(sim.boat.x, sim.boat.y, 0.35); navigator.vibrate?.(25); } else if (type === 'tethered') alerts.show(msg, '', 'plain', 1800);
+      else if (type === 'dry') alerts.show('Back in the water', sim.coast ? 'No room to come down there' : 'Turn on Drive on land as well to come down there', 'plain', 3200);
       else if (type === 'note') chime.key(+msg); else if (type === 'strike') { chime.arrive(); alerts.show('Strike!', 'Ten pins, one boat', 'blue', 4000); }
       else if (type === 'wreck') { if (show) { chime.notice(); alerts.show('A boat is sinking', msg, 'plain', 4500); } }
       else if (type === 'sank') { chime.alert(); setRate(1); alerts.show('You sank a boat', msg, 'red', 6000); }
@@ -1551,7 +1556,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
   };
   /** At a quick pace she meets the waves faster than the eye likes, so what is drawn of her nodding and rolling is evened out. */
   const nod = { pitch: 0, roll: 0, z: 0 }; const steady = (p: { z: number; pitch: number; roll: number }, dt: number) => {
-    if (sim.ashore || sim.over || sim.pace * rate <= 1.01) { nod.pitch = p.pitch; nod.roll = p.roll; nod.z = p.z; return; }
+    if (sim.ashore || sim.over || sim.jump.up || sim.jump.settle || sim.pace * rate <= 1.01) { nod.pitch = p.pitch; nod.roll = p.roll; nod.z = p.z; return; }
     const t = 0.05 * Math.min(6, sim.pace * rate), k = 1 - Math.exp(-dt / t), kz = 1 - Math.exp((-dt * 2) / t); p.pitch = nod.pitch += (p.pitch - nod.pitch) * k; p.roll = nod.roll += (p.roll - nod.roll) * k; p.z = nod.z += (p.z - nod.z) * kz;
   };
   const frame = (now: number) => {
@@ -1559,6 +1564,7 @@ async function start({ world, plan }: { world: World; plan: PlanFn }, land: Scen
     if (paused) pauseTimers(dt * 1000);
     if (!paused && !asleep) { const to = rides.ride && sim.moored && (rides.ride.leg === 'board' || rides.ride.leg === 'leave') ? PACE.step : paceAt(world, sim.boat.x, sim.boat.y, sim.ashore); sim.pace = together() ? ROOM_PACE : sim.moored && to !== PACE.step && !(rides.ride) ? to : ease(sim.pace, to, dt); acc += dt * rate * sim.pace; if (shared.on) shared.aim(performance.now()); sim.mates.clock.aim(performance.now()); } let n = 0; const b = sim.boat;
     while (acc >= DT) { prev.x = b.x; prev.y = b.y; prev.h = b.h; prev.z = b.heave; prev.pitch = b.pitch; prev.roll = b.roll; sim.step(); if (document.body.classList.contains('titled')) sim.shore.charge = sim.shore.mend = 0; /* nothing is used up or billed behind the title */ else till(); acc -= DT; if (++n >= 80) { acc = 0; break; } }
+    if (Math.abs(b.x - prev.x) + Math.abs(b.y - prev.y) > 30) { prev.x = b.x; prev.y = b.y; prev.h = b.h; prev.z = b.heave; prev.pitch = b.pitch; prev.roll = b.roll; } // put down somewhere else
     const simmed = performance.now(); late.took('think', spent.think); late.took('look', spent.look); late.took('sim', simmed - began - spent.think - spent.look);
     const a = acc / DT, pose = { x: prev.x + (b.x - prev.x) * a, y: prev.y + (b.y - prev.y) * a, h: prev.h + wrap(b.h - prev.h) * a, z: prev.z + (b.heave - prev.z) * a, pitch: prev.pitch + (b.pitch - prev.pitch) * a, roll: prev.roll + (b.roll - prev.roll) * a }; steady(pose, dt);
     if (fleet && !document.body.classList.contains('titled') && madeMe()) {

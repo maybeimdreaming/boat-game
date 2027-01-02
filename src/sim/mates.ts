@@ -30,7 +30,7 @@ export interface Mate {
   id: number; spec: BoatSpec; z: number; tied: boolean; lost: boolean; /** She has been clear of us at least once. Two players often start on the same berth, and must not blow up there. */ solid: boolean;
   /** Where she is by our reckoning. */ b: Afloat; heft: Heft; /** The last that was heard of her, and when that was so. */ said: MateState; at: number;
   /** How far from there she is drawn, and how that changes: a wrong reckoning is put right over a moment. */ off: [x: number, y: number, h: number, vx: number, vy: number, r: number]; was: { x: number; y: number; z: number; h: number }; shown: MateState;
-  /** In the air: how fast she rises, and how far from her reckoned height she is drawn. */ up: number; dz: number;
+  /** In the air: how fast she rises, and how far from her reckoned height she is drawn. */ up: number; dz: number; /** She has just come down on the water: how hard, 0 to 1, until whoever shows it puts it back to 0. */ slap: number;
   nudges: Nudge[]; /** What she has given us in return. */ took: { t: number; px: number; py: number }[]; /** The last crash with her that the server was told of. */ told: { t: number; j: number }; scales: ReturnType<typeof boatScales>;
 }
 /** Half of a crash, as the server settled it: joules, the shove in kg m/s east and north, where it landed in metres ahead of and to starboard of the middle, how fast they closed, and how much of that speed was ours. `t` is when. */
@@ -89,7 +89,7 @@ export class Mates {
       let v = this.list.find((q) => q.mate.id === p.id); if (v && v.mate.said === p) continue;
       if (!v) {
         const spec = boatById(p.boat), at = { x: p.x, y: p.y, z: p.z, h: p.h };
-        v = { id: -5000 - p.id, kind: 'powerboat', x: p.x, y: p.y, h: p.h, spd: 0, vx: 0, vy: 0, len: 0, beam: 0, name: '', seg: 0, dir: 1, wait: 0, cruise: 0, off: 0, seen: false, mate: { id: p.id, spec, z: p.z, tied: false, lost: false, solid: false, b: afloat(p), heft: heft(spec), said: p, at: -Infinity, off: [0, 0, 0, 0, 0, 0], was: at, shown: { ...p }, up: 0, dz: 0, nudges: [], took: [], told: { t: -1e9, j: 0 }, scales: boatScales(spec) } };
+        v = { id: -5000 - p.id, kind: 'powerboat', x: p.x, y: p.y, h: p.h, spd: 0, vx: 0, vy: 0, len: 0, beam: 0, name: '', seg: 0, dir: 1, wait: 0, cruise: 0, off: 0, seen: false, mate: { id: p.id, spec, z: p.z, tied: false, lost: false, solid: false, b: afloat(p), heft: heft(spec), said: p, at: -Infinity, off: [0, 0, 0, 0, 0, 0], was: at, shown: { ...p }, up: 0, dz: 0, slap: 0, nudges: [], took: [], told: { t: -1e9, j: 0 }, scales: boatScales(spec) } };
         this.list.push(v);
       }
       this.heard(v, p);
@@ -99,7 +99,7 @@ export class Mates {
   private heard(v: MateBoat, p: MateState) {
     const m = v.mate, now = this.clock.t, t = Math.min(p.t ?? now, now), fresh = m.at === -Infinity; if (!fresh && p.t !== undefined && t < m.at && m.at - t < 60) return; // older than what we know
     const was = { ...m.b }, [ox, oy, oh, ovx, ovy, or] = m.off; if (p.boat !== m.said.boat) { m.spec = boatById(p.boat); m.heft = heft(m.spec); m.scales = boatScales(m.spec); }
-    if (p.up !== undefined) { const [z, up] = aloft(p, now - t); m.up = up; m.dz = fresh ? 0 : m.z - z; } else m.up = 0;
+    if (p.up !== undefined) { const [z, up] = aloft(p, now - t); m.up = up; m.dz = fresh ? 0 : m.z - z; } else { if (m.said.up !== undefined && p.z < 2) m.slap = Math.min(1, Math.max(0, -m.up - 2) / 13); m.up = 0; }
     m.said = p; m.at = t; m.tied = p.tied; m.lost = p.lost; m.b = afloat(p); m.nudges = m.nudges.filter((n) => n.t > t);
     let k = 0; for (let s = Math.max(t, now - LONGEST); s < now - 1e-6; ) { const dt = Math.min(STEP, now - s); sail(m.b, p, m.scales, dt, this.env); s += dt; for (; k < m.nudges.length && m.nudges[k].t <= s + 1e-6; k++) this.push(m, m.nudges[k]); }
     const b = m.b, x = was.x + ox - b.x, y = was.y + oy - b.y;
@@ -132,7 +132,7 @@ export class Mates {
   felt(m: Mate, px: number, py: number, t: number) { const size = Math.hypot(px, py) || 1; let n = 0; for (const q of m.took) if (q.t >= t) n += (q.px * px + q.py * py) / size; return Math.max(0, Math.min(1, n / size)); }
   /** Everyone as drawn, `a` of the way from the last step to this one. */
   drawn(a: number): MateState[] {
-    this.out.length = 0; for (const v of this.list) { const m = v.mate, w = m.was, s = m.shown; Object.assign(s, m.said); s.x = w.x + (v.x - w.x) * a; s.y = w.y + (v.y - w.y) * a; s.z = w.z + (m.z - w.z) * a; s.h = w.h + wrap(v.h - w.h) * a; s.vx = v.vx; s.vy = v.vy; this.out.push(s); } return this.out;
+    this.out.length = 0; for (const v of this.list) { const m = v.mate, w = m.was, s = m.shown; Object.assign(s, m.said); s.x = w.x + (v.x - w.x) * a; s.y = w.y + (v.y - w.y) * a; s.z = w.z + (m.z - w.z) * a; s.h = w.h + wrap(v.h - w.h) * a; s.vx = v.vx; s.vy = v.vy; s.up = m.said.up === undefined ? undefined : m.up; this.out.push(s); } return this.out;
   }
   clear() { this.list.length = 0; this.blamed.clear(); this.on = false; this.send = null; }
   /** Whether another player's boat lies within `r` metres of here. */

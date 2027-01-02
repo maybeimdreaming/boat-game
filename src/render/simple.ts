@@ -823,7 +823,7 @@ export class SimpleView implements View {
       }
     }
 
-    { const up = sim.ashore ? Math.max(0, pose.z) : 0; this.lift = this.first ? up : this.lift + (up - this.lift) * (1 - Math.exp(-dt * 7)); if (this.free || this.mode !== 'helm') { to.y += this.lift; at.y += this.lift; } }
+    { const up = sim.perch(pose.z); this.lift = this.first ? up : this.lift + (up - this.lift) * (1 - Math.exp(-dt * 7)); if (this.free || this.mode !== 'helm') { to.y += this.lift; at.y += this.lift; } }
     if (this.mode !== 'helm' && !this.free) {
       const g = sim.world.height(to.x, -to.z);
       to.y = Math.max(to.y, (g > 0 ? g + 3 : 0) + 2.0 + H(to.x, -to.z));
@@ -887,7 +887,7 @@ export class SimpleView implements View {
 
   /** Where she was in the last picture, if that was ashore. Put back in the water, the camera goes with her at once. */ private landed: [number, number] | null = null;
   render(pose: Pose, lead: number, dt: number, rate = 1) {
-    if (this.landed && Math.hypot(pose.x - this.landed[0], pose.y - this.landed[1]) > 120) this.first = true; this.landed = this.sim.ashore ? [pose.x, pose.y] : null;
+    if (this.landed && Math.hypot(pose.x - this.landed[0], pose.y - this.landed[1]) > 120) this.first = true; this.landed = this.sim.lifted ? [pose.x, pose.y] : null;
     const { sim, th } = this, b = sim.boat, ap = sim.ap, w = sim.world, t = sim.swell, env = sim.env(), sea = env.sea;
     const H = (x: number, y: number) => waveHeight(x, y, t, sea * w.shelter(x, y));
     const sp = Math.hypot(b.vx, b.vy), sh = Math.sin(pose.h), ch = Math.cos(pose.h), night = th.name === 'night' ? 1 : 0;
@@ -1051,7 +1051,7 @@ export class SimpleView implements View {
     const sx = pose.x - sh * sternOff, sy = pose.y - ch * sternOff;
     if (tr.length && Math.hypot(tr[tr.length - 1][0] - sx, tr[tr.length - 1][1] - sy) > 60) tr.length = 0;
     const last = tr.length ? tr[tr.length - 1] : null;
-    if (!last || Math.hypot(last[0] - sx, last[1] - sy) > 2.5) tr.push([sx, sy, sim.t, sp]);
+    if (!last || Math.hypot(last[0] - sx, last[1] - sy) > 2.5) tr.push([sx, sy, sim.t, sim.lifted ? 0 : sp]);
     while (tr.length > 88 || (tr[0] && sim.t - tr[0][2] > 26)) tr.shift();
     const wakeW = Math.max(1.0, this.spec.beam * 0.30), wb = this.wakeBuf;
     wb.length = tr.length + 1;
@@ -1061,7 +1061,7 @@ export class SimpleView implements View {
       slot[0] = p[0]; slot[1] = p[1]; slot[2] = wakeW + age * 0.42; slot[3] = clamp(1 - age / 24, 0, 1) ** 1.6 * clamp(p[3] / 9, 0, 0.6);
     }
     const tail = wb[tr.length] ?? (wb[tr.length] = [0, 0, 0, 0]);
-    tail[0] = sx; tail[1] = sy; tail[2] = wakeW; tail[3] = clamp(sp / 9, 0, 0.6);
+    tail[0] = sx; tail[1] = sy; tail[2] = wakeW; tail[3] = sim.lifted ? 0 : clamp(sp / 9, 0, 0.6);
     this.wake.set(wb);
 
     // ---- destination beacon, docking ghost & berth brackets ----

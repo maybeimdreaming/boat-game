@@ -144,6 +144,10 @@ export class Sim implements Host {
   castOff() { this.moored = null; }
   /** Up on her wheels, or in the air above them. */
   get ashore() { return this.wheels.on; }
+  /** Clear of the water altogether: on her wheels, or in a jump. */
+  get lifted() { return this.wheels.on || this.jump.up; }
+  /** How high the camera behind her goes with her when she is at `z`. In a jump it only goes half the way, so that the eye sees how high she is. */
+  perch(z: number) { const { up, base } = this.jump; return up ? Math.max(0, base + (z - base) * 0.5) : this.ashore ? Math.max(0, z) : 0; }
   /** Where a trip should carry on from: here, or where she left the water. */
   get afloatAt(): [x: number, y: number, h: number] { const b = this.boat; return this.jump.up && this.jump.from ? this.jump.from : this.ashore && this.wetAt ? this.wetAt : [b.x, b.y, b.h]; }
   /** Gives her wheels, or takes them away and puts her back in the water. True if she had to be moved. */
@@ -285,6 +289,7 @@ export class Sim implements Host {
     if (!S) this.wrecks.step(this.traffic, this.hazards, b, this.eyes.light, dt, (v) => this.sank(v)); this.flotsam.step(this.world, this._env, b, this.spec.length, this.spec.beam, this.ashore || this.jump.up, this.traffic.list, dt, this.mates.list); { const t = clock.now(); this.eyes.step(this.world, b, this.berthBlockers(), dt); spent.look += clock.now() - t; } const pulled = this.pulledOver, held = !!this.police?.holding;
     if (this.jump.on) this.hop(held); const m = this.manual, active = !this.over && !held && Math.abs(m.throttle) + Math.abs(m.rudder) + Math.abs(m.sway) > 0.05;
     if (active) { if (this.ap.engaged) this.disengage(); if (this.moored) this.castOff(); if (this.anchor) this.weighAnchor(); this.tying = null; }
+    if (this.jump.grace > 0) this.jump.grace -= dt / this.pace;
     if (this.jump.settle && ((this.jump.settle -= dt / this.pace) <= 0 || this.tying || this.moored || this.ashore)) this.jump.calm(b, this.pace);
     if (this.tying && !this.over) {
       if (this.isBerthOccupied(this.tying)) { this.tying = null; this.emit('info', 'Berth occupied'); return; }
@@ -534,7 +539,7 @@ export class Sim implements Host {
     if (ashore || flying || (this.coast && !this.ap.engaged)) { this.aground = 0; this.edge(); return; }
     let up = 0; for (const [x, y] of hullPoints(b, this.spec)) if (w.inside(x, y)) up = Math.max(up, this.spec.draft - w.depth(x, y));
     this.edge();
-    this.aground = Math.max(0, up); if (up <= 0) return; if (this.jump.settle && up > 0.25) { this.putBack(); this.aground = 0; return; } // she came down with the beach right ahead
+    this.aground = Math.max(0, up); if (up <= 0) return; if (this.jump.grace > 0 && up > 0.25) { this.putBack(); this.aground = 0; return; } // she came down with the beach right ahead
     const sp = Math.hypot(b.vx, b.vy), stop = this.grip(up) * dt;
     if (this.t - this.groundAt > 8) {
       this.stats.groundings++; const cost = this.harm ? strike(this.body, Math.min(170_000, 0.5 * this.spec.mass * sp * sp * 0.28) * this.harm * (this.tough / this.spec.toughness), 'bow', 1, true) : 0; this.cause = 'the bottom'; this.emit('ground', cost > 0.01 ? `Ran onto the bottom at ${(sp / KN).toFixed(0)} kn` : 'Touched the bottom', { zone: 'bow', cost, kn: sp / KN, x: b.x, y: b.y });

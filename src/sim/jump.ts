@@ -17,7 +17,7 @@ export const LEAP = { kick: 5.8, lift: 5, most: 0.9 } as const;
 /** How much of a fall goes into a boat or a rock that she comes down on. The water round about takes the rest. */
 export const FALL = 0.5;
 /** Seconds of the player's until a spin has worn off in the air, and how long the water has her back in the player's time after a landing. */
-const SPIN = 1.2, SETTLE = 1.8;
+const SPIN = 1.2, SETTLE = 1.8, GRACE = 3.5;
 /** How high she gets, from the waterline, for a button held so many seconds. */
 export const heightFor = (held: number) => { const t = Math.min(held, LEAP.most), v = LEAP.kick + LEAP.lift * t; return LEAP.kick * t + (LEAP.lift * t * t) / 2 + (v * v) / (2 * G); };
 
@@ -29,16 +29,17 @@ export class Jump {
   /** The button is down. */ held = false;
   /** In the air. Until she is down, `heaveV`, `pitchV` and `rollV` of the boat go by the player's clock. */ up = false;
   /** Seconds left of the landing, which goes by the same clock. */ settle = 0;
+  /** Seconds left in which running onto the bottom is still the jump's doing. */ grace = 0;
   /** Where she left the water, or null if it was from land. */ from: [x: number, y: number, h: number] | null = null;
   /** What she could fly into or come down on, for as long as she may jump. */ land: Shore | null = null;
-  /** Seconds in the air so far. */ t = 0;
+  /** Seconds in the air so far, and how high she was when she left. */ t = 0; base = 0;
   private burnt = 0; private ready = true;
 
   /** True once for each press. */
   asked(): boolean { if (!this.held) { this.ready = true; return false; } const go = this.on && this.ready; this.ready = false; return go; }
   /** Off she goes. `pace`: how many seconds of the sim pass in one of the player's. */
   leap(b: Boat, pace: number, from: Jump['from']) {
-    if (!this.settle) { b.pitchV *= pace; b.rollV *= pace; b.heaveV *= pace; } this.settle = 0; this.up = true; this.t = this.burnt = 0; this.from = from; b.heaveV = clamp(b.heaveV, 0, 1) + LEAP.kick;
+    if (!this.settle) { b.pitchV *= pace; b.rollV *= pace; b.heaveV *= pace; } this.settle = 0; this.up = true; this.t = this.burnt = 0; this.from = from; this.base = b.heave; b.heaveV = clamp(b.heaveV, 0, 1) + LEAP.kick;
   }
   /** One step of `s` seconds, straight up or down, and how she lies meanwhile: her nose follows the way she is going. */
   rise(b: Boat, s: number) {
@@ -49,11 +50,11 @@ export class Jump {
     b.wet.fill(0); b.slam = 0; b.ax = 0; b.uWas = u;
   }
   /** Down on the water. Hitting it takes some of her way off. */
-  splash(b: Boat) { const keep = 1 - Math.min(0.3, 0.012 * Math.max(0, -b.heaveV)); b.vx *= keep; b.vy *= keep; this.up = false; this.settle = SETTLE; b.pitch = clamp(b.pitch, -0.34, 0.34); }
+  splash(b: Boat) { const keep = 1 - Math.min(0.3, 0.012 * Math.max(0, -b.heaveV)); b.vx *= keep; b.vy *= keep; this.up = false; this.settle = SETTLE; this.grace = GRACE; b.pitch = clamp(b.pitch, -0.34, 0.34); }
   /** Back to the sim's clock. */
   calm(b: Boat, pace: number) { if (this.up || this.settle) { b.heaveV /= pace; b.pitchV /= pace; b.rollV /= pace; } this.up = false; this.settle = 0; }
   /** Put down somewhere else. */
-  stop() { this.up = false; this.settle = 0; }
+  stop() { this.up = false; this.settle = this.grace = 0; }
 }
 
 /** How high each kind of boat or thing stands out of the water where a hull would meet it, in metres. Masts are apart, and go by length. */
